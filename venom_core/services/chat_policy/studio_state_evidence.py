@@ -122,14 +122,14 @@ def _accepted_version_reply(
     fields = record["fields"]
     matches = list(value.finditer(fields))
     if not matches:
-        return None
+        return "Które pole mam zmienić? W zapisanych danych nie ma podanej wcześniejszej wartości."
     if len(matches) > 1:
         return "Którego obiektu dotyczy zmiana? Tę wartość podano więcej niż raz."
     if field := correction["field"]:
         field_word = field.casefold().split()[-1]
         words = re.findall(_WORD, fields[: matches[0].start()])
         if not words or not _matches_field(field_word, words[-1]):
-            return None
+            return "Które pole mam zmienić? Podana wartość należy do innego pola w zapisanych danych."
     updated = value.sub(lambda _: new.strip(), fields, count=1)
     publication = " Brak potwierdzenia publikacji." if request["publication"] else ""
     consent = (

@@ -2374,13 +2374,11 @@ def test_studio_state_binds_approval_to_original_version(
 
 def test_studio_state_rejects_nonmatching_and_ambiguous_state():
     history = [HistoryMessage(role="user", content=_STATE_VERSION)]
-    assert (
-        verified_state_reply(_STATE_UPDATE.replace("nazwę pracowni", "kolor"), history)
-        is None
+    assert "innego pola" in verified_state_reply(
+        _STATE_UPDATE.replace("nazwę pracowni", "kolor"), history
     )
-    assert (
-        verified_state_reply(_STATE_UPDATE.replace("z Mak na", "z Sosna na"), history)
-        is None
+    assert "nie ma podanej" in verified_state_reply(
+        _STATE_UPDATE.replace("z Mak na", "z Sosna na"), history
     )
     assert (
         verified_state_reply(

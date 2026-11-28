@@ -20,9 +20,9 @@ _PREVENTION = re.compile(
     r"jak (?:temu zapobiec|(?:zapobiec|ograniczyć|zmniejszyć) "
     r"(?:skraplani\w*|parowani\w*|zaparowani\w*|powstawani\w+ kropl\w*|kropl\w*)))\b"
 )
-_FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk|mokr)\w*")
+_FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk|mokr)\w*|\bwoda na\b")
 _GLASSES = re.compile(r"\b(?:okular|gogl)\w*")
-_CONTAINER = re.compile(r"\b(?:słoik|butelk|szklank|pojemnik)\w*")
+_CONTAINER = re.compile(r"\b(?P<kind>słoik|butelk|szklank|pojemnik)\w*")
 _COLD_TO_WARM = re.compile(
     r"\bz (?:zimna|chłodu|mrozu|(?:zimnego|chłodnego|mroźnego) dworu) "
     r"do (?:ciepł|ogrzan)\w+ [^\W\d_]+\b"
@@ -136,13 +136,50 @@ def _surface_answer(text: str) -> tuple[str, str] | None:
     return None
 
 
+def _without_omission(text: str) -> str:
+    return _OMIT_WORD.sub("", " ".join(text.split()), count=1).casefold().strip()
+
+
+def _wipe_recurrence(text: str, users: list[str]) -> str | None:
+    vessel = _CONTAINER.search(text)
+    if not (
+        vessel
+        and text.startswith("czy ")
+        and re.search(r"\b(?:wytrę|wytarcie)\b", text)
+        and re.search(r"\b(?:przed|po) wniesieniu\b", text)
+    ):
+        return None
+    for turn in reversed(users[-2:]):
+        candidate = _without_omission(turn)
+        if _RESTATE.fullmatch(candidate):
+            continue
+        origin = _CONTAINER.search(candidate)
+        if (
+            origin
+            and vessel["kind"] == origin["kind"]
+            and _surface_answer(candidate) == _CONTAINER_TRANSITION
+        ):
+            return (
+                "Wytarcie usuwa istniejące krople. Jeśli zimne szkło nadal schładza "
+                "powietrze poniżej punktu rosy, woda może się znowu skroplić."
+            )
+        break
+    return None
+
+
 def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Answer an explicit two-sentence request with one supported intervention."""
-    if exact_sentence_request(text) != 2 or is_text_transformation(text):
+    if is_text_transformation(text):
         return None
     raw = " ".join(text.split())
     omitted = _OMIT_WORD.search(raw)
-    visible = _OMIT_WORD.sub("", raw, count=1).casefold().strip()
+    visible = _without_omission(text)
+    users = [turn.content for turn in history if turn.role == "user"]
+    if not omitted and visible == without_quotes(visible):
+        if recurrence := _wipe_recurrence(visible, users):
+            return recurrence
+    if exact_sentence_request(text) != 2:
+        return None
     if visible != without_quotes(visible):
         return None
     choose_container = bool(_CONTAINER_CHOICE.fullmatch(visible))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from venom_core.services.chat_policy.qualified_chat_quote import (
     single_quoted_operand,
@@ -245,9 +245,17 @@ _CAPTION_TONE_CHANGE = re.compile(
 _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
-    r"ma być jeden|(?:daj|podaj|zostaw) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis|"
+    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis"
+    r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
     r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
-    r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny))",
+    r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"
+    r"popraw (?:tylko|wyłącznie) (?:miejsce|to ustawienie(?: w podpisie)?))",
+    re.I,
+)
+_CAPTION_MOVE = re.compile(
+    rf"(?:okazuje się, że )?(?P<subject>{_CAPTION_WORD}) (?:stoi|leży|jest) "
+    rf"(?:jednak )?(?P<after>{_CAPTION_PLACE}) (?P<place>{_CAPTION_GROUP}), "
+    rf"(?:a )?nie (?P<before>{_CAPTION_PLACE}) (?:nim|nią|nimi)",
     re.I,
 )
 _CAPTION_META = re.compile(
@@ -268,6 +276,7 @@ _CAPTION_CASE_ENDINGS = (
     "ego",
     "emu",
     "ymi",
+    "ych",
     "imi",
     "ą",
     "ym",
@@ -435,22 +444,48 @@ def _caption_message(text: str) -> list[str]:
     )
 
 
+def _caption_move(clauses: list[str]) -> re.Match[str] | None:
+    if len(clauses) == 2 and clauses[1].casefold().startswith("popraw "):
+        return _CAPTION_MOVE.fullmatch(clauses[0])
+    return None
+
+
+def _updated_caption_place(
+    scene: CaptionContract, move: re.Match[str]
+) -> CaptionContract | None:
+    old, *place = scene.location.casefold().split()
+    subject = _caption_case_forms(move["subject"].casefold())
+    if old != move["before"].casefold() or not any(
+        _caption_case_forms(word) & subject for word in scene.subject.casefold().split()
+    ):
+        return None
+    supplied = move["place"].casefold().split()
+    if not _has_caption_group(
+        " ".join(supplied), tuple(_caption_case_forms(word) for word in place)
+    ):
+        return None
+    return replace(scene, location=f"{move['after']} {scene.location.split(' ', 1)[1]}")
+
+
 def caption_contract(
     text: str, previous: str, *, earlier: Sequence[str] = ()
 ) -> CaptionContract | None:
-    clauses = _caption_message(text)
-    if not clauses:
-        return None
-    if not _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
-        return _scene_from_clauses(clauses)
-    # A change of tone does not establish a new scene; an unrelated turn
-    # or an unrecognized edit ends the chain.
-    for message in reversed((*earlier[-5:], previous)):
+    moves = []
+    for message in (text, *reversed((*earlier[-5:], previous))):
         clauses = _caption_message(message)
         if not clauses:
             break
-        if not _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
-            return _scene_from_clauses(clauses)
+        if _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+            continue
+        if move := _caption_move(clauses):
+            moves.append(move)
+            continue
+        scene = _scene_from_clauses(clauses)
+        for move in reversed(moves):
+            if scene is None:
+                break
+            scene = _updated_caption_place(scene, move)
+        return scene
     return None
 
 

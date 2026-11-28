@@ -2998,3 +2998,38 @@ def test_studio_exercise_replaces_only_the_explicit_word_in_selected_instruction
     )
     assert result == "Wyobraź sobie, że kwiat przykrył guzik pod światłem lampy."
     assert not sent
+
+
+def test_scene_location_edit_changes_only_the_relation_to_same_object():
+    scene = "Napisz podpis do zdjęcia białego dzbanka pod drewnianą belką o świcie."
+    tone = "Zmień ton na pogodny. Podaj tylko gotowy podpis, zachowując szczegóły."
+    moved = "Dzbanek stoi jednak obok belki, a nie pod nią. Popraw tylko miejsce."
+    contract = caption_contract(moved, tone, earlier=[scene])
+    assert contract is not None
+    assert contract.accepts("Biały dzbanek obok drewnianej belki o świcie.")
+    assert not contract.accepts("Biały dzbanek pod drewnianą belką o świcie.")
+    assert not contract.accepts("Biały dzbanek obok metalowej belki o świcie.")
+    assert (
+        caption_contract(moved.replace("belki", "drzwi"), tone, earlier=[scene]) is None
+    )
+    later = caption_contract(tone, moved, earlier=[scene])
+    assert later == contract
+
+
+def test_condensation_on_container_distinguishes_wiping_from_prevention():
+    origin = (
+        "W dwóch zdaniach wyjaśnij, skąd woda na zewnętrznej stronie zimnej szklanki "
+        "wniesionej do ciepłej kuchni, i podaj jedną radę."
+    )
+    restatement = (
+        "Powiedz to prościej bez słowa „skraplanie”. "
+        "Podaj przyczynę i jedną radę w dwóch zdaniach."
+    )
+    current = "Czy jeśli wytrę szklankę po wniesieniu, woda już się nie pojawi?"
+    assert "szczelnego" in causal_advice_reply(origin, [])
+    history = [
+        HistoryMessage(role="user", content=origin),
+        HistoryMessage(role="user", content=restatement),
+    ]
+    assert "poniżej punktu rosy" in causal_advice_reply(current, history)
+    assert causal_advice_reply(current.replace("szklankę", "butelkę"), history) is None

@@ -197,13 +197,18 @@ _EXACT_SENTENCE_REQUEST = re.compile(
     r" (?:krótkich? |krótkim )?zdani(?:u|ach)\b",
     re.I,
 )
+_RETAIN_SENTENCE_COUNT = re.compile(
+    r"\bzachowaj (?:dokładnie )?(?P<number>jedno|dwa|trzy|cztery|[1-4])"
+    r" (?:krótkie )?zdani(?:e|a)\b",
+    re.I,
+)
 _NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
 _CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
 
 _CAPTION_WORD = r"[^\W\d_]{2,24}"
 _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
 _CAPTION_TIME = (
-    r"o (?:świcie|zmierzchu|północy|południu|wschodzie słońca|zachodzie słońca)"
+    r"o (?:świcie|zmierzchu|zmroku|północy|południu|wschodzie słońca|zachodzie słońca)"
     r"|(?:tuż )?(?:przed|po) (?:świtem|zmierzchem|północą|północy|południem|południu)"
     rf"|w (?:{_CAPTION_WORD} )?(?:poranek|wieczór)|rano|nocą|wieczorem"
 )
@@ -287,7 +292,9 @@ def exact_sentence_request(text: str) -> int | None:
     if _NONEXACT.search(visible):
         return None
     counts = {
-        match["number"].lower() for match in _EXACT_SENTENCE_REQUEST.finditer(visible)
+        match["number"].lower()
+        for pattern in (_EXACT_SENTENCE_REQUEST, _RETAIN_SENTENCE_COUNT)
+        for match in pattern.finditer(visible)
     }
     values = {_COUNTS.get(count, count) for count in counts}
     return int(values.pop()) if len(values) == 1 else None
@@ -307,6 +314,8 @@ def draft_sentence_count(draft: str) -> int:
 
 def _caption_case_forms(word: str) -> frozenset[str]:
     forms = {word}
+    if word.endswith("ek") and len(word) >= 4:
+        forms.add(word[:-2] + "k")
     for ending in _CAPTION_CASE_ENDINGS:
         if word.endswith(ending) and len(word) - len(ending) >= 3:
             forms.add(word.removesuffix(ending))

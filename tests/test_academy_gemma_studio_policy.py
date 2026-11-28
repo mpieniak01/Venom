@@ -2736,3 +2736,68 @@ def test_scene_keeps_time_with_polish_determiner_and_checks_new_tone_request():
     assert kept.accepts("W ten zimowy poranek czerwony szalik śpi w szatni.")
     assert not kept.accepts("W ten jesienny poranek czerwony szalik śpi w szatni.")
     assert not kept.accepts("W ten zimowy poranek czerwony szalik śpi obok szatni.")
+
+
+def test_studio_exercise_followup_retries_alternative_actions(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wybieram ćwiczenie pierwsze. Wystukaj palcem ten sam rytm cztery razy."
+    replies.extend([native("Wystukaj rytm palcem lub tup stopą."), native(expected)])
+    history = [
+        {"role": "user", "content": "Podaj dwa różne ćwiczenia rytmu."},
+        {
+            "role": "assistant",
+            "content": "1. Zagraj rytm cztery razy.\n2. Zaśpiewaj go raz.",
+        },
+    ]
+    assert (
+        chat("Wybierz z nich jedno bez instrumentu.", history, verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2
+    assert "jedną wykonalną instrukcję" in sent[1]["payload"]["messages"][0]["content"]
+
+
+def test_condensation_on_inner_glass_keeps_one_intervention_on_simplification():
+    source = (
+        "W dwóch zdaniach wyjaśnij, skąd krople na wewnętrznej stronie zimnej szyby, "
+        "i podaj jedną radę."
+    )
+    answer = causal_advice_reply(source, [])
+    assert answer and answer.count(".") == 2 and "jeśli" in answer
+    update = "Powiedz to prościej. Nie używaj słowa „kondensacja”. Zachowaj dwa zdania, przyczynę i jedną radę."
+    assert (
+        causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
+        == answer
+    )
+
+
+def test_condensation_on_cold_bottle_uses_newly_available_dry_cover():
+    source = (
+        "Butelkę schłodzono, a po przeniesieniu do cieplejszej sali jest mokra. "
+        "Wyjaśnij w dwóch zdaniach przyczynę i podaj jedną radę."
+    )
+    before = causal_advice_reply(source, [])
+    assert before and "z tego powietrza" in before
+    update = (
+        "Mam dostęp do suchego pojemnika z pokrywką i ręcznika. "
+        "Zostaw jedną radę, która działa przed powstaniem kropel. "
+        "W dwóch zdaniach zachowaj przyczynę."
+    )
+    answer = causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
+    assert answer and "w suchym pojemniku" in answer
+    assert "przed przeniesieniem" in answer and "ręcznik" not in answer
+    assert causal_advice_reply(update, []) is None
+
+
+def test_scene_keeps_cup_at_dusk_across_inflection():
+    contract = caption_contract(
+        "Podaj podpis do zdjęcia kubka na tarasie o zmroku.", ""
+    )
+    assert contract is not None
+    assert contract.accepts("Kubek, na tarasie o zmroku, liczy gwiazdy.")
+    assert not contract.accepts("Kubek, na tarasie po zmroku, liczy gwiazdy.")

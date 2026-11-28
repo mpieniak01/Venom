@@ -315,6 +315,11 @@ def _effective(items: Sequence[str]) -> tuple[str, ...]:
     return tuple(options.values())
 
 
+def has_exercise_alternatives(draft: str) -> bool:
+    """Keep numbered steps, but reject competing ways to perform a chosen exercise."""
+    return any(len(_components(line)) > 1 for line in draft.splitlines())
+
+
 def split_options(text: str) -> list[str]:
     """Return effective options from a list or a short proposal draft."""
     return list(_effective(_decode(text)))

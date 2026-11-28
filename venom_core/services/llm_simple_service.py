@@ -59,6 +59,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     EXERCISE_OPTION_HINT,
     CountRequirement,
     exercise_followup_hint,
+    has_exercise_alternatives,
     requested_count,
     requests_exercise_options,
 )
@@ -1193,6 +1194,10 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    if reply.exercise_followup and has_exercise_alternatives(draft):
+        return (
+            "Nie udało się przygotować jednej wersji ćwiczenia zgodnej z ograniczeniem."
+        )
     return None
 
 
@@ -1202,6 +1207,10 @@ async def _retry_studio_prose(
     system, *history = payload["messages"]
     count = reply.exact_sentences
     shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
+    if reply.exercise_followup:
+        shape += (
+            " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."
+        )
     retry_system = {
         **system,
         "content": (
@@ -1729,11 +1738,11 @@ def _with_studio_ordinary_contract(
         (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
     )
     caption = caption_contract(request.content, previous)
+    exercise = exercise_followup_hint(request.content, previous)
     hint = (
         caption.hint
         if caption is not None
-        else exercise_followup_hint(request.content, previous)
-        or concrete_dialogue_hint(request.content, previous)
+        else exercise or concrete_dialogue_hint(request.content, previous)
     )
     if count is not None:
         hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."
@@ -1744,6 +1753,7 @@ def _with_studio_ordinary_contract(
         hint=" ".join(filter(None, (reply.hint, hint.strip()))),
         exact_sentences=count,
         caption=caption,
+        exercise_followup=bool(exercise),
     )
 
 

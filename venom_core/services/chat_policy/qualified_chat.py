@@ -382,6 +382,7 @@ class QualifiedReply:
     retry_truncated: bool = False
     concrete_options: bool = False
     exercise_options: bool = False
+    exercise_followup: bool = False
     exact_sentences: int | None = None
     caption: CaptionContract | None = None
 
@@ -400,6 +401,7 @@ class QualifiedReply:
             or self.calendar_context
             or self.exact_sentences is not None
             or self.caption is not None
+            or self.exercise_followup
         )
 
     @property

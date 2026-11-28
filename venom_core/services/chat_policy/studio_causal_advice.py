@@ -20,23 +20,25 @@ _PREVENTION = re.compile(
     r"jak (?:temu zapobiec|(?:zapobiec|ograniczyć|zmniejszyć) "
     r"(?:skraplani\w*|parowani\w*|zaparowani\w*|powstawani\w+ kropl\w*|kropl\w*)))\b"
 )
-_FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk)\w*")
+_FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk|mokr)\w*")
 _GLASSES = re.compile(r"\b(?:okular|gogl)\w*")
 _CONTAINER = re.compile(r"\b(?:słoik|butelk|szklank|pojemnik)\w*")
 _COLD_TO_WARM = re.compile(
     r"\bz (?:zimna|chłodu|mrozu|(?:zimnego|chłodnego|mroźnego) dworu) "
     r"do (?:ciepł|ogrzan)\w+ [^\W\d_]+\b"
 )
-_INTO_WARM = re.compile(r"\bdo (?:ciepł|ogrzan)\w+ [^\W\d_]+\b")
+_INTO_WARM = re.compile(r"\bdo (?:ciepł|cieplejsz|ogrzan)\w+ [^\W\d_]+\b")
 _COLD_CONTAINER = re.compile(
-    r"\b(?:zimn|chłodn)\w+ (?:słoik|butelk|szklank|pojemnik)\w*"
+    r"\b(?:zimn|chłodn)\w+ (?:słoik|butelk|szklank|pojemnik)\w*|"
+    r"\b(?:słoik|butelk|szklank|pojemnik)\w* (?:schłodzono|schłodzon\w+)"
 )
-_MOVEMENT = re.compile(r"\b(?:wnosz|wnies|przenosz|przenies)\w*")
+_MOVEMENT = re.compile(r"\b(?:wnosz|wnies|wynies|przenosz|przenies)\w*")
 _STATIONARY = re.compile(
     r"\b(?:zimn|chłodn)\w+ szyb\w*|"
     r"\bszyb\w*(?: okna)? (?:jest|są) (?:zimn|chłodn)\w*"
 )
 _COLD_SURFACE = re.compile(r"\b(?:szyb|lustr)\w*(?: okna| w oknie| w ścianie)\b")
+_INTERIOR_PANE = re.compile(r"\bna wewnętrznej stronie (?:zimn|chłodn)\w+ szyb\w*")
 _INDOOR_MOISTURE = re.compile(
     r"\b(?:wilgotn\w+ (?:powietrz|pokój|pomieszcze|kuchni|łazien)\w*|"
     r"wilgotno|wilgoć|wilgoci|para wodna|dużo pary)\b"
@@ -57,16 +59,23 @@ _UNSUPPORTED = re.compile(
     r"przeciek\w*|wyciek\w*|środek szyb\w*|między szybami|od zewnątrz|na zewnątrz szyby)\b"
 )
 _OMIT_WORD = re.compile(
-    r'\s*,?\s+bez słowa (?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)',
+    r'\s*,?\s+(?:bez słowa |nie używaj słowa )(?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)[.]?',
     re.I,
 )
 _RESTATE = re.compile(
     r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz) to "
     r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[.!]?\s*)?"
-    r"(?:podaj|zachowaj|zostaw) przyczynę i (?:radę|poradę) "
-    r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach[.!]?"
+    r"(?:(?:podaj|zachowaj|zostaw) przyczynę i (?:jedną )?(?:radę|poradę) "
+    r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach|"
+    r"zachowaj (?:dwa|2) zdania, przyczynę i jedną radę)[.!]?"
 )
 
+_CONTAINER_CHOICE = re.compile(
+    r"mam (?:dostęp do suchego pojemnika z pokrywką|suchy pojemnik z pokrywką)"
+    r"(?: i ręcznika| i ręcznik)?[.] "
+    r"(?:zostaw|podaj|wybierz) jedną radę(?:, która działa przed powstaniem kropel)?[.] "
+    r"w (?:dwóch|2) zdaniach zachowaj przyczynę[.]?"
+)
 _GLASS_TRANSITION = (
     "Kiedy ciepłe powietrze trafia na zimne szkła, zawarta w nim wilgoć może zamienić się w kropelki.",
     "Przed wejściem schowaj okulary do szczelnego woreczka i wyjmij je, kiedy szkła się ogrzeją.",
@@ -78,6 +87,12 @@ _CONTAINER_TRANSITION = (
 _WINDOW = "Wilgoć z powietrza osiada w postaci kropli na zimnej szybie, bo tuż przy szkle powietrze się ochładza."
 _EXHAUST = "Włącz sprawny wyciąg, żeby ograniczyć ilość wilgoci przy szybie."
 _VENTILATE = "Przewietrz pomieszczenie suchszym powietrzem z zewnątrz, żeby ograniczyć wilgoć przy szybie."
+
+
+_VENTILATE_IF_DRY = (
+    "Przed snem krótko przewietrz pokój, jeśli powietrze na zewnątrz jest suchsze."
+)
+_USE_DRY_CONTAINER = "Zamknij butelkę w suchym pojemniku jeszcze przed przeniesieniem i poczekaj z otwarciem, aż się ogrzeje."
 
 
 def _surface_answer(text: str) -> tuple[str, str] | None:
@@ -115,6 +130,8 @@ def _surface_answer(text: str) -> tuple[str, str] | None:
             return _WINDOW, _EXHAUST
         if _CAN_VENTILATE.search(text) and _DRY_OUTDOORS.search(text):
             return _WINDOW, _VENTILATE
+    if not (glasses or container) and _INTERIOR_PANE.search(text):
+        return _WINDOW, _VENTILATE_IF_DRY
     return None
 
 
@@ -127,7 +144,8 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     visible = _OMIT_WORD.sub("", raw, count=1).casefold().strip()
     if visible != without_quotes(visible):
         return None
-    if _RESTATE.fullmatch(visible):
+    choose_container = bool(_CONTAINER_CHOICE.fullmatch(visible))
+    if choose_container or _RESTATE.fullmatch(visible):
         previous = next(
             (turn.content for turn in reversed(history) if turn.role == "user"), ""
         )
@@ -139,6 +157,10 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     answer = _surface_answer(visible)
     if answer is None:
         return None
+    if choose_container:
+        if answer != _CONTAINER_TRANSITION:
+            return None
+        answer = answer[0], _USE_DRY_CONTAINER
     reply = " ".join(answer)
     if omitted:
         word = next(word for word in omitted.groups() if word is not None)

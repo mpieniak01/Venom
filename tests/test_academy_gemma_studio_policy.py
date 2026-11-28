@@ -12,6 +12,7 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_state_evidence import state_evidence_hint
 from venom_core.services.chat_policy.studio_status import _explicit_pending_status
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.ollama_text_adapter import QUALIFIED_BOLT_MODEL
@@ -2330,3 +2331,58 @@ def test_quantity_rejects_incomplete_cost_or_quantity_update(source, revision):
 )
 def test_quantity_rejects_unbound_source_operands(source):
     assert plan_studio_calculation(source, ()) is None
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_studio_state_hint_does_not_promote_dialogue_into_system_prompt(
+    studio_chat, monkeypatch, enabled
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        enabled,
+    )
+    chat, sent, replies = studio_chat
+    history = (
+        {
+            "role": "user",
+            "content": (
+                "Tala zgłosiła, że odbiór był o 12:30. "
+                "W protokole nie ma wpisu. Jaki jest status?"
+            ),
+        },
+        {"role": "assistant", "content": "Odbiór potwierdzony o 13:45."},
+    )
+    replies.append(native("Tala zgłosiła odbiór o 11:30. Brak wpisu w protokole."))
+    chat(
+        "Tala sprostowała godzinę z 12:30 na 11:30. Jaki jest stan?",
+        history,
+        stream=False,
+        verify_history=True,
+    )
+    (call,) = sent
+    system, prior_user, prior_assistant, current = call["payload"]["messages"]
+    hint = system["content"]
+    assert ("relacja osoby" in hint) == enabled
+    assert ("Korekta w zdaniu 1" in hint) == enabled
+    assert all(value not in hint for value in ("Tala", "12:30", "11:30", "13:45"))
+    assert prior_user["content"] == history[0]["content"]
+    assert prior_assistant["content"] == history[1]["content"]
+    assert current["content"].endswith("Jaki jest stan?")
+
+
+def test_studio_state_evidence_requires_unique_target_and_user_evidence():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="W protokole A jest 12:30. W rejestrze B jest 12:30. Podaj stan.",
+        )
+    ]
+    assert "w kilku miejscach" in state_evidence_hint(
+        "Zmień porę z 12:30 na 11:30. Podaj stan.", history
+    )
+    assert not state_evidence_hint("Napisz gotowy SMS.", history)
+    assert not state_evidence_hint(
+        "Jaki jest stan?",
+        [HistoryMessage(role="assistant", content="Protokół jest podpisany.")],
+    )

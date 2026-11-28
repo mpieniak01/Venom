@@ -69,7 +69,11 @@ from venom_core.services.chat_policy.qualified_chat_quote import (
 from venom_core.services.chat_policy.qualified_chat_revisions import (
     source_revision_hint,
 )
-from venom_core.services.chat_policy.qualified_chat_rss import RSSSummary
+from venom_core.services.chat_policy.qualified_chat_rss import (
+    RSSSummary,
+    first_rss_headline_reply,
+    requests_first_rss_headline,
+)
 from venom_core.services.chat_policy.qualified_chat_writing import (
     caption_contract,
     concrete_dialogue_hint,
@@ -1592,6 +1596,17 @@ def _prepare_qualified_reply(
     model_name: str,
 ) -> QualifiedReply | None:
     if not _qualified_request(request, runtime):
+        if (
+            request.studio_normal
+            and not request.use_notes
+            and is_host_ollama(runtime)
+            and _plain_text_request(request)
+            and requests_first_rss_headline(request.content)
+        ):
+            return QualifiedReply(
+                local_text=request._studio_public_scope_reply
+                or first_rss_headline_reply(request._studio_rss_headlines)
+            )
         return None
     profile = qualified_profile(model_name)
     if _qualified_studio_request(request, profile):

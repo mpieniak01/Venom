@@ -2335,6 +2335,42 @@ def test_studio_explicit_rss_publishes_current_metadata_from_the_selected_record
     assert len(sent) == 1
 
 
+@pytest.mark.parametrize("studio_chat", ["lfm3-omni:2b"], indirect=True)
+@pytest.mark.parametrize("has_headlines", [True, False])
+def test_studio_first_rss_headline_uses_feed_data_without_model(
+    studio_chat, monkeypatch, has_headlines
+):
+    from venom_core.services import chat_grounding, verified_web
+
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    first = verified_web.NewsHeadline(
+        "https://www.bbc.co.uk/news/articles/first",
+        "City's request to reopen a bridge rejected",
+        "2026-11-21",
+    )
+    second = verified_web.NewsHeadline(
+        "https://www.bbc.co.uk/news/articles/second", "Second headline", "2026-11-20"
+    )
+    feed = AsyncMock(return_value=[first, second] if has_headlines else [])
+    monkeypatch.setattr(chat_grounding.RSSReaderSkill, "read_feed", feed)
+    chat, sent, _ = studio_chat
+
+    answer = chat("Odczytaj pierwszy nagłówek BBC z RSS. Podaj datę i link.")
+
+    if has_headlines:
+        assert answer == (
+            f"Oryginalny nagłówek RSS: „{first.title}”\n"
+            f"Data publikacji: {first.published_at}\nLink: {first.url}\n\n"
+            "Zakres odczytu: tylko nagłówki RSS."
+        )
+    else:
+        assert answer == "W tej turze nie odczytano nagłówków z publicznego kanału RSS."
+    assert feed.await_args.args[0].name == "BBC News RSS"
+    assert not sent
+
+
 @pytest.mark.parametrize(
     ("prefix", "expected_fetches"),
     [("", 1), ("Nie sprawdzaj internetu. ", 0)],

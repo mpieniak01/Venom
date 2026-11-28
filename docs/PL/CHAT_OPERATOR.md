@@ -137,6 +137,12 @@ Jawne polecenie odczytu RSS ma pierwszeństwo przed wyszukiwaniem hasła w
 Wikipedii. Jeśli użytkownik wskazał temat wiadomości, brak artykułu nie
 uruchamia odczytu ogólnych nagłówków.
 
+W lokalnym Studio Normal z wyłączoną kwalifikacją Academy polecenie
+„Odczytaj pierwszy nagłówek BBC z RSS. Podaj datę i link.” pokazuje oznaczony
+oryginał, datę publikacji i link bezpośrednio z kanału. Odpowiedź wskazuje
+zakres odczytu. Jeśli kanał nie dostarczył pozycji, Studio informuje o braku
+odczytu. Dostęp do kanału wymaga poziomu autonomii z dostępem do sieci.
+
 Ustawienie `ACADEMY_QUALIFIED_CHAT_ENABLED` na True włącza sprawdzanie
 odpowiedzi Academy w Studio oraz weryfikowany zapis do kalendarza.
 Domyślna wartość to False. Po wyłączeniu flagi Studio działa w zwykłym

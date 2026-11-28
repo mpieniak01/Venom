@@ -553,8 +553,11 @@ async def _wiki_context(message: str, policy: str) -> str:
     ):
         return await _wiki_question_field(field_question, policy)
     topic = message
-    if prefix := _WIKI_TOPIC_PREFIX.match(message):
-        first_question = message[prefix.end() :].split("?", 1)[0].strip()
+    lookup = _WIKI_LOOKUP.match(message)
+    definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
+    if prefix := _WIKI_TOPIC_PREFIX.match(definition):
+        first_question = definition[prefix.end() :].split("?", 1)[0]
+        first_question = _WIKI_ENTRY_TERMS.sub(" ", first_question).strip(" .!")
         if first_question:
             topic = first_question
     kind = requested_unit_fact(message)

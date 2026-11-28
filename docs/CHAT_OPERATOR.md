@@ -136,6 +136,12 @@ private requests stay local. See [Public-source configuration](PL/CHAT_PUBLIC_SO
 Studio checks an explicit RSS read before encyclopedia routing. If the request
 names a news topic, missing articles do not trigger a generic headline fallback.
 
+In local Studio Normal with Academy qualification off, the Polish request
+“Odczytaj pierwszy nagłówek BBC z RSS. Podaj datę i link.” displays the labeled
+original title, publication date and link directly from the feed. The reply
+states the scope of the read. If the feed yields no headline, Studio reports
+that outcome. RSS requires a network-enabled autonomy level.
+
 Set `ACADEMY_QUALIFIED_CHAT_ENABLED` to True to enable Academy reply checks in
 Studio and the verified calendar path. The default is False. With the flag
 off, Studio uses the ordinary chat path. Studio saves verified Wikipedia

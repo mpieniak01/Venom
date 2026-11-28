@@ -9,6 +9,13 @@ from venom_core.services.chat_policy.qualified_chat_options import CountRequirem
 from venom_core.services.verified_web import NewsHeadline
 
 _SCOPE = "Zakres odczytu: tylko nagłówki RSS."
+RSS_NOT_READ = "W tej turze nie odczytano nagłówków z publicznego kanału RSS."
+_FIRST_HEADLINE = re.compile(
+    r"\s*(?:odczytaj|pobierz|przeczytaj|podaj|pokaż)\s+pierwszy\s+nagłówek\s+"
+    r"(?:(?:bbc|gus)\s+z\s+rss|z\s+(?:kanału\s+)?(?:(?:bbc|gus)\s+)?rss)"
+    r"(?:[.!?]\s+podaj\s+datę(?:\s+publikacji)?\s+i\s+link)?[.!?]?\s*",
+    re.I,
+)
 _INVALID_DRAFT = f"{_SCOPE} Nie udało się przygotować opisu nagłówka."
 _DRAFT_METADATA = re.compile(
     r"https?://|www\.|[<>]|\b[\w-]+\.(?:com|org|net|pl|uk)\b|"
@@ -198,14 +205,37 @@ def _summarize_relation(
     return _literal_headline(headline)
 
 
-def _render(headline: NewsHeadline, summary: str, speaker: str | None) -> str:
+def _render(
+    headline: NewsHeadline,
+    summary: str,
+    speaker: str | None,
+    *,
+    label: str = "Nagłówek RSS",
+) -> str:
     return "\n".join(
         (
-            f"Nagłówek RSS: {summary}",
+            f"{label}: {summary}",
             *((f"Atrybucja: {speaker}",) if speaker else ()),
             f"Data publikacji: {headline.published_at}",
             f"Link: {headline.url}",
         )
+    )
+
+
+def requests_first_rss_headline(message: str) -> bool:
+    """Recognize a request for the first item without topic or translation constraints."""
+    return _FIRST_HEADLINE.fullmatch(message) is not None
+
+
+def first_rss_headline_reply(headlines: tuple[NewsHeadline, ...]) -> str:
+    if not headlines:
+        return RSS_NOT_READ
+    headline = headlines[0]
+    title = _literal_headline(headline)
+    if title is None:
+        return f"{_SCOPE} Nie udało się wyświetlić oryginalnego tytułu."
+    return (
+        f"{_render(headline, title, None, label='Oryginalny nagłówek RSS')}\n\n{_SCOPE}"
     )
 
 

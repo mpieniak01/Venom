@@ -568,7 +568,15 @@ async def test_studio_routes_public_reads_by_request_intent(
 
 
 @pytest.mark.asyncio
-async def test_wiki_context_and_normal_chat_integration(monkeypatch):
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Kim była Maria Skłodowska-Curie? Z Wikipedii podaj nagrody i link.",
+        "Sprawdź w polskiej Wikipedii, kim była Maria Skłodowska-Curie. "
+        "Podaj adres hasła.",
+    ],
+)
+async def test_wiki_context_and_normal_chat_integration(monkeypatch, prompt):
     source = SimpleNamespace(
         title="Maria Skłodowska-Curie",
         url="https://pl.wikipedia.org/wiki/Maria_Sk%C5%82odowska-Curie",
@@ -580,7 +588,7 @@ async def test_wiki_context_and_normal_chat_integration(monkeypatch):
     store = SimpleNamespace(get_history=lambda _session_id: [])
     vectors = AsyncMock()
     request = SimpleChatRequest(
-        content="Kim była Maria Skłodowska-Curie? Z Wikipedii podaj nagrody i link.",
+        content=prompt,
         session_id="test",
         studio_normal=True,
     )

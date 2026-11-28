@@ -343,7 +343,7 @@ def _route_feature(text: str, previous: str) -> str | None:
         return None
     labels = {info["a"].casefold(), info["b"].casefold()}
     origins = {info["which"].casefold(), info["unknown"].casefold()}
-    if labels != origins or len(labels) != 2:
+    if labels != origins or info["a"].casefold() == info["b"].casefold():
         return None
     if followup is None:
         return source[: info.start("task")].rstrip()

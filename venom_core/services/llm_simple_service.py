@@ -1930,7 +1930,6 @@ def _direct_calculator_response(
         plan = plan_calculator(request.content, history)
     else:
         return None
-        return None
     if plan is None or not is_host_ollama(runtime):
         return None
     return _local_direct_stream(

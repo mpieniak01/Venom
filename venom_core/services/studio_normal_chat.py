@@ -104,7 +104,7 @@ _PROVIDED_INFORMATION_ONLY = re.compile(
     re.I,
 )
 _OBSERVED_STATUS = re.compile(
-    r"\b(?:przekazano|wydano|wydan[yaoe]|gotow[yaoe]|zatwierdzon[oaey])\b",
+    r"\b(?:przekazano|wydan[yaoe]|gotow[yaoe]|zatwierdzon[oaey])\b",
     re.I,
 )
 _NONCURRENT_STATUS = re.compile(

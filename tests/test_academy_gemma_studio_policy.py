@@ -12,7 +12,7 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
-from venom_core.services.chat_policy.studio_state_evidence import state_evidence_hint
+from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_status import _explicit_pending_status
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.ollama_text_adapter import QUALIFIED_BOLT_MODEL
@@ -2333,8 +2333,18 @@ def test_quantity_rejects_unbound_source_operands(source):
     assert plan_studio_calculation(source, ()) is None
 
 
+_STATE_VERSION = (
+    "W ogłoszeniu podano: środa, 12:30, pracownia Mak. "
+    "Dane zatwierdziła Tala. Wypisz ustalenia."
+)
+_STATE_UPDATE = (
+    "Zmień nazwę pracowni z Mak na Len. Które dane są aktualne "
+    "i czy potwierdzono publikację?"
+)
+
+
 @pytest.mark.parametrize("enabled", [False, True])
-def test_studio_state_hint_does_not_promote_dialogue_into_system_prompt(
+def test_studio_state_binds_approval_to_original_version(
     studio_chat, monkeypatch, enabled
 ):
     monkeypatch.setattr(
@@ -2343,46 +2353,134 @@ def test_studio_state_hint_does_not_promote_dialogue_into_system_prompt(
         enabled,
     )
     chat, sent, replies = studio_chat
-    history = (
-        {
-            "role": "user",
-            "content": (
-                "Tala zgłosiła, że odbiór był o 12:30. "
-                "W protokole nie ma wpisu. Jaki jest status?"
-            ),
-        },
-        {"role": "assistant", "content": "Odbiór potwierdzony o 13:45."},
-    )
-    replies.append(native("Tala zgłosiła odbiór o 11:30. Brak wpisu w protokole."))
-    chat(
-        "Tala sprostowała godzinę z 12:30 na 11:30. Jaki jest stan?",
-        history,
-        stream=False,
-        verify_history=True,
-    )
-    (call,) = sent
-    system, prior_user, prior_assistant, current = call["payload"]["messages"]
-    hint = system["content"]
-    assert ("relacja osoby" in hint) == enabled
-    assert ("Korekta w zdaniu 1" in hint) == enabled
-    assert all(value not in hint for value in ("Tala", "12:30", "11:30", "13:45"))
-    assert prior_user["content"] == history[0]["content"]
-    assert prior_assistant["content"] == history[1]["content"]
-    assert current["content"].endswith("Jaki jest stan?")
+    history = [
+        {"role": "user", "content": _STATE_VERSION},
+        {"role": "assistant", "content": "Obie wersje zatwierdzono i opublikowano."},
+    ]
+    if not enabled:
+        replies.append(native("Odpowiedź modelu."))
+    result = chat(_STATE_UPDATE, history, stream=False, verify_history=True)
+    if enabled:
+        assert result == (
+            "Aktualne dane: środa, 12:30, pracownia Len. Poprzednia wersja: "
+            "Dane zatwierdziła Tala. Brak potwierdzenia akceptacji zmiany. "
+            "Brak potwierdzenia publikacji."
+        )
+        assert not sent
+    else:
+        assert result == "Odpowiedź modelu."
+        assert len(sent) == 1
 
 
-def test_studio_state_evidence_requires_unique_target_and_user_evidence():
+def test_studio_state_rejects_nonmatching_and_ambiguous_state():
+    history = [HistoryMessage(role="user", content=_STATE_VERSION)]
+    assert (
+        verified_state_reply(_STATE_UPDATE.replace("nazwę pracowni", "kolor"), history)
+        is None
+    )
+    assert (
+        verified_state_reply(_STATE_UPDATE.replace("z Mak na", "z Sosna na"), history)
+        is None
+    )
+    assert (
+        verified_state_reply(
+            _STATE_UPDATE, [HistoryMessage(role="assistant", content=_STATE_VERSION)]
+        )
+        is None
+    )
+    duplicate = [
+        HistoryMessage(
+            role="user",
+            content=_STATE_VERSION.replace("pracownia Mak", "pracownia Mak, klub Mak"),
+        )
+    ]
+    assert verified_state_reply(_STATE_UPDATE, duplicate).startswith("Którego obiektu")
+    assert verified_state_reply("x" * 651, history) is None
+    assert verified_state_reply("", history) is None
+
+
+def test_studio_state_keeps_order_gap_and_signed_record_separate():
     history = [
         HistoryMessage(
             role="user",
-            content="W protokole A jest 12:30. W rejestrze B jest 12:30. Podaj stan.",
+            content="Lena poleciła udrożnić luk D9. W rejestrze brak potwierdzenia, że luk D9 jest wolny. Co wiadomo?",
         )
     ]
-    assert "w kilku miejscach" in state_evidence_hint(
-        "Zmień porę z 12:30 na 11:30. Podaj stan.", history
+    current = "Dozorca podpisał: „Luk Z4 udrożniono”. Podaj osobno status D9 i Z4."
+    result = verified_state_reply(current, history)
+    assert result == (
+        "D9: Lena poleciła udrożnić luk D9. W rejestrze brak potwierdzenia, że luk D9 jest wolny.\n"
+        "Z4: Dozorca podpisał: „Luk Z4 udrożniono”."
     )
-    assert not state_evidence_hint("Napisz gotowy SMS.", history)
-    assert not state_evidence_hint(
-        "Jaki jest stan?",
-        [HistoryMessage(role="assistant", content="Protokół jest podpisany.")],
+    assert verified_state_reply(current.replace("Luk Z4", "Luk D9"), history) is None
+    assert verified_state_reply(current, []) is None
+    assert (
+        verified_state_reply(current.replace("podpisał:", "podobno mówił:"), history)
+        is None
+    )
+
+
+def test_studio_state_keeps_withdrawal_and_later_limited_consent_distinct():
+    prior = (
+        "Zaplanowano dostawę. Maja cofnęła zgodę bez podania powodu. "
+        "Brak wpisu o dostawie. Jak opisać stan?"
+    )
+    history = [HistoryMessage(role="user", content=prior)]
+    assert verified_state_reply(prior, []) == prior.removesuffix(" Jak opisać stan?")
+    update = "Maja dopuszcza wyłącznie wniesienie kartonu. Podaj aktualny status."
+    assert verified_state_reply(update, history) == (
+        "Maja dopuszcza wyłącznie wniesienie kartonu. Maja cofnęła zgodę bez podania powodu. "
+        "Brak wpisu o dostawie."
+    )
+    assert verified_state_reply(update.replace("Maja", "Ewa"), history) is None
+
+
+def test_studio_replaces_label_only_option_once(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend(
+        [
+            native('{"options":["Metoda 1","Marsz w rytmie"]}'),
+            native('{"options":["Stukaj palcem w takt"]}'),
+        ]
+    )
+    assert chat("Podaj dwa sposoby ćwiczenia rytmu.", verify_history=True) == (
+        "1. Marsz w rytmie\n2. Stukaj palcem w takt"
+    )
+    assert len(sent) == 2
+    assert sent[1]["payload"]["format"]["properties"]["options"]["minItems"] == 1
+
+
+@pytest.mark.parametrize(
+    "retry,expected",
+    [
+        (
+            "Zacznij od tego stosu. Zmieści się na stole.",
+            "Zacznij od tego stosu. Zmieści się na stole.",
+        ),
+        (
+            "Nadal jedno zdanie.",
+            "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań.",
+        ),
+    ],
+)
+def test_studio_retries_bad_sentence_count_once(
+    studio_chat, monkeypatch, retry, expected
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend([native("Zacznij od tego stosu."), native(retry)])
+    assert chat("Wyjaśnij wybór w dwóch zdaniach.", verify_history=True) == expected
+    assert len(sent) == 2
+    assert (
+        sent[0]["payload"]["options"]["num_predict"]
+        == sent[1]["payload"]["options"]["num_predict"]
     )

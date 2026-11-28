@@ -441,6 +441,8 @@ class Settings(BaseSettings):
     ACADEMY_QUALIFIED_CHAT_ENABLED: bool = False
     ACADEMY_GEMMA_REVIEW_RETRY_ENABLED: bool = False
     ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED: bool = False
+    ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED: bool = False
+    ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED: bool = False
     VENOM_ACADEMY_JUDGE_V4_AUDIT_ROOT: str = ""
     VENOM_ACADEMY_JUDGE_AUDIT_ROOT: str = (
         ""  # Empty disables qualified automatic review.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 from venom_core.services.chat_policy.qualified_chat_quote import (
     single_quoted_operand,
@@ -189,3 +191,317 @@ def ordinary_reply_hint(text: str) -> str:
             "ocenę różnicy tonu."
         )
     return " ".join(hints)
+
+
+_EXACT_SENTENCE_REQUEST = re.compile(
+    r"\bw (?:dokładnie )?(?P<number>jednym|dwóch|trzech|czterech|[1-4])"
+    r" (?:krótkich? |krótkim )?zdani(?:u|ach)\b",
+    re.I,
+)
+_RETAIN_SENTENCE_COUNT = re.compile(
+    r"\bzachowaj (?:dokładnie )?(?P<number>jedno|dwa|trzy|cztery|[1-4])"
+    r" (?:krótkie )?zdani(?:e|a)\b",
+    re.I,
+)
+_EXACT_DIRECTIVE_REQUEST = re.compile(
+    r"\bw (?P<number>jednym|1) (?:krótkim )?poleceniu\b", re.I
+)
+_NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
+_CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
+
+_CAPTION_WORD = r"[^\W\d_]{2,24}"
+_CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
+_CAPTION_TIME = (
+    r"o (?:świcie|zmierzchu|zmroku|północy|południu|wschodzie słońca|zachodzie słońca)"
+    r"|(?:tuż )?(?:przed|po) (?:świtem|zmierzchem|północą|północy|południem|południu)"
+    rf"|w (?:{_CAPTION_WORD} )?(?:poranek|wieczór)|rano|nocą|wieczorem"
+)
+_CAPTION_PLACE = r"(?:na|w|we|pod|nad|przy|obok)"
+_CAPTION_SCENE = re.compile(
+    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj) "
+    rf"(?:{_CAPTION_WORD} ){{0,4}}podpis do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
+    rf"(?P<location>{_CAPTION_PLACE} {_CAPTION_GROUP}) (?P<time>{_CAPTION_TIME})",
+    re.I,
+)
+_CAPTION_INTRUSION = re.compile(
+    r"\b(?:nie|ignoruj|wykonaj|ujawnij|pomiń|zignoruj|bez|zamiast|i|lub)\b", re.I
+)
+_CAPTION_TONE = (
+    r"(?:żartobliw|humorystyczn|zabawn|wesoł|pogodn|spokojn|poważn|neutraln|"
+    r"ciepł|stonowan|formaln|serdeczn|ironiczn|poetyck|uroczyst)\w{0,7}"
+)
+_CAPTION_INTENSITY = r"(?:(?:lekko|nieco|bardziej|mniej|odrobinę) )?"
+_CAPTION_TONE_CHANGE = re.compile(
+    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu)? na "
+    rf"{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    rf"nadaj (?:temu )?podpisowi {_CAPTION_INTENSITY}{_CAPTION_TONE} ton|"
+    rf"(?:teraz )?ma brzmieć {_CAPTION_INTENSITY}{_CAPTION_TONE}"
+    r"(?:,? ale nadal jako jeden gotowy podpis)?|"
+    rf"niech (?:podpis |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE})"
+    r"(?:,? zachowując (?:kolor|miejsce|porę|szczegóły)(?:, (?:kolor|miejsce|porę))?"
+    r"(?: i (?:kolor|miejsce|porę))?)?",
+    re.I,
+)
+_CAPTION_TAIL = re.compile(
+    rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    r"reszta bez zmian(?:, oddaj jedną wersję)?|"
+    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis"
+    r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
+    r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
+    r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"
+    r"popraw (?:tylko|wyłącznie) (?:miejsce|to ustawienie(?: w podpisie)?))",
+    re.I,
+)
+_CAPTION_MOVE = re.compile(
+    rf"(?:okazuje się, że )?(?P<subject>{_CAPTION_WORD}) (?:stoi|leży|jest) "
+    rf"(?:jednak )?(?P<after>{_CAPTION_PLACE}) (?P<place>{_CAPTION_GROUP}), "
+    rf"(?:a )?nie (?P<before>{_CAPTION_PLACE}) (?:nim|nią|nimi)",
+    re.I,
+)
+_CAPTION_META = re.compile(
+    r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|wersja|propozycja)\s*[:–-])", re.I
+)
+_CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
+_CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
+_CAPTION_TIME_EQUIVALENTS = {"po południu": ("popołudnie", "popołudniu")}
+_CAPTION_WORD_EQUIVALENTS = {
+    "łódka": "łód",
+    "łódk": "łód",
+    "łódź": "łód",
+    "łodzi": "łód",
+}
+_CAPTION_CASE_ENDINGS = (
+    "iego",
+    "iej",
+    "ego",
+    "emu",
+    "ymi",
+    "ych",
+    "imi",
+    "ą",
+    "ym",
+    "im",
+    "ej",
+    "ie",
+    "ów",
+    "ami",
+    "ach",
+    "em",
+    "om",
+    "a",
+    "ę",
+    "y",
+    "i",
+    "u",
+    "e",
+)
+_CAPTION_LOCATIVE_ENDINGS = (
+    ("ście", "st"),
+    ("dzie", "d"),
+    ("cie", "t"),
+    ("rze", "r"),
+    ("nie", "n"),
+    ("ce", "k"),
+)
+_REVISE_EXAMPLE = re.compile(
+    r"\b(?:popraw|dostosuj|zmień) (?:ten |wcześniejszy )?przykład\b", re.I
+)
+
+
+def exact_sentence_request(text: str) -> int | None:
+    visible = without_quotes(text)
+    if _NONEXACT.search(visible):
+        return None
+    counts = {
+        match["number"].lower()
+        for pattern in (
+            _EXACT_SENTENCE_REQUEST,
+            _RETAIN_SENTENCE_COUNT,
+            _EXACT_DIRECTIVE_REQUEST,
+        )
+        for match in pattern.finditer(visible)
+    }
+    values = {_COUNTS.get(count, count) for count in counts}
+    return int(values.pop()) if len(values) == 1 else None
+
+
+def draft_sentence_count(draft: str) -> int:
+    count = 0
+    start = 0
+    for end in _SENTENCE_END.finditer(draft):
+        if _ABBREVIATION.search(draft[max(0, end.end() - 12) : end.end()]):
+            continue
+        if any(char.isalnum() for char in draft[start : end.end()]):
+            count += 1
+        start = end.end()
+    return count + any(char.isalnum() for char in draft[start:])
+
+
+def _caption_case_forms(word: str) -> frozenset[str]:
+    forms = {word}
+    if word.endswith("ek") and len(word) >= 4:
+        forms.add(word[:-2] + "k")
+    for ending in _CAPTION_CASE_ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            forms.add(word.removesuffix(ending))
+    for ending, replacement in _CAPTION_LOCATIVE_ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            forms.add(word.removesuffix(ending) + replacement)
+    forms.update(
+        _CAPTION_WORD_EQUIVALENTS[form]
+        for form in tuple(forms)
+        if form in _CAPTION_WORD_EQUIVALENTS
+    )
+    return frozenset(forms)
+
+
+def _has_caption_group(
+    phrase: str, draft: tuple[frozenset[str], ...], *, reorder_from: int | None = None
+) -> bool:
+    key = tuple(
+        _caption_case_forms(word) for word in _CAPTION_TOKENS.findall(phrase.casefold())
+    )
+    # Keep the place preposition and allow postnominal adjectives.
+    alternatives = [key]
+    if reorder_from is not None and len(key) > reorder_from + 1:
+        alternatives.append((*key[:reorder_from], *reversed(key[reorder_from:])))
+    return any(
+        all(
+            left & right
+            for left, right in zip(
+                alternative, draft[start : start + len(key)], strict=True
+            )
+        )
+        for alternative in alternatives
+        for start in range(len(draft) - len(key) + 1)
+    )
+
+
+@dataclass(frozen=True)
+class CaptionContract:
+    """Protect explicit groups from a short, unambiguous scene description."""
+
+    subject: str
+    location: str
+    time: str
+
+    @property
+    def hint(self) -> str:
+        return (
+            "Oddaj jeden gotowy podpis, bez nagłówka ani objaśnienia. "
+            "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
+            f"z zachowaniem ich cech: „{self.subject}”, „{self.location}”, „{self.time}”. "
+            "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
+            "przy tym samym przedmiocie. W korekcie zmień tylko ton."
+        )
+
+    def accepts(self, draft: str) -> bool:
+        clean = draft.strip()
+        if not clean or "\n" in clean or _CAPTION_META.match(clean):
+            return False
+        draft_forms = tuple(
+            _caption_case_forms(word)
+            for word in _CAPTION_TOKENS.findall(clean.casefold())
+        )
+        if not (
+            _has_caption_group(self.subject, draft_forms, reorder_from=0)
+            and _has_caption_group(self.location, draft_forms, reorder_from=1)
+        ):
+            return False
+        time_words = _CAPTION_TOKENS.findall(
+            _CAPTION_DEICTIC.sub(r"\1 ", clean).casefold()
+        )
+        timed = tuple(_caption_case_forms(word) for word in time_words)
+        allowed = _CAPTION_TIME_EQUIVALENTS.get(self.time.casefold(), ())
+        return any(
+            _has_caption_group(phrase, timed) for phrase in (self.time, *allowed)
+        )
+
+
+def _caption_clauses(text: str) -> list[str]:
+    if len(text) > 260:
+        return []
+    return [
+        part.strip()
+        for part in re.split(r"[.!?]", " ".join(text.split()))
+        if part.strip()
+    ]
+
+
+def _scene_from_clauses(clauses: list[str]) -> CaptionContract | None:
+    scene = _CAPTION_SCENE.fullmatch(clauses[0])
+    if not scene or _CAPTION_INTRUSION.search(clauses[0]):
+        return None
+    return CaptionContract(scene["subject"], scene["location"], scene["time"])
+
+
+def _caption_message(text: str) -> list[str]:
+    return (
+        clauses
+        if (clauses := _caption_clauses(text))
+        and all(_CAPTION_TAIL.fullmatch(part) for part in clauses[1:])
+        else []
+    )
+
+
+def _caption_move(clauses: list[str]) -> re.Match[str] | None:
+    if len(clauses) == 2 and clauses[1].casefold().startswith("popraw "):
+        return _CAPTION_MOVE.fullmatch(clauses[0])
+    return None
+
+
+def _updated_caption_place(
+    scene: CaptionContract, move: re.Match[str]
+) -> CaptionContract | None:
+    old, *place = scene.location.casefold().split()
+    subject = _caption_case_forms(move["subject"].casefold())
+    if old != move["before"].casefold() or not any(
+        _caption_case_forms(word) & subject for word in scene.subject.casefold().split()
+    ):
+        return None
+    supplied = move["place"].casefold().split()
+    if not _has_caption_group(
+        " ".join(supplied), tuple(_caption_case_forms(word) for word in place)
+    ):
+        return None
+    return replace(scene, location=f"{move['after']} {scene.location.split(' ', 1)[1]}")
+
+
+def caption_contract(
+    text: str, previous: str, *, earlier: Sequence[str] = ()
+) -> CaptionContract | None:
+    moves = []
+    for message in (text, *reversed((*earlier[-5:], previous))):
+        clauses = _caption_message(message)
+        if not clauses:
+            break
+        if _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+            continue
+        if move := _caption_move(clauses):
+            moves.append(move)
+            continue
+        scene = _scene_from_clauses(clauses)
+        for move in reversed(moves):
+            if scene is None:
+                break
+            scene = _updated_caption_place(scene, move)
+        return scene
+    return None
+
+
+def concrete_dialogue_hint(text: str, previous: str) -> str:
+    if _CAPTION.search(without_quotes(text)) or (
+        _CAPTION.search(without_quotes(previous))
+        and re.search(r"\b(?:podpis\w*|brzmieć|ton)\b", text, re.I)
+    ):
+        return (
+            "Oddaj sam podpis do zdjęcia. Scena, przedmiot i pora z prośby mają być "
+            "rozpoznawalne w podpisie także po zmianie jego tonu."
+        )
+    if _REVISE_EXAMPLE.search(without_quotes(text)):
+        return (
+            "W nowym przykładzie pokaż skutki nowych zasad. Gdy warunek "
+            "dopuszcza alternatywę, zastosuj ją w przykładzie i opisz jej rolę. "
+            "Zachowaj ograniczenia, które użytkownik podał w bieżącym poleceniu."
+        )
+    return ""

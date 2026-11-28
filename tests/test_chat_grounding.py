@@ -568,7 +568,15 @@ async def test_studio_routes_public_reads_by_request_intent(
 
 
 @pytest.mark.asyncio
-async def test_wiki_context_and_normal_chat_integration(monkeypatch):
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Kim była Maria Skłodowska-Curie? Z Wikipedii podaj nagrody i link.",
+        "Sprawdź w polskiej Wikipedii, kim była Maria Skłodowska-Curie. "
+        "Podaj adres hasła.",
+    ],
+)
+async def test_wiki_context_and_normal_chat_integration(monkeypatch, prompt):
     source = SimpleNamespace(
         title="Maria Skłodowska-Curie",
         url="https://pl.wikipedia.org/wiki/Maria_Sk%C5%82odowska-Curie",
@@ -580,7 +588,7 @@ async def test_wiki_context_and_normal_chat_integration(monkeypatch):
     store = SimpleNamespace(get_history=lambda _session_id: [])
     vectors = AsyncMock()
     request = SimpleChatRequest(
-        content="Kim była Maria Skłodowska-Curie? Z Wikipedii podaj nagrody i link.",
+        content=prompt,
         session_id="test",
         studio_normal=True,
     )
@@ -792,6 +800,7 @@ def test_wikipedia_entry_link_keeps_privacy_guard_for_credentials():
         "Z kanału BBC RSS podaj jeden nagłówek po polsku.",
         "Z kanału BBC News RSS wybierz jedną pozycję i podaj datę, pełny link oraz zakres.",
         "Z kanału „BBC News RSS” wybierz nagłówek.",
+        "Odczytaj pierwszy nagłówek BBC z RSS. Podaj datę i link.",
     ],
 )
 async def test_explicit_rss_reads_feed_without_search_and_preserves_source_fields(
@@ -1315,11 +1324,17 @@ async def test_current_wikipedia_section_does_not_use_the_decitonne_for_one_tonn
         "Podaj definicję i pełny adres wykorzystanego hasła.",
         "Ustal na podstawie polskiej Wikipedii, ile kilogramów odpowiada jednej "
         "tonie metrycznej, i wskaż pełnym adresem wykorzystane hasło.",
+        "Co to jest grąd? Sprawdź w polskiej Wikipedii i podaj adres hasła.",
+        "Sprawdź w polskiej Wikipedii, czym jest grąd. Podaj adres hasła.",
     ],
 )
 def test_explicit_wiki_entry_reference_preserves_the_private_password_guard(prompt):
     assert chat_grounding.grounding_kind(prompt) == "wiki"
     assert chat_grounding.grounding_kind(prompt + " Dodaj moje hasło.") is None
+    assert (
+        chat_grounding.grounding_kind(prompt + " Podaj adres hasła do konta.") is None
+    )
+    assert chat_grounding.grounding_kind(prompt + " Podaj adres hasła: abc.") is None
     assert chat_grounding.grounding_kind(prompt, use_notes=True) is None
 
 

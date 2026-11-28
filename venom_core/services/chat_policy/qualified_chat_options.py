@@ -131,6 +131,122 @@ def requested_count(text: str) -> CountRequirement | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
+_EXERCISE_TARGET = re.compile(
+    r"^\s+(?:(?:różn|prost|krótk|łatw|samodzieln|praktyczn|konkretn|podstawow)\w*\s+){0,3}"
+    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?ćwiczeni[ae])\b",
+    re.I,
+)
+_EXERCISE_COMMAND = re.compile(
+    r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|ćwicz|idź|weź|klaszcz|tup|uderz|unieś|"
+    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|nazwij|wyobraź)\s+\S",
+    re.I,
+)
+_EXERCISE_PROCEDURE = re.compile(
+    r"\b(?:na zmianę|na przemian|naprzemiennie|w równych odstępach|w rytm(?:ie)?|"
+    r"w takt|w miejscu|(?:po|przez|co) (?:\d+|pierwsz\w*|drug\w*|minut\w*|"
+    r"sekund\w*|każd\w*)|(?:\d+|raz|dwa|trzy|cztery|pięć) razy)\b",
+    re.I,
+)
+_EXERCISE_HEADING = re.compile(r"^(?:ćwiczeni[ae]|trening|próba)\b", re.I)
+_EXERCISE_TITLE_BREAK = re.compile(r":\s+|\s+[-–—]\s+")
+_EXERCISE_GENERIC_COMMAND = re.compile(
+    r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
+)
+_EXERCISE_FOLLOWUP = re.compile(
+    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|chcę spróbować tego, które)\b",
+    re.I,
+)
+
+EXERCISE_OPTION_HINT = (
+    "Każdą opcję zapisz jako krótką, samodzielną instrukcję ćwiczenia. "
+    "Podaj konkretną czynność oraz sposób jej wykonania, np. kolejność ruchów, "
+    "tempo albo liczbę powtórzeń. Sama nazwa ćwiczenia nie wystarczy. "
+    "Gdy proszą o różne ćwiczenia, pokaż odrębne czynności. "
+    "Zachowaj wszystkie ograniczenia z prośby."
+)
+
+
+def requests_exercise_options(text: str) -> bool:
+    visible = _without_quotes(text)
+    return any(
+        _EXERCISE_TARGET.match(visible[match.end() :])
+        and (count := _count_requirement(visible, match)) is not None
+        and count.count > 1
+        for pattern in (_REQUEST, _BARE_REQUEST)
+        for match in pattern.finditer(visible)
+    )
+
+
+def is_exercise_instruction(text: str) -> bool:
+    """Recognize an actionable command or a short procedure in an exercise option."""
+    body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1]
+    generic = _EXERCISE_GENERIC_COMMAND.match(body)
+    if _EXERCISE_COMMAND.search(body[generic.end() :] if generic else body):
+        return True
+    # Nominal instructions can be complete, e.g. "marsz w rytm muzyki".
+    # A bare training heading with a method label still lacks an instruction.
+    procedure = _EXERCISE_PROCEDURE.search(body)
+    return bool(
+        procedure
+        and not _EXERCISE_HEADING.match(body)
+        and any(character.isalpha() for character in body[: procedure.start()])
+    )
+
+
+def exercise_followup_hint(text: str, previous: str) -> str:
+    if not _EXERCISE_FOLLOWUP.search(_without_quotes(text)):
+        return ""
+    if not requests_exercise_options(previous):
+        return ""
+    return (
+        "Wybierz jedno z poprzednich ćwiczeń. Podaj jego nazwę i czynność, "
+        "którą użytkownik naprawdę może wykonać przy nowym ograniczeniu. "
+        "Jeśli żadna wersja nie pasuje wprost, wskaż, którą dostosowujesz, "
+        "i opisz jedną konkretną zmianę. Bez alternatywnych metod."
+    )
+
+
+_KEEP_EXERCISE = re.compile(
+    r"\b(?:tę samą (?:metodę|czynność)|to samo ćwiczenie)\b", re.I
+)
+_SHORT_EXERCISE_BUDGET = re.compile(
+    r"\bmam (?:teraz )?tylko (?:(?P<half>pół minuty)|(?P<seconds>[1-5]?\d) sekund\w*)\b",
+    re.I,
+)
+
+
+def has_selected_exercise(users: Sequence[str]) -> bool:
+    return len(users) >= 2 and bool(exercise_followup_hint(users[-1], users[-2]))
+
+
+def exercise_revision_seconds(text: str, users: Sequence[str]) -> int | None:
+    """Read an explicit short time budget for a previously selected exercise."""
+    visible = _without_quotes(text)
+    if not _KEEP_EXERCISE.search(visible) or not has_selected_exercise(users):
+        return None
+    if match := _SHORT_EXERCISE_BUDGET.search(visible):
+        seconds = 30 if match["half"] else int(match["seconds"])
+        return seconds if 0 < seconds < 60 else None
+    return None
+
+
+_EXERCISE_WORD_EDIT = re.compile(
+    r"(?:teraz )?zastąp (?:tylko )?(?P<old>[^\W\d_]+) słowem (?P<new>[^\W\d_]+)[.] "
+    r"(?:powtórz|podaj) tę samą (?:metodę|czynność) w jednym (?:krótkim )?poleceniu[.]?",
+    re.I,
+)
+
+
+def revise_exercise_word(text: str, action: str) -> str | None:
+    edit = _EXERCISE_WORD_EDIT.fullmatch(" ".join(text.split()))
+    if edit is None:
+        return None
+    old = re.compile(rf"\b{re.escape(edit['old'])}\b", re.I)
+    if len(old.findall(action)) != 1:
+        return None
+    return old.sub(lambda _: edit["new"], action, count=1)
+
+
 def _components(option: str) -> list[str]:
     parts = []
     consumed = 0
@@ -209,6 +325,17 @@ def _decode(text: str) -> list[str]:
     return _NEW_OPTION.split(plain) if plain else []
 
 
+_OPTION_LABEL = re.compile(
+    r"(?:metoda|pomysł|sposób|wariant|propozycja|opcja|czynność)(?: [a-z0-9]+)?",
+    re.I,
+)
+
+
+def is_concrete_option(text: str) -> bool:
+    """Reject headings that stand in for the entire proposed action."""
+    return _OPTION_LABEL.fullmatch(option_key(text).rstrip(":")) is None
+
+
 def option_key(text: str) -> str:
     return " ".join(text.casefold().strip(" .!?").split())
 
@@ -227,6 +354,30 @@ def _effective(items: Sequence[str]) -> tuple[str, ...]:
                 if key:
                     options.setdefault(key, piece)
     return tuple(options.values())
+
+
+_EXERCISE_ALTERNATE_MOVEMENT = re.compile(r"^[^\W\d_]+ąc\b", re.I)
+
+
+def has_exercise_alternatives(draft: str) -> bool:
+    """Keep alternate objects within one instruction, and block alternate actions."""
+    alternatives = (
+        part.strip(" (")
+        for line in draft.splitlines()
+        for part in _components(line)[1:]
+    )
+    return any(
+        _EXERCISE_COMMAND.match(part) or _EXERCISE_ALTERNATE_MOVEMENT.match(part)
+        for part in alternatives
+    )
+
+
+def is_single_exercise_option(draft: str) -> bool:
+    return (
+        "\n" not in draft.strip()
+        and is_exercise_instruction(draft)
+        and not has_exercise_alternatives(draft)
+    )
 
 
 def split_options(text: str) -> list[str]:

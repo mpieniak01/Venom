@@ -35,6 +35,10 @@ from venom_core.services.chat_policy.qualified_chat_revisions import (
     public_lookup_query,
     source_revision_hint,
 )
+from venom_core.services.chat_policy.qualified_chat_rss import (
+    RSS_NOT_READ,
+    requests_first_rss_headline,
+)
 from venom_core.services.chat_policy.studio_bill import studio_bill_reply
 from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
@@ -124,7 +128,6 @@ _STATUS_FIELDS = (
     re.compile(r"\b(?:zgod|rozpocz|zaczą)\w*", re.I),
     re.compile(r"\b(?:kwot|wysokoś)\w*", re.I),
 )
-_RSS_NOT_READ = "W tej turze nie odczytano nagłówków z publicznego kanału RSS."
 _SOURCE_STATUS_POLICY = (
     "\n\nPoniższy status pochodzi z aplikacji. Przekaż go własnymi słowami "
     "w języku pytania, po polsku przy polskim pytaniu. Jeśli odczyt nie "
@@ -409,14 +412,21 @@ def _source_context_state(
     plan: StudioSourcePlan,
     setup: _NormalChatSetup,
 ) -> tuple[str, tuple[Any, ...], str | None, PublicSourceEvidence | None]:
+    scope_reply = plan.scope_reply
+    if not setup.local_qualification and requests_first_rss_headline(request.content):
+        first = (
+            source_context.headlines[:1]
+            if isinstance(source_context, PublicSourceContext)
+            else ()
+        )
+        return source_context, first, scope_reply, None
     headlines = (
         source_context.headlines
         if plan.explicit_rss and isinstance(source_context, PublicSourceContext)
         else ()
     )
-    scope_reply = plan.scope_reply
     if plan.explicit_rss and not headlines:
-        scope_reply = _RSS_NOT_READ
+        scope_reply = RSS_NOT_READ
     if not source_context or (
         not setup.local_qualification and not _is_wikipedia_result(source_context)
     ):

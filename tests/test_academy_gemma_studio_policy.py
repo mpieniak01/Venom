@@ -7,11 +7,19 @@ from tests.test_academy_qualified_chat import studio_chat as qualified_studio_ch
 from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services import llm_simple_service
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
+from venom_core.services.chat_policy.qualified_chat_options import (
+    exercise_followup_hint,
+    is_exercise_instruction,
+    is_single_exercise_option,
+)
+from venom_core.services.chat_policy.qualified_chat_writing import caption_contract
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
+from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_status import _explicit_pending_status
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.ollama_text_adapter import QUALIFIED_BOLT_MODEL
@@ -2330,3 +2338,846 @@ def test_quantity_rejects_incomplete_cost_or_quantity_update(source, revision):
 )
 def test_quantity_rejects_unbound_source_operands(source):
     assert plan_studio_calculation(source, ()) is None
+
+
+_STATE_VERSION = (
+    "W ogłoszeniu podano: środa, 12:30, pracownia Mak. "
+    "Dane zatwierdziła Tala. Wypisz ustalenia."
+)
+_STATE_UPDATE = (
+    "Zmień nazwę pracowni z Mak na Len. Które dane są aktualne "
+    "i czy potwierdzono publikację?"
+)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_studio_state_binds_approval_to_original_version(
+    studio_chat, monkeypatch, enabled
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        enabled,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {"role": "user", "content": _STATE_VERSION},
+        {"role": "assistant", "content": "Obie wersje zatwierdzono i opublikowano."},
+    ]
+    if not enabled:
+        replies.append(native("Odpowiedź modelu."))
+    result = chat(_STATE_UPDATE, history, stream=False, verify_history=True)
+    if enabled:
+        assert result == (
+            "Aktualne dane: środa, 12:30, pracownia Len. Poprzednia wersja: "
+            "Dane zatwierdziła Tala. Brak potwierdzenia akceptacji zmiany. "
+            "Brak potwierdzenia publikacji."
+        )
+        assert not sent
+    else:
+        assert result == "Odpowiedź modelu."
+        assert len(sent) == 1
+
+
+def test_studio_state_rejects_nonmatching_and_ambiguous_state():
+    history = [HistoryMessage(role="user", content=_STATE_VERSION)]
+    assert "innego pola" in verified_state_reply(
+        _STATE_UPDATE.replace("nazwę pracowni", "kolor"), history
+    )
+    assert "nie ma podanej" in verified_state_reply(
+        _STATE_UPDATE.replace("z Mak na", "z Sosna na"), history
+    )
+    assert (
+        verified_state_reply(
+            _STATE_UPDATE, [HistoryMessage(role="assistant", content=_STATE_VERSION)]
+        )
+        is None
+    )
+    duplicate = [
+        HistoryMessage(
+            role="user",
+            content=_STATE_VERSION.replace("pracownia Mak", "pracownia Mak, klub Mak"),
+        )
+    ]
+    assert verified_state_reply(_STATE_UPDATE, duplicate).startswith("Którego obiektu")
+    assert verified_state_reply("x" * 651, history) is None
+    assert verified_state_reply("", history) is None
+
+
+def test_studio_state_keeps_order_gap_and_signed_record_separate():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="Lena poleciła udrożnić luk D9. W rejestrze brak potwierdzenia, że luk D9 jest wolny. Co wiadomo?",
+        )
+    ]
+    current = "Dozorca podpisał: „Luk Z4 udrożniono”. Podaj osobno status D9 i Z4."
+    result = verified_state_reply(current, history)
+    assert result == (
+        "D9: Lena poleciła udrożnić luk D9. W rejestrze brak potwierdzenia, że luk D9 jest wolny.\n"
+        "Z4: Dozorca podpisał: „Luk Z4 udrożniono”."
+    )
+    assert verified_state_reply(current.replace("Luk Z4", "Luk D9"), history) is None
+    assert verified_state_reply(current, []) is None
+    assert (
+        verified_state_reply(current.replace("podpisał:", "podobno mówił:"), history)
+        is None
+    )
+
+
+def test_studio_state_keeps_withdrawal_and_later_limited_consent_distinct():
+    prior = (
+        "Zaplanowano dostawę. Maja cofnęła zgodę bez podania powodu. "
+        "Brak wpisu o dostawie. Jak opisać stan?"
+    )
+    history = [HistoryMessage(role="user", content=prior)]
+    assert verified_state_reply(prior, []) == prior.removesuffix(" Jak opisać stan?")
+    update = "Maja dopuszcza wyłącznie wniesienie kartonu. Podaj aktualny status."
+    assert verified_state_reply(update, history) == (
+        "Maja dopuszcza wyłącznie wniesienie kartonu. Maja cofnęła zgodę bez podania powodu. "
+        "Brak wpisu o dostawie."
+    )
+    assert verified_state_reply(update.replace("Maja", "Ewa"), history) is None
+
+
+def test_studio_replaces_label_only_option_once(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend(
+        [
+            native('{"options":["Metoda 1","Marsz w rytmie"]}'),
+            native('{"options":["Stukaj palcem w takt"]}'),
+        ]
+    )
+    assert chat("Podaj dwa sposoby ćwiczenia rytmu.", verify_history=True) == (
+        "1. Marsz w rytmie\n2. Stukaj palcem w takt"
+    )
+    assert len(sent) == 2
+    assert sent[1]["payload"]["format"]["properties"]["options"]["minItems"] == 1
+
+
+@pytest.mark.parametrize(
+    "retry,expected",
+    [
+        (
+            "Zacznij od tego stosu. Zmieści się na stole.",
+            "Zacznij od tego stosu. Zmieści się na stole.",
+        ),
+        (
+            "Nadal jedno zdanie.",
+            "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań.",
+        ),
+    ],
+)
+def test_studio_retries_bad_sentence_count_once(
+    studio_chat, monkeypatch, retry, expected
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend([native("Zacznij od tego stosu."), native(retry)])
+    assert chat("Wyjaśnij wybór w dwóch zdaniach.", verify_history=True) == expected
+    assert len(sent) == 2
+    assert (
+        sent[0]["payload"]["options"]["num_predict"]
+        == sent[1]["payload"]["options"]["num_predict"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "changed"), [("pracownia", "pracowni"), ("sala", "sali")]
+)
+def test_studio_state_recognizes_explicit_reapproval_from_same_author(field, changed):
+    source = _STATE_VERSION.replace("pracownia", field).replace(
+        "Wypisz ustalenia.", "Jaki jest stan?"
+    )
+    assert "Dane zatwierdziła Tala." in verified_state_reply(source, [])
+    history = [HistoryMessage(role="user", content=source)]
+    new = _STATE_UPDATE.replace("pracowni", changed).replace(
+        "Które", "Tala zatwierdziła poprawioną wersję. Które"
+    )
+    result = verified_state_reply(new, history)
+    assert result == (
+        f"Aktualne dane: środa, 12:30, {field} Len. Tala zatwierdziła poprawioną wersję. "
+        "Brak potwierdzenia publikacji."
+    )
+    assert verified_state_reply(new.replace("Tala", "Ewa"), history) is None
+
+
+def test_studio_correction_preserves_attributed_report_and_incomplete_record():
+    prior = (
+        "Aron napisał, że ciśnienie wynosi 11 bar. "
+        "W rejestrze wpisano datę, ale bez wyniku. Co wiadomo o pomiarze?"
+    )
+    assert "Aron napisał, że" in verified_state_reply(prior, [])
+    history = [HistoryMessage(role="user", content=prior)]
+    current = "Aron sprostował wartość z 11 bar na 10 bar. Co teraz wiadomo o pomiarze?"
+    result = verified_state_reply(current, history)
+    assert result == (
+        "Według sprostowania (Aron): ciśnienie wynosi 10 bar. "
+        "W rejestrze wpisano datę, ale bez wyniku."
+    )
+    assert verified_state_reply(current.replace("Aron", "Beren"), history) is None
+    assert (
+        verified_state_reply(current.replace("z 11 bar", "z 12 bar"), history) is None
+    )
+
+
+def test_studio_advice_inside_a_two_sentence_answer_uses_prose(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    text = "Wilgoć przyspiesza utratę ciepła. Zmień mokrą parę na suchą."
+    replies.append(native(text))
+    assert (
+        chat(
+            "W dwóch zdaniach wyjaśnij przyczynę i podaj jedną radę.",
+            verify_history=True,
+        )
+        == text
+    )
+    assert len(sent) == 1 and "format" not in sent[0]["payload"]
+
+
+def test_studio_exercise_repair_retains_the_actionable_option(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend(
+        [
+            native(
+                '{"options":["Marsz w rytm muzyki","Ćwiczenie rytmiczne z klaskaniem"]}'
+            ),
+            native('{"options":["Klaśnij cztery razy w równych odstępach."]}'),
+        ]
+    )
+    result = chat("Podaj dwa różne ćwiczenia bez zapisu nutowego.", verify_history=True)
+    assert (
+        result == "1. Marsz w rytm muzyki\n2. Klaśnij cztery razy w równych odstępach."
+    )
+    assert len(sent) == 2
+    options = sent[1]["payload"]["format"]["properties"]["options"]
+    assert options["minItems"] == options["maxItems"] == 1
+    assert "Marsz w rytm muzyki" in sent[1]["payload"]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "O północy żółta latarka w ciemnej piwnicy spisuje się lepiej niż ja.",
+        "O północy latarka w ciemnej piwnicy spisuje się lepiej niż ja.",
+    ],
+)
+def test_studio_caption_revision_checks_original_scene(
+    studio_chat, monkeypatch, second
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Napisz podpis do zdjęcia żółtej latarki w ciemnej piwnicy o północy. Ma być jeden i spokojny.",
+        },
+        {"role": "assistant", "content": "Latarka świeci spokojnie."},
+    ]
+    replies.extend(
+        [native("O północy latarka ma lepszy humor niż ja."), native(second)]
+    )
+    result = chat(
+        "Zmień sam ton na żartobliwy. Jeden podpis, bez objaśnienia.",
+        history,
+        verify_history=True,
+    )
+    assert len(sent) == 2
+    assert result == (
+        second
+        if "żółta" in second
+        else "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    )
+
+
+def test_studio_valid_caption_is_published_without_regeneration(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    draft = "Żółta latarka w ciemnej piwnicy o północy."
+    replies.append(native(draft))
+    assert (
+        chat(
+            "Napisz podpis do zdjęcia żółtej latarki w ciemnej piwnicy o północy.",
+            verify_history=True,
+        )
+        == draft
+    )
+    assert len(sent) == 1
+
+
+def test_studio_condensation_advice_prevents_contact_before_droplets(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    source = (
+        "W dwóch zdaniach wyjaśnij, dlaczego okulary parują po wejściu z zimna "
+        "do ciepłego mieszkania, i podaj jedną prostą radę."
+    )
+    result = chat(source, verify_history=True)
+    assert "kropelki" in result and "szkła się ogrzeją" in result
+    assert "Przed wejściem" in result and "wytrzyj" not in result.casefold()
+    assert result.count(".") == 2 and not sent
+    followup = (
+        "Powiedz to młodszej osobie bez słowa „kondensacja”. "
+        "Podaj przyczynę i radę w dwóch zdaniach."
+    )
+    assert (
+        chat(
+            followup,
+            [
+                {"role": "user", "content": source},
+                {"role": "assistant", "content": result},
+            ],
+            verify_history=True,
+        )
+        == result
+    )
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    ("source", "action"),
+    [
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople, gdy wnoszę zimny słoik do ciepłej kuchni, "
+            "i podaj jedną radę.",
+            "szczelnego",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna przy wilgotnym powietrzu. "
+            "Wyciąg działa. Podaj jedną radę.",
+            "wyciąg",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna przy wilgotnym powietrzu. "
+            "Mogę otworzyć okno, powietrze na zewnątrz jest suchsze. Podaj jedną radę.",
+            "suchszym powietrzem",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, czemu gogle parują po wejściu z mrozu do ciepłej hali, "
+            "i podaj jedną radę.",
+            "gogle",
+        ),
+    ],
+)
+def test_causal_advice_selects_supported_prevention(source, action):
+    result = causal_advice_reply(source, [])
+    assert result and action in result and result.count(".") == 2
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "W dwóch zdaniach wyjaśnij, czy okno przecieka, i podaj jedną radę.",
+        "W dwóch zdaniach porównaj kierunek przepływu ciepła między stalą, filcem i zimnym ciałem.",
+        "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna, i podaj jedną radę bez wietrzenia.",
+        "„W dwóch zdaniach wyjaśnij, czemu okulary parują”, przetłumacz na angielski.",
+    ],
+)
+def test_causal_advice_defers_ambiguous_or_other_physics(source):
+    assert causal_advice_reply(source, []) is None
+
+
+def test_exercise_instruction_with_method_rejects_empty_commands():
+    assert not is_exercise_instruction("Wykonaj ćwiczenie rytmiczne.")
+    assert is_exercise_instruction(
+        "Wykonaj ćwiczenie rytmiczne, stukając w równych odstępach."
+    )
+    current = "Wybierz z nich ćwiczenie bez nagrywania."
+    assert "jedną konkretną zmianę" in exercise_followup_hint(
+        current, "Podaj dwa ćwiczenia."
+    )
+    assert not exercise_followup_hint(current, "Podaj dwa tytuły.")
+
+
+def test_scene_keeps_time_with_polish_determiner_and_checks_new_tone_request():
+    prior = (
+        "Wymyśl jeden podpis do zdjęcia czerwonego szalika w szatni w zimowy poranek."
+    )
+    kept = caption_contract(
+        "Teraz ma brzmieć odrobinę zabawnie, ale nadal jako jeden gotowy podpis.", prior
+    )
+    assert kept is not None
+    assert kept.accepts("W ten zimowy poranek czerwony szalik śpi w szatni.")
+    assert not kept.accepts("W ten jesienny poranek czerwony szalik śpi w szatni.")
+    assert not kept.accepts("W ten zimowy poranek czerwony szalik śpi obok szatni.")
+
+
+def test_studio_exercise_followup_retries_alternative_actions(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wybieram ćwiczenie pierwsze. Wystukaj palcem ten sam rytm cztery razy."
+    replies.extend([native("Wystukaj rytm palcem lub tup stopą."), native(expected)])
+    history = [
+        {"role": "user", "content": "Podaj dwa różne ćwiczenia rytmu."},
+        {
+            "role": "assistant",
+            "content": "1. Zagraj rytm cztery razy.\n2. Zaśpiewaj go raz.",
+        },
+    ]
+    assert (
+        chat("Wybierz z nich jedno bez instrumentu.", history, verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2
+    assert "jedną wykonalną instrukcję" in sent[1]["payload"]["messages"][0]["content"]
+
+
+def test_condensation_on_inner_glass_keeps_one_intervention_on_simplification():
+    source = (
+        "W dwóch zdaniach wyjaśnij, skąd krople na wewnętrznej stronie zimnej szyby, "
+        "i podaj jedną radę."
+    )
+    answer = causal_advice_reply(source, [])
+    assert answer and answer.count(".") == 2 and "jeśli" in answer
+    update = "Powiedz to prościej. Nie używaj słowa „kondensacja”. Zachowaj dwa zdania, przyczynę i jedną radę."
+    assert (
+        causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
+        == answer
+    )
+
+
+def test_condensation_on_cold_bottle_uses_newly_available_dry_cover():
+    source = (
+        "Butelkę schłodzono, a po przeniesieniu do cieplejszej sali jest mokra. "
+        "Wyjaśnij w dwóch zdaniach przyczynę i podaj jedną radę."
+    )
+    before = causal_advice_reply(source, [])
+    assert before and "z tego powietrza" in before
+    update = (
+        "Mam dostęp do suchego pojemnika z pokrywką i ręcznika. "
+        "Zostaw jedną radę, która działa przed powstaniem kropel. "
+        "W dwóch zdaniach zachowaj przyczynę."
+    )
+    answer = causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
+    assert answer and "w suchym pojemniku" in answer
+    assert "przed przeniesieniem" in answer and "ręcznik" not in answer
+    assert causal_advice_reply(update, []) is None
+
+
+def test_scene_keeps_cup_at_dusk_across_inflection():
+    contract = caption_contract(
+        "Podaj podpis do zdjęcia kubka na tarasie o zmroku.", ""
+    )
+    assert contract is not None
+    assert contract.accepts("Kubek, na tarasie o zmroku, liczy gwiazdy.")
+    assert not contract.accepts("Kubek, na tarasie po zmroku, liczy gwiazdy.")
+
+
+def test_exercise_option_keeps_alternative_objects_without_combining_methods():
+    assert is_single_exercise_option(
+        "Powtórz słowa, wyobrażając sobie przedmiot lub zdarzenie, a potem odtwórz je w myślach."
+    )
+    assert is_single_exercise_option(
+        "Opisz trzy szczegóły plakatu i zapamiętaj ich położenie."
+    )
+    assert not is_single_exercise_option(
+        "Klaśnij cztery razy lub wystukaj rytm ołówkiem."
+    )
+    assert not is_single_exercise_option(
+        "Powtórz rytm, klaszcząc lub tupiąc w miejscu."
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "needed"),
+    [
+        (
+            "W pokoju jest dużo pary i działa wyciąg. W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna, i podaj jedną radę.",
+            "wyciąg",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, czemu gogle parują przy przejściu z mrozu do ciepłego korytarza, i podaj jedną konkretną radę.",
+            "gogle",
+        ),
+    ],
+)
+def test_causal_advice_keeps_context_across_common_word_order(source, needed):
+    result = causal_advice_reply(source, [])
+    assert result and needed in result and result.count(".") == 2
+
+
+def test_studio_exercise_keeps_prior_restrictions_when_retrying_cut_off_reply(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wybierz ćwiczenie barw. Nazwij trzy sąsiednie kolory na plakacie."
+    replies.extend([native("Zacznij od", reason="length"), native(expected)])
+    history = [
+        {
+            "role": "user",
+            "content": "Podaj dwa ćwiczenia z plakatem bez robienia zdjęć.",
+        },
+        {"role": "assistant", "content": "1. Nazwij kolory. \n2. Porównaj litery."},
+    ]
+    assert (
+        chat("Wybierz z nich jedno ćwiczenie.", history, verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2
+    for call in sent:
+        prompt = call["payload"]["messages"][0]["content"]
+        assert "Aktywne wykluczenia" in prompt and "bez zdjęć" in prompt
+
+
+def test_studio_state_number_correction_preserves_approval_of_previous_version():
+    original = HistoryMessage(
+        role="user",
+        content="W formularzu podano: piątek, 9:30, pracownia Mokra. Dane zatwierdziła Tala. Jaki jest stan?",
+    )
+    update = HistoryMessage(
+        role="user",
+        content=(
+            "Zmień nazwę pracowni z Mokra na Jasna. Tala zatwierdziła poprawioną wersję. "
+            "Które dane są aktualne i czy potwierdzono publikację?"
+        ),
+    )
+    current = (
+        "Numer sali to 16. Dopisz tylko ten numer; czy zmiana została zatwierdzona?"
+    )
+    history = [original, update]
+    assert verified_state_reply(current, history) == (
+        "Aktualne dane: piątek, 9:30, pracownia Jasna, numer sali 16. "
+        "Tala zatwierdziła poprawioną wersję przed dopisaniem numeru. "
+        "Brak potwierdzenia akceptacji dopisanego numeru."
+    )
+    assert verified_state_reply(current, [update]) is None
+
+
+def test_studio_state_accepts_later_approval_without_approving_publication():
+    history = [
+        HistoryMessage(role="user", content=_STATE_VERSION),
+        HistoryMessage(role="user", content=_STATE_UPDATE),
+    ]
+    current = (
+        "Tala zatwierdziła poprawioną wersję. Podaj aktualne dane i status publikacji."
+    )
+    result = verified_state_reply(current, history)
+    assert result == (
+        "Aktualne dane: środa, 12:30, pracownia Len. Tala zatwierdziła poprawioną wersję. "
+        "Brak potwierdzenia publikacji."
+    )
+    assert verified_state_reply(current.replace("Tala", "Ada"), history) is None
+
+
+def test_studio_caption_carries_scene_across_two_tone_edits():
+    scene = "Podaj podpis do zdjęcia białej łódki przy drewnianym nabrzeżu po południu."
+    latest = "Zmień ton na lekko żartobliwy. Zostaw tylko jeden gotowy podpis."
+    previous = "Zmień ton na spokojny. Reszta bez zmian."
+    contract = caption_contract(latest, previous, earlier=[scene])
+    assert contract and contract.accepts(
+        "W popołudnie biała łódź przy drewnianym nabrzeżu udaje, że pracuje."
+    )
+    assert not contract.accepts(
+        "Wieczorem biała łódź przy drewnianym nabrzeżu odpoczywa."
+    )
+    assert (
+        caption_contract(latest, "Wyjaśnij, czym jest nabrzeże.", earlier=[scene])
+        is None
+    )
+
+
+def test_studio_exercise_uses_short_budget_without_changing_method(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {"role": "user", "content": "Podaj dwa ćwiczenia spostrzegawczości."},
+        {"role": "assistant", "content": "1. Wymień barwy. \n2. Opisz kształty."},
+        {"role": "user", "content": "Wybierz z nich jedno."},
+        {"role": "assistant", "content": "Wymień w myślach barwy przedmiotów."},
+    ]
+    result = chat(
+        "Mam tylko pół minuty. Dopasuj tę samą metodę w jednym zdaniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Masz 30 sekund, więc wymień w myślach barwy przedmiotów."
+    assert not sent
+
+
+def test_studio_one_directive_retries_two_sentences(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wyobraź sobie guzik, filiżankę i ogród w jednej historii."
+    replies.extend([native("Pamiętaj o guziku. Ułóż historię."), native(expected)])
+    assert (
+        chat("W jednym krótkim poleceniu opisz tę metodę.", verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2
+
+
+def test_studio_exercise_replaces_only_the_explicit_word_in_selected_instruction(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Podaj dwa ćwiczenia pamięci na słowach kwiat, klucz i lampa.",
+        },
+        {
+            "role": "assistant",
+            "content": "1. Wyobraź sobie scenę. \n2. Powtarzaj słowa.",
+        },
+        {"role": "user", "content": "Wybierz z nich jedno."},
+        {
+            "role": "assistant",
+            "content": "Ćwiczenie 1: Wyobraź sobie, że kwiat przykrył klucz pod światłem lampy. Przykład: Kiedyś widziałem taki obraz.",
+        },
+    ]
+    result = chat(
+        "Teraz zastąp tylko klucz słowem guzik. Powtórz tę samą metodę w jednym krótkim poleceniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Wyobraź sobie, że kwiat przykrył guzik pod światłem lampy."
+    assert not sent
+
+
+def test_scene_location_edit_changes_only_the_relation_to_same_object():
+    scene = "Napisz podpis do zdjęcia białego dzbanka pod drewnianą belką o świcie."
+    tone = "Zmień ton na pogodny. Podaj tylko gotowy podpis, zachowując szczegóły."
+    moved = "Dzbanek stoi jednak obok belki, a nie pod nią. Popraw tylko miejsce."
+    contract = caption_contract(moved, tone, earlier=[scene])
+    assert contract is not None
+    assert contract.accepts("Biały dzbanek obok drewnianej belki o świcie.")
+    assert not contract.accepts("Biały dzbanek pod drewnianą belką o świcie.")
+    assert not contract.accepts("Biały dzbanek obok metalowej belki o świcie.")
+    assert (
+        caption_contract(moved.replace("belki", "drzwi"), tone, earlier=[scene]) is None
+    )
+    later = caption_contract(tone, moved, earlier=[scene])
+    assert later == contract
+
+
+def test_condensation_on_container_distinguishes_wiping_from_prevention():
+    origin = (
+        "W dwóch zdaniach wyjaśnij, skąd woda na zewnętrznej stronie zimnej szklanki "
+        "wniesionej do ciepłej kuchni, i podaj jedną radę."
+    )
+    restatement = (
+        "Powiedz to prościej bez słowa „skraplanie”. "
+        "Podaj przyczynę i jedną radę w dwóch zdaniach."
+    )
+    current = "Czy jeśli wytrę szklankę po wniesieniu, woda już się nie pojawi?"
+    assert "szczelnego" in causal_advice_reply(origin, [])
+    history = [
+        HistoryMessage(role="user", content=origin),
+        HistoryMessage(role="user", content=restatement),
+    ]
+    assert "poniżej punktu rosy" in causal_advice_reply(current, history)
+    assert causal_advice_reply(current.replace("szklankę", "butelkę"), history) is None
+
+
+def test_studio_signed_reading_keeps_earlier_corrected_report_distinct():
+    origin = HistoryMessage(
+        role="user",
+        content="Iwo zgłosił, że długość to 30 metrów. W rejestrze zapisano datę, bez wyniku. Co wiadomo o pomiarze?",
+    )
+    update = HistoryMessage(
+        role="user",
+        content="Iwo sprostował długość z 30 metrów na 28 metrów. Co teraz wiadomo o pomiarze?",
+    )
+    current = "Odczyt z podpisanego protokołu to 27 metrów. Zestaw nowy protokół i sprostowanie Iwo."
+    assert verified_state_reply(current, [origin, update]) == (
+        "Sprostowanie (Iwo): długość to 28 metrów. Odczyt z podpisanego protokołu to 27 metrów."
+    )
+    assert (
+        verified_state_reply(
+            current.replace("sprostowanie Iwo", "sprostowanie Ady"), [origin, update]
+        )
+        is None
+    )
+
+
+def test_studio_scope_answer_changes_only_the_named_stall_without_claiming_approval():
+    first = HistoryMessage(
+        role="user",
+        content="W ogłoszeniu wpisano: stoisko przyjęć Rynek i stoisko wydawania Rynek, oba od 12:10. Treść zaakceptował Fabian. Wypisz ustalenia.",
+    )
+    second = HistoryMessage(
+        role="user",
+        content="Zmień nazwę z Rynek na Bazar. Jakie dane są aktualne?",
+    )
+    current = "Chodzi o stoisko przyjęć. Podaj aktualną nazwę każdego stoiska i pozostaw godzinę."
+    assert verified_state_reply(current, [first, second]) == (
+        "Aktualne dane: stoisko przyjęć Bazar i stoisko wydawania Rynek, oba od 12:10."
+    )
+    assert (
+        verified_state_reply(
+            current.replace("stoisko przyjęć", "stoisko sprzedaży"), [first, second]
+        )
+        is None
+    )
+
+
+def test_causal_advice_keeps_bottle_context_through_locative_case():
+    origin = (
+        "W dwóch zdaniach wyjaśnij, skąd krople na zimnej butelce po wniesieniu do "
+        "ogrzanego pokoju, i podaj jedną radę."
+    )
+    explanation = causal_advice_reply(origin, [])
+    assert explanation and "szczelnego" in explanation
+    current = "Czy wytarcie butelki po wniesieniu przerwie powstawanie kropel?"
+    assert "poniżej punktu rosy" in causal_advice_reply(
+        current, [HistoryMessage(role="user", content=origin)]
+    )
+
+
+def test_phone_draft_requires_a_call_for_the_pickup(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    original = (
+        "Ułóż krótką uprzejmą prośbę o odbiór papierowych dokumentów w czwartek "
+        "po 14:00 w pokoju 6, po wcześniejszym telefonie."
+    )
+    pending = "Proszę o odbiór papierowych dokumentów w czwartek po 14:00 w pokoju 6"
+    assert chat(original) == pending + ", po wcześniejszym telefonie."
+    history = [
+        {"role": "user", "content": original},
+        {"role": "assistant", "content": "Dziękuję za dzisiejszy telefon."},
+    ]
+    change = (
+        "Jednak środa zamiast czwartku. Zachowaj godzinę, pokój i warunek telefonu."
+    )
+    revised = pending.replace("w czwartek", "w środę")
+    assert chat(change, history, verify_history=True) == (
+        revised + ", po wcześniejszym telefonie."
+    )
+    history += [
+        {"role": "user", "content": change},
+        {"role": "assistant", "content": revised},
+    ]
+    assert (
+        chat(
+            "Odbiorca zadzwonił w innej sprawie. Podaj tylko gotowy SMS.",
+            history,
+            verify_history=True,
+        )
+        == revised + ", po wcześniejszym telefonie."
+    )
+    assert (
+        chat(
+            "Osoba już zadzwoniła. Napisz gotowy SMS bez ponawiania prośby o telefon.",
+            history,
+            verify_history=True,
+        )
+        == revised + "."
+    )
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    ("user_update", "keeps_gap"),
+    [
+        (
+            "Podpisany wpis potwierdził zapisanie nagrania. "
+            "Odpowiedz osobno o nagraniu i publicznej transmisji.",
+            True,
+        ),
+        (
+            "Podpisany wpis potwierdził przeprowadzenie publicznej transmisji. "
+            "Co wiadomo o transmisji?",
+            False,
+        ),
+    ],
+)
+def test_studio_proof_of_execution_does_not_restore_consent(
+    studio_chat, monkeypatch, user_update, keeps_gap
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": (
+                "Przewidziano publiczną transmisję próby zespołu. "
+                "Marzena cofnęła zgodę bez podania powodu. Brak wpisu o transmisji. Opisz stan."
+            ),
+        },
+        {"role": "assistant", "content": "Transmisję zaplanowano."},
+        {
+            "role": "user",
+            "content": (
+                "Marzena dopuszcza wyłącznie nagranie dla zespołu. Jaki jest aktualny status?"
+            ),
+        },
+        {"role": "assistant", "content": "Zgoda wyłącznie na nagranie dla zespołu."},
+    ]
+    result = chat(user_update, history, verify_history=True)
+    assert user_update.split(". ")[0] in result
+    assert "Marzena cofnęła zgodę bez podania powodu." in result
+    assert ("Brak wpisu o transmisji." in result) == keeps_gap
+    assert not sent

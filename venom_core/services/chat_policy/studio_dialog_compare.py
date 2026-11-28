@@ -526,7 +526,7 @@ def _shelf_reply(current: str, previous: str) -> str | None:
 
 _CARD_TITLE = rf"karta {_WORD}(?: {_WORD})?"
 _CARDS_START = re.compile(
-    r"(?:są|mamy) dwie karty(?: [^,.:!?]{2,45})?:\s*(?P<roles>.+)[.]", _FLAGS
+    r"(?:są|mamy) dwie karty(?: [^,.:!?]{2,45})?:\s*+(?P<roles>[^.]+)[.]", _FLAGS
 )
 _CARD_ROLE = re.compile(
     rf"(?P<name>{_CARD_TITLE}) "

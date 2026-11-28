@@ -142,6 +142,7 @@ _PAIR_REPORT = (
 _PAIR_REPORT_BY = (
     rf"zgodnie z raportem (?P<actor>{_NAME}) wysłano wyłącznie (?P<sent>pierwszą|drugą)"
 )
+_OFFER_NOUN = "ofertę"
 
 
 def _dispatch(text: _Turn, previous: _Turn) -> str | None:
@@ -152,10 +153,10 @@ def _dispatch(text: _Turn, previous: _Turn) -> str | None:
         return None
     approval = first["approval"]
     topic = approval["topic"]
-    offer = "ofertę" in first["pending"][0].casefold()
+    offer = _OFFER_NOUN in first["pending"][0].casefold()
     if (
         (topic is None and not offer)
-        or (topic is not None and offer != (topic.casefold() == "ofertę"))
+        or (topic is not None and offer != (topic.casefold() == _OFFER_NOUN))
         or offer != ("oferty" in first["sent"][0].casefold())
     ):
         return None
@@ -177,7 +178,7 @@ def _dispatch(text: _Turn, previous: _Turn) -> str | None:
     if offer != updated["approved"][0].casefold().startswith("drugą"):
         return None
     sent_first = report["sent"].casefold().startswith("pierwsz")
-    noun = "ofertę" if offer else "kosztorys"
+    noun = _OFFER_NOUN if offer else "kosztorys"
     document_forms = (
         ("pierwszej oferty", "drugiej oferty")
         if offer
@@ -217,9 +218,11 @@ _MEASURE_SIGN = (
 
 
 def _acceptance(text: _Turn, previous: _Turn) -> str | None:
-    required = dict(
-        declared=_MEASURE_DECLARATION, steps=_MEASURE_REQUIRED, pending=_MEASURE_MISSING
-    )
+    required = {
+        "declared": _MEASURE_DECLARATION,
+        "steps": _MEASURE_REQUIRED,
+        "pending": _MEASURE_MISSING,
+    }
     initial = text.bind(**required)
     source = initial or previous.bind(**required)
     if source is None:
@@ -334,7 +337,7 @@ def _catalog_publication(text: _Turn, previous: _Turn) -> str | None:
             ):
                 return obj, "weryfikacji podatku" if tax else "sprawdzenia daty"
         # Permit an elliptical gate only when the submitted document is named.
-        if parts := turn.bind(
+        if turn.bind(
             gate=r"publikacja dopiero po (?P<check>sprawdzeniu daty)",
             submitted=r"plik (?P<file>informatora) przyjęto w systemie",
             missing=r"nadal brak zapisu kontroli daty",
@@ -366,14 +369,15 @@ def _catalog_publication(text: _Turn, previous: _Turn) -> str | None:
 
 
 _DATE = r"(?:[1-9]|[12][0-9]|3[01]) (?:stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia)"
+_APPROVED_NAME_FIELD = "nazwę"
 _APPROVED_FIELDS = (
     r"(?:zaakceptowany komunikat ma|zatwierdzono trzy pola komunikatu:) "
-    rf"nazwę (?P<name>{_TOPIC}?), datę (?P<date>{_DATE})(?: i| oraz) godzinę (?P<time>{_TIME})"
+    rf"{_APPROVED_NAME_FIELD} (?P<name>{_TOPIC}?), datę (?P<date>{_DATE})(?: i| oraz) godzinę (?P<time>{_TIME})"
 )
 _FIELD_NAMES = {
-    "nazwę": "nazwę",
-    "nazwa": "nazwę",
-    "nazwie": "nazwę",
+    _APPROVED_NAME_FIELD: _APPROVED_NAME_FIELD,
+    "nazwa": _APPROVED_NAME_FIELD,
+    "nazwie": _APPROVED_NAME_FIELD,
     "datę": "datę",
     "data": "datę",
     "dacie": "datę",
@@ -384,7 +388,7 @@ _FIELD_NAMES = {
 _FIELDS_LIST = rf"(?:{'|'.join(_FIELD_NAMES)})(?:(?: i | oraz |, )(?:{'|'.join(_FIELD_NAMES)})){{0,2}}"
 _DRAFT_FIELDS = rf"(?:roboczy SMS zawiera|wersja robocza wiadomości obejmuje) tylko (?P<fields>{_FIELDS_LIST})"
 _SENT_FIELDS = rf"(?:w wysłanym SMS-ie widzę|nadana wiadomość zawiera tylko) (?P<fields>{_FIELDS_LIST})"
-_FOCUS_FIELD = r"pytam o (?:nazwę|datę|godzinę)"
+_FOCUS_FIELD = rf"pytam o (?:{_APPROVED_NAME_FIELD}|datę|godzinę)"
 
 
 def _field_set(value: str) -> set[str]:
@@ -395,7 +399,7 @@ def _field_set(value: str) -> set[str]:
 
 
 def _field_status(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(approved=_APPROVED_FIELDS, draft=_DRAFT_FIELDS)
+    slots = {"approved": _APPROVED_FIELDS, "draft": _DRAFT_FIELDS}
     if parts := text.bind(**slots):
         approved = parts["approved"]
         return (
@@ -417,7 +421,7 @@ def _field_status(text: _Turn, previous: _Turn) -> str | None:
     focus = update.get("focus")
     if focus is not None and focus[0].split()[-1].casefold() != field:
         return None
-    key = {"nazwę": "name", "datę": "date", "godzinę": "time"}[field]
+    key = {_APPROVED_NAME_FIELD: "name", "datę": "date", "godzinę": "time"}[field]
     value = prior["approved"][key]
     if field not in _field_set(update["sent"]["fields"]):
         return f"Zatwierdzono {field} {value}, ale nie ma jej w nadanej wiadomości."
@@ -431,7 +435,7 @@ _BATCH_DELAY = r"(?:przełożono dalsze sprawdzanie|dalszy przegląd odłożony)
 
 
 def _batch_status(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(total=_BATCH_TOTAL, opened=_BATCH_OPEN, pending=_BATCH_PENDING)
+    slots = {"total": _BATCH_TOTAL, "opened": _BATCH_OPEN, "pending": _BATCH_PENDING}
     initial = text.bind(**slots)
     source = initial or previous.bind(**slots)
     if source is None or not (initial or text.bind(delay=_BATCH_DELAY)):
@@ -512,7 +516,7 @@ _CALLBACK_NO_ANSWER = r"(?:odpowiedzi jeszcze brak|bez odpowiedzi odbiorcy)"
 
 
 def _callback_status(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(request=_CALLBACK_REQUEST, waiting=_CALLBACK_UNASSIGNED)
+    slots = {"request": _CALLBACK_REQUEST, "waiting": _CALLBACK_UNASSIGNED}
     if current := text.bind(**slots):
         return f"{_sentence(current['request'][0])} Brak osoby do oddzwonienia i potwierdzenia połączenia."
     if previous.bind(**slots) and (

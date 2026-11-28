@@ -12,6 +12,7 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_status import _explicit_pending_status
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.ollama_text_adapter import QUALIFIED_BOLT_MODEL
 
@@ -557,6 +558,29 @@ def test_hidden_field_survives_later_group_field_selection():
     )
 
 
+def test_hide_directive_applies_when_it_shares_message_with_form_description():
+    prompt = (
+        "Chcę ukryć numer sprawy przed uczniami? Formularz dla uczniowie zawiera imię, "
+        "formularz dla opiekunowie zawiera telefon. W obu ma być numer sprawy. "
+        "Rozpisz dwie listy pól."
+    )
+    assert studio_visibility(prompt, ()) == (
+        "- Dla uczniowie: imię.\n- Dla opiekunowie: telefon, numer sprawy."
+    )
+
+
+def test_all_hide_directives_in_one_message_apply_to_their_own_groups():
+    prompt = (
+        "Chcę ukryć numer sprawy przed uczniami? "
+        "Chcę ukryć telefon przed opiekunami? "
+        "Formularz dla uczniowie zawiera imię, formularz dla opiekunowie zawiera telefon. "
+        "W obu ma być numer sprawy. Rozpisz dwie listy pól."
+    )
+    assert studio_visibility(prompt, ()) == (
+        "- Dla uczniowie: imię.\n- Dla opiekunowie: numer sprawy."
+    )
+
+
 def test_neutral_labels_do_not_override_additional_restrictions():
     assert (
         studio_visibility(
@@ -695,6 +719,18 @@ def test_checklist_topic_must_match_the_required_topic(studio_chat, monkeypatch)
     assert "Przyjęcie pozostaje otwarte" in result
     assert "Wymagano sprawdzenia 9 kolorów" in result
     assert not sent and not replies
+
+
+def test_pending_status_renders_expected_color_count_as_a_number_and_topic():
+    prompt = (
+        "Przed przyjęciem trzeba sprawdzić komplet dziewięciu kolorów i podpisać kartę. "
+        "Na paczce widnieje „8 sztuk”, a karty nie widzę. "
+        "Co wpisać na liście kontrolnej?"
+    )
+    assert _explicit_pending_status(prompt) == (
+        "Na etykiecie podano 8 sztuk. Wymagany komplet to 9 kolorów. "
+        "Zgodność kolorów i podpis karty nadal wymagają potwierdzenia."
+    )
 
 
 def test_studio_code_recipient_is_not_inferred_as_collection_actor(

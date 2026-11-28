@@ -100,7 +100,7 @@ def _field_key(field: str) -> str:
 def _hidden_fields(text: str, users: Sequence[str]) -> dict[str, set[str]]:
     hidden: dict[str, set[str]] = {}
     for prompt in (*users, text):
-        if match := _HIDE_FIELD.fullmatch(prompt):
+        for match in _HIDE_FIELD.finditer(prompt):
             hidden.setdefault(_scope_key(match["group"]), set()).add(
                 _field_key(match["field"])
             )

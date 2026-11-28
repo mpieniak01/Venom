@@ -258,7 +258,11 @@ def _time_roles(source: str) -> dict[str, tuple[str, str]] | None:
     if len(_DURATION.findall(source)) != 2 or _UNCERTAIN.search(source):
         return None
     evidence = re.sub(r":\s*(?=\d)", " ", source)
-    for clause in re.split(r"(?<!\d)[.!?,;:]|\s+(?:a|oraz|i)\s+", evidence, flags=re.I):
+    for clause in re.split(
+        r"(?<!\d)[.!?,;:]|\s{1,32}(?:a|oraz|i)\s{1,32}",
+        evidence,
+        flags=re.I,
+    ):
         measurement = _DURATION.search(clause)
         if not measurement:
             continue
@@ -341,9 +345,11 @@ def _route_feature(text: str, previous: str) -> str | None:
     info = _STOPS.fullmatch(source)
     if not info:
         return None
-    labels = {info["a"].casefold(), info["b"].casefold()}
-    origins = {info["which"].casefold(), info["unknown"].casefold()}
-    if labels != origins or info["a"].casefold() == info["b"].casefold():
+    first, second = info["a"].casefold(), info["b"].casefold()
+    known, unknown = info["which"].casefold(), info["unknown"].casefold()
+    if first == second or not (
+        (known == first and unknown == second) or (known == second and unknown == first)
+    ):
         return None
     if followup is None:
         return source[: info.start("task")].rstrip()

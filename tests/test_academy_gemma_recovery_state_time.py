@@ -1371,6 +1371,42 @@ def test_planned_unrelated_signer_does_not_erase_confirmed_receipt_signature():
     assert "Brakuje podpisu" not in card_reply
     assert "Podpis Oli wymagany do odbioru kart został już złożony" in card_reply
 
+    same_signer_plan = (
+        "Podpis Oli zaplanowano na piątek. "
+        "Potwierdzono 3 sprawne drukarki. Czy odbiór jest zamknięty?"
+    )
+    same_signer_reply = studio_followup(same_signer_plan, _history(card_receipt))
+    assert same_signer_reply
+    assert "Brakuje podpisu" not in same_signer_reply
+    assert "Podpis Oli wymagany do odbioru kart został już złożony" in same_signer_reply
+    assert "ten sam, czy o dodatkowy podpis" in same_signer_reply
+
+    card_missing_reply = studio_followup(
+        "Przegląd wykonano, lecz technik nadal nie podpisał. Czy odbiór jest zamknięty?",
+        _history(card_receipt),
+    )
+    assert card_missing_reply
+    assert "Brakuje podpisu" not in card_missing_reply
+    assert (
+        "Podpis Oli wymagany do odbioru kart został już złożony" in card_missing_reply
+    )
+
+
+def test_negated_prior_signature_is_not_treated_as_completed():
+    initial = (
+        "Ola nie podpisała dokumentu odbioru. "
+        "Warunkiem zamknięcia odbioru jest sprawdzenie drukarek i podpis. Co wiadomo?"
+    )
+    update = (
+        "Podpis technika zaplanowano na piątek. "
+        "Potwierdzono 8 sprawnych drukarek. Czy odbiór jest zamknięty?"
+    )
+    reply = studio_followup(update, _history(initial))
+    assert (
+        reply is None
+        or "Wcześniejszy zapis potwierdza: „Ola nie podpisała" not in reply
+    )
+
 
 def test_evidence_summary_neither_changes_speaker_nor_confirms_another_person():
     unconfirmed = "Nadal nie potwierdzono zwrotu dokumentu. Piotr powiedział, że nie zamknął biura. Co wiadomo?"

@@ -21,7 +21,7 @@ _BULLETIN = re.compile(
     re.I,
 )
 _SOURCE_TEASER = re.compile(
-    r"źródło do zajawki\s*[.!:]?\s*napisz dwa zdania w bezosobowym stylu[.!]?",
+    r"źródło do zajawki(?:\s*+[.!:]|\s*+)\s*+napisz dwa zdania w bezosobowym stylu[.!]?",
     re.I,
 )
 _COMMUNICATION_NOTE = re.compile(
@@ -103,7 +103,9 @@ _PERSON_CAP = re.compile(
     r"(?: (?P<units>sztuki|sztukę|sztuk))?[.!]?",
     re.I,
 )
-_REMOVE_CAP_WORD = re.compile(r"usuń słowo\s*,?\s*(?:bo [^.!?]{4,80})?[.!]?", re.I)
+_REMOVE_CAP_WORD = re.compile(
+    r"usuń słowo(?:\s*+,\s*+|\s*+)(?:bo [^.!?]{4,80})?[.!]?", re.I
+)
 _TEASER = re.compile(
     r"daj krótką zajawkę do ogłoszenia:\s*[.!]?\s*"
     r"nie rób z planu nowego grafiku[.!]?",

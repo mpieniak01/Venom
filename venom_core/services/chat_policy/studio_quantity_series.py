@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, auto
 
@@ -190,7 +190,7 @@ class _Series:
     uniform_unit: bool = True
 
 
-_CONNECTOR = re.compile(r"\s*(?:,|;|,?\s+(?:i|oraz|potem|następnie)\s+)\s*", re.I)
+_CONNECTOR = re.compile(r"(?:\s*+[,;]\s*+|,?\s++(?:i|oraz|potem|następnie)\s++)", re.I)
 _DURATION_CONTEXT = re.compile(
     r"\b(?:czas\w*|odcink\w*|etap\w*|trwa\w*|przebieg\w*|serii|odczyt\w*|pomiar\w*|długości)\b",
     re.I,
@@ -409,8 +409,12 @@ def _series_update(state: _Series, turn: str) -> _Series | None:
     places = _precision(query)
     if "po przecinku" in query.casefold() and places is None:
         return None
-    return replace(
-        state, values=values, places=state.places if places is None else places
+    return _Series(
+        operation=state.operation,
+        values=values,
+        unit=state.unit,
+        places=state.places if places is None else places,
+        uniform_unit=state.uniform_unit,
     )
 
 

@@ -60,7 +60,7 @@ _SENT_CLAIM = re.compile(
 _SMS_RECIPIENT = re.compile(
     rf"\bsms(?:-u|-a)? do (?P<subject>{_NAME}?) "
     r"(?:(?:nie )?został )?(?:wysłan[oy]|poszedł)\b|"
-    rf"\b(?:wysłan[oy]|poszedł)(?: sms(?:-a)?)? do (?P<recipient>{_NAME})$",
+    rf"\b(?:wysłan[oy]|poszedł)(?: sms(?:-a)?)? do (?P<recipient>{_NAME})[.!?]?$",
     re.I,
 )
 _SMS_YES = re.compile(
@@ -457,15 +457,17 @@ def _package_source(text: str) -> tuple[Evidence, ...]:
     )
 
 
-def _package_subject_forms(subject: str) -> tuple[str, ...]:
+def _package_subject_forms(subject: str) -> frozenset[str]:
     subject = subject.casefold()
     if subject.endswith("ów") and len(subject) > 4 and " " not in subject:
         stem = subject[:-2]
-        return (subject, stem + "ami", stem + "i", stem + "y", stem + "ach", stem + "a")
+        return frozenset(
+            (subject, stem + "ami", stem + "i", stem + "y", stem + "ach", stem + "a")
+        )
     if subject.endswith(("y", "i", "e")) and len(subject) > 3 and " " not in subject:
         stem = subject[:-1]
-        return (subject, stem + "ami", stem + "ów", stem + "ach")
-    return (subject,)
+        return frozenset((subject, stem + "ami", stem + "ów", stem + "ach"))
+    return frozenset((subject,))
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,10 @@ from collections.abc import Sequence
 import pytest
 
 from venom_core.api.schemas.llm_simple import HistoryMessage
-from venom_core.services.chat_policy.studio_claims import prepare_studio_claim_check
+from venom_core.services.chat_policy.studio_claims import (
+    _package_subject_forms,
+    prepare_studio_claim_check,
+)
 
 _SMS = (
     "Napisz krótki SMS do Kai, że kolacja jest przełożona na 20. "
@@ -59,6 +62,22 @@ def test_sms_recipient_pattern_rejects_unsupported_passive_oli_claim():
     result = check.publish("Wysłano SMS do Oli.")
     assert "Oli" not in result
     assert "Kai" in result or "nie potwierdza" in result
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [
+        ("tubów", {"tubów", "tubami", "tubi", "tuby", "tubach", "tuba"}),
+        ("tuby", {"tuby", "tubami", "tubów", "tubach"}),
+        ("tuba", {"tuba"}),
+    ],
+)
+def test_package_subject_forms_are_sequence_values_not_variable_shape_tuples(
+    subject, expected
+):
+    forms = _package_subject_forms(subject)
+    assert isinstance(forms, frozenset)
+    assert forms == expected
 
 
 def test_messaging_evidence_must_agree_on_recipient_and_action():

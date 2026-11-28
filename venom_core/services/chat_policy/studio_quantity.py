@@ -70,7 +70,7 @@ _DAY_AFTER = {
 }
 _CONFIRMED_OFFER = re.compile(
     rf"chodzi o (?P<day>{_DAY}) po (?:tym|tej) (?P<ready>{'|'.join(_DAY_AFTER)})\. "
-    rf"(?P<seller>{_NAME}) potwierdził(?:a)?, że tego dnia wydaje zamówienia\. "
+    rf"(?P<seller>{_NAME}) (?P<confirmed_verb>potwierdził(?:a)?), że tego dnia wydaje zamówienia\. "
     rf"która opcja mieści się w (?P<budget>{_MONEY}) zł\?",
     re.I,
 )
@@ -400,7 +400,7 @@ def _confirmed_offer(current: str, previous: str) -> str | None:
     seller = match["seller"]
     day = match["day"].casefold()
     date = day if day == "jutro" else f"w {day}"
-    pickup = f"{seller} potwierdziła wydawanie zamówień {date}."
+    pickup = f"{seller} {match['confirmed_verb']} wydawanie zamówień {date}."
     order_status = " Odbiór tego konkretnego zamówienia nie został potwierdzony."
     if difference is not None and difference.value > 0:
         return f"{pickup} Komplet za {offer.price} przekracza budżet o {difference}.{order_status}"
@@ -575,7 +575,10 @@ def _clock(value: str) -> str | None:
 
 
 def _ordinal_scope(ordinal: str, gender: str, *, nominative: bool) -> _Scope | None:
-    end = "y" if gender == "y" else ("a" if nominative else "ą")
+    if gender == "y":
+        end = "y"
+    else:
+        end = "a" if nominative else "ą"
     second = "drugi" if gender == "y" else f"drug{end}"
     if ordinal == second:
         return _Scope.SECOND

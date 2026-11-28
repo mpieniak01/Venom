@@ -694,7 +694,8 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
 
 
 _GROUP_SPLIT = re.compile(
-    r"(?<=[.!?;])\s+|\s+(?:oraz|i|natomiast)\s+|,\s+(?:a )?", re.I
+    r"(?<=[.!?;])\s{1,32}|\s{1,32}(?:oraz|i|natomiast)\s{1,32}|,\s{1,32}(?:a\s{1,32})?",
+    re.I,
 )
 _RATE_QUESTION = re.compile(
     r"\b(?:ile|jaki|jaka|jaki jest|oblicz|policz|podaj|wylicz|zsumuj)\b", re.I
@@ -746,7 +747,7 @@ def _rate_rows(facts: str) -> list[_NamedRate]:
         return rows
     # Within a row a comma may introduce its price or its counted quantity.
     facts = re.sub(
-        r",\s+(?=(?:po\s+\d|(?:liczba|liczebność|ilość)\s*:?\s*\d))",
+        r",\s++(?=(?:po\s++\d|(?:liczba|liczebność|ilość)\s*+:?\s*+\d))",
         " ",
         facts,
         flags=re.I,
@@ -961,8 +962,8 @@ _FEE_UPDATE_RATE = re.compile(rf"\b(?P<rate>{_NUMBER})\s*zł\b", re.I)
 _FEE_COUNT = re.compile(rf"\b{_COUNT}\b", re.I)
 _FEE_CUE = re.compile(r"\b(?:koszt\w*|opłat\w*|wynajem|wynajęt\w*|stawk\w*)\b", re.I)
 _FEE_SELECT = re.compile(r"\b(?:sam(?:ego|ych|ej)|wyłącznie|tylko)\b", re.I)
-_FEE_TOTAL = re.compile(r"\b(?:cał[ąaąyę][a-z]*|łączn[ąaye]|razem|wszystkie)\b", re.I)
-_FEE_TERM_SPLIT = re.compile(r",\s+|\s+(?:oraz|i)\s+", re.I)
+_FEE_TOTAL = re.compile(r"\b(?:cał[ąyaę][a-z]*|łączn[ąaye]|razem|wszystkie)\b", re.I)
+_FEE_TERM_SPLIT = re.compile(r",\s{1,32}|\s{1,32}(?:oraz|i)\s{1,32}", re.I)
 _FEE_HYPOTHETICAL = re.compile(r"\b(?:jeśli|jeżeli|gdyby|może|propon\w*)\b", re.I)
 
 

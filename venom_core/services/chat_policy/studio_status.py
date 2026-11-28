@@ -558,11 +558,12 @@ def _explicit_pending_status(text: str) -> str | None:
         )
         declared = int(counts[0]["number"])
         expected = _expected_colors(text)
-        requirement = (
-            f"Wymagany komplet to {expected}. "
-            if expected is not None and expected != declared
-            else ""
-        )
+        if expected is not None and expected[0] != declared:
+            expected_count, expected_topic = expected
+            topic = "kolorów" if expected_topic == "kolory" else "odcieni"
+            requirement = f"Wymagany komplet to {expected_count} {topic}. "
+        else:
+            requirement = ""
         return (
             f"Na etykiecie podano {declared} sztuk. "
             f"{requirement}Zgodność {aspect} i podpis karty nadal wymagają potwierdzenia."

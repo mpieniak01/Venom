@@ -418,6 +418,21 @@ def test_new_pickup_day_uses_only_the_seller_that_confirmed_it():
     )
 
 
+def test_confirmed_pickup_keeps_the_seller_verb_gender():
+    prior = (
+        "Chcę zamówić dwa albumy. U Fali komplet kosztuje 70 zł, jest gotowy jutro. "
+        "U Kuba komplet kosztuje 41 zł i czeka się do środy. "
+        "Środę akceptuję, zależy mi na najniższej cenie."
+    )
+    prompt = (
+        "Chodzi o czwartek po tej środzie. Kuba potwierdził, że tego dnia wydaje "
+        "zamówienia. Która opcja mieści się w 50 zł?"
+    )
+    reply = studio_quantity(prompt, _history(prior))
+    assert reply is not None
+    assert reply.startswith("Kuba potwierdził wydawanie zamówień w czwartek.")
+
+
 def test_support_changes_weight_priority_instead_of_copying_previous_choice():
     prompt = (
         "Paproć jest sztywna i waży 580 g, a Śnieg jest elastyczna i waży 410 g. "

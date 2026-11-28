@@ -3088,3 +3088,96 @@ def test_causal_advice_keeps_bottle_context_through_locative_case():
     assert "poniżej punktu rosy" in causal_advice_reply(
         current, [HistoryMessage(role="user", content=origin)]
     )
+
+
+def test_phone_draft_requires_a_call_for_the_pickup(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    original = (
+        "Ułóż krótką uprzejmą prośbę o odbiór papierowych dokumentów w czwartek "
+        "po 14:00 w pokoju 6, po wcześniejszym telefonie."
+    )
+    pending = "Proszę o odbiór papierowych dokumentów w czwartek po 14:00 w pokoju 6"
+    assert chat(original) == pending + ", po wcześniejszym telefonie."
+    history = [
+        {"role": "user", "content": original},
+        {"role": "assistant", "content": "Dziękuję za dzisiejszy telefon."},
+    ]
+    change = (
+        "Jednak środa zamiast czwartku. Zachowaj godzinę, pokój i warunek telefonu."
+    )
+    revised = pending.replace("w czwartek", "w środę")
+    assert chat(change, history, verify_history=True) == (
+        revised + ", po wcześniejszym telefonie."
+    )
+    history += [
+        {"role": "user", "content": change},
+        {"role": "assistant", "content": revised},
+    ]
+    assert (
+        chat(
+            "Odbiorca zadzwonił w innej sprawie. Podaj tylko gotowy SMS.",
+            history,
+            verify_history=True,
+        )
+        == revised + ", po wcześniejszym telefonie."
+    )
+    assert (
+        chat(
+            "Osoba już zadzwoniła. Napisz gotowy SMS bez ponawiania prośby o telefon.",
+            history,
+            verify_history=True,
+        )
+        == revised + "."
+    )
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    ("user_update", "keeps_gap"),
+    [
+        (
+            "Podpisany wpis potwierdził zapisanie nagrania. "
+            "Odpowiedz osobno o nagraniu i publicznej transmisji.",
+            True,
+        ),
+        (
+            "Podpisany wpis potwierdził przeprowadzenie publicznej transmisji. "
+            "Co wiadomo o transmisji?",
+            False,
+        ),
+    ],
+)
+def test_studio_proof_of_execution_does_not_restore_consent(
+    studio_chat, monkeypatch, user_update, keeps_gap
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": (
+                "Przewidziano publiczną transmisję próby zespołu. "
+                "Marzena cofnęła zgodę bez podania powodu. Brak wpisu o transmisji. Opisz stan."
+            ),
+        },
+        {"role": "assistant", "content": "Transmisję zaplanowano."},
+        {
+            "role": "user",
+            "content": (
+                "Marzena dopuszcza wyłącznie nagranie dla zespołu. Jaki jest aktualny status?"
+            ),
+        },
+        {"role": "assistant", "content": "Zgoda wyłącznie na nagranie dla zespołu."},
+    ]
+    result = chat(user_update, history, verify_history=True)
+    assert user_update.split(". ")[0] in result
+    assert "Marzena cofnęła zgodę bez podania powodu." in result
+    assert ("Brak wpisu o transmisji." in result) == keeps_gap
+    assert not sent

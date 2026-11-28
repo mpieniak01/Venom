@@ -55,12 +55,12 @@ _NO_REASON = re.compile(
 )
 _LIMITED_CONSENT = re.compile(
     rf"(?P<actor>{_WORD}) (?:pozwala (?:teraz )?(?:jedynie|wyłącznie)|"
-    r"dopuszcza wyłącznie|zgadza się wyłącznie na) [^.!?]{1,100}",
+    r"dopuszcza wyłącznie|zgadza się wyłącznie) (?:na )?(?P<scope>[^.!?]{1,100})",
     re.I,
 )
 _PLAN = re.compile(r"\b(?:zaplanowano|planowano|przewidziano)\b", re.I)
 _ORDER = re.compile(r"\b(?:polecił[ao]?|zlecił[ao]?|zlecono|polecono)\b", re.I)
-_GAP = re.compile(r"\b(?:brak|nie ma) (?:wpisu|potwierdzenia)\b", re.I)
+_GAP = re.compile(r"\b(?:brak|brakuje|nie ma) (?:wpisu|potwierdzenia)\b", re.I)
 _SUMMARY_REQUEST = re.compile(
     r"jak opisać stan|jaki jest (?:aktualny )?(?:stan|status)(?: .+)?|opisz stan|podaj aktualny status",
     re.I,
@@ -256,6 +256,50 @@ def _withdrawn_consent_reply(
     return None
 
 
+_ACTIVITY = re.compile(r"\b(nagrani|oględzin|prób|transmisj|pokaz)\w*\b", re.I)
+_SIGNED_ACTIVITY = re.compile(
+    r"(?:podpisany (?:wpis|protokół) (?:potwierdził|potwierdza|dokumentuje)|"
+    r"w dzienniku umieszczono podpisany wpis o) "
+    r"(?:zapisani[eu]|zakończeni[eu]|przeprowadzeni[eu]|wykonani[eu]|odbyci[eu]) "
+    r"(?P<scope>[^.!?]{1,130})",
+    re.I,
+)
+_ACTIVITY_QUESTION = re.compile(
+    r"(?:odpowiedz osobno o|co wiadomo o|podaj osobno stan) [^.!?]{1,130}", re.I
+)
+
+
+def _activities(text: str) -> set[str]:
+    return {match.casefold() for match in _ACTIVITY.findall(text)}
+
+
+def _signed_withdrawal_reply(
+    facts: tuple[str, ...], previous: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    if len(previous) != 2 or not _withdrawn_consent_reply(facts, previous):
+        return None
+    permission = _LIMITED_CONSENT.fullmatch(previous[0])
+    proof = _SIGNED_ACTIVITY.fullmatch(current[0])
+    if not (permission and proof and _ACTIVITY_QUESTION.fullmatch(current[1])):
+        return None
+    withdrawn = _activities(facts[2])
+    allowed = _activities(permission["scope"])
+    if (
+        len(withdrawn) != 1
+        or len(allowed) != 1
+        or withdrawn & allowed
+        or not withdrawn <= _activities(facts[0])
+    ):
+        return None
+    confirmed = _activities(proof["scope"])
+    asked = _activities(current[1])
+    if confirmed == allowed and asked == (allowed | withdrawn):
+        return f"{current[0]}.\n{facts[0]}. {facts[1]}. {facts[2]}."
+    if confirmed == withdrawn and asked == withdrawn:
+        return f"{current[0]}. {facts[1]}."
+    return None
+
+
 _ATTRIBUTED_REPORT = re.compile(
     rf"(?P<actor>{_WORD}) (?:napisał[ao]?|zgłosił[ao]?|poinformował[ao]?|powiedział[ao]?),? że (?P<body>.+)",
     re.I,
@@ -406,9 +450,11 @@ def _later_evidence_reply(users: list[str], current: tuple[str, ...]) -> str | N
         return None
     facts = Record.parse(users[-2]).facts
     previous = _sentences(users[-1])
-    return _compare_record_and_report(
-        facts, previous, current
-    ) or _disambiguated_name_reply(facts, previous, current)
+    return (
+        _compare_record_and_report(facts, previous, current)
+        or _disambiguated_name_reply(facts, previous, current)
+        or _signed_withdrawal_reply(facts, previous, current)
+    )
 
 
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:

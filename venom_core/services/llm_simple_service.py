@@ -96,6 +96,7 @@ from venom_core.services.chat_policy.studio_followup import (
     studio_concise_hint,
     studio_followup,
 )
+from venom_core.services.chat_policy.studio_phone_draft import phone_prerequisite_reply
 from venom_core.services.chat_policy.studio_publication import (
     publication_check,
     publication_heading,
@@ -1649,7 +1650,10 @@ def _prepare_qualified_reply(
         if (
             SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
             and model_name.casefold() == QUALIFIED_MODEL
-            and (answer := causal_advice_reply(request.content, request.history))
+            and (
+                answer := phone_prerequisite_reply(request.content, request.history)
+                or causal_advice_reply(request.content, request.history)
+            )
         ):
             return QualifiedReply(local_text=answer)
     if profile is None or not profile.direct_drafts:

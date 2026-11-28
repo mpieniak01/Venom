@@ -16,7 +16,7 @@ from venom_core.services.chat_policy.qualified_chat_writing import (
 
 _EXPLANATION = re.compile(r"\b(?:dlaczego|czemu|wyjaśnij|skąd|przyczynę)\b")
 _PREVENTION = re.compile(
-    r"\b(?:jedn[ąa] (?:prostą |praktyczną )?(?:radę|poradę|wskazówkę)|"
+    r"\b(?:jedn[ąa] (?:(?:prostą|praktyczną|konkretną|krótką) )?(?:radę|poradę|wskazówkę)|"
     r"jak (?:temu zapobiec|(?:zapobiec|ograniczyć|zmniejszyć) "
     r"(?:skraplani\w*|parowani\w*|zaparowani\w*|powstawani\w+ kropl\w*|kropl\w*)))\b"
 )
@@ -45,7 +45,8 @@ _INDOOR_MOISTURE = re.compile(
 )
 _EXTRACTOR = re.compile(
     r"\b(?:sprawny|działający) (?:wyciąg|wentylator wyciągowy)\b|"
-    r"\b(?:wyciąg|wentylator wyciągowy) (?:działa|jest sprawny)\b"
+    r"\b(?:wyciąg|wentylator wyciągowy) (?:działa|jest sprawny)\b|"
+    r"\bdziała (?:wyciąg|wentylator wyciągowy)\b"
 )
 _CAN_VENTILATE = re.compile(
     r"\b(?:mogę (?:przewietrzyć|otworzyć okno)|okno jest otwieralne)\b"

@@ -26,7 +26,7 @@ from venom_core.services.chat_policy.qualified_chat_mechanisms import (
 from venom_core.services.chat_policy.qualified_chat_options import (
     CountRequirement,
     is_concrete_option,
-    is_exercise_instruction,
+    is_single_exercise_option,
     option_key,
     requested_count,
     split_options,
@@ -448,11 +448,16 @@ class QualifiedReply:
                 isinstance(item, str)
                 and item.strip()
                 and (not self.concrete_options or is_concrete_option(item))
-                and (not self.exercise_options or is_exercise_instruction(item))
-                and len(
-                    split_options(json.dumps({"options": [item]}, ensure_ascii=False))
+                and (
+                    is_single_exercise_option(item)
+                    if self.exercise_options
+                    else len(
+                        split_options(
+                            json.dumps({"options": [item]}, ensure_ascii=False)
+                        )
+                    )
+                    == 1
                 )
-                == 1
                 and self._allowed(item)
             ):
                 accepted.setdefault(option_key(item), item.strip())

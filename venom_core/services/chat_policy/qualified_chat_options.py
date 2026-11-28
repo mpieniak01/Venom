@@ -138,7 +138,7 @@ _EXERCISE_TARGET = re.compile(
 )
 _EXERCISE_COMMAND = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|ćwicz|idź|weź|klaszcz|tup|uderz|unieś|"
-    r"wstań|siądź|zrób|połóż|powtórz|zmień)\s+\S",
+    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|nazwij)\s+\S",
     re.I,
 )
 _EXERCISE_PROCEDURE = re.compile(
@@ -315,9 +315,28 @@ def _effective(items: Sequence[str]) -> tuple[str, ...]:
     return tuple(options.values())
 
 
+_EXERCISE_ALTERNATE_MOVEMENT = re.compile(r"^[^\W\d_]+ąc\b", re.I)
+
+
 def has_exercise_alternatives(draft: str) -> bool:
-    """Keep numbered steps, but reject competing ways to perform a chosen exercise."""
-    return any(len(_components(line)) > 1 for line in draft.splitlines())
+    """Keep alternate objects within one instruction, and block alternate actions."""
+    alternatives = (
+        part.strip(" (")
+        for line in draft.splitlines()
+        for part in _components(line)[1:]
+    )
+    return any(
+        _EXERCISE_COMMAND.match(part) or _EXERCISE_ALTERNATE_MOVEMENT.match(part)
+        for part in alternatives
+    )
+
+
+def is_single_exercise_option(draft: str) -> bool:
+    return (
+        "\n" not in draft.strip()
+        and is_exercise_instruction(draft)
+        and not has_exercise_alternatives(draft)
+    )
 
 
 def split_options(text: str) -> list[str]:

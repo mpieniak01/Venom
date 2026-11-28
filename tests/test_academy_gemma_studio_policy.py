@@ -10,6 +10,7 @@ from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
 from venom_core.services.chat_policy.qualified_chat_options import (
     exercise_followup_hint,
     is_exercise_instruction,
+    is_single_exercise_option,
 )
 from venom_core.services.chat_policy.qualified_chat_writing import caption_contract
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
@@ -2801,3 +2802,36 @@ def test_scene_keeps_cup_at_dusk_across_inflection():
     assert contract is not None
     assert contract.accepts("Kubek, na tarasie o zmroku, liczy gwiazdy.")
     assert not contract.accepts("Kubek, na tarasie po zmroku, liczy gwiazdy.")
+
+
+def test_exercise_option_keeps_alternative_objects_without_combining_methods():
+    assert is_single_exercise_option(
+        "Powtórz słowa, wyobrażając sobie przedmiot lub zdarzenie, a potem odtwórz je w myślach."
+    )
+    assert is_single_exercise_option(
+        "Opisz trzy szczegóły plakatu i zapamiętaj ich położenie."
+    )
+    assert not is_single_exercise_option(
+        "Klaśnij cztery razy lub wystukaj rytm ołówkiem."
+    )
+    assert not is_single_exercise_option(
+        "Powtórz rytm, klaszcząc lub tupiąc w miejscu."
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "needed"),
+    [
+        (
+            "W pokoju jest dużo pary i działa wyciąg. W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna, i podaj jedną radę.",
+            "wyciąg",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, czemu gogle parują przy przejściu z mrozu do ciepłego korytarza, i podaj jedną konkretną radę.",
+            "gogle",
+        ),
+    ],
+)
+def test_causal_advice_keeps_context_across_common_word_order(source, needed):
+    result = causal_advice_reply(source, [])
+    assert result and needed in result and result.count(".") == 2

@@ -23,6 +23,10 @@ _LABEL_PRIVACY = re.compile(
     r"(?:\s+co (?:wpisać|napisać)\?)?",
     re.I,
 )
+_LABEL_NAME_PRIVACY = re.compile(
+    r"nie (?:umieszczaj|wpisuj|podawaj) imion na etykietach|bez imion na etykietach",
+    re.I,
+)
 _LABEL_REFERENCE = re.compile(
     rf"(?:w\s+tej|na\s+tej)\s+dla\s+(?P<name>{_PHRASE})\s+"
     r"(?:podaj|dopisz|dodaj)\s+(?:jeszcze\s+)?numer\s+sprawy\s+"
@@ -68,6 +72,7 @@ def _labels(text: str) -> tuple[_Label, _Label] | None:
     match = _LABEL_PAIR.search(text)
     if (
         not match
+        or _LABEL_NAME_PRIVACY.search(text)
         or _LABEL_PRIVACY.search(text[: match.start()])
         or not _LABEL_PRIVACY.fullmatch(text[match.end() :].strip())
         or match["recipient1"].casefold() == match["recipient2"].casefold()

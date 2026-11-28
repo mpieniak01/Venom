@@ -1358,6 +1358,19 @@ def test_planned_unrelated_signer_does_not_erase_confirmed_receipt_signature():
     assert "Brakuje podpisu" not in missing_reply
     assert "Ola podpisała dokument odbioru" in missing_reply
 
+    card_receipt = (
+        "Podpis Oli wymagany do odbioru kart został już złożony. "
+        "Kontrola stanu kart pozostaje w rejestrze. Co wiadomo?"
+    )
+    unrelated_inspection = (
+        "Podpis technika zaplanowano na piątek. "
+        "Potwierdzono 3 sprawne drukarki. Czy odbiór jest zamknięty?"
+    )
+    card_reply = studio_followup(unrelated_inspection, _history(card_receipt))
+    assert card_reply
+    assert "Brakuje podpisu" not in card_reply
+    assert "Podpis Oli wymagany do odbioru kart został już złożony" in card_reply
+
 
 def test_evidence_summary_neither_changes_speaker_nor_confirms_another_person():
     unconfirmed = "Nadal nie potwierdzono zwrotu dokumentu. Piotr powiedział, że nie zamknął biura. Co wiadomo?"

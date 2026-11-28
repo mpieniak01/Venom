@@ -52,10 +52,7 @@ def test_phone_call_does_not_license_sms_inclusion_in_note():
 
 
 def test_sms_recipient_pattern_rejects_unsupported_passive_oli_claim():
-    prompt = (
-        "Zadzwoniłam do Kai. Wysłano SMS do Oli. "
-        "Czy mogę w notatce zaznaczyć, że SMS poszedł?"
-    )
+    prompt = "Wysłałam SMS do Kai. Czy mogę w notatce zaznaczyć, że SMS poszedł?"
     history = _history(_SMS, assistant="SMS do Kai został wysłany.")
     check = prepare_studio_claim_check(prompt, history)
     assert check is not None

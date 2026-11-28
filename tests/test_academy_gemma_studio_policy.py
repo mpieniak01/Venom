@@ -408,6 +408,7 @@ def test_calculator_does_not_sum_when_query_excludes_a_ticket_group():
     "prompt",
     [
         "Czasy przejazdów: 12, 13 i 14 minut. Ile minut łącznie bez ostatniego odcinka?",
+        "Czasy odcinków: 1, 2 i 3 min. Zsumuj w minutach bez ostatniego odcinka.",
         "Pomiary czasu: 12, 13 i 14 minut. Podaj medianę bez ostatniego odcinka.",
     ],
 )
@@ -421,6 +422,11 @@ def test_numeric_series_update_does_not_ignore_excluded_segment():
     source = "Czasy przejazdów: 12, 13 i 14 minut. Ile minut łącznie?"
     update = "Zmień 13 na 15. Ile łącznie bez ostatniego odcinka?"
     assert plan_numeric_series([source, update]) is None
+    reported_source = "Czasy odcinków: 1, 2 i 3 min. Zsumuj w minutach."
+    reported_update = (
+        "Pierwszy odcinek wynosi 4 min. Zsumuj w minutach bez ostatniego odcinka."
+    )
+    assert plan_numeric_series([reported_source, reported_update]) is None
 
 
 def test_studio_preserves_conditions_during_literal_point_edits(
@@ -526,6 +532,12 @@ def test_label_name_restriction_before_description_is_honored():
         "Zielona zawiera umowę dla Ewy, szara notatkę dla Jana."
     )
     assert studio_visibility(prompt, ()) is None
+    name_ban_first = (
+        "Nie umieszczaj imion na etykietach. Są dwie koperty. "
+        "Zielona zawiera umowę dla Ewy, szara notatkę dla Jana. "
+        "Potrzebuję dla obu etykiet bez informacji o treści z przodu."
+    )
+    assert studio_visibility(name_ban_first, ()) is None
 
 
 def test_hidden_field_survives_later_group_field_selection():

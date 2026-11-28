@@ -352,7 +352,7 @@ def _closure(current: Record, previous: Record) -> str | None:
         if not re.search(rf"\b{noun}\w*", prior):
             return None
     if "podpis" not in prior or not re.search(
-        r"przyjęcie|odbiór|warunkiem zamknięcia", prior
+        r"przyjęcie|przyjęcia|odbiór|odbioru|warunkiem zamknięcia", prior
     ):
         return None
     if pending and len(current.facts) == 2:
@@ -365,15 +365,20 @@ def _closure(current: Record, previous: Record) -> str | None:
                 "Czy ten plan dotyczył już złożonego podpisu, czy chodzi o dodatkowy podpis?"
             )
     prior_signature = re.search(
-        rf"(?:(?P<actor>{_WORD}) podpisał[ao] [^.!?]{{0,70}}"
-        r"\b(?:odbioru|przyjęcia)\b|"
+        rf"(?:(?P<actor>{_WORD}) podpisał[ao] [^.!?]{{0,70}}(?:odbioru|przyjęcia)|"
         rf"(?:potwierdzono|potwierdzili) złożenie podpisu (?P<signer>{_WORD})"
-        r"\b[^.!?]{0,70}\b(?:odbioru|przyjęcia)\b)",
+        rf"[^.!?]{{0,70}}(?:odbioru|przyjęcia)|"
+        rf"podpis (?P<required_signer>{_WORD}) [^.!?]{{0,70}}"
+        rf"(?:odbioru|przyjęcia)[^.!?]{{0,40}}(?:złożon|podpisan)[a-ząćęłńóśźż]*)",
         prior,
         re.I,
     )
     if pending and prior_signature:
-        signer = prior_signature["actor"] or prior_signature["signer"]
+        signer = (
+            prior_signature["actor"]
+            or prior_signature["signer"]
+            or prior_signature["required_signer"]
+        )
         signature_fact = next(
             (
                 fact

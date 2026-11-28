@@ -3033,3 +3033,58 @@ def test_condensation_on_container_distinguishes_wiping_from_prevention():
     ]
     assert "poniżej punktu rosy" in causal_advice_reply(current, history)
     assert causal_advice_reply(current.replace("szklankę", "butelkę"), history) is None
+
+
+def test_studio_signed_reading_keeps_earlier_corrected_report_distinct():
+    origin = HistoryMessage(
+        role="user",
+        content="Iwo zgłosił, że długość to 30 metrów. W rejestrze zapisano datę, bez wyniku. Co wiadomo o pomiarze?",
+    )
+    update = HistoryMessage(
+        role="user",
+        content="Iwo sprostował długość z 30 metrów na 28 metrów. Co teraz wiadomo o pomiarze?",
+    )
+    current = "Odczyt z podpisanego protokołu to 27 metrów. Zestaw nowy protokół i sprostowanie Iwo."
+    assert verified_state_reply(current, [origin, update]) == (
+        "Sprostowanie (Iwo): długość to 28 metrów. Odczyt z podpisanego protokołu to 27 metrów."
+    )
+    assert (
+        verified_state_reply(
+            current.replace("sprostowanie Iwo", "sprostowanie Ady"), [origin, update]
+        )
+        is None
+    )
+
+
+def test_studio_scope_answer_changes_only_the_named_stall_without_claiming_approval():
+    first = HistoryMessage(
+        role="user",
+        content="W ogłoszeniu wpisano: stoisko przyjęć Rynek i stoisko wydawania Rynek, oba od 12:10. Treść zaakceptował Fabian. Wypisz ustalenia.",
+    )
+    second = HistoryMessage(
+        role="user",
+        content="Zmień nazwę z Rynek na Bazar. Jakie dane są aktualne?",
+    )
+    current = "Chodzi o stoisko przyjęć. Podaj aktualną nazwę każdego stoiska i pozostaw godzinę."
+    assert verified_state_reply(current, [first, second]) == (
+        "Aktualne dane: stoisko przyjęć Bazar i stoisko wydawania Rynek, oba od 12:10."
+    )
+    assert (
+        verified_state_reply(
+            current.replace("stoisko przyjęć", "stoisko sprzedaży"), [first, second]
+        )
+        is None
+    )
+
+
+def test_causal_advice_keeps_bottle_context_through_locative_case():
+    origin = (
+        "W dwóch zdaniach wyjaśnij, skąd krople na zimnej butelce po wniesieniu do "
+        "ogrzanego pokoju, i podaj jedną radę."
+    )
+    explanation = causal_advice_reply(origin, [])
+    assert explanation and "szczelnego" in explanation
+    current = "Czy wytarcie butelki po wniesieniu przerwie powstawanie kropel?"
+    assert "poniżej punktu rosy" in causal_advice_reply(
+        current, [HistoryMessage(role="user", content=origin)]
+    )

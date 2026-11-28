@@ -62,7 +62,7 @@ _PLAN = re.compile(r"\b(?:zaplanowano|planowano|przewidziano)\b", re.I)
 _ORDER = re.compile(r"\b(?:polecił[ao]?|zlecił[ao]?|zlecono|polecono)\b", re.I)
 _GAP = re.compile(r"\b(?:brak|nie ma) (?:wpisu|potwierdzenia)\b", re.I)
 _SUMMARY_REQUEST = re.compile(
-    r"jak opisać stan|jaki jest (?:stan|status)(?: .+)?|opisz stan|podaj aktualny status",
+    r"jak opisać stan|jaki jest (?:aktualny )?(?:stan|status)(?: .+)?|opisz stan|podaj aktualny status",
     re.I,
 )
 
@@ -273,25 +273,142 @@ _REPORT_CORRECTION = re.compile(
 )
 
 
-def _report_with_record(facts: tuple[str, ...], current: tuple[str, ...]) -> str | None:
-    if len(facts) != 2 or not _REPORT_QUESTION.fullmatch(current[-1]):
+def _corrected_report(
+    facts: tuple[str, ...], correction: str
+) -> tuple[str, str] | None:
+    if len(facts) != 2:
         return None
     stated, record = facts
     report = _ATTRIBUTED_REPORT.fullmatch(stated)
-    if not report or not _RECORD_WITHOUT_RESULT.fullmatch(record):
+    edit = _REPORT_CORRECTION.fullmatch(correction)
+    if not report or not edit or not _RECORD_WITHOUT_RESULT.fullmatch(record):
         return None
-    if len(current) == 3 and current[:-1] == facts:
-        return f"{stated}. {record}."
-    if len(current) != 2:
-        return None
-    edit = _REPORT_CORRECTION.fullmatch(current[0])
-    if not edit or edit["actor"].casefold() != report["actor"].casefold():
+    if edit["actor"].casefold() != report["actor"].casefold():
         return None
     value = _replacement_target(edit["old"])
     if len(value.findall(report["body"])) != 1 or value.search(record):
         return None
-    corrected = value.sub(lambda _: edit["new"], report["body"], count=1)
-    return f"Według sprostowania ({report['actor']}): {corrected}. {record}."
+    return report["actor"], value.sub(lambda _: edit["new"], report["body"], count=1)
+
+
+def _report_with_record(facts: tuple[str, ...], current: tuple[str, ...]) -> str | None:
+    if len(facts) != 2 or not _REPORT_QUESTION.fullmatch(current[-1]):
+        return None
+    stated, record = facts
+    if len(current) == 3 and current[:-1] == facts:
+        if _ATTRIBUTED_REPORT.fullmatch(stated) and _RECORD_WITHOUT_RESULT.fullmatch(
+            record
+        ):
+            return f"{stated}. {record}."
+        return None
+    if len(current) == 2 and (correction := _corrected_report(facts, current[0])):
+        actor, corrected = correction
+        return f"Według sprostowania ({actor}): {corrected}. {record}."
+    return None
+
+
+_SIGNED_RESULT = re.compile(
+    r"odczyt z podpisanego protokołu to (?P<value>\d{1,6} [^.!?]{2,40})|"
+    r"podpisany wpis podaje wynik (?P<signed>\d{1,6} [^.!?]{2,40})",
+    re.I,
+)
+_COMPARE_RESULT = re.compile(
+    rf"zestaw (?:nowy )?protokół i sprostowanie (?P<actor>{_WORD})|podaj obie wartości z ich źródłami",
+    re.I,
+)
+
+
+def _compare_record_and_report(
+    facts: tuple[str, ...], previous: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    if len(previous) != 2 or len(current) != 2:
+        return None
+    comparison = _COMPARE_RESULT.fullmatch(current[1])
+    if not (
+        comparison
+        and _SIGNED_RESULT.fullmatch(current[0])
+        and _REPORT_QUESTION.fullmatch(previous[1])
+    ):
+        return None
+    if correction := _corrected_report(facts, previous[0]):
+        actor, reported = correction
+        if comparison["actor"] and not _matches_field(
+            comparison["actor"].casefold(), actor
+        ):
+            return None
+        return f"Sprostowanie ({actor}): {reported}. {current[0]}."
+    return None
+
+
+_ORIGIN_TARGET = re.compile(
+    r"chodzi o (?P<label>[^.!?]{2,60})|zmień nazwę wyłącznie dla (?P<only>[^.!?]{2,60})",
+    re.I,
+)
+_RESOLVED_NAMES = re.compile(
+    r"podaj aktualną nazwę każdego .+ i pozostaw godzinę|"
+    r"wypisz aktualne nazwy i godzinę otwarcia obu miejsc|"
+    r"pokaż oba punkty z aktualnymi nazwami i godziną(?:; nie zmieniaj rodzaju punktu)?",
+    re.I,
+)
+
+
+def _matches_entity(target: str, origin: str) -> bool:
+    named = target.casefold().split()
+    original = origin.casefold().split()
+    return len(named) == len(original) and all(
+        _matches_field(wanted, prior)
+        or (prior.endswith("o") and wanted == prior[:-1] + "a")
+        for wanted, prior in zip(named, original, strict=True)
+    )
+
+
+def _disambiguated_name_reply(
+    facts: tuple[str, ...], previous: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    if len(previous) != 2 or len(current) != 2 or len(facts) != 2:
+        return None
+    target = _ORIGIN_TARGET.fullmatch(current[0])
+    if not target or not _RESOLVED_NAMES.fullmatch(current[1]):
+        return None
+    initial, approval = facts
+    record = _RECORDED_VERSION.fullmatch(initial)
+    correction = _CORRECTION.fullmatch(previous[0])
+    if not (
+        record
+        and correction
+        and _ACCEPTED_VERSION.fullmatch(approval)
+        and _VERSION_REQUEST.fullmatch(previous[1])
+    ):
+        return None
+    old = _replacement_target(correction["old"] or correction["before"])
+    parts = re.split(r"( i | oraz )", record["fields"], maxsplit=1, flags=re.I)
+    if len(parts) != 3 or not all(len(old.findall(part)) == 1 for part in parts[::2]):
+        return None
+    targets = [
+        index
+        for index in (0, 2)
+        if (match := old.search(parts[index]))
+        and _matches_entity(
+            target["label"] or target["only"], parts[index][: match.start()].strip()
+        )
+    ]
+    if len(targets) != 1:
+        return None
+    index = targets[0]
+    parts[index] = old.sub(
+        lambda _: correction["new"] or correction["after"], parts[index], count=1
+    )
+    return f"Aktualne dane: {''.join(parts)}."
+
+
+def _later_evidence_reply(users: list[str], current: tuple[str, ...]) -> str | None:
+    if len(users) < 2 or len(current) != 2:
+        return None
+    facts = Record.parse(users[-2]).facts
+    previous = _sentences(users[-1])
+    return _compare_record_and_report(
+        facts, previous, current
+    ) or _disambiguated_name_reply(facts, previous, current)
 
 
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
@@ -311,6 +428,7 @@ def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | 
     return (
         _accepted_version_reply(facts, current)
         or _latest_version_reply(users, current)
+        or _later_evidence_reply(users, current)
         or _scoped_record_reply(facts, current)
         or _report_with_record(facts, current)
         or _withdrawn_consent_reply(facts, current)

@@ -22,15 +22,16 @@ _PREVENTION = re.compile(
 )
 _FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk|mokr)\w*|\bwoda na\b")
 _GLASSES = re.compile(r"\b(?:okular|gogl)\w*")
-_CONTAINER = re.compile(r"\b(?P<kind>słoik|butelk|szklank|pojemnik)\w*")
+_CONTAINER_KINDS = r"słoik|butel[kc]|szklan[kc]|pojemnik"
+_CONTAINER = re.compile(rf"\b(?P<kind>{_CONTAINER_KINDS})\w*")
 _COLD_TO_WARM = re.compile(
     r"\bz (?:zimna|chłodu|mrozu|(?:zimnego|chłodnego|mroźnego) dworu) "
     r"do (?:ciepł|ogrzan)\w+ [^\W\d_]+\b"
 )
 _INTO_WARM = re.compile(r"\bdo (?:ciepł|cieplejsz|ogrzan)\w+ [^\W\d_]+\b")
 _COLD_CONTAINER = re.compile(
-    r"\b(?:zimn|chłodn)\w+ (?:słoik|butelk|szklank|pojemnik)\w*|"
-    r"\b(?:słoik|butelk|szklank|pojemnik)\w* (?:schłodzono|schłodzon\w+)"
+    rf"\b(?:zimn|chłodn)\w+ (?:{_CONTAINER_KINDS})\w*|"
+    rf"\b(?:{_CONTAINER_KINDS})\w* (?:schłodzono|schłodzon\w+)"
 )
 _MOVEMENT = re.compile(r"\b(?:wnosz|wnies|wynies|przenosz|przenies)\w*")
 _STATIONARY = re.compile(
@@ -64,8 +65,8 @@ _OMIT_WORD = re.compile(
     re.I,
 )
 _RESTATE = re.compile(
-    r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz) to "
-    r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[.!]?\s*)?"
+    r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz|opowiedz) to "
+    r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[,.!]?\s*)?"
     r"(?:(?:podaj|zachowaj|zostaw) przyczynę i (?:jedną )?(?:radę|poradę) "
     r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach|"
     r"zachowaj (?:dwa|2) zdania, przyczynę i jedną radę)[.!]?"
@@ -156,7 +157,7 @@ def _wipe_recurrence(text: str, users: list[str]) -> str | None:
         origin = _CONTAINER.search(candidate)
         if (
             origin
-            and vessel["kind"] == origin["kind"]
+            and vessel["kind"].replace("c", "k") == origin["kind"].replace("c", "k")
             and _surface_answer(candidate) == _CONTAINER_TRANSITION
         ):
             return (

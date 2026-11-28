@@ -2868,3 +2868,103 @@ def test_studio_exercise_keeps_prior_restrictions_when_retrying_cut_off_reply(
     for call in sent:
         prompt = call["payload"]["messages"][0]["content"]
         assert "Aktywne wykluczenia" in prompt and "bez zdjęć" in prompt
+
+
+def test_studio_state_number_correction_preserves_approval_of_previous_version():
+    original = HistoryMessage(
+        role="user",
+        content="W formularzu podano: piątek, 9:30, pracownia Mokra. Dane zatwierdziła Tala. Jaki jest stan?",
+    )
+    update = HistoryMessage(
+        role="user",
+        content=(
+            "Zmień nazwę pracowni z Mokra na Jasna. Tala zatwierdziła poprawioną wersję. "
+            "Które dane są aktualne i czy potwierdzono publikację?"
+        ),
+    )
+    current = (
+        "Numer sali to 16. Dopisz tylko ten numer; czy zmiana została zatwierdzona?"
+    )
+    history = [original, update]
+    assert verified_state_reply(current, history) == (
+        "Aktualne dane: piątek, 9:30, pracownia Jasna, numer sali 16. "
+        "Tala zatwierdziła poprawioną wersję przed dopisaniem numeru. "
+        "Brak potwierdzenia akceptacji dopisanego numeru."
+    )
+    assert verified_state_reply(current, [update]) is None
+
+
+def test_studio_state_accepts_later_approval_without_approving_publication():
+    history = [
+        HistoryMessage(role="user", content=_STATE_VERSION),
+        HistoryMessage(role="user", content=_STATE_UPDATE),
+    ]
+    current = (
+        "Tala zatwierdziła poprawioną wersję. Podaj aktualne dane i status publikacji."
+    )
+    result = verified_state_reply(current, history)
+    assert result == (
+        "Aktualne dane: środa, 12:30, pracownia Len. Tala zatwierdziła poprawioną wersję. "
+        "Brak potwierdzenia publikacji."
+    )
+    assert verified_state_reply(current.replace("Tala", "Ada"), history) is None
+
+
+def test_studio_caption_carries_scene_across_two_tone_edits():
+    scene = "Podaj podpis do zdjęcia białej łódki przy drewnianym nabrzeżu po południu."
+    latest = "Zmień ton na lekko żartobliwy. Zostaw tylko jeden gotowy podpis."
+    previous = "Zmień ton na spokojny. Reszta bez zmian."
+    contract = caption_contract(latest, previous, earlier=[scene])
+    assert contract and contract.accepts(
+        "W popołudnie biała łódź przy drewnianym nabrzeżu udaje, że pracuje."
+    )
+    assert not contract.accepts(
+        "Wieczorem biała łódź przy drewnianym nabrzeżu odpoczywa."
+    )
+    assert (
+        caption_contract(latest, "Wyjaśnij, czym jest nabrzeże.", earlier=[scene])
+        is None
+    )
+
+
+def test_studio_exercise_uses_short_budget_without_changing_method(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {"role": "user", "content": "Podaj dwa ćwiczenia spostrzegawczości."},
+        {"role": "assistant", "content": "1. Wymień barwy. \n2. Opisz kształty."},
+        {"role": "user", "content": "Wybierz z nich jedno."},
+        {"role": "assistant", "content": "Wymień w myślach barwy przedmiotów."},
+    ]
+    replies.append(
+        native('{"action":"wymieniaj w myślach barwy przedmiotów","seconds":30}')
+    )
+    result = chat(
+        "Mam tylko pół minuty. Dopasuj tę samą metodę w jednym zdaniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Przez 30 sekund wymieniaj w myślach barwy przedmiotów."
+    assert len(sent) == 1 and "wpisz 30" in sent[0]["payload"]["messages"][0]["content"]
+
+
+def test_studio_one_directive_retries_two_sentences(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wyobraź sobie guzik, filiżankę i ogród w jednej historii."
+    replies.extend([native("Pamiętaj o guziku. Ułóż historię."), native(expected)])
+    assert (
+        chat("W jednym krótkim poleceniu opisz tę metodę.", verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services.chat_policy.studio_record_summary import Record
@@ -98,9 +99,26 @@ def _matches_field(requested: str, recorded: str) -> bool:
     }
 
 
-def _accepted_version_reply(
+@dataclass(frozen=True)
+class _CorrectedVersion:
+    fields: str
+    previous_approval: str
+    approval: str | None
+    publication_requested: bool
+
+    @property
+    def consent(self) -> str:
+        if self.approval:
+            return f"{self.approval}."
+        return (
+            f"Poprzednia wersja: {self.previous_approval}. "
+            "Brak potwierdzenia akceptacji zmiany."
+        )
+
+
+def _version_from_correction(
     facts: tuple[str, ...], current: tuple[str, ...]
-) -> str | None:
+) -> _CorrectedVersion | str | None:
     if len(facts) != 2 or len(current) not in (2, 3):
         return None
     origin, approval = facts
@@ -131,13 +149,74 @@ def _accepted_version_reply(
         if not words or not _matches_field(field_word, words[-1]):
             return "Które pole mam zmienić? Podana wartość należy do innego pola w zapisanych danych."
     updated = value.sub(lambda _: new.strip(), fields, count=1)
-    publication = " Brak potwierdzenia publikacji." if request["publication"] else ""
-    consent = (
-        f"{current[1]}."
-        if new_approval
-        else f"Poprzednia wersja: {approval}. Brak potwierdzenia akceptacji zmiany."
+    return _CorrectedVersion(
+        fields=updated,
+        previous_approval=approval,
+        approval=current[1] if new_approval else None,
+        publication_requested=bool(request["publication"]),
     )
-    return f"Aktualne dane: {updated}. {consent}{publication}"
+
+
+def _accepted_version_reply(
+    facts: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    version = _version_from_correction(facts, current)
+    if not isinstance(version, _CorrectedVersion):
+        return version
+    publication = (
+        " Brak potwierdzenia publikacji." if version.publication_requested else ""
+    )
+    return f"Aktualne dane: {version.fields}. {version.consent}{publication}"
+
+
+_VERSION_STATUS = re.compile(
+    r"(?:podaj|wypisz) aktualne (?:dane|ustalenia) i status publikacji", re.I
+)
+_EXTRA_NUMBER = re.compile(
+    rf"(?P<label>numer {_WORD}) (?:to|wynosi) (?P<number>\d{{1,6}})", re.I
+)
+_NUMBER_STATUS = re.compile(
+    r"dopisz (?:wyłącznie |tylko )?ten numer[;,] czy (?:korekta|zmiana) "
+    r"(?:także |również )?została zatwierdzona",
+    re.I,
+)
+
+
+def _latest_version_reply(users: list[str], current: tuple[str, ...]) -> str | None:
+    if len(users) < 2 or len(current) != 2:
+        return None
+    approval = _REAPPROVED.fullmatch(current[0])
+    approval_query = approval and _VERSION_STATUS.fullmatch(current[1])
+    number = _EXTRA_NUMBER.fullmatch(current[0])
+    number_query = number and _NUMBER_STATUS.fullmatch(current[1])
+    if not (approval_query or number_query):
+        return None
+    facts = Record.parse(users[-2]).facts
+    version = _version_from_correction(facts, _sentences(users[-1]))
+    if not isinstance(version, _CorrectedVersion):
+        return None
+    if approval_query and approval is not None:
+        original_approval = _ACCEPTED_VERSION.fullmatch(version.previous_approval)
+        if (
+            not original_approval
+            or approval["actor"].casefold() != original_approval["actor"].casefold()
+        ):
+            return None
+        return (
+            f"Aktualne dane: {version.fields}. {current[0]}. "
+            "Brak potwierdzenia publikacji."
+        )
+    if not number or _replacement_target(number["label"]).search(version.fields):
+        return None
+    prior_consent = (
+        f"{version.approval} przed dopisaniem numeru."
+        if version.approval
+        else version.consent
+    )
+    return (
+        f"Aktualne dane: {version.fields}, {number['label'].lower()} {number['number']}. "
+        f"{prior_consent} Brak potwierdzenia akceptacji dopisanego numeru."
+    )
 
 
 def _scoped_record_reply(
@@ -227,12 +306,11 @@ def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | 
     )
     if initial:
         return initial
-    previous = next(
-        (item.content for item in reversed(history) if item.role == "user"), ""
-    )
-    facts = Record.parse(previous).facts
+    users = [item.content for item in history if item.role == "user"]
+    facts = Record.parse(users[-1]).facts if users else ()
     return (
         _accepted_version_reply(facts, current)
+        or _latest_version_reply(users, current)
         or _scoped_record_reply(facts, current)
         or _report_with_record(facts, current)
         or _withdrawn_consent_reply(facts, current)

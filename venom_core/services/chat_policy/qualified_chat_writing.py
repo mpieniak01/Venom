@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from venom_core.services.chat_policy.qualified_chat_quote import (
@@ -202,6 +203,9 @@ _RETAIN_SENTENCE_COUNT = re.compile(
     r" (?:krótkie )?zdani(?:e|a)\b",
     re.I,
 )
+_EXACT_DIRECTIVE_REQUEST = re.compile(
+    r"\bw (?P<number>jednym|1) (?:krótkim )?poleceniu\b", re.I
+)
 _NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
 _CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
 
@@ -241,7 +245,7 @@ _CAPTION_TONE_CHANGE = re.compile(
 _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
-    r"ma być jeden|(?:daj|podaj|zostaw) (?:mi )?(?:tylko )?(?:jeden |gotowy )?podpis|"
+    r"ma być jeden|(?:daj|podaj|zostaw) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis|"
     r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny))",
     re.I,
@@ -251,6 +255,13 @@ _CAPTION_META = re.compile(
 )
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
 _CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
+_CAPTION_TIME_EQUIVALENTS = {"po południu": ("popołudnie", "popołudniu")}
+_CAPTION_WORD_EQUIVALENTS = {
+    "łódka": "łód",
+    "łódk": "łód",
+    "łódź": "łód",
+    "łodzi": "łód",
+}
 _CAPTION_CASE_ENDINGS = (
     "iego",
     "ego",
@@ -293,7 +304,11 @@ def exact_sentence_request(text: str) -> int | None:
         return None
     counts = {
         match["number"].lower()
-        for pattern in (_EXACT_SENTENCE_REQUEST, _RETAIN_SENTENCE_COUNT)
+        for pattern in (
+            _EXACT_SENTENCE_REQUEST,
+            _RETAIN_SENTENCE_COUNT,
+            _EXACT_DIRECTIVE_REQUEST,
+        )
         for match in pattern.finditer(visible)
     }
     values = {_COUNTS.get(count, count) for count in counts}
@@ -322,6 +337,11 @@ def _caption_case_forms(word: str) -> frozenset[str]:
     for ending, replacement in _CAPTION_LOCATIVE_ENDINGS:
         if word.endswith(ending) and len(word) - len(ending) >= 3:
             forms.add(word.removesuffix(ending) + replacement)
+    forms.update(
+        _CAPTION_WORD_EQUIVALENTS[form]
+        for form in tuple(forms)
+        if form in _CAPTION_WORD_EQUIVALENTS
+    )
     return frozenset(forms)
 
 
@@ -381,8 +401,10 @@ class CaptionContract:
         time_words = _CAPTION_TOKENS.findall(
             _CAPTION_DEICTIC.sub(r"\1 ", clean).casefold()
         )
-        return _has_caption_group(
-            self.time, tuple(_caption_case_forms(word) for word in time_words)
+        timed = tuple(_caption_case_forms(word) for word in time_words)
+        allowed = _CAPTION_TIME_EQUIVALENTS.get(self.time.casefold(), ())
+        return any(
+            _has_caption_group(phrase, timed) for phrase in (self.time, *allowed)
         )
 
 
@@ -396,18 +418,39 @@ def _caption_clauses(text: str) -> list[str]:
     ]
 
 
-def caption_contract(text: str, previous: str) -> CaptionContract | None:
-    clauses = _caption_clauses(text)
-    if not clauses or any(not _CAPTION_TAIL.fullmatch(part) for part in clauses[1:]):
-        return None
-    if _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
-        clauses = _caption_clauses(previous)
-    if not clauses or any(not _CAPTION_TAIL.fullmatch(part) for part in clauses[1:]):
-        return None
+def _scene_from_clauses(clauses: list[str]) -> CaptionContract | None:
     scene = _CAPTION_SCENE.fullmatch(clauses[0])
     if not scene or _CAPTION_INTRUSION.search(clauses[0]):
         return None
     return CaptionContract(scene["subject"], scene["location"], scene["time"])
+
+
+def _caption_message(text: str) -> list[str]:
+    return (
+        clauses
+        if (clauses := _caption_clauses(text))
+        and all(_CAPTION_TAIL.fullmatch(part) for part in clauses[1:])
+        else []
+    )
+
+
+def caption_contract(
+    text: str, previous: str, *, earlier: Sequence[str] = ()
+) -> CaptionContract | None:
+    clauses = _caption_message(text)
+    if not clauses:
+        return None
+    if not _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+        return _scene_from_clauses(clauses)
+    # A change of tone does not establish a new scene; an unrelated turn
+    # or an unrecognized edit ends the chain.
+    for message in reversed((*earlier[-5:], previous)):
+        clauses = _caption_message(message)
+        if not clauses:
+            break
+        if not _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+            return _scene_from_clauses(clauses)
+    return None
 
 
 def concrete_dialogue_hint(text: str, previous: str) -> str:

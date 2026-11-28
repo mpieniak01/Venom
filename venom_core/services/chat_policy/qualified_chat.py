@@ -651,7 +651,11 @@ def _proposal_constraints(
 
 
 def prepare_reply(
-    text: str, history: Sequence[HistoryMessage], *, prose_with_advice: bool = False
+    text: str,
+    history: Sequence[HistoryMessage],
+    *,
+    prose_with_advice: bool = False,
+    exercise_seconds: int | None = None,
 ) -> QualifiedReply:
     users = [turn.content for turn in history if turn.role == "user"]
     messages = [{"role": turn.role, "content": turn.content} for turn in history]
@@ -663,6 +667,11 @@ def prepare_reply(
     restrictions = active_constraints(messages)
     time_bound, preserved = _duration(text, history, users)
     hint = _format_hint(text, restrictions)
+    if exercise_seconds is not None:
+        time_bound, preserved = True, exercise_seconds
+        hint += (
+            f" Zachowaj wybrane ćwiczenie i wpisz {exercise_seconds} w polu seconds."
+        )
     count, hint = _proposal_constraints(
         text, users, restrictions, time_bound, hint, prose_with_advice
     )

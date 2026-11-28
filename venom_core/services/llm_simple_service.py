@@ -59,6 +59,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     EXERCISE_OPTION_HINT,
     CountRequirement,
     exercise_followup_hint,
+    exercise_revision_seconds,
     has_exercise_alternatives,
     requested_count,
     requests_exercise_options,
@@ -1211,16 +1212,16 @@ async def _retry_studio_prose(
         shape += (
             " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."
         )
-    retry_system = {
-        **system,
-        "content": (
-            f"{system['content']}\n\n"
-            "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
-            "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
-            "Oddziel fakty potwierdzone od planów i danych nieznanych. "
-            "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem." + shape
-        ),
-    }
+    instruction = (
+        "Oddaj wyłącznie jeden podpis w pojedynczym wierszu. "
+        "Zachowaj przedmiot, jego cechy, miejsce i porę. Bez nagłówka, listy faktów i komentarza."
+        if reply.caption is not None
+        else "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
+        "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
+        "Oddziel fakty potwierdzone od planów i danych nieznanych. "
+        "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem."
+    )
+    retry_system = {**system, "content": f"{system['content']}\n\n{instruction}{shape}"}
     replacement = await _read_non_stream_data(
         runtime, url, {**payload, "messages": [retry_system, *history]}
     )
@@ -1662,10 +1663,14 @@ def _prepare_qualified_reply(
     exact_sentences = (
         exact_sentence_request(request.content) if ordinary_repair else None
     )
+    users = [turn.content for turn in request.history if turn.role == "user"]
     original = prepare_reply(
         request.content,
         request.history,
         prose_with_advice=exact_sentences is not None,
+        exercise_seconds=exercise_revision_seconds(request.content, users)
+        if ordinary_repair
+        else None,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
         if not original.requires_complete_draft:
@@ -1702,12 +1707,17 @@ def _prepare_qualified_reply(
             retry_truncated=True,
         )
     if ordinary_repair:
-        original = _with_studio_ordinary_contract(original, request, exact_sentences)
+        original = _with_studio_ordinary_contract(
+            original, request, exact_sentences, users
+        )
     return original
 
 
 def _with_studio_ordinary_contract(
-    reply: QualifiedReply, request: SimpleChatRequest, count: int | None
+    reply: QualifiedReply,
+    request: SimpleChatRequest,
+    count: int | None,
+    users: list[str],
 ) -> QualifiedReply:
     if (
         reply.count
@@ -1732,9 +1742,7 @@ def _with_studio_ordinary_contract(
                 )
             ),
         )
-    previous = next(
-        (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
-    )
+    previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
     if reply.requires_complete_draft and not (
         exercise
@@ -1744,7 +1752,7 @@ def _with_studio_ordinary_contract(
         return reply
     if exercise and reply.restrictions:
         exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
-    caption = caption_contract(request.content, previous)
+    caption = caption_contract(request.content, previous, earlier=users[:-1])
     hint = (
         caption.hint
         if caption is not None

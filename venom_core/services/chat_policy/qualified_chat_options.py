@@ -206,6 +206,30 @@ def exercise_followup_hint(text: str, previous: str) -> str:
     )
 
 
+_KEEP_EXERCISE = re.compile(
+    r"\b(?:tę samą (?:metodę|czynność)|to samo ćwiczenie)\b", re.I
+)
+_SHORT_EXERCISE_BUDGET = re.compile(
+    r"\bmam (?:teraz )?tylko (?:(?P<half>pół minuty)|(?P<seconds>[1-5]?\d) sekund\w*)\b",
+    re.I,
+)
+
+
+def exercise_revision_seconds(text: str, users: Sequence[str]) -> int | None:
+    """Read an explicit short time budget for a previously selected exercise."""
+    visible = _without_quotes(text)
+    if (
+        len(users) < 2
+        or not _KEEP_EXERCISE.search(visible)
+        or not exercise_followup_hint(users[-1], users[-2])
+    ):
+        return None
+    if match := _SHORT_EXERCISE_BUDGET.search(visible):
+        seconds = 30 if match["half"] else int(match["seconds"])
+        return seconds if 0 < seconds < 60 else None
+    return None
+
+
 def _components(option: str) -> list[str]:
     parts = []
     consumed = 0

@@ -1732,13 +1732,19 @@ def _with_studio_ordinary_contract(
                 )
             ),
         )
-    if reply.requires_complete_draft:
-        return reply
     previous = next(
         (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
     )
-    caption = caption_contract(request.content, previous)
     exercise = exercise_followup_hint(request.content, previous)
+    if reply.requires_complete_draft and not (
+        exercise
+        and reply.restrictions
+        and not replace(reply, restrictions=frozenset()).requires_complete_draft
+    ):
+        return reply
+    if exercise and reply.restrictions:
+        exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
+    caption = caption_contract(request.content, previous)
     hint = (
         caption.hint
         if caption is not None
@@ -1754,6 +1760,8 @@ def _with_studio_ordinary_contract(
         exact_sentences=count,
         caption=caption,
         exercise_followup=bool(exercise),
+        retry_truncated=reply.retry_truncated
+        or (bool(exercise) and SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED),
     )
 
 

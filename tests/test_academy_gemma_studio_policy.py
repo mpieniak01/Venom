@@ -2835,3 +2835,36 @@ def test_exercise_option_keeps_alternative_objects_without_combining_methods():
 def test_causal_advice_keeps_context_across_common_word_order(source, needed):
     result = causal_advice_reply(source, [])
     assert result and needed in result and result.count(".") == 2
+
+
+def test_studio_exercise_keeps_prior_restrictions_when_retrying_cut_off_reply(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    expected = "Wybierz ćwiczenie barw. Nazwij trzy sąsiednie kolory na plakacie."
+    replies.extend([native("Zacznij od", reason="length"), native(expected)])
+    history = [
+        {
+            "role": "user",
+            "content": "Podaj dwa ćwiczenia z plakatem bez robienia zdjęć.",
+        },
+        {"role": "assistant", "content": "1. Nazwij kolory. \n2. Porównaj litery."},
+    ]
+    assert (
+        chat("Wybierz z nich jedno ćwiczenie.", history, verify_history=True)
+        == expected
+    )
+    assert len(sent) == 2
+    for call in sent:
+        prompt = call["payload"]["messages"][0]["content"]
+        assert "Aktywne wykluczenia" in prompt and "bez zdjęć" in prompt

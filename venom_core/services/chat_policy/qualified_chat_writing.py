@@ -264,6 +264,7 @@ _CAPTION_WORD_EQUIVALENTS = {
 }
 _CAPTION_CASE_ENDINGS = (
     "iego",
+    "iej",
     "ego",
     "emu",
     "ymi",

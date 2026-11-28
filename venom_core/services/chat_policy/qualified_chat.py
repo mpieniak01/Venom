@@ -25,10 +25,13 @@ from venom_core.services.chat_policy.qualified_chat_mechanisms import (
 )
 from venom_core.services.chat_policy.qualified_chat_options import (
     CountRequirement,
+    exercise_revision_seconds,
+    has_selected_exercise,
     is_concrete_option,
     is_single_exercise_option,
     option_key,
     requested_count,
+    revise_exercise_word,
     split_options,
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
@@ -364,6 +367,21 @@ def _duration(
     return True, None
 
 
+def _seconds_text(seconds: int) -> str:
+    if seconds == 1:
+        unit = "sekundę"
+    elif seconds % 10 in (2, 3, 4) and seconds % 100 not in (12, 13, 14):
+        unit = "sekundy"
+    else:
+        unit = "sekund"
+    return f"{seconds} {unit}"
+
+
+def _format_timed_action(action: str, seconds: int) -> str:
+    action = action.strip().rstrip(".!?")
+    return f"Przez {_seconds_text(seconds)} {action[0].lower() + action[1:]}."
+
+
 @dataclass(frozen=True)
 class QualifiedReply:
     local_text: str | None = None
@@ -486,14 +504,7 @@ class QualifiedReply:
             or not self._allowed(action)
         ):
             return _CLARIFICATION
-        if seconds == 1:
-            label = "sekundę"
-        elif seconds % 10 in (2, 3, 4) and seconds % 100 not in (12, 13, 14):
-            label = "sekundy"
-        else:
-            label = "sekund"
-        action = action.strip().rstrip(".!?")
-        return f"Przez {seconds} {label} {action[0].lower() + action[1:]}."
+        return _format_timed_action(action, seconds)
 
     def _publish_counted(self, draft: str, repair: str | None, truncated: bool) -> str:
         values: dict[str, str] = {}
@@ -650,12 +661,23 @@ def _proposal_constraints(
     return count, hint
 
 
+_SELECTED_EXERCISE_LABEL = re.compile(r"^ćwiczenie(?: (?:nr )?\d+)?[.:] *", re.I)
+
+
+def _selected_instruction(text: str) -> str | None:
+    selected = _SELECTED_EXERCISE_LABEL.sub("", text.strip(), count=1)
+    action = opening_sentence(selected)
+    # A date or a heading is not an instruction, even if the old reply used a
+    # label. Keep only the actionable sentence the user referred to.
+    return action if is_single_exercise_option(action) else None
+
+
 def prepare_reply(
     text: str,
     history: Sequence[HistoryMessage],
     *,
     prose_with_advice: bool = False,
-    exercise_seconds: int | None = None,
+    studio_exercise_revision: bool = False,
 ) -> QualifiedReply:
     users = [turn.content for turn in history if turn.role == "user"]
     messages = [{"role": turn.role, "content": turn.content} for turn in history]
@@ -665,6 +687,23 @@ def prepare_reply(
     if constraint_conflicts(messages):
         return QualifiedReply(_CLARIFICATION)
     restrictions = active_constraints(messages)
+    exercise_seconds = (
+        exercise_revision_seconds(text, users) if studio_exercise_revision else None
+    )
+    if (
+        studio_exercise_revision
+        and has_selected_exercise(users)
+        and history[-1].role == "assistant"
+    ):
+        action = _selected_instruction(history[-1].content)
+        revised = revise_exercise_word(text, action) if action else None
+        if action and exercise_seconds is not None and not _STATED_TIME.search(action):
+            revised = f"Masz {_seconds_text(exercise_seconds)}, więc {action[0].lower()}{action[1:]}"
+        if (
+            revised
+            and QualifiedReply(restrictions=restrictions).publish(revised) == revised
+        ):
+            return QualifiedReply(local_text=revised)
     time_bound, preserved = _duration(text, history, users)
     hint = _format_hint(text, restrictions)
     if exercise_seconds is not None:

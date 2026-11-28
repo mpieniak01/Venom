@@ -2935,23 +2935,20 @@ def test_studio_exercise_uses_short_budget_without_changing_method(
         "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
         True,
     )
-    chat, sent, replies = studio_chat
+    chat, sent, _ = studio_chat
     history = [
         {"role": "user", "content": "Podaj dwa ćwiczenia spostrzegawczości."},
         {"role": "assistant", "content": "1. Wymień barwy. \n2. Opisz kształty."},
         {"role": "user", "content": "Wybierz z nich jedno."},
         {"role": "assistant", "content": "Wymień w myślach barwy przedmiotów."},
     ]
-    replies.append(
-        native('{"action":"wymieniaj w myślach barwy przedmiotów","seconds":30}')
-    )
     result = chat(
         "Mam tylko pół minuty. Dopasuj tę samą metodę w jednym zdaniu.",
         history,
         verify_history=True,
     )
-    assert result == "Przez 30 sekund wymieniaj w myślach barwy przedmiotów."
-    assert len(sent) == 1 and "wpisz 30" in sent[0]["payload"]["messages"][0]["content"]
+    assert result == "Masz 30 sekund, więc wymień w myślach barwy przedmiotów."
+    assert not sent
 
 
 def test_studio_one_directive_retries_two_sentences(studio_chat, monkeypatch):
@@ -2968,3 +2965,36 @@ def test_studio_one_directive_retries_two_sentences(studio_chat, monkeypatch):
         == expected
     )
     assert len(sent) == 2
+
+
+def test_studio_exercise_replaces_only_the_explicit_word_in_selected_instruction(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Podaj dwa ćwiczenia pamięci na słowach kwiat, klucz i lampa.",
+        },
+        {
+            "role": "assistant",
+            "content": "1. Wyobraź sobie scenę. \n2. Powtarzaj słowa.",
+        },
+        {"role": "user", "content": "Wybierz z nich jedno."},
+        {
+            "role": "assistant",
+            "content": "Ćwiczenie 1: Wyobraź sobie, że kwiat przykrył klucz pod światłem lampy. Przykład: Kiedyś widziałem taki obraz.",
+        },
+    ]
+    result = chat(
+        "Teraz zastąp tylko klucz słowem guzik. Powtórz tę samą metodę w jednym krótkim poleceniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Wyobraź sobie, że kwiat przykrył guzik pod światłem lampy."
+    assert not sent

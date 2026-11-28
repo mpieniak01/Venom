@@ -59,7 +59,6 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     EXERCISE_OPTION_HINT,
     CountRequirement,
     exercise_followup_hint,
-    exercise_revision_seconds,
     has_exercise_alternatives,
     requested_count,
     requests_exercise_options,
@@ -1212,16 +1211,16 @@ async def _retry_studio_prose(
         shape += (
             " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."
         )
-    instruction = (
-        "Oddaj wyłącznie jeden podpis w pojedynczym wierszu. "
-        "Zachowaj przedmiot, jego cechy, miejsce i porę. Bez nagłówka, listy faktów i komentarza."
-        if reply.caption is not None
-        else "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
-        "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
-        "Oddziel fakty potwierdzone od planów i danych nieznanych. "
-        "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem."
-    )
-    retry_system = {**system, "content": f"{system['content']}\n\n{instruction}{shape}"}
+    retry_system = {
+        **system,
+        "content": (
+            f"{system['content']}\n\n"
+            "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
+            "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
+            "Oddziel fakty potwierdzone od planów i danych nieznanych. "
+            "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem." + shape
+        ),
+    }
     replacement = await _read_non_stream_data(
         runtime, url, {**payload, "messages": [retry_system, *history]}
     )
@@ -1668,9 +1667,7 @@ def _prepare_qualified_reply(
         request.content,
         request.history,
         prose_with_advice=exact_sentences is not None,
-        exercise_seconds=exercise_revision_seconds(request.content, users)
-        if ordinary_repair
-        else None,
+        studio_exercise_revision=ordinary_repair,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
         if not original.requires_complete_draft:

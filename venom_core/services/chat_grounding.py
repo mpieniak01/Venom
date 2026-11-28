@@ -128,6 +128,8 @@ _WIKI_ENTRY_TERMS = re.compile(
     r"|\b(?:link|odnośnik|adres)(?:\s+do)?\s+"
     r"(?:użytego|właściwego|encyklopedycznego|wykorzystanego)\s+hasła"
     r"(?=\s*(?:[.!?]|$|w\s+(?:jednym|dwóch)\s+(?:krótk\w+\s+)?zdani\w*\b))"
+    r"|\b(?:podaj|dołącz|pokaż)\s+(?:link|odnośnik|adres)(?:\s+do)?\s+hasła"
+    r"(?=\s*(?:[.!?]|$))"
     r"|\badresem\s+(?:użyte|właściwe|wykorzystane)\s+hasło(?=\s*(?:[.!?]|$))",
     re.I,
 )
@@ -188,7 +190,7 @@ _PRIVATE_NOTE_SOURCE = re.compile(
 _RSS_PUBLISHER = re.compile(
     r"\b(?:(?P<excluded>nie(?:\s+(?:korzystaj|czytaj|pobieraj|wybieraj))?(?:\s+z)?|"
     r"bez|pomiń|z\s+wyłączeniem)\s+"
-    r"|(?:z|według|rss)\s+|(?=kanał\w*\s)|(?=(?:bbc(?:\s+news)?|gus)\s+rss\b))"
+    r"|(?:z|według|rss)\s+|(?=kanał\w*\s)|(?=(?:bbc(?:\s+news)?|gus)\s+(?:z\s+)?rss\b))"
     r"(?:aktualn\w*\s+|najnowsz\w*\s+)?(?:kanał\w*\s+)?(?:rss\s+)?"
     r"(?P<publisher>bbc|gus)\b",
     re.I,

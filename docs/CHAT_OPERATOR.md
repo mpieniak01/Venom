@@ -102,6 +102,8 @@ If tools are skipped:
 
 ## What the chat operator handles
 
+The [chat capabilities catalog (Polish)](PL/UMIEJETNOSCI_CZATU.md) covers Wikipedia, weather, news, calculations and the Full agent tools.
+
 | Surface or intent | What it does | Notes |
 | --- | --- | --- |
 | Cockpit chat | General assistant conversation in the UI | Default conversational surface |

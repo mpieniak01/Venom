@@ -102,6 +102,8 @@ Gdy tool jest pomijany:
 
 ## Co obsługuje operator czatu
 
+Przykłady dla Wikipedii, pogody, wiadomości i rachunków oraz mapę narzędzi Full zawiera [katalog umiejętności czatu](UMIEJETNOSCI_CZATU.md).
+
 | Powierzchnia lub intencja | Co robi | Uwagi |
 | --- | --- | --- |
 | Chat Cockpit | Ogólna rozmowa z asystentem w UI | Domyślna powierzchnia konwersacyjna |

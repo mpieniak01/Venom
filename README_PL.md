@@ -17,6 +17,8 @@ Gałąź `main` używa wersji **1.10.0**. Paczki oznaczone tagami i historia wyd
 
 ## Możliwości Venoma
 
+Przykładowe pytania do Wikipedii i o pogodę, kalkulator oraz dostęp do narzędzi Full opisuje [katalog umiejętności czatu](docs/PL/UMIEJETNOSCI_CZATU.md).
+
 | Obszar | Do czego służy | Ekran lub przewodnik |
 | --- | --- | --- |
 | Rozmowa i materiały | Tekst, załączone pliki tekstowe i obrazy, głos, historia wątku i zatrzymanie odpowiedzi. Możliwości wejścia zależą od wybranego modelu. | Studio `/chat2`, Full `/chat` i `/voice`. [Chat 2.0](docs/PL/CHAT_2.md) |

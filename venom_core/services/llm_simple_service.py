@@ -67,6 +67,9 @@ from venom_core.services.chat_policy.qualified_chat_revisions import (
 )
 from venom_core.services.chat_policy.qualified_chat_rss import RSSSummary
 from venom_core.services.chat_policy.qualified_chat_writing import (
+    concrete_dialogue_hint,
+    draft_sentence_count,
+    exact_sentence_request,
     ordinary_reply_hint,
     writing_hint,
 )
@@ -94,7 +97,10 @@ from venom_core.services.chat_policy.studio_publication import (
 from venom_core.services.chat_policy.studio_quantity import studio_quantity
 from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
-from venom_core.services.chat_policy.studio_state_evidence import state_evidence_hint
+from venom_core.services.chat_policy.studio_state_evidence import (
+    state_evidence_hint,
+    verified_state_reply,
+)
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.llm_simple_payload_service import (
     apply_optional_features_to_payload as _apply_optional_features_to_payload,
@@ -1179,10 +1185,12 @@ async def _retry_review_draft(
     return review.publish_retry(draft) if draft.strip() else None
 
 
-async def _retry_truncated_studio_draft(
+async def _retry_studio_prose(
     reply: QualifiedReply, runtime: LLMRuntimeInfo, url: str, payload: dict[str, Any]
 ) -> str:
     system, *history = payload["messages"]
+    count = reply.exact_sentences
+    shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
     retry_system = {
         **system,
         "content": (
@@ -1190,7 +1198,7 @@ async def _retry_truncated_studio_draft(
             "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
             "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
             "Oddziel fakty potwierdzone od planów i danych nieznanych. "
-            "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem."
+            "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem." + shape
         ),
     }
     replacement = await _read_non_stream_data(
@@ -1199,7 +1207,11 @@ async def _retry_truncated_studio_draft(
     if not _plain_native_response(replacement) or _draft_truncated(replacement):
         return GENERATION_TRUNCATED
     content = completed_native_draft(replacement)
-    return reply.publish(content) if content.strip() else GENERATION_TRUNCATED
+    if not content.strip():
+        return GENERATION_TRUNCATED
+    if count is not None and draft_sentence_count(content) != count:
+        return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
+    return reply.publish(content)
 
 
 async def _publish_qualified_draft(
@@ -1229,10 +1241,13 @@ async def _publish_qualified_draft(
                 and reply.schema is None
                 and _plain_native_response(data)
             ):
-                return await _retry_truncated_studio_draft(reply, runtime, url, payload)
+                return await _retry_studio_prose(reply, runtime, url, payload)
             return GENERATION_TRUNCATED
         if not content.strip():
             return "Nie udało się uzyskać kompletnej odpowiedzi."
+        count = reply.exact_sentences
+        if count is not None and draft_sentence_count(content) != count:
+            return await _retry_studio_prose(reply, runtime, url, payload)
         answer = reply.publish(content)
         return (
             reply.review_draft.publish_initial(answer) if reply.review_draft else answer
@@ -1588,6 +1603,12 @@ def _prepare_qualified_reply(
         ):
             return reply
         if (
+            SETTINGS.ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED
+            and model_name.casefold() == QUALIFIED_MODEL
+            and (status := verified_state_reply(request.content, request.history))
+        ):
+            return QualifiedReply(local_text=status)
+        if (
             SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED
             and model_name.casefold() == QUALIFIED_MODEL
         ):
@@ -1650,12 +1671,51 @@ def _prepare_qualified_reply(
         SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED
         and not original.requires_complete_draft
     ):
-        return replace(
+        original = replace(
             original,
             hint=" ".join(filter(None, (original.hint, _STUDIO_ORDINARY_DRAFT_POLICY))),
             retry_truncated=True,
         )
+    if SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED:
+        original = _with_studio_ordinary_contract(original, request)
     return original
+
+
+def _with_studio_ordinary_contract(
+    reply: QualifiedReply, request: SimpleChatRequest
+) -> QualifiedReply:
+    if reply.count and not (reply.timed or reply.rewrite or reply.rss):
+        return replace(
+            reply,
+            concrete_options=True,
+            hint=" ".join(
+                filter(
+                    None,
+                    (
+                        reply.hint,
+                        "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
+                        "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
+                        "lub powtórzenie ograniczenia to za mało.",
+                    ),
+                )
+            ),
+        )
+    if reply.requires_complete_draft or "Indeks wypowiedzi użytkownika" in reply.hint:
+        return reply
+    previous = next(
+        (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
+    )
+    hint = concrete_dialogue_hint(request.content, previous)
+    count = exact_sentence_request(request.content)
+    if count is not None:
+        hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."
+    if not hint:
+        return reply
+    return replace(
+        reply,
+        hint=" ".join(filter(None, (reply.hint, hint.strip()))),
+        exact_sentences=count,
+    )
 
 
 async def _resolve_non_openrouter_runtime(request: SimpleChatRequest):

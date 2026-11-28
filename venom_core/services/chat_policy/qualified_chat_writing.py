@@ -189,3 +189,56 @@ def ordinary_reply_hint(text: str) -> str:
             "ocenę różnicy tonu."
         )
     return " ".join(hints)
+
+
+_EXACT_SENTENCE_REQUEST = re.compile(
+    r"\bw (?:dokładnie )?(?P<number>jednym|dwóch|trzech|czterech|[1-4])"
+    r" (?:krótkich? |krótkim )?zdani(?:u|ach)\b",
+    re.I,
+)
+_NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
+_CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
+_REVISE_EXAMPLE = re.compile(
+    r"\b(?:popraw|dostosuj|zmień) (?:ten |wcześniejszy )?przykład\b", re.I
+)
+
+
+def exact_sentence_request(text: str) -> int | None:
+    visible = without_quotes(text)
+    if _NONEXACT.search(visible):
+        return None
+    counts = {
+        match["number"].lower() for match in _EXACT_SENTENCE_REQUEST.finditer(visible)
+    }
+    values = {_COUNTS.get(count, count) for count in counts}
+    return int(values.pop()) if len(values) == 1 else None
+
+
+def draft_sentence_count(draft: str) -> int:
+    count = 0
+    start = 0
+    for end in _SENTENCE_END.finditer(draft):
+        if _ABBREVIATION.search(draft[max(0, end.end() - 12) : end.end()]):
+            continue
+        if any(char.isalnum() for char in draft[start : end.end()]):
+            count += 1
+        start = end.end()
+    return count + any(char.isalnum() for char in draft[start:])
+
+
+def concrete_dialogue_hint(text: str, previous: str) -> str:
+    if _CAPTION.search(without_quotes(text)) or (
+        _CAPTION.search(without_quotes(previous))
+        and re.search(r"\b(?:podpis\w*|brzmieć|ton)\b", text, re.I)
+    ):
+        return (
+            "Oddaj sam podpis do zdjęcia. Scena, przedmiot i pora z prośby mają być "
+            "rozpoznawalne w podpisie także po zmianie jego tonu."
+        )
+    if _REVISE_EXAMPLE.search(without_quotes(text)):
+        return (
+            "W nowym przykładzie pokaż skutki nowych zasad. Gdy warunek "
+            "dopuszcza alternatywę, zastosuj ją w przykładzie i opisz jej rolę. "
+            "Zachowaj ograniczenia, które użytkownik podał w bieżącym poleceniu."
+        )
+    return ""

@@ -209,6 +209,17 @@ def _decode(text: str) -> list[str]:
     return _NEW_OPTION.split(plain) if plain else []
 
 
+_OPTION_LABEL = re.compile(
+    r"(?:metoda|pomysł|sposób|wariant|propozycja|opcja|czynność)(?: [a-z0-9]+)?",
+    re.I,
+)
+
+
+def is_concrete_option(text: str) -> bool:
+    """Reject headings that stand in for the entire proposed action."""
+    return _OPTION_LABEL.fullmatch(option_key(text).rstrip(":")) is None
+
+
 def option_key(text: str) -> str:
     return " ".join(text.casefold().strip(" .!?").split())
 

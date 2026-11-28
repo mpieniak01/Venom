@@ -23,7 +23,7 @@ _NON_STATE_TASK = re.compile(
 )
 _CORRECTION = re.compile(
     r"^(?:zamiast (?P<old>[^.!?]{1,45}?) (?:wpisz|podaj) (?P<new>[^.!?]{1,45})|"
-    r"(?:zmień|.{1,45}?\bsprostowa(?:ł|ła)) [^.!?]{1,40}? z "
+    r"(?:zmień|.{1,45}?\bsprostowa(?:ł|ła)) (?P<field>[^.!?]{1,40}?) z "
     r"(?P<before>[^.!?]{1,45}?) na (?P<after>[^.!?]{1,45}))$",
     re.I,
 )
@@ -32,7 +32,7 @@ _STATUS_MARKERS = tuple(
     for label, pattern in (
         (
             "wycofanie",
-            r"\b(?:cofnę?ł[ao]?|cofnięto|wycof\w*|anulow\w*|odwoł\w*)\b",
+            r"\b(?:cofn[ąę]ł[ao]?|cofnięto|wycof\w*|anulow\w*|odwoł\w*)\b",
         ),
         (
             "brak dowodu lub danych",
@@ -154,13 +154,129 @@ def state_evidence_hint(text: str, history: Sequence[HistoryMessage]) -> str:
                 "Indeks wypowiedzi użytkownika do pytania o stan (1 oznacza "
                 "pierwsze zdanie, liczą się tylko wiadomości użytkownika): "
                 f"{index}. Sprawdź zakres i treść każdego źródła. "
-                "Podaj oddzielnie relację (z autorem), plan lub polecenie, "
+                "Rozróżnij istotne relacje (z autorem), plany i polecenia, "
                 "zgodę z zakresem i warunkiem, cofnięcie oraz to, co rzeczywiście "
                 "potwierdza zapis. Brak wpisu lub podpisu pozostawia wykonanie "
                 "nieustalone. Nie dopowiadaj przyczyny cofnięcia. "
                 "Dowód dotyczący jednego obiektu nie zmienia stanu pozostałych. "
-                "Nie cytuj indeksu w odpowiedzi.",
+                "Wspomnij tylko rodzaje dowodów, które wystąpiły. Nie cytuj indeksu.",
                 _correction_note(current[:-1], earlier),
             ),
         )
+    )
+
+
+_WORD = r"[^\W\d_]+"
+_ACCEPTED_VERSION = re.compile(
+    rf"(?:dane|treść|ustalenia|tę wersję) (?:zaakceptował[ao]?|zatwierdził[ao]?) {_WORD}",
+    re.I,
+)
+_RECORDED_VERSION = re.compile(
+    r"w (?:komunikacie|ogłoszeniu|wiadomości|formularzu) [^.!?]{0,80}?"
+    r"(?:podano|zapisano|wpisano|wymieniono) (?P<fields>.+)",
+    re.I,
+)
+_VERSION_REQUEST = re.compile(
+    r"^(?:które|jakie) dane (?:są )?(?:teraz )?aktualne"
+    r"(?P<publication> i czy potwierdzono publikację)?$",
+    re.I,
+)
+_OBJECT_ID = r"[A-Z][0-9]{0,3}"
+_ID = re.compile(rf"\b{_OBJECT_ID}\b")
+_SCOPE_REQUEST = re.compile(
+    rf"(?i:podaj osobno status|rozróżnij statusy|podaj stan osobno dla) "
+    rf"(?P<first>{_OBJECT_ID}) (?i:i|oraz) (?P<second>{_OBJECT_ID})"
+)
+_SIGNED_RECORD = re.compile(
+    rf"(?:{_WORD} podpisał[ao]?|podpisany (?:wpis|protokół) (?:podaje|potwierdza)): "
+    r"(?:„[^”]+”|«[^»]+»)",
+    re.I,
+)
+_NO_REASON = re.compile(r"\b(?:bez podania powodu|nie poda\w+ przyczyny)\b", re.I)
+
+
+def _accepted_version_reply(
+    facts: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    if len(facts) != 2 or len(current) != 2:
+        return None
+    origin, approval = facts
+    record = _RECORDED_VERSION.fullmatch(origin)
+    correction = _CORRECTION.fullmatch(current[0])
+    request = _VERSION_REQUEST.fullmatch(current[1])
+    if not (
+        record and correction and request and _ACCEPTED_VERSION.fullmatch(approval)
+    ):
+        return None
+    old = correction["old"] or correction["before"]
+    new = correction["new"] or correction["after"]
+    value = re.compile(rf"(?<![\w:]){re.escape(old.strip())}(?![\w:]|[.,]\d)", re.I)
+    fields = record["fields"]
+    if len(value.findall(fields)) != 1:
+        return None
+    if field := correction["field"]:
+        field_word = field.casefold().split()[-1]
+        match = value.search(fields)
+        words = re.findall(_WORD, fields[: match.start()]) if match else []
+        if (
+            len(field_word) < 4
+            or not words
+            or not words[-1].casefold().startswith(field_word[:4])
+        ):
+            return None
+    updated = value.sub(lambda _: new.strip(), fields, count=1)
+    publication = " Brak potwierdzenia publikacji." if request["publication"] else ""
+    return (
+        f"Aktualne dane: {updated}. {approval} w poprzedniej wersji. "
+        f"Brak potwierdzenia akceptacji zmiany.{publication}"
+    )
+
+
+def _scoped_record_reply(
+    facts: tuple[str, ...], current: tuple[str, ...]
+) -> str | None:
+    if len(facts) != 2 or len(current) != 2:
+        return None
+    request = _SCOPE_REQUEST.fullmatch(current[-1])
+    if not request or not _SIGNED_RECORD.fullmatch(current[0]):
+        return None
+    first, second = request["first"], request["second"]
+    if first == second or any(_ID.findall(fact[1:]) != [first] for fact in facts):
+        return None
+    if _ID.findall(current[0]) != [second]:
+        return None
+    evidence = _evidence(facts, 1)
+    if (
+        len(evidence) != 2
+        or "polecenie" not in evidence[0].labels
+        or "brak dowodu lub danych" not in evidence[1].labels
+    ):
+        return None
+    return f"{first}: {facts[0]}. {facts[1]}.\n{second}: {current[0]}."
+
+
+def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
+    """Render uniquely bound versions and recorded facts without reinterpreting them."""
+    current = _sentences(text)
+    if not current or not _STATE_QUESTION.search(current[-1]):
+        return None
+    if _NON_STATE_TASK.search(current[-1]):
+        return None
+    record = Record.parse(text)
+    if (
+        len(record.facts) == 3
+        and any(_NO_REASON.search(fact) for fact in record.facts)
+        and {label for entry in _evidence(record.facts, 0) for label in entry.labels}
+        >= {"plan", "wycofanie", "brak dowodu lub danych"}
+        and re.fullmatch(
+            r"jak opisać stan|jaki jest status|opisz stan", record.request, re.I
+        )
+    ):
+        return ". ".join(record.facts) + "."
+    previous = next(
+        (item.content for item in reversed(history) if item.role == "user"), ""
+    )
+    facts = Record.parse(previous).facts
+    return _accepted_version_reply(facts, current) or _scoped_record_reply(
+        facts, current
     )

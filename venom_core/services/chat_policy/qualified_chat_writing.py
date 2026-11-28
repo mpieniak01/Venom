@@ -219,18 +219,23 @@ _CAPTION_INTRUSION = re.compile(
 )
 _CAPTION_TONE = (
     r"(?:żartobliw|humorystyczn|zabawn|wesoł|pogodn|spokojn|poważn|neutraln|"
-    r"ciepł|stonowan|formaln|serdeczn|ironiczn|poetyck)\w{0,7}"
+    r"ciepł|stonowan|formaln|serdeczn|ironiczn|poetyck|uroczyst)\w{0,7}"
 )
 _CAPTION_INTENSITY = r"(?:(?:lekko|nieco|bardziej|mniej|odrobinę) )?"
 _CAPTION_TONE_CHANGE = re.compile(
     rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu)? na "
     rf"{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     rf"nadaj (?:temu )?podpisowi {_CAPTION_INTENSITY}{_CAPTION_TONE} ton|"
-    rf"niech (?:podpis |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE})",
+    rf"(?:teraz )?ma brzmieć {_CAPTION_INTENSITY}{_CAPTION_TONE}"
+    r"(?:,? ale nadal jako jeden gotowy podpis)?|"
+    rf"niech (?:podpis |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE})"
+    r"(?:,? zachowując (?:kolor|miejsce|porę|szczegóły)(?:, (?:kolor|miejsce|porę))?"
+    r"(?: i (?:kolor|miejsce|porę))?)?",
     re.I,
 )
 _CAPTION_TAIL = re.compile(
-    rf"(?:ma być (?:jeden i )?{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    r"reszta bez zmian(?:, oddaj jedną wersję)?|"
     r"ma być jeden|(?:daj|podaj|zostaw) (?:mi )?(?:tylko )?(?:jeden |gotowy )?podpis|"
     r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny))",
@@ -240,6 +245,7 @@ _CAPTION_META = re.compile(
     r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|wersja|propozycja)\s*[:–-])", re.I
 )
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
+_CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
 _CAPTION_CASE_ENDINGS = (
     "iego",
     "ego",
@@ -358,10 +364,16 @@ class CaptionContract:
             _caption_case_forms(word)
             for word in _CAPTION_TOKENS.findall(clean.casefold())
         )
-        return (
+        if not (
             _has_caption_group(self.subject, draft_forms, reorder_from=0)
             and _has_caption_group(self.location, draft_forms, reorder_from=1)
-            and _has_caption_group(self.time, draft_forms)
+        ):
+            return False
+        time_words = _CAPTION_TOKENS.findall(
+            _CAPTION_DEICTIC.sub(r"\1 ", clean).casefold()
+        )
+        return _has_caption_group(
+            self.time, tuple(_caption_case_forms(word) for word in time_words)
         )
 
 

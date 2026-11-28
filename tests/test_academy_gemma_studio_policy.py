@@ -7,6 +7,11 @@ from tests.test_academy_qualified_chat import studio_chat as qualified_studio_ch
 from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services import llm_simple_service
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
+from venom_core.services.chat_policy.qualified_chat_options import (
+    exercise_followup_hint,
+    is_exercise_instruction,
+)
+from venom_core.services.chat_policy.qualified_chat_writing import caption_contract
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
 from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
@@ -2706,3 +2711,28 @@ def test_causal_advice_selects_supported_prevention(source, action):
 )
 def test_causal_advice_defers_ambiguous_or_other_physics(source):
     assert causal_advice_reply(source, []) is None
+
+
+def test_exercise_instruction_with_method_rejects_empty_commands():
+    assert not is_exercise_instruction("Wykonaj ćwiczenie rytmiczne.")
+    assert is_exercise_instruction(
+        "Wykonaj ćwiczenie rytmiczne, stukając w równych odstępach."
+    )
+    current = "Wybierz z nich ćwiczenie bez nagrywania."
+    assert "jedną konkretną zmianę" in exercise_followup_hint(
+        current, "Podaj dwa ćwiczenia."
+    )
+    assert not exercise_followup_hint(current, "Podaj dwa tytuły.")
+
+
+def test_scene_keeps_time_with_polish_determiner_and_checks_new_tone_request():
+    prior = (
+        "Wymyśl jeden podpis do zdjęcia czerwonego szalika w szatni w zimowy poranek."
+    )
+    kept = caption_contract(
+        "Teraz ma brzmieć odrobinę zabawnie, ale nadal jako jeden gotowy podpis.", prior
+    )
+    assert kept is not None
+    assert kept.accepts("W ten zimowy poranek czerwony szalik śpi w szatni.")
+    assert not kept.accepts("W ten jesienny poranek czerwony szalik śpi w szatni.")
+    assert not kept.accepts("W ten zimowy poranek czerwony szalik śpi obok szatni.")

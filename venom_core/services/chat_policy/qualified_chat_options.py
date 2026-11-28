@@ -149,11 +149,19 @@ _EXERCISE_PROCEDURE = re.compile(
 )
 _EXERCISE_HEADING = re.compile(r"^(?:ćwiczeni[ae]|trening|próba)\b", re.I)
 _EXERCISE_TITLE_BREAK = re.compile(r":\s+|\s+[-–—]\s+")
+_EXERCISE_GENERIC_COMMAND = re.compile(
+    r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
+)
+_EXERCISE_FOLLOWUP = re.compile(
+    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|chcę spróbować tego, które)\b",
+    re.I,
+)
 
 EXERCISE_OPTION_HINT = (
     "Każdą opcję zapisz jako krótką, samodzielną instrukcję ćwiczenia. "
     "Podaj konkretną czynność oraz sposób jej wykonania, np. kolejność ruchów, "
     "tempo albo liczbę powtórzeń. Sama nazwa ćwiczenia nie wystarczy. "
+    "Gdy proszą o różne ćwiczenia, pokaż odrębne czynności. "
     "Zachowaj wszystkie ograniczenia z prośby."
 )
 
@@ -172,7 +180,8 @@ def requests_exercise_options(text: str) -> bool:
 def is_exercise_instruction(text: str) -> bool:
     """Recognize an actionable command or a short procedure in an exercise option."""
     body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1]
-    if _EXERCISE_COMMAND.search(body):
+    generic = _EXERCISE_GENERIC_COMMAND.match(body)
+    if _EXERCISE_COMMAND.search(body[generic.end() :] if generic else body):
         return True
     # Nominal instructions can be complete, e.g. "marsz w rytm muzyki".
     # A bare training heading with a method label still lacks an instruction.
@@ -181,6 +190,19 @@ def is_exercise_instruction(text: str) -> bool:
         procedure
         and not _EXERCISE_HEADING.match(body)
         and any(character.isalpha() for character in body[: procedure.start()])
+    )
+
+
+def exercise_followup_hint(text: str, previous: str) -> str:
+    if not _EXERCISE_FOLLOWUP.search(_without_quotes(text)):
+        return ""
+    if not requests_exercise_options(previous):
+        return ""
+    return (
+        "Wybierz jedno z poprzednich ćwiczeń. Podaj jego nazwę i czynność, "
+        "którą użytkownik naprawdę może wykonać przy nowym ograniczeniu. "
+        "Jeśli żadna wersja nie pasuje wprost, wskaż, którą dostosowujesz, "
+        "i opisz jedną konkretną zmianę. Bez alternatywnych metod."
     )
 
 

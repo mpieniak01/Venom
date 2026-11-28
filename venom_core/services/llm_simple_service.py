@@ -58,6 +58,7 @@ from venom_core.services.chat_policy.qualified_chat_fit import (
 from venom_core.services.chat_policy.qualified_chat_options import (
     EXERCISE_OPTION_HINT,
     CountRequirement,
+    exercise_followup_hint,
     requested_count,
     requests_exercise_options,
 )
@@ -1731,7 +1732,8 @@ def _with_studio_ordinary_contract(
     hint = (
         caption.hint
         if caption is not None
-        else concrete_dialogue_hint(request.content, previous)
+        else exercise_followup_hint(request.content, previous)
+        or concrete_dialogue_hint(request.content, previous)
     )
     if count is not None:
         hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."

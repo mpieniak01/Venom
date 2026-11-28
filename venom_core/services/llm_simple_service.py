@@ -94,6 +94,7 @@ from venom_core.services.chat_policy.studio_publication import (
 from venom_core.services.chat_policy.studio_quantity import studio_quantity
 from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_state_evidence import state_evidence_hint
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.llm_simple_payload_service import (
     apply_optional_features_to_payload as _apply_optional_features_to_payload,
@@ -1636,6 +1637,14 @@ def _prepare_qualified_reply(
         if hint:
             original = replace(
                 original, hint=" ".join(filter(None, (original.hint, hint)))
+            )
+    if (
+        SETTINGS.ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED
+        and not original.requires_complete_draft
+    ):
+        if state_hint := state_evidence_hint(request.content, request.history):
+            original = replace(
+                original, hint=" ".join(filter(None, (original.hint, state_hint)))
             )
     if (
         SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED

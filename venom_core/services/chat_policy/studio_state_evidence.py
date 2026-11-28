@@ -18,7 +18,7 @@ _CORRECTION = re.compile(
 )
 _WORD = r"[^\W\d_]+"
 _ACCEPTED_VERSION = re.compile(
-    rf"(?:dane|treść|ustalenia|tę wersję) (?:zaakceptował[ao]?|zatwierdził[ao]?) {_WORD}",
+    rf"(?:dane|treść|ustalenia|tę wersję) (?:zaakceptował[ao]?|zatwierdził[ao]?) (?P<actor>{_WORD})",
     re.I,
 )
 _RECORDED_VERSION = re.compile(
@@ -29,6 +29,12 @@ _RECORDED_VERSION = re.compile(
 _VERSION_REQUEST = re.compile(
     r"^(?:które|jakie) dane (?:są )?(?:teraz )?aktualne"
     r"(?P<publication> i czy potwierdzono publikację)?$",
+    re.I,
+)
+_REAPPROVED = re.compile(
+    rf"(?P<actor>{_WORD}) (?:(?:ponownie )?(?:zaakceptował[ao]?|zatwierdził[ao]?) "
+    r"(?:poprawione dane|poprawioną wersję)|"
+    r"przeczytał[ao]? poprawioną wersję i (?:jawnie )?ją zatwierdził[ao]?)",
     re.I,
 )
 _OBJECT_ID = r"[A-Z][0-9]{0,3}"
@@ -55,7 +61,7 @@ _PLAN = re.compile(r"\b(?:zaplanowano|planowano|przewidziano)\b", re.I)
 _ORDER = re.compile(r"\b(?:polecił[ao]?|zlecił[ao]?|zlecono|polecono)\b", re.I)
 _GAP = re.compile(r"\b(?:brak|nie ma) (?:wpisu|potwierdzenia)\b", re.I)
 _SUMMARY_REQUEST = re.compile(
-    r"jak opisać stan|jaki jest status(?: .+)?|opisz stan|podaj aktualny status",
+    r"jak opisać stan|jaki jest (?:stan|status)(?: .+)?|opisz stan|podaj aktualny status",
     re.I,
 )
 
@@ -66,22 +72,42 @@ def _sentences(text: str) -> tuple[str, ...]:
     return tuple(part for part in _END_SENTENCE.split(" ".join(text.split())) if part)
 
 
+def _replacement_target(value: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w:]){re.escape(value.strip())}(?![\w:]|[.,]\d)", re.I)
+
+
+def _initial_version_reply(current: tuple[str, ...]) -> str | None:
+    if (
+        len(current) == 3
+        and _SUMMARY_REQUEST.fullmatch(current[-1])
+        and _RECORDED_VERSION.fullmatch(current[0])
+        and _ACCEPTED_VERSION.fullmatch(current[1])
+    ):
+        return f"{current[0]}. {current[1]}."
+    return None
+
+
 def _accepted_version_reply(
     facts: tuple[str, ...], current: tuple[str, ...]
 ) -> str | None:
-    if len(facts) != 2 or len(current) != 2:
+    if len(facts) != 2 or len(current) not in (2, 3):
         return None
     origin, approval = facts
     record = _RECORDED_VERSION.fullmatch(origin)
     correction = _CORRECTION.fullmatch(current[0])
-    request = _VERSION_REQUEST.fullmatch(current[1])
-    if not (
-        record and correction and request and _ACCEPTED_VERSION.fullmatch(approval)
+    request = _VERSION_REQUEST.fullmatch(current[-1])
+    previous_approval = _ACCEPTED_VERSION.fullmatch(approval)
+    if not (record and correction and request and previous_approval):
+        return None
+    new_approval = _REAPPROVED.fullmatch(current[1]) if len(current) == 3 else None
+    if len(current) == 3 and (
+        new_approval is None
+        or new_approval["actor"].casefold() != previous_approval["actor"].casefold()
     ):
         return None
     old = correction["old"] or correction["before"]
     new = correction["new"] or correction["after"]
-    value = re.compile(rf"(?<![\w:]){re.escape(old.strip())}(?![\w:]|[.,]\d)", re.I)
+    value = _replacement_target(old)
     fields = record["fields"]
     matches = list(value.finditer(fields))
     if not matches:
@@ -99,10 +125,12 @@ def _accepted_version_reply(
             return None
     updated = value.sub(lambda _: new.strip(), fields, count=1)
     publication = " Brak potwierdzenia publikacji." if request["publication"] else ""
-    return (
-        f"Aktualne dane: {updated}. Poprzednia wersja: {approval}. "
-        f"Brak potwierdzenia akceptacji zmiany.{publication}"
+    consent = (
+        f"{current[1]}."
+        if new_approval
+        else f"Poprzednia wersja: {approval}. Brak potwierdzenia akceptacji zmiany."
     )
+    return f"Aktualne dane: {updated}. {consent}{publication}"
 
 
 def _scoped_record_reply(
@@ -142,12 +170,55 @@ def _withdrawn_consent_reply(
     return None
 
 
+_ATTRIBUTED_REPORT = re.compile(
+    rf"(?P<actor>{_WORD}) (?:napisał[ao]?|zgłosił[ao]?|poinformował[ao]?|powiedział[ao]?),? że (?P<body>.+)",
+    re.I,
+)
+_RECORD_WITHOUT_RESULT = re.compile(
+    r"w (?:dzienniku|protokole|rejestrze) (?:wpisano|zapisano|podano|widnieje) "
+    r"[^.!?]{1,110}, (?:lecz |ale )?bez (?:wyniku|wartości|podpisu|potwierdzenia)",
+    re.I,
+)
+_REPORT_QUESTION = re.compile(r"co (?:teraz )?wiadomo o [^.!?]{1,90}", re.I)
+_REPORT_CORRECTION = re.compile(
+    rf"(?P<actor>{_WORD}) sprostował[ao]? [^.!?]{{1,40}}? z "
+    r"(?P<old>[^.!?]{1,45}?) na (?P<new>[^.!?]{1,45})",
+    re.I,
+)
+
+
+def _report_with_record(facts: tuple[str, ...], current: tuple[str, ...]) -> str | None:
+    if len(facts) != 2 or not _REPORT_QUESTION.fullmatch(current[-1]):
+        return None
+    stated, record = facts
+    report = _ATTRIBUTED_REPORT.fullmatch(stated)
+    if not report or not _RECORD_WITHOUT_RESULT.fullmatch(record):
+        return None
+    if len(current) == 3 and current[:-1] == facts:
+        return f"{stated}. {record}."
+    if len(current) != 2:
+        return None
+    edit = _REPORT_CORRECTION.fullmatch(current[0])
+    if not edit or edit["actor"].casefold() != report["actor"].casefold():
+        return None
+    value = _replacement_target(edit["old"])
+    if len(value.findall(report["body"])) != 1 or value.search(record):
+        return None
+    corrected = value.sub(lambda _: edit["new"], report["body"], count=1)
+    return f"Według sprostowania ({report['actor']}): {corrected}. {record}."
+
+
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Render uniquely bound versions and recorded facts without reinterpreting them."""
     current = _sentences(text)
     if not current:
         return None
-    if initial := _withdrawn_consent_reply(current[:-1], current):
+    initial = (
+        _initial_version_reply(current)
+        or _report_with_record(current[:-1], current)
+        or _withdrawn_consent_reply(current[:-1], current)
+    )
+    if initial:
         return initial
     previous = next(
         (item.content for item in reversed(history) if item.role == "user"), ""
@@ -156,5 +227,6 @@ def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | 
     return (
         _accepted_version_reply(facts, current)
         or _scoped_record_reply(facts, current)
+        or _report_with_record(facts, current)
         or _withdrawn_consent_reply(facts, current)
     )

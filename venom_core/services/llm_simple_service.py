@@ -1626,11 +1626,19 @@ def _prepare_qualified_reply(
             return None
     if profile is None or not profile.direct_drafts:
         return None
-    original = prepare_reply(request.content, request.history)
     if model_name.casefold() != QUALIFIED_MODEL or not _qualified_studio_request(
         request, profile
     ):
-        return original
+        return prepare_reply(request.content, request.history)
+    ordinary_repair = SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
+    exact_sentences = (
+        exact_sentence_request(request.content) if ordinary_repair else None
+    )
+    original = prepare_reply(
+        request.content,
+        request.history,
+        prose_with_advice=exact_sentences is not None,
+    )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
         if not original.requires_complete_draft:
             review = parse_review_draft(
@@ -1665,15 +1673,19 @@ def _prepare_qualified_reply(
             hint=" ".join(filter(None, (original.hint, _STUDIO_ORDINARY_DRAFT_POLICY))),
             retry_truncated=True,
         )
-    if SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED:
-        original = _with_studio_ordinary_contract(original, request)
+    if ordinary_repair:
+        original = _with_studio_ordinary_contract(original, request, exact_sentences)
     return original
 
 
 def _with_studio_ordinary_contract(
-    reply: QualifiedReply, request: SimpleChatRequest
+    reply: QualifiedReply, request: SimpleChatRequest, count: int | None
 ) -> QualifiedReply:
-    if reply.count and not (reply.timed or reply.rewrite or reply.rss):
+    if (
+        reply.count
+        and reply.count.count > 1
+        and not (reply.timed or reply.rewrite or reply.rss)
+    ):
         return replace(
             reply,
             concrete_options=True,
@@ -1695,7 +1707,6 @@ def _with_studio_ordinary_contract(
         (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
     )
     hint = concrete_dialogue_hint(request.content, previous)
-    count = exact_sentence_request(request.content)
     if count is not None:
         hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."
     if not hint:

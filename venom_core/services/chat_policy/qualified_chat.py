@@ -594,8 +594,11 @@ def _proposal_constraints(
     restrictions: frozenset[str],
     time_bound: bool,
     hint: str,
+    prose_with_advice: bool,
 ) -> tuple[CountRequirement | None, str]:
     count = requested_count(text)
+    if prose_with_advice and count is not None and count.count == 1:
+        count = None
     if (
         count is not None
         and count.count == 1
@@ -634,7 +637,9 @@ def _proposal_constraints(
     return count, hint
 
 
-def prepare_reply(text: str, history: Sequence[HistoryMessage]) -> QualifiedReply:
+def prepare_reply(
+    text: str, history: Sequence[HistoryMessage], *, prose_with_advice: bool = False
+) -> QualifiedReply:
     users = [turn.content for turn in history if turn.role == "user"]
     messages = [{"role": turn.role, "content": turn.content} for turn in history]
     if local := _prepare_local_reply(text, history, messages, users):
@@ -645,7 +650,9 @@ def prepare_reply(text: str, history: Sequence[HistoryMessage]) -> QualifiedRepl
     restrictions = active_constraints(messages)
     time_bound, preserved = _duration(text, history, users)
     hint = _format_hint(text, restrictions)
-    count, hint = _proposal_constraints(text, users, restrictions, time_bound, hint)
+    count, hint = _proposal_constraints(
+        text, users, restrictions, time_bound, hint, prose_with_advice
+    )
     return QualifiedReply(
         restrictions=restrictions,
         hint=hint.strip(),

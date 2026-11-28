@@ -2484,3 +2484,56 @@ def test_studio_retries_bad_sentence_count_once(
         sent[0]["payload"]["options"]["num_predict"]
         == sent[1]["payload"]["options"]["num_predict"]
     )
+
+
+def test_studio_state_recognizes_explicit_reapproval_from_same_author():
+    source = _STATE_VERSION.replace("Wypisz ustalenia.", "Jaki jest stan?")
+    assert "Dane zatwierdziła Tala." in verified_state_reply(source, [])
+    history = [HistoryMessage(role="user", content=source)]
+    new = _STATE_UPDATE.replace("Które", "Tala zatwierdziła poprawioną wersję. Które")
+    result = verified_state_reply(new, history)
+    assert result == (
+        "Aktualne dane: środa, 12:30, pracownia Len. Tala zatwierdziła poprawioną wersję. "
+        "Brak potwierdzenia publikacji."
+    )
+    assert verified_state_reply(new.replace("Tala", "Ewa"), history) is None
+
+
+def test_studio_correction_preserves_attributed_report_and_incomplete_record():
+    prior = (
+        "Aron napisał, że ciśnienie wynosi 11 bar. "
+        "W rejestrze wpisano datę, ale bez wyniku. Co wiadomo o pomiarze?"
+    )
+    assert "Aron napisał, że" in verified_state_reply(prior, [])
+    history = [HistoryMessage(role="user", content=prior)]
+    current = "Aron sprostował wartość z 11 bar na 10 bar. Co teraz wiadomo o pomiarze?"
+    result = verified_state_reply(current, history)
+    assert result == (
+        "Według sprostowania (Aron): ciśnienie wynosi 10 bar. "
+        "W rejestrze wpisano datę, ale bez wyniku."
+    )
+    assert verified_state_reply(current.replace("Aron", "Beren"), history) is None
+    assert (
+        verified_state_reply(current.replace("z 11 bar", "z 12 bar"), history) is None
+    )
+
+
+def test_studio_advice_inside_a_two_sentence_answer_uses_prose(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    text = "Wilgoć przyspiesza utratę ciepła. Zmień mokrą parę na suchą."
+    replies.append(native(text))
+    assert (
+        chat(
+            "W dwóch zdaniach wyjaśnij przyczynę i podaj jedną radę.",
+            verify_history=True,
+        )
+        == text
+    )
+    assert len(sent) == 1 and "format" not in sent[0]["payload"]

@@ -397,12 +397,16 @@ def _confirmed_offer(current: str, previous: str) -> str | None:
     offer = named[0]
     budget = _Amount(_number(match["budget"]), "zł", _Scope.BUNDLE)
     difference = offer.price.difference(budget)
-    pickup = f"Odbiór w {match['day'].lower()} jest potwierdzony u {offer.seller}."
+    seller = match["seller"]
+    day = match["day"].casefold()
+    date = day if day == "jutro" else f"w {day}"
+    pickup = f"{seller} potwierdziła wydawanie zamówień {date}."
+    order_status = " Odbiór tego konkretnego zamówienia nie został potwierdzony."
     if difference is not None and difference.value > 0:
-        return f"{pickup} Komplet za {offer.price} przekracza budżet o {difference}."
+        return f"{pickup} Komplet za {offer.price} przekracza budżet o {difference}.{order_status}"
     if offer.day != _DAY_AFTER[match["ready"].casefold()]:
-        return f"{pickup} Trzeba jeszcze potwierdzić gotowość zamówienia na ten dzień."
-    return f"{pickup} Komplet kosztuje {offer.price} i mieści się w budżecie."
+        return f"{pickup} Nie potwierdzono gotowości tego zamówienia na ten dzień.{order_status}"
+    return f"{pickup} Komplet kosztuje {offer.price} i mieści się w budżecie.{order_status}"
 
 
 def _travel_comparison(current: str) -> str | None:

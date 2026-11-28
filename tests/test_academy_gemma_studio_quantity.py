@@ -395,13 +395,13 @@ def test_new_pickup_day_uses_only_the_seller_that_confirmed_it():
         "zamówienia. Która opcja mieści się w 50 zł?"
     )
     assert studio_quantity(prompt, _history(prior)) == (
-        "Odbiór w czwartek jest potwierdzony u Iskry. Komplet kosztuje 41 zł i mieści się w budżecie."
+        "Iskra potwierdziła wydawanie zamówień w czwartek. Komplet kosztuje 41 zł i mieści się w budżecie. Odbiór tego konkretnego zamówienia nie został potwierdzony."
     )
     assert studio_quantity(prompt.replace("50 zł", "40 zł"), _history(prior)) == (
-        "Odbiór w czwartek jest potwierdzony u Iskry. Komplet za 41 zł przekracza budżet o 1 zł."
+        "Iskra potwierdziła wydawanie zamówień w czwartek. Komplet za 41 zł przekracza budżet o 1 zł. Odbiór tego konkretnego zamówienia nie został potwierdzony."
     )
     assert studio_quantity(prompt.replace("Iskra", "Fala"), _history(prior)) == (
-        "Odbiór w czwartek jest potwierdzony u Fali. Komplet za 70 zł przekracza budżet o 20 zł."
+        "Fala potwierdziła wydawanie zamówień w czwartek. Komplet za 70 zł przekracza budżet o 20 zł. Odbiór tego konkretnego zamówienia nie został potwierdzony."
     )
     assert studio_quantity(prompt.replace("Iskra", "Kreska"), _history(prior)) is None
     assert (

@@ -47,7 +47,7 @@ _FIELDS_FOR = re.compile(
     re.I,
 )
 _HIDE_FIELD = re.compile(
-    rf"(?:a\s+jeśli\s+)?chcę\s+(?:schować|ukryć)\s+{_PHRASE}\s+"
+    rf"(?:a\s+jeśli\s+)?chcę\s+(?:schować|ukryć)\s+(?P<field>{_PHRASE})\s+"
     rf"przed\s+(?P<group>{_WORD})\?",
     re.I,
 )
@@ -68,6 +68,7 @@ def _labels(text: str) -> tuple[_Label, _Label] | None:
     match = _LABEL_PAIR.search(text)
     if (
         not match
+        or _LABEL_PRIVACY.search(text[: match.start()])
         or not _LABEL_PRIVACY.fullmatch(text[match.end() :].strip())
         or match["recipient1"].casefold() == match["recipient2"].casefold()
         or match["first"].casefold() == match["second"].casefold()
@@ -80,51 +81,93 @@ def _labels(text: str) -> tuple[_Label, _Label] | None:
 
 
 def _scope_key(word: str) -> str:
-    return word.casefold().removesuffix("ami").removesuffix("ów")
+    folded = word.casefold()
+    for ending in ("owie", "ami", "om", "ów"):
+        if folded.endswith(ending) and len(folded) > len(ending):
+            return folded.removesuffix(ending)
+    return folded
+
+
+def _field_key(field: str) -> str:
+    return " ".join(field.casefold().split())
+
+
+def _hidden_fields(text: str, users: Sequence[str]) -> dict[str, set[str]]:
+    hidden: dict[str, set[str]] = {}
+    for prompt in (*users, text):
+        if match := _HIDE_FIELD.fullmatch(prompt):
+            hidden.setdefault(_scope_key(match["group"]), set()).add(
+                _field_key(match["field"])
+            )
+    return hidden
+
+
+def _is_hidden(field: str, restrictions: set[str]) -> bool:
+    key = _field_key(field)
+    return any(
+        restriction == key or re.search(rf"(?<!\w){re.escape(restriction)}(?!\w)", key)
+        for restriction in restrictions
+    )
 
 
 def _fields(text: str, users: Sequence[str]) -> str | None:
-    if fields := _FIELD_PAIR.search(text):
-        first, second = fields["group1"], fields["group2"]
-        if _scope_key(first) == _scope_key(second):
-            return None
-        return (
-            f"- Dla {first}: {fields['field1']}, {fields['shared']}.\n"
-            f"- Dla {second}: {fields['field2']}, {fields['shared']}."
-        )
     selection = _FIELDS_FOR.fullmatch(text)
     hide = _HIDE_FIELD.fullmatch(text)
-    if not users or not (selection or hide):
+    current_pair = _FIELD_PAIR.search(text)
+    if not current_pair and (not users or not (selection or hide)):
         return None
-    source = _FIELD_PAIR.search(users[-1])
-    if (
-        source is None
-        and selection
-        and len(users) >= 2
-        and _HIDE_FIELD.fullmatch(users[-1])
-    ):
-        source = _FIELD_PAIR.search(users[-2])
+    source = current_pair or next(
+        (
+            match
+            for prompt in reversed(users)
+            if (match := _FIELD_PAIR.search(prompt)) is not None
+        ),
+        None,
+    )
     if source is None:
         return None
+    first, second = source["group1"], source["group2"]
+    first_key, second_key = _scope_key(first), _scope_key(second)
+    if first_key == second_key:
+        return None
     groups = {
-        _scope_key(source["group1"]): source["field1"],
-        _scope_key(source["group2"]): source["field2"],
+        first_key: (first, source["field1"]),
+        second_key: (second, source["field2"]),
     }
     if hide:
         if _scope_key(hide["group"]) in groups:
             return "Które oznaczenie masz na myśli?"
         return None
+    restrictions = _hidden_fields(text, users)
+    if current_pair:
+        lines = []
+        for key, (group, own) in groups.items():
+            fields = [
+                field
+                for field in (own, source["shared"])
+                if not _is_hidden(field, restrictions.get(key, set()))
+            ]
+            rendered = ", ".join(fields) if fields else "brak jawnych pól do pokazania"
+            lines.append(f"- Dla {group}: {rendered}.")
+        return "\n".join(lines)
     if selection is None or (key := _scope_key(selection["group"])) not in groups:
         return None
-    own = groups[key]
+    group, own = groups[key]
     if clarification := selection["clarification"]:
-        other = next((value for name, value in groups.items() if name != key), "")
+        other = next((value[1] for name, value in groups.items() if name != key), "")
         prefix = clarification.casefold() + " "
         if not (other.casefold() + " ").startswith(prefix) or (
             own.casefold() + " "
         ).startswith(prefix):
             return None
-    return f"- {own}\n- {source['shared']}"
+    fields = [
+        field
+        for field in (own, source["shared"])
+        if not _is_hidden(field, restrictions.get(key, set()))
+    ]
+    if not fields:
+        return "- Brak jawnych pól do pokazania dla tej grupy."
+    return "\n".join(f"- {field}" for field in fields)
 
 
 def studio_visibility(text: str, history: Sequence[HistoryMessage]) -> str | None:

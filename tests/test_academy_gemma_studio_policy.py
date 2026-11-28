@@ -10,6 +10,7 @@ from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
 from venom_core.services.chat_policy.studio_publication import publication_check
+from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.ollama_text_adapter import QUALIFIED_BOLT_MODEL
@@ -398,6 +399,30 @@ def test_studio_calculator_defers_unbound_inputs(prompt):
     assert plan_studio_calculation(prompt, ()) is None
 
 
+def test_calculator_does_not_sum_when_query_excludes_a_ticket_group():
+    prompt = "Bilety: 2 normalne po 10 zł i 3 ulgowe po 5 zł. Ile razem bez ulgowych?"
+    assert plan_studio_calculation(prompt, ()) is None
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Czasy przejazdów: 12, 13 i 14 minut. Ile minut łącznie bez ostatniego odcinka?",
+        "Pomiary czasu: 12, 13 i 14 minut. Podaj medianę bez ostatniego odcinka.",
+    ],
+)
+def test_numeric_series_does_not_fall_back_to_full_list_when_exclusion_is_unsupported(
+    prompt,
+):
+    assert plan_numeric_series([prompt]) is None
+
+
+def test_numeric_series_update_does_not_ignore_excluded_segment():
+    source = "Czasy przejazdów: 12, 13 i 14 minut. Ile minut łącznie?"
+    update = "Zmień 13 na 15. Ile łącznie bez ostatniego odcinka?"
+    assert plan_numeric_series([source, update]) is None
+
+
 def test_studio_preserves_conditions_during_literal_point_edits(
     studio_chat, monkeypatch
 ):
@@ -495,6 +520,31 @@ def test_studio_publishes_only_verified_fields_and_values(
     assert not sent and not replies
 
 
+def test_label_name_restriction_before_description_is_honored():
+    prompt = (
+        "Potrzebuję dla obu etykiet bez informacji o treści z przodu. "
+        "Zielona zawiera umowę dla Ewy, szara notatkę dla Jana."
+    )
+    assert studio_visibility(prompt, ()) is None
+
+
+def test_hidden_field_survives_later_group_field_selection():
+    source = (
+        "Formularz dla uczniowie zawiera imię, formularz dla opiekunowie "
+        "zawiera telefon. W obu ma być numer sprawy. Rozpisz dwie listy pól."
+    )
+    history = [
+        HistoryMessage(role="user", content=source),
+        HistoryMessage(role="assistant", content="- listy pól"),
+        HistoryMessage(role="user", content="Chcę ukryć numer sprawy przed uczniami?"),
+        HistoryMessage(role="assistant", content="Oznaczenie zapisano."),
+    ]
+    assert studio_visibility("Wypisz tylko pola dla uczniów.", history) == "- imię"
+    assert studio_visibility("Wypisz tylko pola dla opiekunów.", history) == (
+        "- telefon\n- numer sprawy"
+    )
+
+
 def test_neutral_labels_do_not_override_additional_restrictions():
     assert (
         studio_visibility(
@@ -537,6 +587,11 @@ _SAFE_BULLETIN = (
             "Wynik ogłosimy w sobotę.",
             _SAFE_BULLETIN,
         ),
+        (
+            "Wstępnie naliczono około 28 kart, a trzy karty bez adresu sprawdzono. "
+            "Wynik planuje się ogłosić w sobotę.",
+            _SAFE_BULLETIN,
+        ),
     ],
 )
 def test_studio_checks_a_publication_plan_before_publishing(
@@ -561,8 +616,8 @@ def test_studio_checks_a_publication_plan_before_publishing(
         ),
         (
             8,
-            "Przyjęcie pozostaje otwarte. Wymagana liczba to 9, na etykiecie podano 8, "
-            "a po sprawdzeniu potwierdzono 9. Kartę podpisano.",
+            "Przyjęcie zakończone. Potwierdzono 9 właściwych kolorów, kartę podpisano. "
+            "Etykieta podaje 8, ale wymagane 9 sprawdzono.",
         ),
     ],
 )
@@ -594,6 +649,39 @@ def test_studio_matches_verified_count_to_checklist_requirement(
     ]
     user = "Kartę już podpisano. Podaj finalny status na podstawie dwóch warunków."
     assert chat(user, history, verify_history=True) == expected
+    assert not sent and not replies
+
+
+def test_checklist_topic_must_match_the_required_topic(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": (
+                "Przed przyjęciem trzeba sprawdzić komplet dziewięciu kolorów i podpisać kartę. "
+                "Na paczce widnieje „8 sztuk”, a karty nie widzę. Co wpisać na liście kontrolnej?"
+            ),
+        },
+        {"role": "assistant", "content": "Brak danych do zamknięcia."},
+        {
+            "role": "user",
+            "content": (
+                "Przeliczyliśmy odcienie, jest dziewięć właściwych. "
+                "Kartę podpisze osoba dyżurna po 17."
+            ),
+        },
+        {"role": "assistant", "content": "Wszystkie warunki natychmiast spełnione."},
+    ]
+    result = chat(
+        "Kartę już podpisano. Podaj finalny status na podstawie dwóch warunków.",
+        history,
+        verify_history=True,
+    )
+    assert "Przyjęcie pozostaje otwarte" in result
+    assert "Wymagano sprawdzenia 9 kolorów" in result
     assert not sent and not replies
 
 
@@ -1398,6 +1486,23 @@ def test_studio_calculator_defers_ambiguous_or_inconsistent_corrections(
                 ),
             ],
             id="width-replacement",
+        ),
+        pytest.param(
+            [
+                (
+                    "Wymiary szerokości: Koral 65 cm, Szafir 70 cm. Która najszersza?",
+                    "70",
+                    "cm",
+                    "Największa szerokość: Szafir, 70 cm. Porównanie: Koral 65 cm, Szafir 70 cm.",
+                ),
+                (
+                    "Koral wymieniono na Onyks o szerokości 72 cm. Która jest teraz najszersza?",
+                    "72",
+                    "cm",
+                    "Największa szerokość: Onyks, 72 cm. Porównanie: Szafir 70 cm, Onyks 72 cm.",
+                ),
+            ],
+            id="named-width-replacement",
         ),
         pytest.param(
             [

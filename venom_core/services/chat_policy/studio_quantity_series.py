@@ -262,6 +262,8 @@ def _series_source(turn: str) -> _Series | None:
         individual = _individual_durations(source, query)
         if individual is not None:
             return individual
+        if _EXCLUDED_TIME.search(source + " " + query):
+            return None
     matches = list(_LIST.finditer(source))
     if len(matches) != 1:
         return None
@@ -396,6 +398,7 @@ def _series_update(state: _Series, turn: str) -> _Series | None:
             and not _EXCLUDED_TIME.search(parts[-1])
             and not _MEASUREMENT.search(parts[-1])
         )
+        or _EXCLUDED_TIME.search(parts[-1])
         or _NUMBER.search(_PRECISION.sub("", parts[-1]))
     ):
         return None

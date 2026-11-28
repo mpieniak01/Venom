@@ -80,6 +80,19 @@ def test_status_can_report_an_explicit_phase_on_the_matching_request(phase):
     )
 
 
+def test_repeating_same_full_request_topic_preserves_execution_evidence():
+    initial = (
+        "Poprosiłam o skan próbnej planszy. "
+        "Potwierdzam, że zakończono skan próbnej planszy. Podsumuj stan."
+    )
+    repeated = "Prośba o skan próbnej planszy nadal obowiązuje. Podsumuj stan."
+    changed = "Prośba o skan kolorowej planszy nadal obowiązuje. Podsumuj stan."
+    retained = studio_followup(repeated, _history(initial))
+    assert retained and "zakończono skan próbnej planszy" in retained
+    reset = studio_followup(changed, _history(initial))
+    assert reset and "wykonania nie potwierdzono" in reset
+
+
 def test_withdrawal_of_another_request_and_unrelated_status_fall_back():
     assert studio_followup(_WITHDRAWN, _history(_REQUEST)) is None
     assert (
@@ -1321,6 +1334,29 @@ def test_status_summary_requires_matching_polarity_action_and_object():
         )
         is None
     )
+
+
+def test_planned_unrelated_signer_does_not_erase_confirmed_receipt_signature():
+    initial = (
+        "Ola podpisała dokument odbioru. "
+        "Warunkiem zamknięcia odbioru jest sprawdzenie drukarek i podpis. Co wiadomo?"
+    )
+    update = (
+        "Podpis technika zaplanowano na piątek. "
+        "Potwierdzono 8 sprawnych drukarek. Czy odbiór jest zamknięty?"
+    )
+    reply = studio_followup(update, _history(initial))
+    assert reply
+    assert "Brakuje podpisu" not in reply
+    assert "Ola podpisała dokument odbioru" in reply
+    assert "Plan podpisu technika" in reply
+    missing = (
+        "Przegląd wykonano, lecz technik nadal nie podpisał. Czy odbiór jest zamknięty?"
+    )
+    missing_reply = studio_followup(missing, _history(initial))
+    assert missing_reply
+    assert "Brakuje podpisu" not in missing_reply
+    assert "Ola podpisała dokument odbioru" in missing_reply
 
 
 def test_evidence_summary_neither_changes_speaker_nor_confirms_another_person():

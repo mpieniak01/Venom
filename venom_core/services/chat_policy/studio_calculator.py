@@ -263,7 +263,7 @@ _WIDTH_REPLACEMENT = re.compile(
     re.I,
 )
 _WIDTH_NAMED_REPLACEMENT = re.compile(
-    rf"^(?P<label>{_WORD}(?:\s+{_WORD}){{0,3}}?)\s+wymieniono\s+na\s+{_WORD}\s+"
+    rf"^(?P<label>{_WORD}(?:\s+{_WORD}){{0,3}}?)\s+wymieniono\s+na\s+(?P<replacement>{_WORD})\s+"
     rf"o\s+szerokości\s+{_LENGTH}",
     re.I,
 )
@@ -274,7 +274,7 @@ _WIDTH_REMEASUREMENT = re.compile(
 )
 _WIDTH_OBJECT_REPLACED = re.compile(
     rf"^(?:wymieniono|zastąpiono) (?P<label>{_WORD}(?:\s+{_WORD}){{0,2}}?) "
-    rf"na {_WORD} (?:o szerokości|mierzącą|mierzący) {_LENGTH}[.!]",
+    rf"na (?P<replacement>{_WORD}) (?:o szerokości|mierzącą|mierzący) {_LENGTH}[.!]",
     re.I,
 )
 _WIDTH_REPEAT = re.compile(
@@ -681,7 +681,11 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             if term is not None
             else None
         )
-    if len(rates) < 2 or not _RATE_TOTAL.search(turns[-1]):
+    if (
+        len(rates) < 2
+        or not _RATE_TOTAL.search(turns[-1])
+        or _EXCLUDED_RATE.search(turns[-1])
+    ):
         return None
     parts = [_polish(_decimal(calculate(term.expression))) for term in rates.values()]
     formula = " + ".join(f"{part} zł" for part in parts)
@@ -1085,7 +1089,22 @@ def _width_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             key = _width_key(update["label"])
             if key not in widths or len(_LENGTH_VALUE.findall(message)) != 1:
                 return None
-            widths[key] = (widths[key][0], _length_in_cm(update))
+            candidate_name = update.groupdict().get("replacement")
+            replacement = (
+                candidate_name
+                if update.re is _WIDTH_NAMED_REPLACEMENT
+                and candidate_name
+                and candidate_name[:1].isupper()
+                else None
+            )
+            if replacement:
+                replacement_key = _width_key(replacement)
+                if replacement_key in widths and replacement_key != key:
+                    return None
+                del widths[key]
+                key = replacement_key
+            label = replacement or widths[key][0]
+            widths[key] = (label, _length_in_cm(update))
         elif not queried or _LENGTH_VALUE.search(message):
             widths = {}
             last_question = None

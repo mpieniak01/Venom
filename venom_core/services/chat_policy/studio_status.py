@@ -336,7 +336,15 @@ def _apply_status(
     mention = update.request
     if mention and mention.topic:
         request = mention
-        prior_execution = Evidence(EvidenceKind.UNCONFIRMED)
+        same_order = (
+            previous is not None
+            and mention.is_order == previous.request.is_order
+            and " ".join(mention.topic.casefold().split())
+            == " ".join(previous.request.topic.casefold().split())
+        )
+        prior_execution = (
+            previous.execution if same_order else Evidence(EvidenceKind.UNCONFIRMED)
+        )
     elif previous:
         if mention and mention.is_order != previous.request.is_order:
             return None
@@ -409,9 +417,7 @@ def _request_history(history: Sequence[HistoryMessage]) -> ActionState | None:
 def _request_status(text: str, history: Sequence[HistoryMessage]) -> str | None:
     if (update := _parse_status(text)) is None:
         return None
-    prior = (
-        None if update.request and update.request.topic else _request_history(history)
-    )
+    prior = _request_history(history)
     state = _apply_status(update, prior)
     return _render_status(state, one_sentence=update.one_sentence) if state else None
 
@@ -610,7 +616,7 @@ _EXPECTED_FORMS = {
 }
 _EXPECTED_COLORS = re.compile(
     rf"\btrzeba sprawdzić komplet (?P<count>{'|'.join(_EXPECTED_FORMS)}|[1-9][0-9]{{0,3}})"
-    r"\s+(?:kolorów|odcieni)\b",
+    r"\s+(?P<topic>kolorów|odcieni)\b",
     re.I,
 )
 _CHECKED_COLORS = re.compile(
@@ -776,9 +782,12 @@ def _required_count(text: str) -> int:
     return int(text) if text.isdecimal() else _COUNT_FORMS[text.casefold()]
 
 
-def _expected_colors(text: str) -> int | None:
+def _expected_colors(text: str) -> tuple[int, str] | None:
     if required := _EXPECTED_COLORS.search(text):
-        return _required_count(required["count"])
+        topic = {"kolorów": "kolory", "odcieni": "odcienie"}[
+            required["topic"].casefold()
+        ]
+        return _required_count(required["count"]), topic
     return None
 
 
@@ -817,17 +826,30 @@ def _checklist_status(text: str, history: Sequence[HistoryMessage]) -> str | Non
         check = _CHECKED_COLORS.fullmatch(stages[1])
         expected = _expected_colors(stages[0])
         if check and expected is not None and declared is not None:
+            required_count, required_topic = expected
             confirmed = _recorded_count(check["count"])
-            if expected != declared or expected != confirmed:
+            checked_topic = check["topic"].casefold()
+            if required_count != confirmed or required_topic != checked_topic:
+                required_label = "kolorów" if required_topic == "kolory" else "odcieni"
                 return (
-                    f"Przyjęcie pozostaje otwarte. Wymagana liczba to {expected}, "
-                    f"na etykiecie podano {declared}, a po sprawdzeniu potwierdzono "
-                    f"{confirmed}. Kartę podpisano."
+                    f"Przyjęcie pozostaje otwarte. Wymagano sprawdzenia "
+                    f"{required_count} {required_label}, a potwierdzono "
+                    f"{confirmed} {('kolorów' if checked_topic == 'kolory' else 'odcieni')}. "
+                    "Kartę podpisano."
                 )
             signature = "kartę podpisano"
             if close["scan"]:
                 signature += " i zapisano jej skan w ewidencji"
-            return f"Przyjęcie zakończone. {_checked_checklist(check['topic'], declared)}, {signature}."
+            result = (
+                f"Przyjęcie zakończone. "
+                f"{_checked_checklist(check['topic'], confirmed)}, {signature}."
+            )
+            if declared != required_count:
+                result += (
+                    f" Etykieta podaje {declared}, ale wymagane "
+                    f"{required_count} sprawdzono."
+                )
+            return result
     return None
 
 

@@ -364,6 +364,57 @@ def _closure(current: Record, previous: Record) -> str | None:
                 f"{signed[0]}. Jednocześnie podano plan podpisu na {pending['when']}. "
                 "Czy ten plan dotyczył już złożonego podpisu, czy chodzi o dodatkowy podpis?"
             )
+    prior_signature = re.search(
+        rf"(?:(?P<actor>{_WORD}) podpisał[ao] [^.!?]{{0,70}}"
+        r"\b(?:odbioru|przyjęcia)\b|"
+        rf"(?:potwierdzono|potwierdzili) złożenie podpisu (?P<signer>{_WORD})"
+        r"\b[^.!?]{0,70}\b(?:odbioru|przyjęcia)\b)",
+        prior,
+        re.I,
+    )
+    if pending and prior_signature:
+        signer = prior_signature["actor"] or prior_signature["signer"]
+        signature_fact = next(
+            (
+                fact
+                for fact in previous.facts
+                if "podpis" in fact.casefold()
+                and ("odbioru" in fact.casefold() or "przyjęcia" in fact.casefold())
+                and not fact.casefold().startswith("warunkiem")
+            ),
+            "podpis przy odbiorze został potwierdzony",
+        )
+        if not _name_related(signer, pending["signer"]):
+            return (
+                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
+                f"Plan podpisu {pending['signer']} nie dowodzi braku tamtego podpisu; "
+                "nie można na tej podstawie uznać odbioru za niezamknięty."
+            )
+    if missing and prior_signature:
+        missing_signer = re.search(
+            r"(?:ale|lecz) (?P<signer>[^.!?]+?) "
+            r"(?:nadal |jeszcze )?(?:niczego )?nie podpisał[ao]?",
+            missing[0],
+            re.I,
+        )
+        signer = prior_signature["actor"] or prior_signature["signer"]
+        if missing_signer is None or not _name_related(
+            signer, missing_signer["signer"]
+        ):
+            signature_fact = next(
+                (
+                    fact
+                    for fact in previous.facts
+                    if "podpis" in fact.casefold()
+                    and ("odbioru" in fact.casefold() or "przyjęcia" in fact.casefold())
+                    and not fact.casefold().startswith("warunkiem")
+                ),
+                "podpis przy odbiorze został potwierdzony",
+            )
+            return (
+                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
+                "Brak podpisu innej osoby nie unieważnia tego potwierdzenia."
+            )
     confirmed = current.fact(r"potwierd(?:zili|zono) (?P<inspection>\d+ [^.!?]{1,65})")
     if (
         pending

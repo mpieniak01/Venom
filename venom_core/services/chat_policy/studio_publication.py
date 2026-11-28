@@ -206,13 +206,12 @@ def _bulletin(
         rf"[^.!?]{{0,32}}\b{re.escape(plan['action'])}\b[^.!?]{{0,20}}"
         rf"\b{re.escape(timing)}\b"
     )
-    if passive:
-        # The detail and its unresolved verification must remain in one sentence.
+    if passive or (pending and not queue):
+        # Keep the named detail explicitly under active verification.
         anchor = re.escape(pending["detail"])
         pending_pattern = (
-            rf"(?:\b{anchor}\b[^.!?]{{0,38}}\b"
-            r"(?:jest|są) (?:jeszcze|nadal|wciąż) (?:sprawdzan(?:e|y|ych)|weryfikowan(?:e|y|ych))"
-            rf"|\b(?:jeszcze|nadal|wciąż) sprawdza się {anchor}\b)"
+            rf"(?=.*\b{anchor}\b)(?=.*(?:jeszcze|nadal|wciąż|w trakcie)"
+            r"[^.!?]{0,45}(?:sprawdz|weryfikow))"
         )
         plan_pattern = rf"(?=.*{pending_pattern})(?=.*{plan_pattern})"
     forbidden = _FIRST_PERSON

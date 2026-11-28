@@ -87,6 +87,17 @@ def _initial_version_reply(current: tuple[str, ...]) -> str | None:
     return None
 
 
+def _matches_field(requested: str, recorded: str) -> bool:
+    recorded = recorded.casefold()
+    if requested in {recorded, recorded + "u", recorded + "a"}:
+        return True
+    return recorded.endswith("a") and requested in {
+        recorded[:-1],
+        recorded[:-1] + "i",
+        recorded[:-1] + "y",
+    }
+
+
 def _accepted_version_reply(
     facts: tuple[str, ...], current: tuple[str, ...]
 ) -> str | None:
@@ -117,11 +128,7 @@ def _accepted_version_reply(
     if field := correction["field"]:
         field_word = field.casefold().split()[-1]
         words = re.findall(_WORD, fields[: matches[0].start()])
-        if (
-            len(field_word) < 4
-            or not words
-            or not words[-1].casefold().startswith(field_word[:4])
-        ):
+        if not words or not _matches_field(field_word, words[-1]):
             return None
     updated = value.sub(lambda _: new.strip(), fields, count=1)
     publication = " Brak potwierdzenia publikacji." if request["publication"] else ""

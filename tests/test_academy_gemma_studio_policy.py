@@ -2486,14 +2486,21 @@ def test_studio_retries_bad_sentence_count_once(
     )
 
 
-def test_studio_state_recognizes_explicit_reapproval_from_same_author():
-    source = _STATE_VERSION.replace("Wypisz ustalenia.", "Jaki jest stan?")
+@pytest.mark.parametrize(
+    ("field", "changed"), [("pracownia", "pracowni"), ("sala", "sali")]
+)
+def test_studio_state_recognizes_explicit_reapproval_from_same_author(field, changed):
+    source = _STATE_VERSION.replace("pracownia", field).replace(
+        "Wypisz ustalenia.", "Jaki jest stan?"
+    )
     assert "Dane zatwierdziła Tala." in verified_state_reply(source, [])
     history = [HistoryMessage(role="user", content=source)]
-    new = _STATE_UPDATE.replace("Które", "Tala zatwierdziła poprawioną wersję. Które")
+    new = _STATE_UPDATE.replace("pracowni", changed).replace(
+        "Które", "Tala zatwierdziła poprawioną wersję. Które"
+    )
     result = verified_state_reply(new, history)
     assert result == (
-        "Aktualne dane: środa, 12:30, pracownia Len. Tala zatwierdziła poprawioną wersję. "
+        f"Aktualne dane: środa, 12:30, {field} Len. Tala zatwierdziła poprawioną wersję. "
         "Brak potwierdzenia publikacji."
     )
     assert verified_state_reply(new.replace("Tala", "Ewa"), history) is None

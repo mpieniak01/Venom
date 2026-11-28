@@ -1,0 +1,147 @@
+"""Render bounded prevention advice from explicit condensation premises."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.services.chat_policy.qualified_chat_quote import (
+    is_text_transformation,
+    without_quotes,
+)
+from venom_core.services.chat_policy.qualified_chat_writing import (
+    exact_sentence_request,
+)
+
+_EXPLANATION = re.compile(r"\b(?:dlaczego|czemu|wyjaśnij|skąd|przyczynę)\b")
+_PREVENTION = re.compile(
+    r"\b(?:jedn[ąa] (?:prostą |praktyczną )?(?:radę|poradę|wskazówkę)|"
+    r"jak (?:temu zapobiec|(?:zapobiec|ograniczyć|zmniejszyć) "
+    r"(?:skraplani\w*|parowani\w*|zaparowani\w*|powstawani\w+ kropl\w*|kropl\w*)))\b"
+)
+_FOG = re.compile(r"\b(?:paruj|zaparow|skrapl|skropl|kropl|mgiełk)\w*")
+_GLASSES = re.compile(r"\b(?:okular|gogl)\w*")
+_CONTAINER = re.compile(r"\b(?:słoik|butelk|szklank|pojemnik)\w*")
+_COLD_TO_WARM = re.compile(
+    r"\bz (?:zimna|chłodu|mrozu|(?:zimnego|chłodnego|mroźnego) dworu) "
+    r"do (?:ciepł|ogrzan)\w+ [^\W\d_]+\b"
+)
+_INTO_WARM = re.compile(r"\bdo (?:ciepł|ogrzan)\w+ [^\W\d_]+\b")
+_COLD_CONTAINER = re.compile(
+    r"\b(?:zimn|chłodn)\w+ (?:słoik|butelk|szklank|pojemnik)\w*"
+)
+_MOVEMENT = re.compile(r"\b(?:wnosz|wnies|przenosz|przenies)\w*")
+_STATIONARY = re.compile(
+    r"\b(?:zimn|chłodn)\w+ szyb\w*|"
+    r"\bszyb\w*(?: okna)? (?:jest|są) (?:zimn|chłodn)\w*"
+)
+_COLD_SURFACE = re.compile(r"\b(?:szyb|lustr)\w*(?: okna| w oknie| w ścianie)\b")
+_INDOOR_MOISTURE = re.compile(
+    r"\b(?:wilgotn\w+ (?:powietrz|pokój|pomieszcze|kuchni|łazien)\w*|"
+    r"wilgotno|wilgoć|wilgoci|para wodna|dużo pary)\b"
+)
+_EXTRACTOR = re.compile(
+    r"\b(?:sprawny|działający) (?:wyciąg|wentylator wyciągowy)\b|"
+    r"\b(?:wyciąg|wentylator wyciągowy) (?:działa|jest sprawny)\b"
+)
+_CAN_VENTILATE = re.compile(
+    r"\b(?:mogę (?:przewietrzyć|otworzyć okno)|okno jest otwieralne)\b"
+)
+_DRY_OUTDOORS = re.compile(
+    r"\b(?:powietrze (?:na zewnątrz|z zewnątrz) jest suchsze|"
+    r"na zewnątrz (?:powietrze jest suchsze|jest mniej (?:wilgoci|pary wodnej)))\b"
+)
+_UNSUPPORTED = re.compile(
+    r"\b(?:bez|nie|brak|zamiast|albo|lub|czy|porównaj|drugą metodę|z ciepła do zimna|po obu stronach|"
+    r"przeciek\w*|wyciek\w*|środek szyb\w*|między szybami|od zewnątrz|na zewnątrz szyby)\b"
+)
+_OMIT_WORD = re.compile(
+    r'\s*,?\s+bez słowa (?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)',
+    re.I,
+)
+_RESTATE = re.compile(
+    r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz) to "
+    r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[.!]?\s*)?"
+    r"(?:podaj|zachowaj|zostaw) przyczynę i (?:radę|poradę) "
+    r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach[.!]?"
+)
+
+_GLASS_TRANSITION = (
+    "Kiedy ciepłe powietrze trafia na zimne szkła, zawarta w nim wilgoć może zamienić się w kropelki.",
+    "Przed wejściem schowaj okulary do szczelnego woreczka i wyjmij je, kiedy szkła się ogrzeją.",
+)
+_CONTAINER_TRANSITION = (
+    "Zimna powierzchnia naczynia chłodzi pobliskie ciepłe powietrze i woda z tego powietrza osiada na niej w kroplach.",
+    "Przed wniesieniem schowaj naczynie do szczelnego woreczka i wyjmij je, kiedy się ogrzeje.",
+)
+_WINDOW = "Wilgoć z powietrza osiada w postaci kropli na zimnej szybie, bo tuż przy szkle powietrze się ochładza."
+_EXHAUST = "Włącz sprawny wyciąg, żeby ograniczyć ilość wilgoci przy szybie."
+_VENTILATE = "Przewietrz pomieszczenie suchszym powietrzem z zewnątrz, żeby ograniczyć wilgoć przy szybie."
+
+
+def _surface_answer(text: str) -> tuple[str, str] | None:
+    if not (
+        _EXPLANATION.search(text)
+        and _PREVENTION.search(text)
+        and _FOG.search(text)
+        and not _UNSUPPORTED.search(text)
+    ):
+        return None
+    glasses, container = _GLASSES.search(text), _CONTAINER.search(text)
+    stationary = _STATIONARY.search(text)
+    if glasses and not (container or stationary) and _COLD_TO_WARM.search(text):
+        if glasses[0].startswith("gogl"):
+            mechanism, action = _GLASS_TRANSITION
+            return mechanism, action.replace("okulary", "gogle")
+        return _GLASS_TRANSITION
+    if (
+        container
+        and not (glasses or stationary)
+        and (
+            _MOVEMENT.search(text)
+            and _COLD_CONTAINER.search(text)
+            and _INTO_WARM.search(text)
+        )
+    ):
+        return _CONTAINER_TRANSITION
+    if (
+        stationary
+        and not (glasses or container)
+        and _COLD_SURFACE.search(text)
+        and _INDOOR_MOISTURE.search(text)
+    ):
+        if _EXTRACTOR.search(text):
+            return _WINDOW, _EXHAUST
+        if _CAN_VENTILATE.search(text) and _DRY_OUTDOORS.search(text):
+            return _WINDOW, _VENTILATE
+    return None
+
+
+def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
+    """Answer an explicit two-sentence request with one supported intervention."""
+    if exact_sentence_request(text) != 2 or is_text_transformation(text):
+        return None
+    raw = " ".join(text.split())
+    omitted = _OMIT_WORD.search(raw)
+    visible = _OMIT_WORD.sub("", raw, count=1).casefold().strip()
+    if visible != without_quotes(visible):
+        return None
+    if _RESTATE.fullmatch(visible):
+        previous = next(
+            (turn.content for turn in reversed(history) if turn.role == "user"), ""
+        )
+        if exact_sentence_request(previous) != 2 or previous != without_quotes(
+            previous
+        ):
+            return None
+        visible = " ".join(previous.casefold().split())
+    answer = _surface_answer(visible)
+    if answer is None:
+        return None
+    reply = " ".join(answer)
+    if omitted:
+        word = next(word for word in omitted.groups() if word is not None)
+        if re.search(rf"\b{re.escape(word.casefold())}\b", reply.casefold()):
+            return None
+    return reply

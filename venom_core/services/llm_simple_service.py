@@ -56,8 +56,10 @@ from venom_core.services.chat_policy.qualified_chat_fit import (
     fit_hint,
 )
 from venom_core.services.chat_policy.qualified_chat_options import (
+    EXERCISE_OPTION_HINT,
     CountRequirement,
     requested_count,
+    requests_exercise_options,
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
     english_translation_hint,
@@ -67,6 +69,7 @@ from venom_core.services.chat_policy.qualified_chat_revisions import (
 )
 from venom_core.services.chat_policy.qualified_chat_rss import RSSSummary
 from venom_core.services.chat_policy.qualified_chat_writing import (
+    caption_contract,
     concrete_dialogue_hint,
     draft_sentence_count,
     exact_sentence_request,
@@ -79,6 +82,7 @@ from venom_core.services.chat_policy.review_draft import (
     parse_review_draft,
 )
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
+from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_claims import (
     prepare_studio_claim_check,
     stated_packaging_reply,
@@ -1182,6 +1186,15 @@ async def _retry_review_draft(
     return review.publish_retry(draft) if draft.strip() else None
 
 
+def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
+    count = reply.exact_sentences
+    if count is not None and draft_sentence_count(draft) != count:
+        return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
+    if reply.caption is not None and not reply.caption.accepts(draft):
+        return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    return None
+
+
 async def _retry_studio_prose(
     reply: QualifiedReply, runtime: LLMRuntimeInfo, url: str, payload: dict[str, Any]
 ) -> str:
@@ -1206,9 +1219,7 @@ async def _retry_studio_prose(
     content = completed_native_draft(replacement)
     if not content.strip():
         return GENERATION_TRUNCATED
-    if count is not None and draft_sentence_count(content) != count:
-        return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
-    return reply.publish(content)
+    return _studio_prose_issue(reply, content) or reply.publish(content)
 
 
 async def _publish_qualified_draft(
@@ -1242,8 +1253,9 @@ async def _publish_qualified_draft(
             return GENERATION_TRUNCATED
         if not content.strip():
             return "Nie udało się uzyskać kompletnej odpowiedzi."
-        count = reply.exact_sentences
-        if count is not None and draft_sentence_count(content) != count:
+        if issue := _studio_prose_issue(reply, content):
+            if not _plain_native_response(data):
+                return issue
             return await _retry_studio_prose(reply, runtime, url, payload)
         answer = reply.publish(content)
         return (
@@ -1624,6 +1636,12 @@ def _prepare_qualified_reply(
                 return QualifiedReply(local_text=answer)
         if is_current_news_request(request.content):
             return None
+        if (
+            SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
+            and model_name.casefold() == QUALIFIED_MODEL
+            and (answer := causal_advice_reply(request.content, request.history))
+        ):
+            return QualifiedReply(local_text=answer)
     if profile is None or not profile.direct_drafts:
         return None
     if model_name.casefold() != QUALIFIED_MODEL or not _qualified_studio_request(
@@ -1686,9 +1704,11 @@ def _with_studio_ordinary_contract(
         and reply.count.count > 1
         and not (reply.timed or reply.rewrite or reply.rss)
     ):
+        exercise = requests_exercise_options(request.content)
         return replace(
             reply,
             concrete_options=True,
+            exercise_options=exercise,
             hint=" ".join(
                 filter(
                     None,
@@ -1697,6 +1717,7 @@ def _with_studio_ordinary_contract(
                         "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
                         "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
                         "lub powtórzenie ograniczenia to za mało.",
+                        EXERCISE_OPTION_HINT if exercise else "",
                     ),
                 )
             ),
@@ -1706,7 +1727,12 @@ def _with_studio_ordinary_contract(
     previous = next(
         (turn.content for turn in reversed(request.history) if turn.role == "user"), ""
     )
-    hint = concrete_dialogue_hint(request.content, previous)
+    caption = caption_contract(request.content, previous)
+    hint = (
+        caption.hint
+        if caption is not None
+        else concrete_dialogue_hint(request.content, previous)
+    )
     if count is not None:
         hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."
     if not hint:
@@ -1715,6 +1741,7 @@ def _with_studio_ordinary_contract(
         reply,
         hint=" ".join(filter(None, (reply.hint, hint.strip()))),
         exact_sentences=count,
+        caption=caption,
     )
 
 

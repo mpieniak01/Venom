@@ -26,6 +26,7 @@ from venom_core.services.chat_policy.qualified_chat_mechanisms import (
 from venom_core.services.chat_policy.qualified_chat_options import (
     CountRequirement,
     is_concrete_option,
+    is_exercise_instruction,
     option_key,
     requested_count,
     split_options,
@@ -42,6 +43,7 @@ from venom_core.services.chat_policy.qualified_chat_schedule import (
     route_shift,
 )
 from venom_core.services.chat_policy.qualified_chat_writing import (
+    CaptionContract,
     opening_matches,
     opening_sentence,
     opening_target,
@@ -379,7 +381,9 @@ class QualifiedReply:
     claim_check: StudioClaimCheck | None = None
     retry_truncated: bool = False
     concrete_options: bool = False
+    exercise_options: bool = False
     exact_sentences: int | None = None
+    caption: CaptionContract | None = None
 
     @property
     def requires_complete_draft(self) -> bool:
@@ -395,6 +399,7 @@ class QualifiedReply:
             or self.count is not None
             or self.calendar_context
             or self.exact_sentences is not None
+            or self.caption is not None
         )
 
     @property
@@ -441,6 +446,7 @@ class QualifiedReply:
                 isinstance(item, str)
                 and item.strip()
                 and (not self.concrete_options or is_concrete_option(item))
+                and (not self.exercise_options or is_exercise_instruction(item))
                 and len(
                     split_options(json.dumps({"options": [item]}, ensure_ascii=False))
                 )

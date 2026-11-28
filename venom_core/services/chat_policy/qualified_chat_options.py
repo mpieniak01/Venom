@@ -131,6 +131,59 @@ def requested_count(text: str) -> CountRequirement | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
+_EXERCISE_TARGET = re.compile(
+    r"^\s+(?:(?:różn|prost|krótk|łatw|samodzieln|praktyczn|konkretn|podstawow)\w*\s+){0,3}"
+    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?ćwiczeni[ae])\b",
+    re.I,
+)
+_EXERCISE_COMMAND = re.compile(
+    r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|ćwicz|idź|weź|klaszcz|tup|uderz|unieś|"
+    r"wstań|siądź|zrób|połóż|powtórz|zmień)\s+\S",
+    re.I,
+)
+_EXERCISE_PROCEDURE = re.compile(
+    r"\b(?:na zmianę|na przemian|naprzemiennie|w równych odstępach|w rytm(?:ie)?|"
+    r"w takt|w miejscu|(?:po|przez|co) (?:\d+|pierwsz\w*|drug\w*|minut\w*|"
+    r"sekund\w*|każd\w*)|(?:\d+|raz|dwa|trzy|cztery|pięć) razy)\b",
+    re.I,
+)
+_EXERCISE_HEADING = re.compile(r"^(?:ćwiczeni[ae]|trening|próba)\b", re.I)
+_EXERCISE_TITLE_BREAK = re.compile(r":\s+|\s+[-–—]\s+")
+
+EXERCISE_OPTION_HINT = (
+    "Każdą opcję zapisz jako krótką, samodzielną instrukcję ćwiczenia. "
+    "Podaj konkretną czynność oraz sposób jej wykonania, np. kolejność ruchów, "
+    "tempo albo liczbę powtórzeń. Sama nazwa ćwiczenia nie wystarczy. "
+    "Zachowaj wszystkie ograniczenia z prośby."
+)
+
+
+def requests_exercise_options(text: str) -> bool:
+    visible = _without_quotes(text)
+    return any(
+        _EXERCISE_TARGET.match(visible[match.end() :])
+        and (count := _count_requirement(visible, match)) is not None
+        and count.count > 1
+        for pattern in (_REQUEST, _BARE_REQUEST)
+        for match in pattern.finditer(visible)
+    )
+
+
+def is_exercise_instruction(text: str) -> bool:
+    """Recognize an actionable command or a short procedure in an exercise option."""
+    body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1]
+    if _EXERCISE_COMMAND.search(body):
+        return True
+    # Nominal instructions can be complete, e.g. "marsz w rytm muzyki".
+    # A bare training heading with a method label still lacks an instruction.
+    procedure = _EXERCISE_PROCEDURE.search(body)
+    return bool(
+        procedure
+        and not _EXERCISE_HEADING.match(body)
+        and any(character.isalpha() for character in body[: procedure.start()])
+    )
+
+
 def _components(option: str) -> list[str]:
     parts = []
     consumed = 0

@@ -8,6 +8,7 @@ from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services import llm_simple_service
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
+from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
@@ -2542,3 +2543,166 @@ def test_studio_advice_inside_a_two_sentence_answer_uses_prose(
         == text
     )
     assert len(sent) == 1 and "format" not in sent[0]["payload"]
+
+
+def test_studio_exercise_repair_retains_the_actionable_option(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend(
+        [
+            native(
+                '{"options":["Marsz w rytm muzyki","Ćwiczenie rytmiczne z klaskaniem"]}'
+            ),
+            native('{"options":["Klaśnij cztery razy w równych odstępach."]}'),
+        ]
+    )
+    result = chat("Podaj dwa różne ćwiczenia bez zapisu nutowego.", verify_history=True)
+    assert (
+        result == "1. Marsz w rytm muzyki\n2. Klaśnij cztery razy w równych odstępach."
+    )
+    assert len(sent) == 2
+    options = sent[1]["payload"]["format"]["properties"]["options"]
+    assert options["minItems"] == options["maxItems"] == 1
+    assert "Marsz w rytm muzyki" in sent[1]["payload"]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "O północy żółta latarka w ciemnej piwnicy spisuje się lepiej niż ja.",
+        "O północy latarka w ciemnej piwnicy spisuje się lepiej niż ja.",
+    ],
+)
+def test_studio_caption_revision_checks_original_scene(
+    studio_chat, monkeypatch, second
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Napisz podpis do zdjęcia żółtej latarki w ciemnej piwnicy o północy. Ma być jeden i spokojny.",
+        },
+        {"role": "assistant", "content": "Latarka świeci spokojnie."},
+    ]
+    replies.extend(
+        [native("O północy latarka ma lepszy humor niż ja."), native(second)]
+    )
+    result = chat(
+        "Zmień sam ton na żartobliwy. Jeden podpis, bez objaśnienia.",
+        history,
+        verify_history=True,
+    )
+    assert len(sent) == 2
+    assert result == (
+        second
+        if "żółta" in second
+        else "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    )
+
+
+def test_studio_valid_caption_is_published_without_regeneration(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    draft = "Żółta latarka w ciemnej piwnicy o północy."
+    replies.append(native(draft))
+    assert (
+        chat(
+            "Napisz podpis do zdjęcia żółtej latarki w ciemnej piwnicy o północy.",
+            verify_history=True,
+        )
+        == draft
+    )
+    assert len(sent) == 1
+
+
+def test_studio_condensation_advice_prevents_contact_before_droplets(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    source = (
+        "W dwóch zdaniach wyjaśnij, dlaczego okulary parują po wejściu z zimna "
+        "do ciepłego mieszkania, i podaj jedną prostą radę."
+    )
+    result = chat(source, verify_history=True)
+    assert "kropelki" in result and "szkła się ogrzeją" in result
+    assert "Przed wejściem" in result and "wytrzyj" not in result.casefold()
+    assert result.count(".") == 2 and not sent
+    followup = (
+        "Powiedz to młodszej osobie bez słowa „kondensacja”. "
+        "Podaj przyczynę i radę w dwóch zdaniach."
+    )
+    assert (
+        chat(
+            followup,
+            [
+                {"role": "user", "content": source},
+                {"role": "assistant", "content": result},
+            ],
+            verify_history=True,
+        )
+        == result
+    )
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    ("source", "action"),
+    [
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople, gdy wnoszę zimny słoik do ciepłej kuchni, "
+            "i podaj jedną radę.",
+            "szczelnego",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna przy wilgotnym powietrzu. "
+            "Wyciąg działa. Podaj jedną radę.",
+            "wyciąg",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna przy wilgotnym powietrzu. "
+            "Mogę otworzyć okno, powietrze na zewnątrz jest suchsze. Podaj jedną radę.",
+            "suchszym powietrzem",
+        ),
+        (
+            "W dwóch zdaniach wyjaśnij, czemu gogle parują po wejściu z mrozu do ciepłej hali, "
+            "i podaj jedną radę.",
+            "gogle",
+        ),
+    ],
+)
+def test_causal_advice_selects_supported_prevention(source, action):
+    result = causal_advice_reply(source, [])
+    assert result and action in result and result.count(".") == 2
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "W dwóch zdaniach wyjaśnij, czy okno przecieka, i podaj jedną radę.",
+        "W dwóch zdaniach porównaj kierunek przepływu ciepła między stalą, filcem i zimnym ciałem.",
+        "W dwóch zdaniach wyjaśnij, skąd krople na zimnej szybie okna, i podaj jedną radę bez wietrzenia.",
+        "„W dwóch zdaniach wyjaśnij, czemu okulary parują”, przetłumacz na angielski.",
+    ],
+)
+def test_causal_advice_defers_ambiguous_or_other_physics(source):
+    assert causal_advice_reply(source, []) is None

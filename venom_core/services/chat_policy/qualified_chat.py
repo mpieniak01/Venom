@@ -25,6 +25,7 @@ from venom_core.services.chat_policy.qualified_chat_mechanisms import (
 )
 from venom_core.services.chat_policy.qualified_chat_options import (
     CountRequirement,
+    brief_exercise_fits,
     exercise_revision_seconds,
     has_selected_exercise,
     is_concrete_option,
@@ -400,6 +401,7 @@ class QualifiedReply:
     retry_truncated: bool = False
     concrete_options: bool = False
     exercise_options: bool = False
+    brief_exercises: bool = False
     exercise_followup: bool = False
     exact_sentences: int | None = None
     short_dialogue: Literal["action", "question"] | None = None
@@ -478,6 +480,7 @@ class QualifiedReply:
                     == 1
                 )
                 and self._allowed(item)
+                and (not self.brief_exercises or brief_exercise_fits(item))
             ):
                 accepted.setdefault(option_key(item), item.strip())
         return list(accepted.values())

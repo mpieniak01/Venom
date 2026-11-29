@@ -177,6 +177,25 @@ def requests_exercise_options(text: str) -> bool:
     )
 
 
+_BRIEF_EXERCISES = re.compile(
+    r"\bkrótk(?:ie|ich) (?:(?:różn|prost|łatw|praktyczn)\w* ){0,2}ćwicze\w*\b", re.I
+)
+_FULL_ALPHABET_OF_SENTENCES = re.compile(
+    r"\bzdani\w*\b[^.!?]{0,120}"
+    r"\b(?:od (?:litery )?a do (?:litery )?z|(?:wszystkie litery|wszystkich liter) alfabetu)\b",
+    re.I,
+)
+
+
+def requests_brief_exercises(text: str) -> bool:
+    return bool(_BRIEF_EXERCISES.search(_without_quotes(text)))
+
+
+def brief_exercise_fits(text: str) -> bool:
+    """A separate sentence per letter of the whole alphabet is a long task."""
+    return not _FULL_ALPHABET_OF_SENTENCES.search(text)
+
+
 def is_exercise_instruction(text: str) -> bool:
     """Recognize an actionable command or a short procedure in an exercise option."""
     body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1]

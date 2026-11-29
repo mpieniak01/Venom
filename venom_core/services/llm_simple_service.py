@@ -61,6 +61,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     exercise_followup_hint,
     has_exercise_alternatives,
     requested_count,
+    requests_brief_exercises,
     requests_exercise_options,
     split_options,
 )
@@ -1766,10 +1767,12 @@ def _with_studio_ordinary_contract(
         and not (reply.timed or reply.rewrite or reply.rss)
     ):
         exercise = requests_exercise_options(request.content)
+        brief = exercise and requests_brief_exercises(request.content)
         return replace(
             reply,
             concrete_options=True,
             exercise_options=exercise,
+            brief_exercises=brief,
             hint=" ".join(
                 filter(
                     None,
@@ -1779,6 +1782,10 @@ def _with_studio_ordinary_contract(
                         "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
                         "lub powtórzenie ograniczenia to za mało.",
                         EXERCISE_OPTION_HINT if exercise else "",
+                        "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
+                        "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
+                        if brief
+                        else "",
                     ),
                 )
             ),

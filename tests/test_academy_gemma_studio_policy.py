@@ -3375,3 +3375,30 @@ def test_timed_exercise_does_not_copy_a_previous_refusal(studio_chat, monkeypatc
 
 def test_exercise_option_accepts_a_direct_storytelling_instruction():
     assert is_exercise_instruction("Opowiedz anegdotę z naciskiem na pauzy.")
+
+
+def test_short_exercise_preserves_valid_option_and_repairs_full_alphabet(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    valid = "Opowiedz krótką scenę ze zmianami tempa głosu."
+    bad = "Opowiedz historię, układając zdania na litery od A do Z."
+    replacement = "Opisz głos dwóch postaci w dwóch zdaniach."
+    replies.extend(
+        [
+            native(f'{{"options":["{bad}","{valid}"]}}'),
+            native(f'{{"options":["{replacement}"]}}'),
+        ]
+    )
+    result = chat(
+        "Podaj dwa krótkie ćwiczenia opowiadania bez nagrywania.",
+        verify_history=True,
+    )
+    assert result == f"1. {valid}\n2. {replacement}"
+    assert len(sent) == 2
+    assert valid in sent[1]["payload"]["messages"][-1]["content"]

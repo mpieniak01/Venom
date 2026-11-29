@@ -3435,3 +3435,64 @@ def test_studio_calculator_rebuilds_original_price_or_length_after_correction(
     ]
     assert chat(revision, history, verify_history=True) == next_value
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("origin", "followup", "required"),
+    [
+        (
+            "W formularzu jest pole podpisu nabywcy i opiekuna. Wypełniono pole nabywcy. Co jest udokumentowane?",
+            "Formularz się uszkodził, do nowego przepisano tylko adres. Co nadal wiadomo o podpisach?",
+            (
+                "W oryginale wypełniono pole podpisu nabywcy",
+                "Podpisów do niego nie przeniesiono",
+            ),
+        ),
+        (
+            "Próbki miały otrzymać etykiety rano. W kartach zapisano tylko osobę odpowiedzialną. Jaki status wpisać?",
+            "Sygnowany rejestr odnotował naklejenie dla serii L. Podaj stan L i reszty.",
+            (
+                "Sygnowany rejestr odnotował naklejenie dla serii L",
+                "Brak potwierdzenia naklejenia etykiet w pozostałych seriach",
+            ),
+        ),
+        (
+            "Rekwizytorka podała, że srebrną walizkę przygotowano. Magazyn odnotował wydanie klucza. Co wiadomo o gotowości?",
+            "Rekwizytorka prostuje: miała na myśli czarną walizkę. Co teraz wiadomo?",
+            (
+                "Rekwizytorka podaje, że czarną walizkę przygotowano",
+                "Wydanie klucza nie potwierdza przygotowania",
+            ),
+        ),
+        (
+            "Serwisant mówi, że uszczelnił szufladę A i zamierza wymienić uchwyt B. Dziennik potwierdza uszczelnienie tylko A. Podaj status obu.",
+            "Magazyn potwierdził wydanie uchwytu B. Co to rozstrzyga?",
+            (
+                "Dziennik potwierdza uszczelnienie tylko A",
+                "Wydanie części nie potwierdza wykonania montażu ani wymiany",
+            ),
+        ),
+        (
+            "Dostawca deklaruje odbiór pojemników z piętra. Dziennik potwierdza parter. Czego dotyczy każdy zapis?",
+            "Dyspozytor anulował kolejny odbiór bez powodu. Co pozostaje potwierdzone?",
+            (
+                "Nadal potwierdzony jest odbiór pojemników z parteru",
+                "Odbiór z piętra pozostaje relacją",
+            ),
+        ),
+    ],
+)
+def test_studio_state_preserves_evidence_after_another_stage(
+    studio_chat, monkeypatch, origin, followup, required
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {"role": "user", "content": origin},
+        {"role": "assistant", "content": "Brakuje dokumentu albo potwierdzenia."},
+    ]
+    result = chat(followup, history, verify_history=True)
+    assert all(fact in result for fact in required)
+    assert not sent

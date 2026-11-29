@@ -16,6 +16,20 @@ _PRICE = re.compile(
     rf"(?P<operation>rabacie|narzucie) {_RATE}[.?!]?",
     re.I,
 )
+_ASK_PRICE = r"(?:jaka jest (?:teraz )?(?:cena|kwota)|ile (?:teraz )?zapłacę)"
+_PRICE_FACTS = re.compile(
+    rf"(?:[^\W\d_]+ ){{1,6}}kosztuje (?P<base>{_MONEY}) zł[.!] "
+    rf"(?:[^\W\d_]+ )?(?P<action>dolicza|odejmuje) {_RATE} od (?:tej|podanej) ceny[.!] "
+    rf"{_ASK_PRICE}(?: po (?P<operation>rabacie|narzucie))?[.?!]?",
+    re.I,
+)
+_PRICE_REPLACEMENT = re.compile(
+    rf"(?P<previous>rabat|narzut) (?:zastąpił (?P<replacement>rabat|narzut)|"
+    rf"zastąpiono (?P<instrumental>rabatem|narzutem)) {_RATE} "
+    rf"od wyjściow(?:ych|ej (?:ceny|kwoty)) (?P<base>{_MONEY}) zł[.!] "
+    rf"{_ASK_PRICE}[.?!]?",
+    re.I,
+)
 _PRICE_CORRECTION = re.compile(
     rf"zamiast (?P<previous>rabatu|narzutu) (?P<verb>dolicz|odejmij|zastosuj|uwzględnij) "
     rf"(?P<operation>rabat|narzut) {_RATE} (?:do|od) (?:ceny|kwoty) wyjściowej"
@@ -48,28 +62,56 @@ def _money(result: str) -> str:
     return f"{format(rounded.normalize(), 'f').replace('.', ',')} zł"
 
 
+def _given_price(text: str) -> tuple[str, str, bool] | None:
+    if direct := _PRICE.fullmatch(text):
+        return (
+            direct["base"],
+            direct["rate"],
+            direct["operation"].casefold() == "rabacie",
+        )
+    facts = _PRICE_FACTS.fullmatch(text)
+    if facts is None:
+        return None
+    discount = facts["action"].casefold() == "odejmuje"
+    if facts["operation"] and (facts["operation"].casefold() == "rabacie") != discount:
+        return None
+    return facts["base"], facts["rate"], discount
+
+
 def _revised_price(turns: Sequence[str]) -> tuple[str, str, bool] | None:
-    if len(turns) < 2 or not (update := _PRICE_CORRECTION.fullmatch(turns[-1])):
+    if len(turns) < 2:
         return None
-    original = _PRICE.fullmatch(turns[-2])
-    expected = "rabacie" if update["previous"].casefold() == "rabatu" else "narzucie"
-    if original is None or original["operation"].casefold() != expected:
+    if update := _PRICE_CORRECTION.fullmatch(turns[-1]):
+        original = _given_price(turns[-2])
+        if original is None or original[2] != (
+            update["previous"].casefold() == "rabatu"
+        ):
+            return None
+        discount = update["operation"].casefold() == "rabat"
+        if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
+            return None
+        return original[0], update["rate"], discount
+
+    replacement = _PRICE_REPLACEMENT.fullmatch(turns[-1])
+    if replacement is None or (original := _given_price(turns[-2])) is None:
         return None
-    discount = update["operation"].casefold() == "rabat"
-    if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
+    base, _, original_discount = original
+    previous_discount = replacement["previous"].casefold() == "rabat"
+    next_op = replacement["replacement"] or replacement["instrumental"]
+    discount = next_op.casefold() in ("rabat", "rabatem")
+    # This construction names the old adjustment first. Repeated base and
+    # previous adjustment must agree with the user's earlier statement.
+    if (
+        previous_discount != original_discount
+        or discount == original_discount
+        or Decimal(_number(base)) != Decimal(_number(replacement["base"]))
+    ):
         return None
-    return original["base"], update["rate"], discount
+    return base, replacement["rate"], discount
 
 
 def _price_plan(turns: Sequence[str]) -> StudioCalculation | None:
-    if current := _PRICE.fullmatch(turns[-1]):
-        values = (
-            current["base"],
-            current["rate"],
-            current["operation"].casefold() == "rabacie",
-        )
-    else:
-        values = _revised_price(turns)
+    values = _given_price(turns[-1]) or _revised_price(turns)
     if values is None:
         return None
     base, rate, discount = values

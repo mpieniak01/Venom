@@ -949,3 +949,70 @@ async def test_simple_onnx_disabled_or_unconfigured_fails_before_model_work(
         await llm_simple_service.stream_simple_chat(prepared_simple_chat_request)
     assert error.value.status_code == 503
     assert detail in error.value.detail
+
+
+@pytest.mark.parametrize(
+    ("source", "correction", "before", "after"),
+    [
+        (
+            "Taboret kosztuje 360 zł. Sprzedawca dolicza 15% od tej ceny. Jaka jest kwota po narzucie?",
+            "Narzut zastąpił rabat 5% od wyjściowych 360 zł. Jaka jest teraz cena?",
+            "414 zł",
+            "342 zł",
+        ),
+        (
+            "Skrzynka kosztuje 160 zł. Sklep odejmuje 20% od podanej ceny. Jaka jest kwota po rabacie?",
+            "Rabat zastąpiono narzutem 7,5% od wyjściowej ceny 160 zł. Jaka jest teraz kwota?",
+            "128 zł",
+            "172 zł",
+        ),
+        (
+            "Lampa kosztuje 450 zł. Sklep dolicza 8% od tej ceny. Ile zapłacę?",
+            "Zamiast narzutu odejmij rabat 4% od ceny wyjściowej. Ile zapłacę?",
+            "486 zł",
+            "432 zł",
+        ),
+    ],
+)
+def test_studio_percent_replacement_reuses_price_before_adjustment(
+    source, correction, before, after
+):
+    from venom_core.api.schemas.llm_simple import HistoryMessage
+    from venom_core.services.chat_policy.studio_calculator import (
+        plan_studio_calculation,
+    )
+
+    first = plan_studio_calculation(source, ())
+    assert first is not None and first.publish()["text"] == before
+    history = [
+        HistoryMessage(role="user", content=source),
+        HistoryMessage(role="assistant", content="Aktualna cena wynosi 999 zł."),
+    ]
+    revised = plan_studio_calculation(correction, history)
+    assert revised is not None and revised.publish()["text"] == after
+
+
+@pytest.mark.parametrize(
+    "correction",
+    [
+        "Narzut zastąpił rabat 5% od wyjściowych 370 zł. Jaka jest teraz cena?",
+        "Rabat zastąpił narzut 5% od wyjściowych 360 zł. Jaka jest teraz cena?",
+        "Narzut zastąpił narzut 5% od wyjściowych 360 zł. Jaka jest teraz cena?",
+    ],
+)
+def test_studio_percent_replacement_requires_matching_previous_facts(correction):
+    from venom_core.api.schemas.llm_simple import HistoryMessage
+    from venom_core.services.chat_policy.studio_calculator import (
+        plan_studio_calculation,
+    )
+
+    original = (
+        "Taboret kosztuje 360 zł. Sprzedawca dolicza 15% od tej ceny. "
+        "Jaka jest kwota po narzucie?"
+    )
+    assert (
+        plan_studio_calculation(
+            correction, [HistoryMessage(role="user", content=original)]
+        )
+        is None
+    )

@@ -4823,8 +4823,8 @@ def test_dispatch_genitive_separates_similar_recipient_names():
             "W przejściu leżą dwa pakunki. Chcę przetoczyć stolik z narzędziami. "
             "Co robię najpierw?",
             "Idzie tędy osoba z koszem i nie ma jak się minąć. Jak zmienić kolejność?",
-            ("usuń dwa pakunki", "potem przesuń stolik z narzędziami"),
-            ("poczekaj poza przejściem", "Potem usuń dwa pakunki", "przesuń stolik"),
+            ("usuń dwa pakunki", "potem przestaw stolik z narzędziami"),
+            ("poczekaj poza przejściem", "Potem usuń dwa pakunki", "przestaw stolik"),
         ),
         (
             "Mam dwie jednakowe osłony. Podaj dwa sposoby, by odróżnić je bez pisania po nich.",
@@ -4859,7 +4859,7 @@ def test_dispatch_genitive_separates_similar_recipient_names():
             ),
             (
                 "do sztywnej teczki",
-                "teczkę włóż w szczelną kopertę",
+                "teczkę włóż do szczelnej koperty",
                 "zamknij osłonę zewnętrzną",
             ),
         ),

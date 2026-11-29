@@ -215,7 +215,8 @@ _NO_STICKERS = re.compile(
     re.I,
 )
 _PAPER = re.compile(
-    rf"\b(?:papierow(?:y|ą|e|ego) {_WORD}|papier|kartk(?:ę|i|a)|wydruk)\b", re.I
+    rf"\b(?:papierow(?:y|ą|e|ego|ym|ej|ych) {_WORD}|papier|kartk(?:ę|i|a)|wydruk)\b",
+    re.I,
 )
 _WATER = re.compile(
     r"\b(?:nie zmoczyć|wodą|(?:za)?moczeniem|przemoknięciem|deszcz(?:em|u)|"
@@ -225,15 +226,15 @@ _WATER = re.compile(
 _POSTER = re.compile(r"\b(?:plakat|afisz)\b", re.I)
 _RIGID_FOLDER = re.compile(r"\bsztywn(?:ą|a) (?P<cover>teczk|okładk)[ęa]\b", re.I)
 _SEALED_COVERS = {
-    "torba": "szczelną torbę",
-    "torbę": "szczelną torbę",
-    "worek": "szczelny worek",
-    "woreczek": "szczelny woreczek",
-    "pokrowiec": "szczelny pokrowiec",
-    "koperta": "szczelną kopertę",
-    "kopertę": "szczelną kopertę",
-    "opakowanie": "szczelne opakowanie",
-    "etui": "szczelne etui",
+    "torba": "szczelnej torby",
+    "torbę": "szczelnej torby",
+    "worek": "szczelnego worka",
+    "woreczek": "szczelnego woreczka",
+    "pokrowiec": "szczelnego pokrowca",
+    "koperta": "szczelnej koperty",
+    "kopertę": "szczelnej koperty",
+    "opakowanie": "szczelnego opakowania",
+    "etui": "szczelnego etui",
 }
 _WATERTIGHT_BAG = re.compile(
     r"\b(?:szczeln(?:[ąay]|e)|wodoszczeln(?:[ąay]|e)) "
@@ -252,17 +253,19 @@ _CREASE = re.compile(
     r"\b(?:nie pognieść|zagniecenia|zagnieceniem|zagięci(?:a|em)|zgnieceni(?:a|em))\b",
     re.I,
 )
+_HOUSEHOLD_PROTECTORS = r"karton\w*|tektur\w*|worek|work\w*|foli\w*|woreczk\w*"
 _PACKING_MATERIAL = (
-    r"karton\w*|tektur\w*|okładk\w*|teczk\w*|worek|work\w*|foli\w*|woreczk\w*|"
-    r"torb\w*|kopert\w*|opakowa\w*|pokrow\w*|etui"
+    rf"{_HOUSEHOLD_PROTECTORS}|okładk\w*|teczk\w*|torb\w*|"
+    r"kopert\w*|opakowa\w*|pokrow\w*|etui"
 )
 _PACKING_QUALIFIER = r"(?:sztywn\w*|szczeln\w*|wodoszczeln\w*|such\w*),?"
 _PAPER_MATERIALS_UNAVAILABLE = re.compile(
     rf"\b(?:(?:bez|nie mam(?: też)?|nie mogę użyć|odpada) "
-    rf"(?:{_PACKING_QUALIFIER} ){{0,2}}(?:{_PACKING_MATERIAL})"
-    rf"|(?:{_PACKING_MATERIAL})(?:,? któr\w*)? (?:nie mam|nie mogę użyć|odpada))\b",
+    rf"(?:{_PACKING_QUALIFIER} ){{0,2}}(?P<after>{_PACKING_MATERIAL})"
+    rf"|(?P<before>{_PACKING_MATERIAL})(?:,? któr\w*)? (?:nie mam|nie mogę użyć|odpada))\b",
     re.I,
 )
+_DEFAULT_PACKING_MATERIAL = re.compile(_HOUSEHOLD_PROTECTORS, re.I)
 _HOUSEHOLD_MATERIALS = re.compile(
     r"\b(?:podaj|wskaż|zaproponuj) jeden sposób z (?:domowych materiałów|"
     r"rzeczy dostępnych w domu)\b",
@@ -757,13 +760,19 @@ def _protects_paper(text: str) -> bool:
     return bool(_PAPER.search(text) and _WATER.search(text) and _CREASE.search(text))
 
 
+def _missing_household_protector(text: str) -> bool:
+    return any(
+        _DEFAULT_PACKING_MATERIAL.fullmatch(match["after"] or match["before"])
+        for match in _PAPER_MATERIALS_UNAVAILABLE.finditer(text)
+    )
+
+
 def _paper_reply(content: str, previous: str) -> str | None:
-    if _PAPER_MATERIALS_UNAVAILABLE.search(content):
-        return None
     if (
         (_ONE_METHOD.search(content) or _COMBINE_PROTECTIONS.search(content))
         and (cover := _RIGID_FOLDER.search(content))
         and (bag := _WATERTIGHT_BAG.search(content))
+        and not _PAPER_MATERIALS_UNAVAILABLE.search(content)
         and _protects_paper(previous)
     ):
         poster = _POSTER.search(previous)
@@ -771,14 +780,17 @@ def _paper_reply(content: str, previous: str) -> str | None:
         protector = cover["cover"].casefold()
         outer = _SEALED_COVERS[bag["bag"].casefold()]
         return (
-            f"Włóż {item} na płasko do sztywnej {protector}i, a {protector}ę włóż w {outer} "
+            f"Włóż {item} na płasko do sztywnej {protector}i, a {protector}ę włóż do {outer} "
             "i zamknij osłonę zewnętrzną. Sztywna osłona chroni przed zgnieceniem, "
-            "a szczelna przed wodą."
+            "a szczelna ochroni przed wodą."
         )
-    if _protects_paper(content) or (
-        _HOUSEHOLD_MATERIALS.search(content)
-        and not _PAPER_MATERIALS_UNAVAILABLE.search(previous)
-        and _protects_paper(previous)
+    if not _missing_household_protector(content) and (
+        _protects_paper(content)
+        or (
+            _HOUSEHOLD_MATERIALS.search(content)
+            and not _missing_household_protector(previous)
+            and _protects_paper(previous)
+        )
     ):
         return (
             "Włóż papier na płasko między dwa kawałki kartonu i zamknij całość w szczelnym worku. "
@@ -933,11 +945,11 @@ def _passage_reply(content: str, previous: str) -> str | None:
         _NO_PASSING.search(content) or _OCCUPIED_NARROW_PASSAGE.search(content)
     ):
         return (
-            "Najpierw poczekaj poza przejściem, aż druga osoba minie przeszkody i droga będzie wolna. "
-            f"Potem usuń {obstacles} z drogi, a na końcu przesuń {moving}."
+            "Najpierw poczekaj poza przejściem, aż druga osoba przejdzie i przejście będzie wolne. "
+            f"Potem usuń {obstacles} z drogi, a na końcu przestaw {moving}."
         )
     return (
-        f"Najpierw usuń {obstacles} z drogi, potem przesuń {moving}. "
+        f"Najpierw usuń {obstacles} z drogi, potem przestaw {moving}. "
         "Po usunięciu przeszkód będziesz mieć miejsce na bezpieczny manewr."
     )
 
@@ -1148,6 +1160,7 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _device_replacement_reply(visible, prior)
         or _notebook_reply(visible, prior)
         or _drying_reply(visible, prior)
+        or _case_marking_reply(visible, prior)
         or _marking_reply(visible, prior)
         or _paper_reply(visible, prior)
         or _folder_storage_reply(visible, prior)
@@ -1156,7 +1169,6 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _cover_drying_reply(visible, prior)
         or _passage_reply(visible, prior)
         or _surface_reply(visible, prior)
-        or _case_marking_reply(visible, prior)
         or _cover_transport_reply(visible, prior)
         or _isolated_transport_reply(visible, prior)
         or _card_bundle_reply(visible, prior)

@@ -5406,3 +5406,45 @@ def test_covering_and_storing_accepts_two_complete_imperatives(
         )
         == draft
     )
+
+
+def test_linear_fit_compares_length_without_assuming_the_hidden_endpoint():
+    request = (
+        "Czy pręt dosięgnie między skrzynią a zaczepem? Mam taśmę mierniczą i linkę. "
+        "Podaj dwie metody bez montażu."
+    )
+    answer = everyday_help_reply(request, [])
+    assert answer
+    tape, string = answer.splitlines()
+    assert "porównaj odległość z długością" in tape
+    assert "zaznacz końce" in string
+    assert "odejmij" not in answer
+
+    history = [HistoryMessage(role="user", content=request)]
+    hidden = "Zaczep zasłania nieruchoma płyta. Jaki pomiar wciąż mogę zrobić?"
+    answer = everyday_help_reply(hidden, history)
+    assert answer
+    assert "do krawędzi przeszkody" in answer
+    assert "nie ustalisz, czy przedmiot sięgnie" in answer
+    assert (
+        everyday_help_reply(
+            hidden.replace("Zaczep zasłania", "Zaczep nie zasłania"), history
+        )
+        is None
+    )
+    assert everyday_help_reply(request.replace("i linkę", "bez linki"), []) is None
+
+
+def test_resource_change_hint_preserves_goal_and_partial_result():
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        everyday_decision_hint,
+    )
+
+    previous = "Chcę sprawdzić czy dekiel pasuje, bez otwierania obudowy."
+    hint = everyday_decision_hint(
+        "Nie mam już wzornika. Jak sprawdzić dostępny fragment?", previous
+    )
+    assert "Zachowaj cel" in hint
+    assert "wycofany wariant" in hint
+    assert "czego nadal nie wiadomo" in hint
+    assert not everyday_decision_hint("Nie mogę się zgodzić. Kto ma rację?", previous)

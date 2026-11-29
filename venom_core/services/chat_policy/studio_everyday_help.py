@@ -1182,6 +1182,7 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     return (
         _fragile_label(content, previous)
         or _access_reply(content)
+        or _length_fit_reply(visible, prior)
         or _practical_followup(visible, prior)
         or _removable_distinction(visible, prior)
         or _device_replacement_reply(visible, prior)
@@ -1211,6 +1212,17 @@ _PRACTICAL_CHANGE = re.compile(
     r"nie wolno|już nie działają|przestał[aoey]? działać)\b",
     re.I,
 )
+_CHANGED_RESOURCES = re.compile(
+    r"\b(?:nie mam|nie mogę|nie da się|skończył[ao]? się|jest niedostępn\w*|"
+    r"bez dostępu|tylko teraz|do dyspozycji zosta\w*|mam tylko|okazał[ao]? się)\b",
+    re.I,
+)
+_ADAPT_TASK = re.compile(
+    r"\b(?:jak|co|gdzie|czego|któr\w*|podaj|zaproponuj|wybierz)\b[^.!?]{0,140}"
+    r"\b(?:zrobi\w*|sprawdz\w*|zmierz\w*|pomiar\w*|prób\w*|"
+    r"krok\w*|czynnoś\w*|sposób|wykon\w*|uży\w*|odłoż\w*|odłoż\w*|odłożyć|zabezpiecz\w*)\b",
+    re.I,
+)
 _DRY_STORAGE = re.compile(r"\b(?:wilgotn\w*|mokr\w*)\b", re.I)
 _DRY_GOODS = re.compile(r"\b(?:papierow\w*|naklejk\w*|suchego papieru)\b", re.I)
 _DISTINGUISH = re.compile(r"\b(?:rozróżni\w*|odróżni\w*)\b", re.I)
@@ -1218,7 +1230,14 @@ _NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
 
 
 _CABLE_FIT = re.compile(r"\b(?:przew(?:ód|odu|odem)|kab(?:el|la|lem))\b", re.I)
-_LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|sięgnie)\b", re.I)
+_LINEAR_FIT_ITEM = re.compile(r"\b(?:listw[ayęą]|pręt\w*|przymiar\w*)\b", re.I)
+_LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|(?:do)?sięgnie)\b", re.I)
+_LENGTH_MEASURE = re.compile(r"\b(?:miark\w*|taśm\w* miernicz\w*)\b", re.I)
+_LENGTH_TEMPLATE = re.compile(r"\b(?:sznur\w*|link\w*)\b", re.I)
+_DECLARED_MEASURING_TOOLS = re.compile(
+    r"\b(?:mam|dysponuję) (?P<tools>[^.!?;]{3,100})", re.I
+)
+_PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
 _AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|nagrano|plik głosowy)\b", re.I)
 _HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
@@ -1235,6 +1254,53 @@ _PACK_AND_CLOSE = re.compile(
     r"mam papier do owinięcia i taśmę do zamknięcia pudełka",
     re.I,
 )
+
+
+def _length_fit_reply(visible: str, prior: str) -> str | None:
+    if not (
+        _LENGTH_FIT.search(visible)
+        and _LENGTH_MEASURE.search(visible)
+        and _LENGTH_TEMPLATE.search(visible)
+        and requested_count(visible) == CountRequirement("exact", 2)
+    ):
+        if (
+            _OBSCURED.search(visible)
+            and not re.search(r"\bnie zasłan\w*\b", visible, re.I)
+            and _PARTIAL_MEASUREMENT.search(visible)
+            and _LENGTH_FIT.search(prior)
+            and (_CABLE_FIT.search(prior) or _LINEAR_FIT_ITEM.search(prior))
+        ):
+            if _CABLE_FIT.search(prior):
+                return (
+                    "Zmierz trasę od dostępnego początku do krawędzi przeszkody, "
+                    "z zapasem na zakręty; długość odcinka za przeszkodą nadal jest nieznana."
+                )
+            return (
+                "Zmierz od dostępnego początku do krawędzi przeszkody. "
+                "Poznasz długość widocznej części, ale bez pomiaru reszty "
+                "nie ustalisz, czy przedmiot sięgnie do celu."
+            )
+        return None
+    if _CHANGED_RESOURCES.search(visible) or _PRACTICAL_CHANGE.search(visible):
+        return None
+    if _CABLE_FIT.search(visible):
+        return (
+            "1. Zmierz odcinki trasy miarką, dodaj zapas na zakręty i porównaj sumę z długością przewodu.\n"
+            "2. Ułóż sznur wzdłuż całej trasy z zakrętami, potem przymierz do niego niepodłączony przewód."
+        )
+    available = _DECLARED_MEASURING_TOOLS.search(visible)
+    if (
+        _LINEAR_FIT_ITEM.search(visible)
+        and available
+        and _LENGTH_MEASURE.search(available["tools"])
+        and _LENGTH_TEMPLATE.search(available["tools"])
+        and not re.search(r"\b(?:bez|nie)\b", available["tools"], re.I)
+    ):
+        return (
+            "1. Zmierz taśmą od punktu początkowego do celu i porównaj odległość z długością przedmiotu.\n"
+            "2. Rozciągnij sznur między tymi punktami, zaznacz końce i przyłóż sznur do przedmiotu."
+        )
+    return None
 
 
 def _practical_followup(visible: str, prior: str) -> str | None:
@@ -1258,27 +1324,6 @@ def _practical_followup(visible: str, prior: str) -> str | None:
         )
     ):
         return "Odtwórz krótki fragment nagrania w słuchawkach i sprawdź, czy słychać głos, bez włączania głośnika."
-    if (
-        _CABLE_FIT.search(visible)
-        and _LENGTH_FIT.search(visible)
-        and re.search(
-            r"\b(?:miarkę i sznurek|sznur, miarkę|sznurek i miarkę)\b", visible, re.I
-        )
-        and requested_count(visible) == CountRequirement("exact", 2)
-    ):
-        return (
-            "1. Zmierz odcinki trasy miarką, dodaj zapas na zakręty i porównaj sumę z długością przewodu.\n"
-            "2. Ułóż sznur wzdłuż całej trasy z zakrętami, potem przymierz do niego niepodłączony przewód."
-        )
-    if (
-        _OBSCURED.search(visible)
-        and _CABLE_FIT.search(prior)
-        and _LENGTH_FIT.search(prior)
-    ):
-        return (
-            "Zmierz trasę od dostępnego początku do krawędzi przeszkody, "
-            "z zapasem na zakręty; długość odcinka za przeszkodą nadal jest nieznana."
-        )
     if (
         _STABILITY_CHECK.search(prior)
         and _OBSCURED.search(visible)
@@ -1358,12 +1403,16 @@ def _practical_context_hint(visible: str, prior: str) -> str:
             "Przy rozpoznaniu dotykiem wykorzystaj wyczuwalny luźny znacznik lub osłonę "
             "na jednym przedmiocie. Pomiń materiały wykluczone w rozmowie."
         )
-    if prior and _PRACTICAL_CHANGE.search(visible):
+    if prior and (
+        _PRACTICAL_CHANGE.search(visible)
+        or (_CHANGED_RESOURCES.search(visible) and _ADAPT_TASK.search(visible))
+    ):
         return (
-            "Zachowaj cel z poprzedniego pytania. Zaproponuj wyłącznie wykonalny krok "
-            "na dostępnej części lub przy sprawnym wyposażeniu. Jeżeli krok stwierdza "
-            "tylko część wyniku, nazwij nieweryfikowalny odcinek lub cechę. "
-            "Nie naprawiaj ani nie sprawdzaj wykluczonego sprzętu zamiast właściwego zadania."
+            "Zachowaj cel z poprzedniego pytania i nadal obowiązujące ograniczenia. "
+            "Zastosuj najnowszą zmianę do wskazanego elementu, a nie do całego zadania. "
+            "Wskaż wykonalny krok na dostępnej części lub z dostępnym wyposażeniem. "
+            "Pomiń wycofany wariant. Jeżeli można ustalić tylko część wyniku, "
+            "nazwij osobno, co krok sprawdzi i czego nadal nie wiadomo."
         )
     return ""
 

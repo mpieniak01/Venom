@@ -177,7 +177,7 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
             "wstrzymaj zakup albo wybierz możliwość zwrotu po sprawdzeniu wymiarów."
         )
     if _FIT_QUESTION.fullmatch(content) and _UNCERTAIN_FIT.fullmatch(previous):
-        return "Czy pamiętasz dokładne oznaczenie modelu urządzenia znajomego?"
+        return "Czy pamiętasz dokładne oznaczenie modelu tego urządzenia?"
     move = _MOVE_AROUND_PET.fullmatch(content)
     if move and (plan := _MOVE_ORDER.fullmatch(previous)):
         obj = plan["object"].casefold()

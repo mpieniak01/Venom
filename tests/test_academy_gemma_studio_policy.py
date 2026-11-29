@@ -3750,3 +3750,86 @@ def test_studio_fragile_label_changes_only_the_material(studio_chat, monkeypatch
         == "Uwaga, kruche talerze. Przenoś ostrożnie."
     )
     assert not sent
+
+
+def test_studio_consent_cannot_be_promoted_to_execution(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    origin = (
+        "Ela zgodziła się na rozmowę telefoniczną. "
+        "Wizyta w pracowni nie została uzgodniona. Jaki jest stan zgód?"
+    )
+    answer = chat(origin, session=session)
+    assert "zgodziła się na rozmowę telefoniczną" in answer
+    assert "Brak potwierdzenia wykonania" in answer
+    answer = chat(
+        "Ela cofnęła zgodę na telefon. Jakie zgody nadal obowiązują?",
+        session=session,
+    )
+    assert "Ela cofnęła zgodę na telefon" in answer
+    assert "Wizyta w pracowni nie została uzgodniona" in answer
+    assert not sent
+
+
+@pytest.mark.parametrize(("finish", "calls"), [("stop", 1), ("length", 2)])
+def test_studio_retry_preserves_unstructured_restrictions(
+    studio_chat, monkeypatch, finish, calls
+):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED", True)
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED", True)
+    chat, sent, replies = studio_chat
+    expected = "Przeczytaj jedną stronę papierowej książki."
+    replies.append(native(expected, reason=finish))
+    if finish == "length":
+        replies.append(native(expected))
+    assert chat("Chcę odpocząć bez ekranu. Co robić?", max_tokens=160) == expected
+    assert len(sent) == calls
+    for call in sent:
+        assert "bez ekranu" in call["payload"]["messages"][0]["content"]
+        assert call["payload"]["options"]["num_predict"] == 160
+
+
+def test_studio_recipe_with_prior_options_keeps_prose_contract(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {"role": "user", "content": "Podaj dwa posiłki bez mięsa."},
+        {"role": "assistant", "content": "1. Sałatka z fetą\n2. Wrap z hummusem."},
+    ]
+    recipe = "Posmaruj tortillę hummusem, dodaj ogórek i zwiń."
+    replies.append(native(recipe))
+    assert (
+        chat(
+            "Wybieram jedzenie bez nabiału. Wybierz jedną propozycję i opisz, jak ją przygotować.",
+            history,
+            stream=False,
+        )
+        == recipe
+    )
+    assert "format" not in sent[0]["payload"]
+    assert "sposób przygotowania" in sent[0]["payload"]["messages"][0]["content"]
+
+
+def test_studio_one_action_keeps_the_requested_known_fragment(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.append(native("Zagraj powoli krótki fragment, który już znasz."))
+    assert chat("Zaproponuj jeden pierwszy krok z fragmentem, który już znam.")
+    assert (
+        "fragmentu, który użytkownik już zna"
+        in sent[0]["payload"]["messages"][0]["content"]
+    )

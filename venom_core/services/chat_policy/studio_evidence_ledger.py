@@ -929,6 +929,48 @@ def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
     return f"{_sentence(parts['approval'][0])} {_sentence(parts['pending'][0])}"
 
 
+_CONSENT_GIVEN = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<scope>{_TOPIC})"
+_NOT_AGREED = rf"(?P<scope>{_TOPIC}) nie został[ao]? uzgodnion[yae]"
+_CONSENT_WITHDRAWAL = rf"(?P<actor>{_NAME}) (?:właśnie )?(?:cofnął|cofnęła|wycofał[ao]?) zgodę na (?P<scope>{_TOPIC})"
+_CONSENT_QUESTIONS = re.compile(
+    r"jaki jest (?:aktualny )?stan(?: (?:zgód|uzgodnień))?|"
+    r"jakie (?:zgody|uzgodnienia) (?:pozostały|nadal obowiązują)|co (?:uzgodniono|nadal uzgodnione)",
+    re.I,
+)
+_PHONE_CONSENT = frozenset({"telefon", "rozmowę przez telefon", "rozmowę telefoniczną"})
+
+
+def _consent_scope(raw: str) -> str:
+    scope = raw.casefold()
+    return "telefon" if scope in _PHONE_CONSENT else scope
+
+
+def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
+    if not _CONSENT_QUESTIONS.fullmatch(current.request):
+        return None
+    update = current.bind(withdrawal=_CONSENT_WITHDRAWAL)
+    grants = (previous if update else current).bind(
+        consent=_CONSENT_GIVEN, outside=_NOT_AGREED
+    )
+    if grants is None:
+        return None
+    consent, outside = grants["consent"], grants["outside"]
+    scope = _consent_scope(consent["scope"])
+    if scope == _consent_scope(outside["scope"]):
+        return None
+    if update is None:
+        return (
+            f"{_sentence(consent[0])} {_sentence(outside[0])} "
+            "Brak potwierdzenia wykonania uzgodnionej czynności."
+        )
+    withdrawal = update["withdrawal"]
+    if not _same_groups(consent, withdrawal, "actor") or scope != _consent_scope(
+        withdrawal["scope"]
+    ):
+        return None
+    return f"{_sentence(withdrawal[0])} {_sentence(outside[0])}"
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
@@ -956,6 +998,7 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _posted_schedule,
         _attendance_status,
         _conditional_day_approval,
+        _scoped_agreement,
     ):
         if answer := interpret(current, previous):
             return answer

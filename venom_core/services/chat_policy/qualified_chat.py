@@ -551,7 +551,11 @@ class QualifiedReply:
 
 
 def prepare_studio_reply(
-    text: str, history: Sequence[HistoryMessage], *, token_budget: int | None = None
+    text: str,
+    history: Sequence[HistoryMessage],
+    *,
+    token_budget: int | None = None,
+    prose_selection: bool = False,
 ) -> QualifiedReply | None:
     if revises_opening_only(text):
         return QualifiedReply(
@@ -579,7 +583,7 @@ def prepare_studio_reply(
         return QualifiedReply(local_text=answer)
     if explanation := checked_explanation(text, history, token_budget=token_budget):
         return QualifiedReply(local_text=explanation.text())
-    if history and selects_one_proposal(text):
+    if history and not prose_selection and selects_one_proposal(text):
         messages = [{"role": turn.role, "content": turn.content} for turn in history]
         messages.append({"role": "user", "content": text})
         restrictions = active_constraints(messages)

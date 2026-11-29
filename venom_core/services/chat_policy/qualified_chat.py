@@ -350,6 +350,11 @@ def _format_hint(text: str, restrictions: frozenset[str]) -> str:
             f"Aktywne wykluczenia: {', '.join(constraint_labels(restrictions))}. "
             "Każda opcja ma spełniać je osobno, także przy linkach i załącznikach."
         )
+    if "screen" in restrictions:
+        hints.append(
+            "Każda czynność musi być wykonalna bez włączania ekranu. "
+            "Jeżeli proponujesz lekturę, wybierz książkę papierową."
+        )
     return " ".join(hints)
 
 

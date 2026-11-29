@@ -3862,3 +3862,14 @@ def test_studio_single_action_and_retained_exclusion_are_both_checked(
         hint = item["payload"]["messages"][0]["content"]
         assert "bez ekranu" in hint
         assert "jedną konkretną czynność" in hint
+
+
+def test_screen_constraint_rejects_ebooks_but_accepts_paper_and_audio():
+    assert find_violations("Przeczytaj e-booka (bez ekranu).", ("screen",)) == (
+        "screen",
+    )
+    assert (
+        find_violations("Przeczytaj papierową książkę zamiast e-booka.", ("screen",))
+        == ()
+    )
+    assert find_violations("Posłuchaj audiobooka.", ("screen",)) == ()

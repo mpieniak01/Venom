@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -1813,6 +1814,10 @@ def _with_studio_ordinary_contract(
         cook_from_raw = has_raw_poultry(request.content) or bool(
             users and has_raw_poultry(users[-1])
         )
+        if re.search(
+            r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b", request.content, re.I
+        ):
+            cook_from_raw = False
         if cook_from_raw:
             poultry_hint = (
                 " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "

@@ -848,7 +848,7 @@ _PICKUP_PROTOCOL_PENDING = (
 _PICKUP_CORRECTION = (
     rf"(?P<source>{_NAME}) (?:prostuje|koryguje|sprostował[ao]?)"
     rf"(?:(?::|, że) (?:miał[ao]? na myśli|chodziło o|chodzi o) (?P<item>{_TOPIC})|"
-    rf" (?:barwę|kolor): (?P<subject>{_NAME}) jest {_TOPIC})"
+    rf" (?:barwę|kolor): (?P<subject>{_NAME}) jest (?P<color>{_NAME}))"
 )
 _SEPARATE_WORK = (
     rf"(?:(?:osobno|w osobnym (?:zapisie|wpisie)) "
@@ -912,6 +912,15 @@ def _corrected_pickup_report(
     return f"{correction['source'].capitalize()} prostuje relację: {claim} {correction['item']}."
 
 
+def _pickup_color_item(report: re.Match[str], correction: re.Match[str]) -> str | None:
+    color = correction["color"]
+    if not color or not color.casefold().endswith(("a", "e", "y", "i")):
+        return None
+    adjective = color[:-1] + "ą" if color.endswith("a") else color
+    noun = report["item"].split()[-1]
+    return f"{adjective} {noun}"
+
+
 def _readiness_for_pickup(current: _Turn, previous: _Turn) -> str | None:
     slots = {"report": _READY_FOR_PICKUP, "pending": _PICKUP_PROTOCOL_PENDING}
     if initial := current.bind(**slots):
@@ -935,7 +944,7 @@ def _readiness_for_pickup(current: _Turn, previous: _Turn) -> str | None:
     if corrected is None:
         return None
     if confirmed:
-        item = correction["item"]
+        item = correction["item"] or _pickup_color_item(origin["report"], correction)
         receipt = confirmed["receipt"]
         if item and _genitive_object_matches(item, receipt["item"]):
             return f"{corrected} {_sentence(receipt[0])}"
@@ -1152,7 +1161,9 @@ _EXECUTION_QUESTION = re.compile(
     r"czy mamy dowód|wykonaniu|czy jest dowód)\b",
     re.I,
 )
-_PROOF_REQUESTED = re.compile(rf"\b(?:mamy|jest) dowód (?P<proof>{_TOPIC})", re.I)
+_PROOF_REQUESTED = re.compile(
+    rf"\b(?:mamy|jest) dowód (?P<proof>{_TOPIC}?)(?= (?:i|oraz) czy\b|$)", re.I
+)
 _CONDITIONAL_TIME = (
     rf"{_NAME} zgodził[ao]? się (?P<action>{_TOPIC}?) (?:od|o) (?P<event_time>{_TIME}),? "
     rf"(?:(?:o ile|jeśli|pod warunkiem że) "
@@ -1303,17 +1314,18 @@ def _timed_event(
     event, genitive = group
     if verb.casefold() == "zastąpić":
         return event, "Brak potwierdzenia, że doszło do zastępstwa.", (event, genitive)
-    if subject.endswith("ek"):
-        subject = subject[:-2] + "ka"
-    else:
-        item = _feminine_object_genitive(subject)
-        if pending_event:
-            event_form, _, object_form = pending_event.partition(" ")
-            if event_form.casefold() in group and _genitive_object_matches(
-                subject, object_form
-            ):
-                item = object_form
-        subject = item
+    item = (
+        subject[:-2] + "ka"
+        if subject.endswith("ek")
+        else _feminine_object_genitive(subject)
+    )
+    if pending_event:
+        event_form, _, object_form = pending_event.partition(" ")
+        if event_form.casefold() in group and _genitive_object_matches(
+            subject, object_form
+        ):
+            item = object_form
+    subject = item
     event = f"{event} {subject}"
     genitive = f"{genitive} {subject}"
     return (
@@ -1460,6 +1472,21 @@ def _collect_attendance(
     return evidence, attendance, execution, execution_gap_recorded, unresolved
 
 
+def _attendance_basis_index(evidence: list[str], condition: _ConditionalConsent) -> int:
+    for index, text in enumerate(evidence):
+        clause = text.removesuffix(".")
+        proof = re.fullmatch(_ATTENDANCE_PROOF, clause, re.I) or re.fullmatch(
+            _ATTENDANCE_ACCOUNT, clause, re.I
+        )
+        if (
+            proof
+            and not proof["absence"]
+            and _matched_attendance_evidence(condition, proof)
+        ):
+            return index
+    return 0
+
+
 def _render_attendance(
     evidence: list[str],
     attendance: set[bool],
@@ -1471,7 +1498,8 @@ def _render_attendance(
         if False in execution or unresolved:
             evidence.append("Warunek obecności jest spełniony.")
         else:
-            evidence[0] = f"Tak. {evidence[0]}"
+            index = _attendance_basis_index(evidence, condition)
+            evidence[index] = f"Tak. {evidence[index]}"
     elif attendance == {False}:
         evidence.append("Zapis o nieobecności potwierdza niespełnienie warunku.")
     elif attendance:
@@ -1587,7 +1615,15 @@ def _plan_after_condition(current: _Turn, previous: _Turn) -> str | None:
             if _CONDITIONAL_STATUS_QUERY.fullmatch(current.request)
             else None
         )
-    if not _CONDITION_STATUS.search(current.request):
+    request = current.request
+    if not _CONDITION_STATUS.search(request):
+        return None
+    words = re.findall(r"[^\W\d_]+", request)
+    if not _CONDITIONAL_STATUS_QUERY.fullmatch(request) and not any(
+        _plan_event_key(" ".join(words[index : index + len(key.split())])) == key
+        for key in (condition, event)
+        for index in range(len(words))
+    ):
         return None
     confirmed: set[str] = set()
     recorded: list[str] = []
@@ -1698,6 +1734,8 @@ def _ordered_material_status(current: _Turn, previous: _Turn) -> str | None:
         return None
     roles = {"order": _ORDER_SPEC, "unknown": _ORDER_START_UNCONFIRMED}
     if initial := current.bind(**roles):
+        if "w jednym zdaniu" in current.request.casefold():
+            return f"{initial['order'][0][0].upper()}{initial['order'][0][1:]}, ale nie potwierdzono rozpoczęcia prac."
         return f"{_sentence(initial['order'][0])} Brak potwierdzenia rozpoczęcia prac."
     facts = previous.bind(**roles)
     revision = _ORDER_MATERIAL_EDIT.fullmatch(" ".join(current.clauses))
@@ -1713,6 +1751,15 @@ def _ordered_material_status(current: _Turn, previous: _Turn) -> str | None:
     )
 
 
+def _delivery_history_clauses(text: str) -> tuple[str, ...]:
+    if not text or len(text) > 650:
+        return ()
+    parsed = _Turn.parse(text)
+    if parsed.clauses:
+        return parsed.clauses
+    return tuple(part for part in _END.split(text) if part)
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
@@ -1720,7 +1767,10 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         return None
     previous = _Turn.parse(earlier[-1]) if earlier else _Turn((), "")
     if delivery := delivery_evidence_status(
-        current.clauses, current.request, previous.clauses
+        current.clauses,
+        current.request,
+        _delivery_history_clauses(earlier[-1]) if earlier else (),
+        _Turn.parse(earlier[-2]).clauses if len(earlier) >= 2 else (),
     ):
         return delivery
     if marking := _marking_status(current, previous, earlier):

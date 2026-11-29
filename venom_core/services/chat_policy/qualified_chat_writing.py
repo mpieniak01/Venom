@@ -408,7 +408,7 @@ def _caption_links_subject(draft: str, subject: str, location: str) -> bool:
         for name in subjects
         for phrase in (f"{name} {place}", f"{place} {name}")
     }
-    spaced = re.sub(_CAPTION_TIME, " ", draft.casefold())
+    spaced = re.sub(rf"\b(?:{_CAPTION_TIME})\b", " ", draft.casefold())
     for clause in re.split(r"[.!?;:]", spaced):
         words = _CAPTION_TOKENS.findall(_CAPTION_LINK_GAP.sub("", clause))
         forms = tuple(_caption_case_forms(word) for word in words)

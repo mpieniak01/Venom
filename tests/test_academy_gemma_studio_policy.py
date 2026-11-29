@@ -4937,3 +4937,44 @@ def test_studio_passage_waits_only_while_occupied():
 def test_practical_dialogue_does_not_recommend_unavailable_resources(initial, followup):
     history = [HistoryMessage(role="user", content=initial)]
     assert everyday_help_reply(followup, history) is None
+
+
+@pytest.mark.parametrize(
+    ("update", "required", "forbidden"),
+    [
+        (
+            "Ada potwierdziła odbiorcę",
+            "Brak potwierdzenia otrzymania",
+            "Ada: Potwierdziła",
+        ),
+        (
+            "Ada potwierdziła otrzymanie, ale otwarto szkic",
+            "Ada: Potwierdziła otrzymanie. Brak potwierdzenia otwarcia",
+            "Ada: Potwierdziła otrzymanie. Otwarto",
+        ),
+        (
+            "Ada potwierdziła, że nie otworzyła ani przeczytała szkicu. Ada napisała, że nie przeczytała szkicu",
+            "nie przeczytała szkicu",
+            "Sprzeczne informacje",
+        ),
+    ],
+)
+def test_delivery_preserves_person_and_negative_stage(update, required, forbidden):
+    initial = "Wysłano szkic do Ady i Leona. Nikt nie potwierdził otrzymania ani odczytu. Co wiadomo?"
+    answer = clause_evidence_status(
+        f"{update}. Podaj stan dla każdej osoby.", [initial]
+    )
+    assert answer is not None
+    assert required in answer
+    assert forbidden not in answer
+
+
+def test_delivery_keeps_both_recipients_across_three_turns():
+    initial = "Wysłano szkic do Ady i Leona. Nikt nie potwierdził otrzymania ani odczytu. Co wiadomo?"
+    answer = clause_evidence_status(
+        "Leon potwierdził przeczytanie szkicu. Podaj stan dla każdej osoby.",
+        [initial, "Ada potwierdziła otrzymanie szkicu."],
+    )
+    assert answer is not None
+    assert "Ada: Potwierdziła otrzymanie szkicu" in answer
+    assert "Leon: Potwierdził przeczytanie szkicu" in answer

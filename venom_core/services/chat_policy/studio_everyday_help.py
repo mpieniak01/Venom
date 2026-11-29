@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|wlej)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -609,12 +609,18 @@ def has_cooked_poultry(draft: str, *, cooking_required: bool = False) -> bool:
     if not _POULTRY.search(draft):
         return not cooking_required
     for action in _RECIPE_ACTION_BOUNDARY.split(draft):
-        if _COOK_POULTRY.search(action) or (
-            not cooking_required and _COOKED_POULTRY.search(action)
-        ):
+        cooking = _COOK_POULTRY.search(action)
+        use = _USE_BEFORE_COOKING.search(action)
+        if not cooking_required and _COOKED_POULTRY.search(action):
             return True
-        if _USE_BEFORE_COOKING.search(action) and _POULTRY.search(action):
+        if (
+            use
+            and _POULTRY.search(action)
+            and (not cooking or use.start() < cooking.start())
+        ):
             return False
+        if cooking:
+            return True
     return False
 
 
@@ -745,7 +751,9 @@ def _marking_reply(content: str, previous: str) -> str | None:
             f"1. {tactile}\n"
             "2. Nasuń na jeden przedmiot zdejmowaną opaskę silikonową w kontrastowym kolorze."
         )
-    if not _removable_mark_request(previous):
+    if not _removable_mark_request(previous) or _MARK_MATERIAL_EXCLUDED.search(
+        previous
+    ):
         return None
     if _TOUCH_ONLY.search(content) and _SINGLE_MARK.search(content):
         return tactile
@@ -1086,6 +1094,10 @@ def _mark_case_outside(case: str) -> str:
 
 
 def _case_marking_reply(content: str, previous: str) -> str | None:
+    if _MARK_MATERIAL_EXCLUDED.search(content) or (
+        _markable_case(previous) and _MARK_MATERIAL_EXCLUDED.search(previous)
+    ):
+        return None
     if requested_count(content) == CountRequirement("exact", 2) and (
         case := _markable_case(content)
     ):

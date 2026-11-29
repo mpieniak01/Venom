@@ -58,7 +58,7 @@ _STAGE_WORDS = {
     "przeczytania": ("przeczyt", "odczyt", "zapozn", "czyta"),
 }
 _COMBINED_STEPS = re.compile(
-    r" (?:i|ani) (?=(?:nie )?(?:otrzym|dostarcz|doręcz|odbio|odebra|otwar|otwor|przeczyt|odczyt|zapozn))",
+    r" (i|ani) (?=(?:nie )?(?:otrzym|dostarcz|doręcz|odbio|odebra|otwar|otwor|przeczyt|odczyt|zapozn))",
     re.I,
 )
 _INITIAL_QUESTION = re.compile(
@@ -207,6 +207,8 @@ def _same_item(dispatched: str, item: str | None, stage: str) -> bool:
 
 def _delivery_stage(verb: str) -> str | None:
     word = verb.casefold()
+    if word.startswith("odbiorc"):
+        return None
     return next(
         (stage for stage, roots in _STAGE_WORDS.items() if word.startswith(roots)), None
     )
@@ -218,19 +220,23 @@ def _stages(body: str, item: str) -> tuple[tuple[str, bool | None], ...] | None:
     report = _REPORT.fullmatch(body)
     fragment = report["body"] if report else body
     stages = []
-    for step in _COMBINED_STEPS.split(fragment):
-        parts = _STEP.fullmatch(step)
+    steps = _COMBINED_STEPS.split(fragment)
+    for index in range(0, len(steps), 2):
+        parts = _STEP.fullmatch(steps[index])
         if parts is None:
             return None
         stage = _delivery_stage(parts["verb"])
         if stage is None or not _same_item(item, parts["item"], stage):
             return None
-        state = None if report and report["uncertain"] else not parts["negative"]
+        negated = bool(
+            parts["negative"] or (index and steps[index - 1].casefold() == "ani")
+        )
+        state = None if report and report["uncertain"] else not negated
         stages.append((stage, state))
     return tuple(stages)
 
 
-def _delivery_updates(clauses: tuple[str, ...], item: str) -> list[_Evidence] | None:
+def _delivery_updates(clauses: tuple[str, ...], item: str) -> list[_Evidence]:
     evidence = []
     person = ""
     for clause in clauses:
@@ -239,6 +245,10 @@ def _delivery_updates(clauses: tuple[str, ...], item: str) -> list[_Evidence] | 
             if update := _UPDATE.fullmatch(fragment.removeprefix("a ")):
                 person, body = update["person"], update["body"]
             stages = _stages(body, item)
+            if re.match(
+                r"(?:nie )?(?:otwarto|zamknięto|[^ ]+(?:ano|ono|ęto))\b", body, re.I
+            ):
+                stages = None
             entry = (
                 _Evidence(person, body, stages)
                 if person and stages is not None
@@ -255,12 +265,12 @@ def _format_list(words: list[str]) -> str:
 
 
 def _recipient_summary(
-    name: str, fact: str, evidence: list[_Evidence], ambiguous: bool
+    name: str, dispatch: _Dispatch, evidence: list[_Evidence], ambiguous: bool
 ) -> str:
     known: dict[str, set[bool | None]] = {stage: set() for stage in _STAGE_WORDS}
-    if fact == "received":
+    if dispatch.fact == "received":
         known["otrzymania"].add(True)
-    if fact == "delivered":
+    if dispatch.fact == "delivered":
         known["dostarczenia"].add(True)
     for entry in evidence:
         for stage, state in entry.stages or ():
@@ -278,6 +288,10 @@ def _recipient_summary(
         for stage, attestations in known.items()
         if not attestations and stage != "dostarczenia"
     ]
+    if not known["dostarczenia"] and re.search(
+        r"\b(?:dostarcz|doręcz)", dispatch.gap, re.I
+    ):
+        missing.append("dostarczenia")
     conflicts = [
         stage for stage, attestations in known.items() if {True, False} <= attestations
     ]
@@ -330,7 +344,10 @@ def _bind_delivery_updates(
 
 
 def delivery_evidence_status(
-    clauses: tuple[str, ...], request: str, previous_clauses: tuple[str, ...]
+    clauses: tuple[str, ...],
+    request: str,
+    previous_clauses: tuple[str, ...],
+    earlier_clauses: tuple[str, ...] = (),
 ) -> str | None:
     """Link evidence to unique recipients without promoting one stage into another."""
     if _INITIAL_QUESTION.fullmatch(request) and (initial := _dispatch(clauses)):
@@ -342,18 +359,33 @@ def delivery_evidence_status(
                 "Dostarczenie to osobny fakt. Brak w nim indywidualnego potwierdzenia otrzymania."
             )
         return " ".join(report)
-    if not _UPDATE_QUESTION.search(request) or not (
-        dispatch := _dispatch(previous_clauses)
+    if not _UPDATE_QUESTION.search(request):
+        return None
+    dispatch = _dispatch(previous_clauses)
+    earlier_updates: list[_Evidence] = []
+    if dispatch is None:
+        dispatch = _dispatch(earlier_clauses)
+        if dispatch is None:
+            return None
+        earlier_updates = _delivery_updates(previous_clauses, dispatch.item)
+        if not earlier_updates or not all(
+            entry.person and entry.stages is not None for entry in earlier_updates
+        ):
+            return None
+    updates = _delivery_updates(clauses, dispatch.item)
+    bound, unbound, ambiguous = _bind_delivery_updates(
+        dispatch, earlier_updates + updates
+    )
+    if not (
+        any(bound.values())
+        or ambiguous
+        or re.search(r"adresat|wysyłk|dostaw|odbior|dla każdej osoby", request, re.I)
     ):
         return None
-    updates = _delivery_updates(clauses, dispatch.item)
-    if updates is None:
-        return None
-    bound, unbound, ambiguous = _bind_delivery_updates(dispatch, updates)
     statuses = [
         _recipient_summary(
             entries[0].person if entries else f"„{name}”",
-            dispatch.fact,
+            dispatch,
             entries,
             name in ambiguous,
         )

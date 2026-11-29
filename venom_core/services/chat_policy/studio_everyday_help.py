@@ -1242,13 +1242,11 @@ _LINEAR_FIT_ITEM = re.compile(r"\b(?:listw[ayęą]|pręt\w*|przymiar\w*)\b", re.
 _LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|(?:do)?sięgnie)\b", re.I)
 _LENGTH_MEASURE = re.compile(r"\b(?:miark\w*|taśm\w* miernicz\w*)\b", re.I)
 _LENGTH_TEMPLATE = re.compile(r"\b(?:sznur\w*|link\w*)\b", re.I)
-_DECLARED_MEASURING_TOOLS = re.compile(
-    r"\b(?:mam|dysponuję) (?P<tools>[^.!?;]{3,100}?)(?=,? (?:podaj|wypisz|zaproponuj)\b|[.!?;]|$)",
-    re.I,
-)
+_MEASURING_DECLARATION = re.compile(r"\b(?:mam|dysponuję) ([^.!?;]+)", re.I)
+_MEASURING_COMMAND = re.compile(r",? (?:podaj|wypisz|zaproponuj)\b", re.I)
 _PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
-_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|nagrano|plik głosowy)\b", re.I)
+_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|plik głosowy)\b", re.I)
 _HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
 _AUDIO_ONLY_QUIET = re.compile(
     r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
@@ -1257,12 +1255,25 @@ _WIPING = re.compile(r"\b(?:kurz|pył)\b", re.I)
 _DRY_WIPE = re.compile(
     r"\b(?:(?:such[ąa]|suchej) ściereczk\w*|została (?:tylko )?sucha)\b", re.I
 )
-_STABILITY_CHECK = re.compile(r"\b(?:chwiej\w*|kiwa|przechyla|chwieje)\b", re.I)
+_STABILITY_CHECK = re.compile(r"\b(?:chwiej\w*|kiwa|przechyla)\b", re.I)
 _PACK_AND_CLOSE = re.compile(
     r"\b(?:pakuję|zapakuj\w*)\b[^.!?]{0,80}\bdo pudełk\w*\b[^.!?]*[.!] "
     r"mam papier do owinięcia i taśmę do zamknięcia pudełka",
     re.I,
 )
+
+
+def _has_declared_measuring_tools(text: str) -> bool:
+    declaration = _MEASURING_DECLARATION.search(text)
+    if declaration is None:
+        return False
+    tools = _MEASURING_COMMAND.split(declaration[1], maxsplit=1)[0]
+    return bool(
+        3 <= len(tools) <= 100
+        and _LENGTH_MEASURE.search(tools)
+        and _LENGTH_TEMPLATE.search(tools)
+        and not re.search(r"\b(?:bez|nie)\b", tools, re.I)
+    )
 
 
 def _length_fit_reply(visible: str, prior: str) -> str | None:
@@ -1297,14 +1308,7 @@ def _length_fit_reply(visible: str, prior: str) -> str | None:
             "1. Zmierz odcinki trasy miarką, dodaj zapas na zakręty i porównaj sumę z długością przewodu.\n"
             "2. Ułóż sznur wzdłuż całej trasy z zakrętami, potem przymierz do niego niepodłączony przewód."
         )
-    available = _DECLARED_MEASURING_TOOLS.search(visible)
-    if (
-        _LINEAR_FIT_ITEM.search(visible)
-        and available
-        and _LENGTH_MEASURE.search(available["tools"])
-        and _LENGTH_TEMPLATE.search(available["tools"])
-        and not re.search(r"\b(?:bez|nie)\b", available["tools"], re.I)
-    ):
+    if _LINEAR_FIT_ITEM.search(visible) and _has_declared_measuring_tools(visible):
         return (
             "1. Zmierz taśmą od punktu początkowego do celu i porównaj odległość z długością przedmiotu.\n"
             "2. Rozciągnij sznur między tymi punktami, zaznacz końce i przyłóż sznur do przedmiotu."
@@ -1317,7 +1321,7 @@ _VIEWING_CONTRAST = re.compile(
     re.I,
 )
 _VIEWING_MOVE = re.compile(
-    r"\b(?:mogę (?:stanąć|spojrzeć) (?:w|z) inn\w*|zmienić miejsce obserwacji)\b", re.I
+    r"\b(?:mogę (?:stanąć|spojrzeć) [wz] inn\w*|zmienić miejsce obserwacji)\b", re.I
 )
 _READABLE_FEATURE = re.compile(
     r"\b(?:podpis\w*|napis\w*|tekst\w*|czytelnoś\w*)\b", re.I

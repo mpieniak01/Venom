@@ -5559,6 +5559,49 @@ def test_silent_recording_check_respects_no_playback():
     assert "w słuchawkach" in permitted
 
 
+def test_recording_check_recognizes_a_question_about_successful_recording():
+    answer = everyday_help_reply(
+        "Czy przenośny rejestrator nagrał wypowiedź? "
+        "W pokoju obok ma być cicho, mam słuchawki. Co zrobić?",
+        [],
+    )
+    assert answer
+    assert "fragment nagrania w słuchawkach" in answer
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "Usuń nagranie bez odtwarzania.",
+        "Przenieś nagranie do innego folderu w ciszy. Mam słuchawki.",
+        "Nie sprawdzaj nagrania bez odtwarzania. Zmień nazwę pliku.",
+    ],
+)
+def test_recording_check_does_not_override_other_actions(action):
+    assert everyday_help_reply(action, []) is None
+
+
+@pytest.mark.parametrize(
+    ("request_text", "prior"),
+    [
+        (
+            "Chcę sprawdzić nagranie bez głośnika. Mam słuchawki, ale nie używaj słuchawek.",
+            "",
+        ),
+        (
+            "Chcę sprawdzić nagranie bez głośnika. Mam słuchawki.",
+            "Przy sprawdzaniu tego nagrania nie korzystaj ze słuchawek.",
+        ),
+    ],
+)
+def test_recording_check_respects_headphones_exclusion(request_text, prior):
+    history = [HistoryMessage(role="user", content=prior)] if prior else []
+    answer = everyday_help_reply(request_text, history)
+    assert answer
+    assert "podglądem fali" in answer
+    assert "w słuchawkach" not in answer
+
+
 def test_tactile_marker_honors_the_previous_bag_exclusion():
     history = [
         HistoryMessage(

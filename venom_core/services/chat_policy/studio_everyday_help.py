@@ -1258,8 +1258,19 @@ _MEASURING_TOOLS_EXCLUDED = re.compile(
 )
 _PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
-_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|plik głosowy)\b", re.I)
-_HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
+_AUDIO_RECORDING = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|plik głosowy)\b", re.I)
+_AUDIO_VERIFICATION = re.compile(
+    r"(?<!\bnie )\b(?:sprawdz\w*|sprawdź|zweryfik\w*)\b"
+    r"|\bczy [^.!?;]{0,100}\bnagrał[ao]?\b",
+    re.I,
+)
+_HEADPHONE_NAME = r"słucha(?:wk\w*|wek)"
+_HEADPHONE = re.compile(rf"\b{_HEADPHONE_NAME}\b", re.I)
+_HEADPHONE_EXCLUDED = re.compile(
+    r"\b(?:bez(?: używania)?|nie (?:używaj|mam|korzystaj ze?|(?:wolno|mogę) użyć)) "
+    rf"{_HEADPHONE_NAME}\b",
+    re.I,
+)
 _AUDIO_ONLY_QUIET = re.compile(
     r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
 )
@@ -1350,24 +1361,30 @@ _READABLE_FEATURE = re.compile(
 
 
 def _recording_check_reply(visible: str, prior: str) -> str | None:
-    recording = _AUDIO_CHECK.search(visible)
-    previous_recording = _AUDIO_CHECK.search(prior)
-    silent_check = (recording and _NO_AUDIO_PLAYBACK.search(visible)) or (
+    if not _AUDIO_VERIFICATION.search(visible):
+        return None
+    recording = _AUDIO_RECORDING.search(visible)
+    previous_recording = _AUDIO_RECORDING.search(prior)
+    changed_headphones = (
         previous_recording
         and _HEADPHONE.search(visible)
         and _PRACTICAL_CHANGE.search(visible)
-        and _AUDIO_ONLY_QUIET.search(f"{prior} {visible}")
     )
-    if silent_check:
+    if not (recording or changed_headphones):
+        return None
+    scope = f"{prior} {visible}" if previous_recording else visible
+    quiet = _AUDIO_ONLY_QUIET.search(scope)
+    if _NO_AUDIO_PLAYBACK.search(scope) or (
+        quiet and (changed_headphones or _HEADPHONE_EXCLUDED.search(scope))
+    ):
         return (
             "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
             "czy ścieżka zawiera sygnał. Sama fala nie potwierdza, czy mowę da się zrozumieć."
         )
     if (
         recording
-        and _AUDIO_ONLY_QUIET.search(visible)
+        and quiet
         and re.search(r"\bmam (?:przewodowe )?słuchawki\b", visible, re.I)
-        and not (previous_recording and _NO_AUDIO_PLAYBACK.search(prior))
         and not re.search(
             r"\b(?:zepsut|niesprawn|nie dział|nie (?:wolno|mogę) uży)", visible, re.I
         )

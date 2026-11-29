@@ -208,7 +208,7 @@ _EXACT_DIRECTIVE_REQUEST = re.compile(
     r"\bw (?P<number>jednym|1) (?:krótkim )?poleceniu\b", re.I
 )
 _NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
-_CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
+_CAPTION = re.compile(r"\b(?:podpis|tytuł)\w* do zdjęcia\b", re.I)
 
 _CAPTION_WORD = r"[^\W\d_]{2,24}"
 _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
@@ -219,8 +219,8 @@ _CAPTION_TIME = (
 )
 _CAPTION_PLACE = r"(?:na|w|we|pod|nad|przy|obok)"
 _CAPTION_SCENE = re.compile(
-    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj) "
-    rf"(?:{_CAPTION_WORD} ){{0,4}}podpis do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
+    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj|stwórz) "
+    rf"(?:{_CAPTION_WORD} ){{0,4}}(?P<kind>podpis|tytuł) do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
     rf"(?P<location>{_CAPTION_PLACE} {_CAPTION_GROUP}) (?P<time>{_CAPTION_TIME})",
     re.I,
 )
@@ -413,6 +413,7 @@ class CaptionContract:
     time: str
     link_position: bool = False
     revised_location: str = ""
+    kind: str = "podpis"
 
     @property
     def hint(self) -> str:
@@ -429,7 +430,7 @@ class CaptionContract:
         )
         place = self.revised_location or self.location
         return (
-            "Oddaj jeden gotowy podpis, bez nagłówka ani objaśnienia. "
+            f"Oddaj jeden gotowy {self.kind}, bez nagłówka ani objaśnienia. "
             "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
             f"z zachowaniem ich cech: „{self.subject}”, „{place}”, „{self.time}”. "
             "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
@@ -483,7 +484,12 @@ def _scene_from_clauses(clauses: list[str]) -> CaptionContract | None:
     scene = _CAPTION_SCENE.fullmatch(clauses[0])
     if not scene or _CAPTION_INTRUSION.search(clauses[0]):
         return None
-    return CaptionContract(scene["subject"], scene["location"], scene["time"])
+    return CaptionContract(
+        scene["subject"],
+        scene["location"],
+        scene["time"],
+        kind=scene["kind"].casefold(),
+    )
 
 
 def _caption_message(text: str) -> list[str]:

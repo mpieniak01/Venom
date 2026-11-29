@@ -100,6 +100,10 @@ from venom_core.services.chat_policy.studio_claims import (
 )
 from venom_core.services.chat_policy.studio_dialog import studio_dialog
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
+from venom_core.services.chat_policy.studio_everyday_help import (
+    everyday_decision_hint,
+    everyday_help_reply,
+)
 from venom_core.services.chat_policy.studio_followup import (
     studio_concise_hint,
     studio_followup,
@@ -1682,6 +1686,7 @@ def _prepare_qualified_reply(
             and (
                 answer := phone_prerequisite_reply(request.content, request.history)
                 or causal_advice_reply(request.content, request.history)
+                or everyday_help_reply(request.content, request.history)
             )
         ):
             return QualifiedReply(local_text=answer)
@@ -1761,6 +1766,8 @@ def _with_studio_ordinary_contract(
     users: list[str],
     caption: CaptionContract | None,
 ) -> QualifiedReply:
+    if hint := everyday_decision_hint(request.content):
+        reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
     if (
         reply.count
         and reply.count.count > 1

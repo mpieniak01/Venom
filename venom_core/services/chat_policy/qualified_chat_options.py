@@ -133,7 +133,7 @@ def requested_count(text: str) -> CountRequirement | None:
 
 _EXERCISE_TARGET = re.compile(
     r"^\s+(?:(?:różn|prost|krótk|łatw|samodzieln|praktyczn|konkretn|podstawow)\w*\s+){0,3}"
-    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?ćwiczeni[ae])\b",
+    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?(?:ćwiczeni[ae]|powtórki))\b",
     re.I,
 )
 _EXERCISE_COMMAND = re.compile(
@@ -153,7 +153,7 @@ _EXERCISE_GENERIC_COMMAND = re.compile(
     r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
 )
 _EXERCISE_FOLLOWUP = re.compile(
-    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|chcę spróbować tego, które)\b",
+    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|zostaw jedną metodę z ćwiczeniem|chcę spróbować tego, które)\b",
     re.I,
 )
 

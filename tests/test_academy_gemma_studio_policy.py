@@ -3496,3 +3496,85 @@ def test_studio_state_preserves_evidence_after_another_stage(
     result = chat(followup, history, verify_history=True)
     assert all(fact in result for fact in required)
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("origin", "followup", "required"),
+    [
+        (
+            "Podaj dwie gry słowne dla dwojga pasażerów, bez pisania.",
+            "Wybierz tę bez nazw miast. Pokaż dwa pierwsze ruchy.",
+            ("1. Łańcuch słów", "mówi „kot”, druga „pies”"),
+        ),
+        (
+            "Podaj dwie opcje wyeksponowania lekkiej ramki bez wiercenia.",
+            "Ścianę właśnie pomalowano. Co wybrać i czemu?",
+            ("stabilnej półce lub stojaku", "Świeża farba może się uszkodzić"),
+        ),
+        (
+            "Nie znam rozmiaru czytnika znajomego. Jak kupić pasujące etui, zachowując niespodziankę?",
+            "Nie zobaczę urządzenia. Zadaj mi jedno pomocne pytanie.",
+            ("zgodne z oznaczeniem modelu", "Czy pamiętasz dokładne oznaczenie modelu"),
+        ),
+    ],
+)
+def test_studio_bounded_advice_carries_the_latest_constraint(
+    studio_chat, monkeypatch, origin, followup, required
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    first = chat(origin, verify_history=True)
+    assert required[0] in first
+    history = [
+        {"role": "user", "content": origin},
+        {"role": "assistant", "content": first},
+    ]
+    assert required[1] in chat(followup, history, verify_history=True)
+    assert not sent
+
+
+def test_studio_keeps_the_path_clear_before_moving_furniture(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    answer = chat(
+        "Fotel jest na kółkach, ale po podłodze chodzi kot. Co z kolejnością?",
+        [
+            {
+                "role": "user",
+                "content": "Najpierw przesunąć fotel, czy zebrać zabawki z podłogi? Uzasadnij krótko.",
+            },
+            {"role": "assistant", "content": "Zbierz zabawki, potem przesuń fotel."},
+        ],
+        verify_history=True,
+    )
+    assert answer.startswith("Najpierw zbierz zabawki.")
+    assert "Przed przesunięciem odprowadź kota" in answer
+    assert not sent
+
+
+def test_studio_scene_contract_covers_photo_title_as_well_as_caption(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend(
+        [native("Świt nad gruszą"), native("Stara grusza w sadzie o świcie")]
+    )
+    result = chat(
+        "Stwórz jeden tytuł do zdjęcia starej gruszy w sadzie o świcie.",
+        verify_history=True,
+    )
+    assert result == "Stara grusza w sadzie o świcie"
+    assert len(sent) == 2

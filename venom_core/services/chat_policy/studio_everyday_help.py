@@ -1220,7 +1220,7 @@ _NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
 _CABLE_FIT = re.compile(r"\b(?:przew(?:ód|odu|odem)|kab(?:el|la|lem))\b", re.I)
 _LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|sięgnie)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
-_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|plik głosowy)\b", re.I)
+_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|nagrano|plik głosowy)\b", re.I)
 _HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
 _AUDIO_ONLY_QUIET = re.compile(
     r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
@@ -1249,6 +1249,15 @@ def _practical_followup(visible: str, prior: str) -> str | None:
             "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
             "czy ścieżka zawiera sygnał."
         )
+    if (
+        _AUDIO_CHECK.search(visible)
+        and _AUDIO_ONLY_QUIET.search(visible)
+        and re.search(r"\bmam (?:przewodowe )?słuchawki\b", visible, re.I)
+        and not re.search(
+            r"\b(?:zepsut|niesprawn|nie dział|nie (?:wolno|mogę) uży)", visible, re.I
+        )
+    ):
+        return "Odtwórz krótki fragment nagrania w słuchawkach i sprawdź, czy słychać głos, bez włączania głośnika."
     if (
         _CABLE_FIT.search(visible)
         and _LENGTH_FIT.search(visible)

@@ -47,7 +47,7 @@ _END = re.compile(
     re.I,
 )
 _QUESTION = re.compile(
-    r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|rozdziel|zachowaj|wypisz|"
+    r"(?:co|czego|czy|kto|czyj|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|rozdziel|zachowaj|wypisz|"
     r"zaktualizuj|podsumuj|rozpisz|wskaż|wymień|wyodrębnij|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
@@ -1700,6 +1700,26 @@ def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
 
 
 _ACCOUNTS = rf"(?P<actor>{_NAME}) (?:mówi|twierdzi|podał[ao]?|zgłosił[ao]?), że (?P<claim>{_TOPIC})"
+_ATTRIBUTED_RECORD = (
+    rf"(?:podpisany )?(?:raport|protokół|rejestr) potwierdza {_TOPIC}?, "
+    rf"(?:wykonan[ey]|przeprowadzon[ey]) przez (?P<recorded_actor>{_PRESENCE_ROLE})"
+)
+
+
+def _separate_account_and_record(current: _Turn, _previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"kto ma udokumentowany (?:wynik|przegląd|odczyt)|"
+        r"czyj (?:wynik|przegląd|odczyt) jest udokumentowany",
+        current.request,
+        re.I,
+    ):
+        return None
+    parts = current.bind(account=_ACCOUNTS, record=_ATTRIBUTED_RECORD)
+    if parts is None:
+        return None
+    return f"Relacja: {_sentence(parts['account'][0])} Wpis: {_sentence(parts['record'][0])}"
+
+
 _COUNTED_ACCOUNT_REVISION = rf"(?P<actor>{_NAME}) (?:prostuje|sprostował[ao]?|koryguje|poprawił[ao]?) liczbę: (?P<claim>{_TOPIC})"
 _ACCOUNT_RECORD = (
     rf"(?:formularz|protokół|rejestr|karta) potwierdza (?P<fact>{_TOPIC}?), "
@@ -1895,6 +1915,7 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _conditional_approval,
         _plan_after_condition,
         _scoped_agreement,
+        _separate_account_and_record,
         _corrected_counted_account,
         _conditional_grant_status,
         _ordered_material_status,

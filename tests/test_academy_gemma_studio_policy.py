@@ -5310,3 +5310,56 @@ def test_unpriced_added_item_can_be_requested_without_repeating_the_known_bill(
     assert "Suma znanych pozycji: 35 zł" in output
     assert "płytki" in output
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("which", "minutes", "expected"),
+    [
+        ("Pierwsza", 5, "Pierwsza trasa jest krótsza o 3 min."),
+        ("Pierwsza", 8, "Obie trasy trwają po 24 min."),
+        ("Pierwsza", 11, "Druga trasa jest krótsza o 3 min."),
+        ("Druga", 2, "Pierwsza trasa jest krótsza o 10 min."),
+    ],
+)
+def test_route_comparison_uses_full_duration_after_correction(which, minutes, expected):
+    start = "Pierwsza trasa trwa 16 minut, druga 24 minuty. Która jest krótsza o ile?"
+    history = [HistoryMessage(role="user", content=start)]
+    update = (
+        f"{which} ma teraz doliczone {minutes} minut. Która trasa jest krótsza i o ile?"
+    )
+    initial = plan_studio_calculation(start, [])
+    assert initial
+    assert initial.publish()["text"] == "Pierwsza trasa jest krótsza o 8 min."
+    revised = plan_studio_calculation(update, history)
+    assert revised
+    assert revised.publish()["text"] == expected
+    assert plan_studio_calculation(update, []) is None
+
+
+def test_documented_actor_is_separate_from_the_personal_account():
+    prompt = (
+        "Roman zgłosił, że sprawdził drzwi we wtorek. Podpisany raport potwierdza sprawdzenie "
+        "w środę, wykonane przez Igę. Kto ma udokumentowany wynik?"
+    )
+    answer = clause_evidence_status(prompt, [])
+    assert answer
+    assert "Relacja: Roman zgłosił" in answer
+    assert "Wpis: Podpisany raport" in answer
+    assert "przez Igę" in answer
+
+
+def test_check_recorded_speech_without_testing_the_microphone_again():
+    prior = (
+        "Chcę sprawdzić, czy telefon nagrał głos. W czytelni ma być cicho, "
+        "mam słuchawki. Co sprawdzić najpierw?"
+    )
+    before = everyday_help_reply(prior, [])
+    assert before
+    assert "fragment nagrania w słuchawkach" in before
+    after = everyday_help_reply(
+        "Słuchawki przestały działać. Jak sprawdzić sam sygnał bez wydawania dźwięku?",
+        [HistoryMessage(role="user", content=prior)],
+    )
+    assert after
+    assert "w edytorze" in after
+    assert "bez odtwarzania" in after

@@ -240,6 +240,46 @@ def _journey_plan(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(f"{travel}+{walk}+{wait}", "min", str)
 
 
+_ROUTE_COMPARISON_QUERY = r"która(?: trasa)? jest krótsza(?: i)? o ile"
+_ROUTE_PAIR = re.compile(
+    rf"pierwsza trasa trwa (?P<first>{_MINUTES}), (?:a )?druga (?:trwa )?(?P<second>{_MINUTES})[.!] "
+    rf"{_ROUTE_COMPARISON_QUERY}[.?!]?",
+    re.I,
+)
+_ROUTE_ADDITION = re.compile(
+    rf"(?P<route>pierwsza|druga)(?: trasa)? (?:ma (?:teraz )?doliczone|wydłuża się o) (?P<extra>{_MINUTES})[.!] "
+    rf"{_ROUTE_COMPARISON_QUERY}[.?!]?",
+    re.I,
+)
+
+
+def _route_comparison_plan(turns: Sequence[str]) -> StudioCalculation | None:
+    change = _ROUTE_ADDITION.fullmatch(turns[-1])
+    if change and len(turns) < 2:
+        return None
+    pair = _ROUTE_PAIR.fullmatch(turns[-2] if change else turns[-1])
+    if pair is None:
+        return None
+    first = int(pair["first"].split()[0])
+    second = int(pair["second"].split()[0])
+    if change:
+        extra = int(change["extra"].split()[0])
+        if change["route"].casefold() == "pierwsza":
+            first += extra
+        else:
+            second += extra
+    if first == second:
+        return StudioCalculation(
+            f"{first}-{second}", "min", lambda _: f"Obie trasy trwają po {first} min."
+        )
+    shorter = "Pierwsza" if first < second else "Druga"
+    return StudioCalculation(
+        f"{max(first, second)}-{min(first, second)}",
+        "min",
+        lambda delta: f"{shorter} trasa jest krótsza o {delta}.",
+    )
+
+
 _GROUP_SHARE = re.compile(
     r"z (?P<total>[1-9][0-9]{0,5}) (?P<group>[^\W\d_]+) "
     r"(?P<action>ponumerowano|oznaczono|sprawdzono|zarejestrowano) (?P<part>[0-9]{1,6})[.!] "
@@ -301,4 +341,5 @@ def plan_studio_arithmetic(turns: Sequence[str]) -> StudioCalculation | None:
         or _ticket_plan(turns)
         or _journey_plan(turns)
         or _group_share_plan(turns)
+        or _route_comparison_plan(turns)
     )

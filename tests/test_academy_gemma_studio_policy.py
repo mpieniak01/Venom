@@ -4997,7 +4997,8 @@ def test_case_marking_uses_available_options_without_ribbon():
         [],
     )
     assert answer is not None
-    assert "woreczka" in answer and "pudełku" in answer
+    assert "woreczka" in answer
+    assert "pudełku" in answer
     assert "tasiem" not in answer
 
 

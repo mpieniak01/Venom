@@ -565,22 +565,6 @@ def short_dialogue_kind(text: str) -> Literal["action", "question"] | None:
     return None
 
 
-_KNOWN_FRAGMENT = re.compile(
-    r"\b(?:z (?:krótkim )?fragmentem,? (?:który )?(?:już )?znam|"
-    r"(?:od|na) (?:dobrze )?znan(?:ego|ym) (?:mi )?(?:fragmentu|fragmencie))\b",
-    re.I,
-)
-
-
-def known_fragment_hint(text: str) -> str:
-    if not _KNOWN_FRAGMENT.search(without_quotes(text)):
-        return ""
-    return (
-        " Zacznij od krótkiego fragmentu, który użytkownik już zna. "
-        "Nie wybieraj za niego nowego utworu, nut ani ćwiczenia."
-    )
-
-
 def concrete_dialogue_hint(text: str, previous: str) -> str:
     if _CAPTION.search(without_quotes(text)) or (
         _CAPTION.search(without_quotes(previous))

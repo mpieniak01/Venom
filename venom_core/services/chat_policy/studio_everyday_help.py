@@ -39,6 +39,13 @@ _FIT_QUESTION = re.compile(
     r"zadaj mi jedno (?:pomocne|krótkie) pytanie[.!?]?",
     re.I,
 )
+_FAMILIAR_PRACTICE = re.compile(
+    r"(?:mam (?:tylko )?(?:[0-9]{1,2}|parę|kilka|pięć|trzy|dwie|dwa) minut(?:y)?[.!] )?"
+    r"(?:podaj|zaproponuj) jeden pierwszy krok (?:z (?:krótkim )?fragmentem,? "
+    r"(?:który )?(?:już )?znam|od (?:dobrze )?znanego mi fragmentu)[.!?]"
+    r"(?: nie wybieraj (?:utworu|wiersza|melodii) za mnie[.!])?",
+    re.I,
+)
 _MOVE_ORDER = re.compile(
     r"najpierw przesunąć (?P<object>fotel|wózek|krzesło),? czy "
     r"zebrać (?P<items>zabawki|klocki|przedmioty) z podłogi[?]"
@@ -178,6 +185,8 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         )
     if _FIT_QUESTION.fullmatch(content) and _UNCERTAIN_FIT.fullmatch(previous):
         return "Czy pamiętasz dokładne oznaczenie modelu tego urządzenia?"
+    if _FAMILIAR_PRACTICE.fullmatch(content):
+        return "Przećwicz powoli krótki fragment, który już znasz."
     move = _MOVE_AROUND_PET.fullmatch(content)
     if move and (plan := _MOVE_ORDER.fullmatch(previous)):
         obj = plan["object"].casefold()

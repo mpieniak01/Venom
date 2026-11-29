@@ -82,7 +82,6 @@ from venom_core.services.chat_policy.qualified_chat_writing import (
     concrete_dialogue_hint,
     draft_sentence_count,
     exact_sentence_request,
-    known_fragment_hint,
     ordinary_reply_hint,
     short_dialogue_kind,
     writing_hint,
@@ -1838,7 +1837,6 @@ def _with_studio_ordinary_contract(
                 "Podaj w jednym zdaniu jedną konkretną czynność do wykonania od razu. "
                 "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
                 "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
-                + known_fragment_hint(request.content)
             ),
         }
         return replace(

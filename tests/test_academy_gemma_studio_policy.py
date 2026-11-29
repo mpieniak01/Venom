@@ -3826,10 +3826,11 @@ def test_studio_one_action_keeps_the_requested_known_fragment(studio_chat, monke
         "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
         True,
     )
-    chat, sent, replies = studio_chat
-    replies.append(native("Zagraj powoli krótki fragment, który już znasz."))
-    assert chat("Zaproponuj jeden pierwszy krok z fragmentem, który już znam.")
+    chat, sent, _ = studio_chat
     assert (
-        "fragmentu, który użytkownik już zna"
-        in sent[0]["payload"]["messages"][0]["content"]
+        chat(
+            "Mam trzy minuty. Zaproponuj jeden pierwszy krok z fragmentem, który już znam."
+        )
+        == "Przećwicz powoli krótki fragment, który już znasz."
     )
+    assert not sent

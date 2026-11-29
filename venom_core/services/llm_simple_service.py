@@ -103,6 +103,8 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_everyday_help import (
     everyday_decision_hint,
     everyday_help_reply,
+    requests_practical_prose,
+    requests_single_step,
     wants_preparation_steps,
 )
 from venom_core.services.chat_policy.studio_followup import (
@@ -1661,7 +1663,7 @@ def _prepare_qualified_reply(
             prose_selection=(
                 SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
                 and model_name.casefold() == QUALIFIED_MODEL
-                and wants_preparation_steps(request.content)
+                and requests_practical_prose(request.content)
             ),
         ):
             return reply
@@ -1727,6 +1729,7 @@ def _prepare_qualified_reply(
                 ordinary_repair
                 and (
                     short_dialogue_kind(request.content)
+                    or requests_single_step(request.content)
                     or wants_preparation_steps(request.content)
                 )
             )
@@ -1818,6 +1821,8 @@ def _with_studio_ordinary_contract(
     previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
+    if short_dialogue is None and requests_single_step(request.content):
+        short_dialogue = "action"
     if reply.requires_complete_draft and not (
         (exercise or short_dialogue)
         and reply.restrictions

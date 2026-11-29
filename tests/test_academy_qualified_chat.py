@@ -3799,8 +3799,16 @@ def test_studio_single_game_and_moves_can_be_requested_in_one_sentence(
     assert not sent
 
 
+@pytest.mark.parametrize(
+    "selection",
+    [
+        "Wybierz jedną wersję i wyjaśnij, jak ją przygotować bez kuchenki.",
+        "Wybierz jedną opcję i podaj instrukcję przygotowania.",
+        "Wybierz jedną propozycję i opisz kroki przygotowania.",
+    ],
+)
 def test_studio_explain_preparation_keeps_the_instruction_instead_of_options(
-    studio_chat, monkeypatch
+    studio_chat, monkeypatch, selection
 ):
     monkeypatch.setattr(
         llm_simple_service.SETTINGS,
@@ -3816,7 +3824,7 @@ def test_studio_explain_preparation_keeps_the_instruction_instead_of_options(
     scripted.append(native(result))
     assert (
         chat(
-            "Odpada także nabiał. Wybierz jedną wersję i wyjaśnij, jak ją przygotować bez kuchenki.",
+            f"Odpada także nabiał. {selection}",
             history=history,
             stream=False,
             verify_history=True,
@@ -3873,3 +3881,84 @@ def test_screen_constraint_rejects_ebooks_but_accepts_paper_and_audio():
         == ()
     )
     assert find_violations("Posłuchaj audiobooka.", ("screen",)) == ()
+
+
+@pytest.mark.parametrize(
+    "first,followup,count,checks",
+    [
+        (
+            "Chcę po przerwie regularnie pisać dziennik odręcznie. Jak do tego wrócić? Podaj dwa małe kroki.",
+            "Dzisiaj mam dwie minuty. Zostaw jeden krok bez zmiany sposobu pisania.",
+            2,
+            ("Zapisz ręcznie", "jedno krótkie zdanie"),
+        ),
+        (
+            "Moje trampki przemokły w deszczu. Podaj dwa sposoby wysuszenia ich przed schowaniem.",
+            "Nie użyję suszarki ani kaloryfera. Jak osuszyć mokre trampki w mieszkaniu?",
+            2,
+            ("chłonny papier", "w temperaturze pokojowej"),
+        ),
+        (
+            "Nie znam wymiarów aparatu córki. Jak dobrać pasujący pokrowiec, zachowując niespodziankę?",
+            "Nie mogę teraz zobaczyć aparatu. Zadaj tylko jedno pytanie, żebym ustalił rozmiar albo model.",
+            None,
+            ("Czy znasz dokładne wymiary albo oznaczenie modelu aparatu córki?",),
+        ),
+        (
+            "Mamy dwa identyczne bidony. Jak je odróżnić bez uszkodzenia obudowy? Podaj dwie propozycje.",
+            "Nie chcemy używać naklejek. Zostaw jeden wariant i pokaż, jak go użyć.",
+            2,
+            ("Zawiąż kolorową tasiemkę",),
+        ),
+        (
+            "Idę z papierowym dyplomem w deszczu. Jak go ochronić przed zmoczeniem i zagnieceniem?",
+            "Nie mam sztywnej teczki. Wskaż jeden sposób z rzeczy dostępnych w domu.",
+            1,
+            ("dwa kawałki kartonu", "szczelnym worku"),
+        ),
+    ],
+    ids=["pisanie", "trampki", "aparat", "bidony", "dyplom"],
+)
+def test_studio_practical_dialogue_reuses_the_feasible_solution(
+    studio_chat, monkeypatch, first, followup, count, checks
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    initial = chat(first, session=session)
+    if count is not None:
+        assert len(split_options(initial)) == count
+    published = chat(followup, session=session, verify_history=True)
+    assert all(fragment in published for fragment in checks)
+    assert not sent
+
+
+def test_studio_household_protection_avoids_unavailable_material(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    result = "Wsuń dyplom między dwie czyste deseczki, a całość zabezpiecz w szczelnym worku."
+    scripted.append(native(result))
+    history = [
+        turn("Jak ochronić papierowy dyplom przed zmoczeniem i zagnieceniem?"),
+        turn("Spróbuj użyć kartonu.", "assistant"),
+    ]
+    assert (
+        chat(
+            "Nie mam kartonu. Wskaż jeden sposób z rzeczy dostępnych w domu.",
+            history=history,
+            verify_history=True,
+            stream=False,
+        )
+        == result
+    )
+    assert len(sent) == 1

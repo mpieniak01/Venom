@@ -4629,3 +4629,26 @@ def test_delivery_requires_matching_item_and_keeps_opposite_evidence():
         "Leon: Potwierdził otwarcie zielonego szkicu. Napisał, że nie przeczytał zielonego szkicu."
         in result
     )
+
+
+def test_dispatch_genitive_separates_similar_recipient_names():
+    initial = (
+        "Materiał wysłano do Kamila i Kamili. "
+        "Nie potwierdzono dostarczenia ani otwarcia. Jaki jest stan?"
+    )
+    status = clause_evidence_status(initial, [])
+    assert status is not None
+    assert "wysłano do Kamila i Kamili" in status
+
+    answer = clause_evidence_status(
+        "Kamil potwierdził otrzymanie. Kamila potwierdziła, że nie otworzyła materiału. "
+        "Podaj stan dla obojga.",
+        [initial],
+    )
+    assert answer is not None
+    assert "Kamil: Potwierdził otrzymanie." in answer
+    assert (
+        "Kamila: Potwierdziła, że nie otworzyła materiału. Brak potwierdzenia otrzymania"
+        in answer
+    )
+    assert "Której osoby" not in answer

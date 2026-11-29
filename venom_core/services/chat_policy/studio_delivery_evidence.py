@@ -32,7 +32,8 @@ _DISPATCH = (
 )
 _GAPS = re.compile(
     r"(?:(?:nikt|żadn[aeo](?: z (?:nich|tych osób))?) nie potwierdził[ao]?|"
-    r"(?:brak|nie było|nie odnotowano) potwierdzenia)(?:, że)? (?P<body>.+)",
+    r"nie potwierdzono|(?:brak|nie było|nie odnotowano) potwierdzenia)"
+    r"(?:, że)? (?P<body>.+)",
     re.I,
 )
 _UPDATE = re.compile(rf"(?P<person>{_PERSON}) (?P<body>.+)", re.I)
@@ -145,14 +146,20 @@ def _genitive_forms(name: str) -> set[str]:
     return forms
 
 
-def _same_recipient(stated: str, response_name: str, address_case: str) -> bool:
+def _recipient_match_strength(
+    stated: str, response_name: str, address_case: str
+) -> int:
     recorded = stated.casefold().split()
     response = response_name.casefold().split()
     forms = {"dative": _dative_forms, "genitive": _genitive_forms}.get(address_case)
-    return len(response) <= len(recorded) and all(
+    if len(response) > len(recorded) or not all(
         given in (forms(name) if forms else {name})
         for given, name in zip(recorded, response)
-    )
+    ):
+        return 0
+    # Prefer a name matching the grammatical case of the original address.
+    # An unchanged spelling can still be a fallback for an indeclinable name.
+    return 2 if forms and recorded[0] != response[0] else 1
 
 
 _ITEM_LINK_HEADS = {"adres", "link", "odnośnik"}
@@ -311,11 +318,17 @@ def delivery_evidence_status(
                 f"Podano „{update.report}”. Czy ten zapis dotyczy tej wysyłki i którego adresata?"
             )
             continue
-        matches = [
-            name
+        scores = {
+            name: strength
             for name in dispatch.recipients
-            if _same_recipient(name, update.person, dispatch.address_case)
-        ]
+            if (
+                strength := _recipient_match_strength(
+                    name, update.person, dispatch.address_case
+                )
+            )
+        }
+        strongest = max(scores.values(), default=0)
+        matches = [name for name, strength in scores.items() if strength == strongest]
         if len(matches) == 1:
             bound[matches[0]].append(update)
         elif matches:

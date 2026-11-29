@@ -106,6 +106,7 @@ _PICK_AND_PREPARE = re.compile(
     re.I,
 )
 _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
+_PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
     r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
@@ -485,6 +486,13 @@ def preparation_step_count(text: str) -> int | None:
 
 def has_preparation_steps(draft: str, count: int) -> bool:
     lines = [line.strip() for line in draft.splitlines() if line.strip()]
+    # A short label for the selected option is separate from the steps.
+    if (
+        len(lines) == count + 1
+        and _PREPARATION_LABEL.fullmatch(lines[0])
+        and not _PREPARATION_ACTION.search(lines[0])
+    ):
+        lines = lines[1:]
     if len(lines) != count:
         return False
     for index, line in enumerate(lines, 1):

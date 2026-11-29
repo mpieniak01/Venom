@@ -4295,3 +4295,17 @@ def test_studio_checks_cooking_is_bound_to_poultry_and_precedes_serving(
         assert "surowego drobiu" in prompt and "ostudź je przed złożeniem" in prompt
     else:
         assert "pełną obróbkę mięsa" in prompt
+
+
+@pytest.mark.parametrize(
+    "label", ["Sałatka z kurczakiem i awokado", "Wybieram tortillę."]
+)
+def test_studio_preparation_counts_numbered_steps_with_short_label(label):
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    steps = "1. Pokrój warzywa.\n2. Wymieszaj je w misce."
+    assert has_preparation_steps(f"{label}\n\n{steps}", 2)
+    assert not has_preparation_steps(f"Pokrój dodatkowe warzywa.\n{steps}", 2)
+    assert not has_preparation_steps(f"Fakty: świeże warzywa.\n{steps}", 2)

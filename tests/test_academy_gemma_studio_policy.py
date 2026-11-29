@@ -5473,3 +5473,33 @@ def test_common_polish_imperatives_are_valid_ordered_steps(action):
     )
 
     assert has_preparation_steps(f"1. {action}\n2. Umieść całość w teczce.", 2)
+
+
+def test_ordered_procedure_checks_structure_without_verb_vocabulary():
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    assert has_preparation_steps(
+        "1. Wsuń dokument do okładki.\n2. Odłóż go na półkę.", 2, require_action=False
+    )
+    assert not has_preparation_steps(
+        "1. Wsuń dokument. 2. Odłóż go.\n2. Dociśnij okładkę.", 2, require_action=False
+    )
+    assert not has_preparation_steps(
+        "1. Wsuń dokument.\n2. Wsuń dokument.", 2, require_action=False
+    )
+    assert not has_preparation_steps(
+        "1. Wsuń dokument.\n3. Odłóż go.", 2, require_action=False
+    )
+
+
+def test_measuring_tools_end_before_the_requested_method():
+    prompt = (
+        "Czy pręt dosięgnie od stołu do otworu? Mam taśmę mierniczą i sznur, "
+        "podaj dwie metody bez montażu."
+    )
+    answer = everyday_help_reply(prompt, [])
+    assert answer
+    assert "porównaj odległość z długością" in answer
+    assert everyday_help_reply(prompt.replace("i sznur,", "bez sznura,"), []) is None

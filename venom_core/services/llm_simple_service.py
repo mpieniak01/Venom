@@ -1220,7 +1220,7 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
     if reply.preparation_steps is not None and not has_preparation_steps(
-        draft, reply.preparation_steps
+        draft, reply.preparation_steps, require_action=not reply.generic_ordered_steps
     ):
         return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
     if reply.preparation_steps is not None and not has_cooked_poultry(
@@ -1816,7 +1816,8 @@ def _with_studio_ordinary_contract(
     if hint := everyday_decision_hint(request.content, previous):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
     ordered_steps = ordered_step_count(request.content)
-    if steps := preparation_step_count(request.content) or ordered_steps:
+    cooking_steps = preparation_step_count(request.content)
+    if steps := cooking_steps or ordered_steps:
         cook_from_raw = has_raw_poultry(request.content) or bool(
             users and has_raw_poultry(users[-1])
         )
@@ -1852,6 +1853,7 @@ def _with_studio_ordinary_contract(
                 + poultry_hint
             ).strip(),
             preparation_steps=steps,
+            generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
             cook_poultry_from_raw=cook_from_raw,
         )
         return cast(QualifiedReply, prepared)

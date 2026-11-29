@@ -580,24 +580,32 @@ def preparation_step_count(text: str) -> int | None:
     return int(label) if label.isdecimal() else _STEP_NUMBERS[label.casefold()]
 
 
-def has_preparation_steps(draft: str, count: int) -> bool:
+def has_preparation_steps(
+    draft: str, count: int, *, require_action: bool = True
+) -> bool:
     lines = [line.strip() for line in draft.splitlines() if line.strip()]
     # A short label for the selected option is separate from the steps.
     if (
-        len(lines) == count + 1
+        require_action
+        and len(lines) == count + 1
         and _PREPARATION_LABEL.fullmatch(lines[0])
         and not _PREPARATION_ACTION.search(lines[0])
     ):
         lines = lines[1:]
     if len(lines) != count:
         return False
+    seen: set[str] = set()
     for index, line in enumerate(lines, 1):
         if (
             (step := _NUMBERED_STEP.fullmatch(line)) is None
             or int(step[1]) != index
-            or _PREPARATION_ACTION.search(step[2]) is None
+            or (require_action and _PREPARATION_ACTION.search(step[2]) is None)
         ):
             return False
+        body = " ".join(step[2].casefold().split()).rstrip(".!?")
+        if not body or body in seen or re.search(r"\s[1-9][.)]\s", body):
+            return False
+        seen.add(body)
     return True
 
 
@@ -1235,7 +1243,8 @@ _LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|(?:do)?sięgnie
 _LENGTH_MEASURE = re.compile(r"\b(?:miark\w*|taśm\w* miernicz\w*)\b", re.I)
 _LENGTH_TEMPLATE = re.compile(r"\b(?:sznur\w*|link\w*)\b", re.I)
 _DECLARED_MEASURING_TOOLS = re.compile(
-    r"\b(?:mam|dysponuję) (?P<tools>[^.!?;]{3,100})", re.I
+    r"\b(?:mam|dysponuję) (?P<tools>[^.!?;]{3,100}?)(?=,? (?:podaj|wypisz|zaproponuj)\b|[.!?;]|$)",
+    re.I,
 )
 _PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)

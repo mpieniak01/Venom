@@ -410,6 +410,7 @@ class QualifiedReply:
     exercise_followup: bool = False
     exact_sentences: int | None = None
     preparation_steps: int | None = None
+    generic_ordered_steps: bool = False
     cook_poultry_from_raw: bool = False
     short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None

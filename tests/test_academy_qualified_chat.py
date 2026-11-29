@@ -4045,3 +4045,86 @@ def test_studio_household_protection_avoids_unavailable_material(
         == result
     )
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "first,followup,first_contains,final_contains",
+    [
+        (
+            "Dwie teczki przeglądam codziennie. Mam wolne pudełko i półkę na wysokości pasa. Co wybrać do ich odkładania i dlaczego?",
+            "Półka jest jednak zajęta. Pudełko mogę postawić tylko na podłodze. Jak je ułożyć, żeby móc je łatwo wyjmować?",
+            ("półkę", "bez schylania"),
+            ("teczki", "w pudełku na podłodze", "obok siebie", "bez przekładania"),
+        ),
+        (
+            "Ludzie przy sąsiednim biurku mówią coraz głośniej. Daj dwie grzeczne wersje prośby, by rozmawiali ciszej.",
+            "Mówię do wszystkich naraz. Zostaw jedno zdanie bez sugerowania, kto hałasuje.",
+            ("1. Czy możecie", "2. Proszę, mówcie"),
+            ("Czy możecie rozmawiać trochę ciszej?",),
+        ),
+        (
+            "Potrzebuję na chwilę postawić chropowatą doniczkę na lakierowanym blacie. Zaproponuj dwa odwracalne sposoby, żeby go nie porysować.",
+            "Została mi tylko ściereczka. Bez przyklejania. Jak zabezpieczyć blat?",
+            ("1. Rozłóż na blacie", "2. Połóż na blacie", "podkładkę filcową"),
+            ("suchą ściereczkę", "chropowatą doniczkę", "całe dno"),
+        ),
+        (
+            "Mam dwa jednakowe materiałowe futerały. Jak je odróżnić bez pisania po nich i bez robienia dziur? Daj dwa pomysły.",
+            "Nie mogę nic wkładać do środka. Wybierz jeden zdejmowany sposób i napisz, gdzie zamocować znacznik.",
+            ("1. Przewiąż", "2. Przypnij", "gładkim klipsem"),
+            ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
+        ),
+    ],
+    ids=["teczki", "prośba", "doniczka", "futerały"],
+)
+def test_studio_keeps_object_and_practical_limit_after_correction(
+    studio_chat, monkeypatch, first, followup, first_contains, final_contains
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    initial = chat(first, session=session)
+    final = chat(followup, session=session, verify_history=True)
+    assert all(fragment in initial for fragment in first_contains)
+    assert all(fragment in final for fragment in final_contains)
+    assert len(split_options(final)) == 1
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        "Ryby też nie mogę zabrać. Wybierz jedną z propozycji i opisz w dwóch krokach, jak ją przygotować.",
+        "Ryby też nie mogę zabrać. Wybierz jedną z tych opcji i w 2 krokach wyjaśnij, jak ją zrobić.",
+    ],
+)
+def test_studio_preparation_retries_incomplete_procedure(
+    studio_chat, monkeypatch, followup
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    first = "Wymyśl dwie zimne przekąski do pudełka, bez soi."
+    history = [
+        turn(first),
+        turn("1. Sałatka z kaszą.\n2. Tortilla z hummusem i warzywami.", "assistant"),
+    ]
+    result = (
+        "1. Rozłóż placek tortilli i posmaruj go hummusem.\n"
+        "2. Nałóż pokrojone warzywa i zwiń ręcznie tortillę."
+    )
+    scripted.extend([native("Tortilla z hummusem i warzywami."), native(result)])
+    assert chat(followup, history, stream=False, verify_history=True) == result
+    assert len(sent) == 2
+    first_payload, retry_payload = [call["payload"] for call in sent]
+    assert "format" not in first_payload
+    assert first in str(first_payload["messages"])
+    assert "Liczba kroków przygotowania: 2." in first_payload["messages"][0]["content"]
+    assert "2 ponumerowanych wierszach" in retry_payload["messages"][0]["content"]

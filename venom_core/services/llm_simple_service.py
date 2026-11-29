@@ -103,6 +103,8 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_everyday_help import (
     everyday_decision_hint,
     everyday_help_reply,
+    has_preparation_steps,
+    preparation_step_count,
     requests_practical_prose,
     requests_single_step,
     wants_preparation_steps,
@@ -1210,6 +1212,10 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    if reply.preparation_steps is not None and not has_preparation_steps(
+        draft, reply.preparation_steps
+    ):
+        return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
     if reply.short_dialogue == "question" and (
         draft.count("?") != 1 or not draft.strip().endswith("?")
     ):
@@ -1229,6 +1235,11 @@ async def _retry_studio_prose(
     system, *history = payload["messages"]
     count = reply.exact_sentences
     shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
+    if reply.preparation_steps is not None:
+        shape += (
+            f" Napisz instrukcję w {reply.preparation_steps} ponumerowanych wierszach, "
+            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym."
+        )
     if reply.short_dialogue == "action":
         shape += (
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
@@ -1789,6 +1800,16 @@ def _with_studio_ordinary_contract(
 ) -> QualifiedReply:
     if hint := everyday_decision_hint(request.content):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
+    if steps := preparation_step_count(request.content):
+        return replace(
+            reply,
+            hint=(
+                f"{reply.hint} Liczba kroków przygotowania: {steps}. "
+                "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
+                "W każdym kroku użyj polecenia opisującego konkretną czynność z wybraną potrawą."
+            ).strip(),
+            preparation_steps=steps,
+        )
     if (
         reply.count
         and reply.count.count > 1

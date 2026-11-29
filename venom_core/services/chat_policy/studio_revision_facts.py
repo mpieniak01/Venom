@@ -215,16 +215,19 @@ def _message_reply(text: str, previous: str) -> str | None:
     return _render_messages(clauses)
 
 
+_SINGLE_MESSAGE = r"(?:jedno zdanie|wiadomość w jednym zdaniu)"
 _ADDRESSED_DELIVERY = re.compile(
-    rf"(?:ułóż|napisz|przygotuj) (?:jedno zdanie|wiadomość w jednym zdaniu) do (?P<recipient>{_WORD}): "
-    r"(?P<body>(?:dostarczę|przyniosę|podrzucę) [^.!?,]{2,115} i (?:będę|poczekam|zaczekam) [^.!?,]{2,60})[.!]?",
+    rf"(?:ułóż|napisz|przygotuj) (?:{_SINGLE_MESSAGE} do (?P<recipient>{_WORD})|"
+    rf"do (?P<leading_recipient>{_WORD}) {_SINGLE_MESSAGE}): "
+    r"(?P<body>(?:dostarczę|przyniosę|podrzucę|oddam|przekażę) [^.!?,]{2,115} i (?:będę|poczekam|zaczekam) [^.!?,]{2,60})[.!]?",
     re.I,
 )
 _CONDITIONAL_PERMISSION = re.compile(
     rf"(?:jeśli|jeżeli|gdy) (?P<recipient>{_WORD}) nie będzie, (?:wolno mi|mogę) "
     r"(?P<action>(?:zostawić|odłożyć|przekazać) [^.!?,]{2,100})[.!] "
     r"(?:dodaj to do (?:tej samej wiadomości|tego samego zdania)|"
-    r"połącz to z poprzednią wiadomością|dopisz warunek do gotowej wiadomości) "
+    r"połącz to z poprzednią wiadomością|dopisz warunek do gotowej wiadomości|"
+    r"dołącz tę możliwość do wiadomości) "
     r"w jednym zdaniu[.!]?",
     re.I,
 )
@@ -235,7 +238,8 @@ def _delivery_permission(text: str, previous: str) -> str | None:
     original = _ADDRESSED_DELIVERY.fullmatch(previous)
     if not (condition and original):
         return None
-    if condition["recipient"].casefold() != original["recipient"].casefold():
+    recipient = original["recipient"] or original["leading_recipient"]
+    if condition["recipient"].casefold() != recipient.casefold():
         return None
     body = original["body"]
     return f"{body[0].upper()}{body[1:]}, a jeśli Cię nie będzie, mogę {condition['action']}."

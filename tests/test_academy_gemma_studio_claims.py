@@ -467,3 +467,63 @@ def test_studio_masculine_scene_edit_preserves_anchor_and_color_agreement():
         studio_revision_facts(update.replace("żółty", "żółta"), _history(source))
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("scene", "tone", "title", "missing_place"),
+    [
+        (
+            "pomarańczowej łódki przy pustym molo o zmierzchu",
+            "spokojniejszy",
+            "Pomarańczowa łódka przy pustym molo o zmierzchu",
+            "Pomarańczowa łódka o zmierzchu",
+        ),
+        (
+            "czerwonej latarni przy kamiennym moście o świcie",
+            "bardziej pogodny",
+            "Czerwona latarnia przy kamiennym moście o świcie",
+            "Czerwona latarnia o świcie",
+        ),
+    ],
+)
+def test_studio_photo_title_keeps_scene_after_direct_tone_change(
+    scene, tone, title, missing_place
+):
+    source = f"Daj jeden tytuł do fotografii {scene}."
+    update = (
+        f"Zmień tytuł na {tone}. Podaj sam tytuł i zachowaj elementy kadru oraz porę."
+    )
+    for contract in (caption_contract(source, ""), caption_contract(update, source)):
+        assert contract is not None
+        assert contract.accepts(title)
+        assert not contract.accepts(missing_place)
+        assert not contract.accepts(f"Tytuł: {title}")
+    assert caption_contract(update.replace(tone, "bez miejsca"), source) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "update", "expected"),
+    [
+        (
+            "Napisz do Nel jedno zdanie: oddam zeszyt przed 11 i poczekam przy wejściu.",
+            "Jeśli Nel nie będzie, mogę zostawić zeszyt u strażnika.",
+            "Oddam zeszyt przed 11 i poczekam przy wejściu, a jeśli Cię nie będzie, "
+            "mogę zostawić zeszyt u strażnika.",
+        ),
+        (
+            "Napisz do Niny jedno zdanie: oddam szkic przed 14 i zaczekam przy recepcji.",
+            "Jeżeli Niny nie będzie, mogę przekazać szkic dyżurnej.",
+            "Oddam szkic przed 14 i zaczekam przy recepcji, a jeśli Cię nie będzie, "
+            "mogę przekazać szkic dyżurnej.",
+        ),
+    ],
+)
+def test_studio_joins_optional_action_after_address_before_message(
+    source, update, expected
+):
+    revision = f"{update} Dołącz tę możliwość do wiadomości w jednym zdaniu."
+    assert studio_revision_facts(revision, _history(source)) == expected
+    assert (
+        studio_revision_facts(revision.replace("mogę", "muszę"), _history(source))
+        is None
+    )

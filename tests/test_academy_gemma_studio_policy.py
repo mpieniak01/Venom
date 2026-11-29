@@ -4223,3 +4223,140 @@ def test_studio_state_attendance_requires_the_requested_event_and_role():
     )
     wrong_day_question = wrong_role.replace("piątkowy warunek", "sobotni warunek")
     assert clause_evidence_status(wrong_day_question, [approval]) is None
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "required"),
+    [
+        pytest.param(
+            "Amelia zgodziła się na przekazanie w poniedziałek tylko przy obecności kierownika. "
+            "Poniedziałkowej obecności nie potwierdzono. Co już ustalono?",
+            "Potwierdzono obecność kierownika we wtorek. Czy rozstrzyga to poniedziałkowy warunek i samo przekazanie?",
+            (
+                "Brak potwierdzenia obecności kierownika w poniedziałek",
+                "zgoda pozostaje warunkowa",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="mp16",
+        ),
+        pytest.param(
+            "Mikołaj zgodził się na wydanie stojaka w środę tylko w obecności konserwatorki. "
+            "Jej środowej obecności jeszcze nie potwierdzono. Jak wygląda stan zgody?",
+            "Jest potwierdzenie, że konserwatorka była obecna w środę. Czy warunek jest spełniony i czy mamy dowód wydania stojaka?",
+            (
+                "Tak.",
+                "konserwatorka była obecna w środę",
+                "Brak dowodu wydania stojaka",
+            ),
+            id="mp17",
+        ),
+        pytest.param(
+            "Jowita zgodziła się zastąpić portiera od 16:00, o ile dodatkowa osoba będzie na miejscu o 16:00. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Dodatkowa osoba potwierdziła przyjście o 16:10. Co to mówi o warunku na 16:00 i o samym zastępstwie?",
+            (
+                "przyjście o 16:10",
+                "Brak potwierdzenia obecności wymaganej osoby o 16:00",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="mp23",
+        ),
+        pytest.param(
+            "Sara zgodziła się na wydanie kluczy w czwartek tylko w obecności administratorki. "
+            "Jej czwartkowej obecności jeszcze nie potwierdzono. Jak wygląda stan zgody?",
+            "Potwierdzono obecność techniczki w czwartek. Czy warunek jest spełniony i czy mamy dowód wydania kluczy?",
+            (
+                "obecność techniczki w czwartek",
+                "Brak potwierdzenia obecności administratorki w czwartek",
+                "Brak dowodu wydania kluczy",
+            ),
+            id="different-role",
+        ),
+        pytest.param(
+            "Klara zgodziła się na przekazanie w piątek tylko przy obecności dyżurnej. "
+            "Piątkowej obecności nie potwierdzono. Co już ustalono?",
+            "Potwierdzono obecność dyżurnej w piątek. Czy rozstrzyga to piątkowy warunek i samo przekazanie?",
+            (
+                "Tak.",
+                "obecność dyżurnej w piątek",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="same-role-and-weekday",
+        ),
+        pytest.param(
+            "Iga zgodziła się zastąpić opiekuna od 14:20, o ile dodatkowa osoba będzie na miejscu o 14:20. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Dodatkowa osoba potwierdziła przyjście o 14:25. Co to mówi o warunku na 14:20 i o samym zastępstwie?",
+            (
+                "przyjście o 14:25",
+                "Brak potwierdzenia obecności wymaganej osoby o 14:20",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="arrival-outside-required-time",
+        ),
+        pytest.param(
+            "Marta zgodziła się zastąpić dyżurnego od 18:15, o ile dodatkowa osoba będzie na miejscu o 18:15. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Potwierdzono obecność dodatkowej osoby o 18:15. Co to mówi o warunku na 18:15 i o samym zastępstwie?",
+            (
+                "Tak.",
+                "obecność dodatkowej osoby o 18:15",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="presence-at-required-time",
+        ),
+    ],
+)
+def test_studio_condition_requires_attendance_evidence_and_separate_execution(
+    studio_chat, monkeypatch, optional_helpers, origin, followup, required
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    given_agreement = origin.partition(".")[0]
+    assert first.startswith(given_agreement)
+    assert "świadk" not in first.casefold()
+    if "zastąpić" in origin:
+        assert "Brak potwierdzenia, że doszło do zastępstwa" in first
+    answer = chat(followup, session=session, verify_history=True)
+    assert all(part in answer for part in required)
+    assert "nie został spełniony" not in answer
+    assert not sent
+
+
+def test_attendance_evidence_rejects_new_scope_and_checks_clock_time():
+    original = (
+        "Marta zgodziła się zastąpić dyżurnego od 8:15, o ile dodatkowa osoba "
+        "będzie na miejscu o 8:15. Brakuje potwierdzenia. Jaki jest stan?"
+    )
+    query = "Co to mówi o warunku na 08:15 i o samym zastępstwie?"
+    proof = "Potwierdzono obecność dodatkowej osoby o 08:15."
+    answer = clause_evidence_status(f"{proof} {query}", [original])
+    assert answer and answer.startswith("Tak.")
+    assert "Brak potwierdzenia, że doszło do zastępstwa" in answer
+    for update in (
+        "Potwierdzono obecność techniczki o 8:15.",
+        "Potwierdzono obecność dodatkowej osoby o 8:20.",
+        "Dodatkowa osoba potwierdziła przyjście o 8:15.",
+    ):
+        answer = clause_evidence_status(f"{update} {query}", [original])
+        assert answer and "zgoda pozostaje warunkowa" in answer
+    assert (
+        clause_evidence_status(f"{proof} {query.replace('08:15', '08:20')}", [original])
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            original.replace("Jaki jest stan?", "Co ustalono w sprawie pokazu?"), []
+        )
+        is None
+    )

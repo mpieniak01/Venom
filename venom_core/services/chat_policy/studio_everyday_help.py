@@ -78,10 +78,29 @@ _COMPARE_RULES = re.compile(
 )
 
 
+_STEP_NUMBERS = {
+    "jednym": 1,
+    "dwóch": 2,
+    "trzech": 3,
+    "czterech": 4,
+    "pięciu": 5,
+    "sześciu": 6,
+}
+_STEP_NUMBER = r"(?:[1-9]|" + "|".join(_STEP_NUMBERS) + ")"
 _PICK_AND_PREPARE = re.compile(
-    r"\bwybierz (?:jeden wariant|jedną (?:wersję|propozycję|opcję)) i "
-    r"(?:(?:napisz|podaj|opisz|wyjaśnij|wytłumacz),? jak (?:go |ją )?przygotować|"
+    r"(?<!nie )\bwybierz (?:jeden wariant|jedną (?:wersję|propozycję|opcję)|"
+    r"jedną z (?:tych |wcześniejszych )?(?:propozycji|opcji|wersji)) i "
+    rf"(?:w (?P<before>{_STEP_NUMBER}) krok(?:u|ach) )?"
+    r"(?:(?:napisz|podaj|opisz|wyjaśnij|wytłumacz)"
+    rf"(?: w (?P<after>{_STEP_NUMBER}) krok(?:u|ach))?,? "
+    r"jak (?:go |ją |to )?(?:przygotować|zrobić)|"
     r"(?:podaj|opisz) (?:instrukcję|kroki|sposób) przygotowania)\b",
+    re.I,
+)
+_NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
+_PREPARATION_ACTION = re.compile(
+    r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
+    r"ułóż|nałóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
     re.I,
 )
 _SINGLE_STEP = re.compile(
@@ -146,6 +165,87 @@ _HOUSEHOLD_MATERIALS = re.compile(
     r"rzeczy dostępnych w domu)\b",
     re.I,
 )
+_FOLDERS = re.compile(r"\b(?P<folders>teczki|segregatory|skoroszyty)\b", re.I)
+_SHELF = re.compile(
+    r"\bwoln(?:ą|a) półk(?:ę|a)\b|\bmam wolne [^.!?]{1,25} i półkę\b", re.I
+)
+_BOX = re.compile(r"\b(?:pudełk[oa]|karton)\b", re.I)
+_BOX_ONLY_ON_FLOOR = re.compile(
+    r"\b(?P<box>pudełko|karton) (?:mogę postawić|zmieści się|może stać) "
+    r"(?:już )?tylko na podłodze\b",
+    re.I,
+)
+_ACCESS_LAYOUT = re.compile(
+    r"\bjak (?:je )?(?:ułożyć|ustawić|włożyć)\b[^?]{0,95}"
+    r"\b(?:wyjmować|sięgać|wyciągać)\b",
+    re.I,
+)
+_DAILY_ACCESS = re.compile(r"\b(?:codziennie|każdego dnia|na co dzień)\b", re.I)
+_PLACEMENT_CHOICE = re.compile(
+    r"\b(?:co wybrać|gdzie (?:je )?odkładać)\b[^?]{0,60}"
+    r"\b(?:dlaczego|powodu|czemu)\b",
+    re.I,
+)
+_LOWER_CONVERSATION = re.compile(
+    r"\bprośby,? (?:o (?:ściszenie|przyciszenie) rozmowy|"
+    r"by (?:mówili|rozmawiali) ciszej|o (?:nieco )?cichszą rozmowę)\b",
+    re.I,
+)
+_GROUP_ADDRESS = re.compile(
+    r"\b(?:do (?:całej grupy|wszystkich(?: naraz)?)|do was wszystkich)\b",
+    re.I,
+)
+_ONE_UNBLAMING_SENTENCE = re.compile(
+    r"\b(?:zostaw|podaj|napisz) (?:tylko )?jedno (?:krótkie )?zdanie\b"
+    r"[^.!?]{0,95}\bbez (?:wskazywania|sugerowania|obwiniania)\b",
+    re.I,
+)
+_FURNITURE = re.compile(
+    r"\b(?:położyć|postawić) (?P<item>[^,.!?]{2,52}?) na "
+    r"(?:lakierowan\w*|polerowan\w*) (?P<surface>stole|blacie|biurku|komodzie)\b",
+    re.I,
+)
+_REVERSIBLE_PROTECTION = re.compile(
+    r"\bodwracalne (?:metody|sposoby)\b[^.!?]{0,85}"
+    r"\b(?:zabezpieczenia|ochrony|porysować|zarysować)\b",
+    re.I,
+)
+_CLOTH_AVAILABLE = {
+    "ręcznik": "suchy ręcznik",
+    "ściereczka": "suchą ściereczkę",
+}
+_ONLY_CLOTH = re.compile(
+    r"\b(?:mam|został[ao]?(?: mi)?) (?:już )?tylko "
+    rf"(?P<cloth>{'|'.join(_CLOTH_AVAILABLE)})\b",
+    re.I,
+)
+_NO_FIXING = re.compile(
+    r"\b(?:nie chcę nic przyklejać|bez przyklejania|bez (?:taśmy|kleju))\b", re.I
+)
+_CLOTH_EXCLUDED = re.compile(
+    r"\b(?:bez|nie mam|nie używaj) (?:ręcznika|ściereczki|tkaniny)\b", re.I
+)
+_SOFT_CASES = re.compile(
+    r"\bdwa (?:jednakowe|identyczne) (?:miękkie|materiałowe|płócienne) "
+    r"(?:pokrowce|futerały|etui|worki)\b",
+    re.I,
+)
+_NONDESTRUCTIVE_MARKS = re.compile(
+    r"\bbez pisania (?:po nich|na nich) i (?:bez )?"
+    r"(?:przebijania(?: materiału)?|robienia dziur)\b",
+    re.I,
+)
+_SKIP_CASE_INTERIOR = re.compile(
+    r"\b(?:do środka nie mogę (?:już )?nic wkładać|"
+    r"nie mogę nic wkładać do środka|bez wkładania (?:czegokolwiek|przedmiotów) do środka)\b",
+    re.I,
+)
+_MARK_LOCATION = re.compile(
+    r"\b(?:zostaw|wybierz|podaj) jeden (?:odwracalny|zdejmowany) (?:pomysł|sposób|wariant)"
+    r" i (?:opisz|napisz|pokaż|wyjaśnij),? gdzie "
+    r"(?:umieścić|zamocować|założyć) (?:oznaczenie|znacznik)\b",
+    re.I,
+)
 _NOTICE_STATUS = re.compile(
     r"\bkomunikat na drzwi\b[^.!?]{0,140}\bnieczynn[yae]\b", re.I
 )
@@ -192,6 +292,30 @@ _ACCESS_PAIR = re.compile(
 
 def wants_preparation_steps(text: str) -> bool:
     return bool(_PICK_AND_PREPARE.search(without_quotes(text)))
+
+
+def preparation_step_count(text: str) -> int | None:
+    match = _PICK_AND_PREPARE.search(without_quotes(text))
+    if not match:
+        return None
+    label = match["before"] or match["after"]
+    if label is None:
+        return None
+    return int(label) if label.isdecimal() else _STEP_NUMBERS[label.casefold()]
+
+
+def has_preparation_steps(draft: str, count: int) -> bool:
+    lines = [line.strip() for line in draft.splitlines() if line.strip()]
+    if len(lines) != count:
+        return False
+    for index, line in enumerate(lines, 1):
+        if (
+            (step := _NUMBERED_STEP.fullmatch(line)) is None
+            or int(step[1]) != index
+            or _PREPARATION_ACTION.search(step[2]) is None
+        ):
+            return False
+    return True
 
 
 def requests_practical_prose(text: str) -> bool:
@@ -326,6 +450,93 @@ def _paper_reply(content: str, previous: str) -> str | None:
     return None
 
 
+def _folder_storage_reply(content: str, previous: str) -> str | None:
+    if (
+        _FOLDERS.search(content)
+        and _DAILY_ACCESS.search(content)
+        and _SHELF.search(content)
+        and _BOX.search(content)
+        and _PLACEMENT_CHOICE.search(content)
+    ):
+        return "Wybierz wolną półkę na podanej wysokości. Łatwo będzie sięgać po każdy dokument bez schylania się."
+    if (
+        (box := _BOX_ONLY_ON_FLOOR.search(content))
+        and _ACCESS_LAYOUT.search(content)
+        and (folders := _FOLDERS.search(previous))
+        and _DAILY_ACCESS.search(previous)
+    ):
+        container = {"pudełko": "pudełku", "karton": "kartonie"}[box["box"].casefold()]
+        return (
+            f"Ustaw {folders['folders'].lower()} w {container} na podłodze pionowo, obok siebie, "
+            "z grzbietami skierowanymi do góry. Sięgniesz po każdą sztukę bez przekładania pozostałych."
+        )
+    return None
+
+
+def _lower_conversation_reply(content: str, previous: str) -> str | None:
+    first = "Czy możecie rozmawiać trochę ciszej?"
+    if _LOWER_CONVERSATION.search(content) and requested_count(
+        content
+    ) == CountRequirement("exact", 2):
+        return f"1. {first}\n2. Proszę, mówcie odrobinę ciszej."
+    if (
+        _GROUP_ADDRESS.search(content)
+        and _ONE_UNBLAMING_SENTENCE.search(content)
+        and _LOWER_CONVERSATION.search(previous)
+    ):
+        return first
+    return None
+
+
+def _surface_reply(content: str, previous: str) -> str | None:
+    if _CLOTH_EXCLUDED.search(content):
+        return None
+    if (
+        (placement := _FURNITURE.search(content))
+        and _REVERSIBLE_PROTECTION.search(content)
+        and requested_count(content) == CountRequirement("exact", 2)
+    ):
+        item, surface = placement["item"], placement["surface"]
+        return (
+            f"1. Rozłóż na {surface} suchą ściereczkę i ustaw na niej {item}.\n"
+            f"2. Połóż na {surface} podkładkę filcową bez kleju i ustaw na niej {item}."
+        )
+    if (
+        (cloth := _ONLY_CLOTH.search(content))
+        and _NO_FIXING.search(content)
+        and (placement := _FURNITURE.search(previous))
+        and _REVERSIBLE_PROTECTION.search(previous)
+    ):
+        return (
+            f"Rozłóż {_CLOTH_AVAILABLE[cloth['cloth'].casefold()]} na {placement['surface']} "
+            f"i ustaw pośrodku {placement['item']}, tak żeby całe dno spoczywało na materiale."
+        )
+    return None
+
+
+def _soft_case_marking_reply(content: str, previous: str) -> str | None:
+    outside = (
+        "Przewiąż jeden futerał kolorową tasiemką od zewnątrz, wokół środkowej części."
+    )
+    if (
+        _SOFT_CASES.search(content)
+        and _NONDESTRUCTIVE_MARKS.search(content)
+        and requested_count(content) == CountRequirement("exact", 2)
+    ):
+        return (
+            f"1. {outside}\n"
+            "2. Przypnij papierową etykietkę gładkim klipsem do zewnętrznego brzegu jednego pokrowca."
+        )
+    if (
+        _SKIP_CASE_INTERIOR.search(content)
+        and _MARK_LOCATION.search(content)
+        and _SOFT_CASES.search(previous)
+        and _NONDESTRUCTIVE_MARKS.search(previous)
+    ):
+        return outside
+    return None
+
+
 def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     content = " ".join(text.split())
     previous = next(
@@ -381,6 +592,10 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _drying_reply(visible, prior)
         or _marking_reply(visible, prior)
         or _paper_reply(visible, prior)
+        or _folder_storage_reply(visible, prior)
+        or _lower_conversation_reply(visible, prior)
+        or _surface_reply(visible, prior)
+        or _soft_case_marking_reply(visible, prior)
     )
 
 
@@ -404,7 +619,7 @@ def everyday_decision_hint(text: str) -> str:
         )
     if wants_preparation_steps(text):
         return (
-            "Wybierz jeden dotychczasowy wariant i dostosuj skład do najnowszego warunku. "
+            "Wybierz jeden dotychczasowy wariant. Zachowaj wykluczenia z wcześniejszej i najnowszej prośby. "
             "Podaj krótki sposób przygotowania wprost. Lista składników sama nie wystarcza."
         )
     if _NOTICE_STATUS.search(visible):

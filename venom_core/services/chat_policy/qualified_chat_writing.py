@@ -208,7 +208,8 @@ _EXACT_DIRECTIVE_REQUEST = re.compile(
     r"\bw (?P<number>jednym|1) (?:krótkim )?poleceniu\b", re.I
 )
 _NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
-_CAPTION = re.compile(r"\b(?:podpis|tytuł)\w* do zdjęcia\b", re.I)
+_PHOTO_SOURCE = r"do (?:zdjęcia|fotografii)"
+_CAPTION = re.compile(rf"\b(?:podpis|tytuł)\w* {_PHOTO_SOURCE}\b", re.I)
 
 _CAPTION_WORD = r"[^\W\d_]{2,24}"
 _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
@@ -220,7 +221,7 @@ _CAPTION_TIME = (
 _CAPTION_PLACE = r"(?:na|w|we|pod|nad|przy|obok)"
 _CAPTION_SCENE = re.compile(
     rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj|stwórz|daj) "
-    rf"(?:{_CAPTION_WORD} ){{0,4}}(?P<kind>podpis|tytuł) do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
+    rf"(?:{_CAPTION_WORD} ){{0,4}}(?P<kind>podpis|tytuł) {_PHOTO_SOURCE} (?P<subject>{_CAPTION_GROUP}) "
     rf"(?P<location>{_CAPTION_PLACE} {_CAPTION_GROUP}) (?P<time>{_CAPTION_TIME})",
     re.I,
 )
@@ -233,7 +234,7 @@ _CAPTION_TONE = (
 )
 _CAPTION_INTENSITY = r"(?:(?:lekko|nieco|bardziej|mniej|odrobinę) )?"
 _CAPTION_TONE_CHANGE = re.compile(
-    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu| tytułu)? na "
+    rf"(?:zmień (?:tylko |sam |wyłącznie )?(?:ton(?: podpisu| tytułu)?|podpis|tytuł) na "
     rf"{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     rf"nadaj (?:temu )?podpisowi {_CAPTION_INTENSITY}{_CAPTION_TONE} ton|"
     rf"(?:teraz )?ma brzmieć {_CAPTION_INTENSITY}{_CAPTION_TONE}"
@@ -248,7 +249,8 @@ _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
     r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko |sam )?(?:jeden )?(?:gotowy )?(?:podpis|tytuł)"
-    r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
+    r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień)"
+    r"| i zachowaj (?:wszystkie )?elementy (?:sceny|kadru) (?:oraz|i) porę)?|"
     r"(?:jeden (?:podpis|tytuł)|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"
     r"popraw (?:tylko|wyłącznie) (?:miejsce|to ustawienie(?: w podpisie)?))",
@@ -261,7 +263,7 @@ _CAPTION_MOVE = re.compile(
     re.I,
 )
 _CAPTION_META = re.compile(
-    r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|wersja|propozycja)\s*[:–-])", re.I
+    r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|tytuł|wersja|propozycja)\s*[:–-])", re.I
 )
 _CAPTION_POSITION = (
     r"(?:stoi|leży|jest|czeka|odpoczywa|drzemie|śpi|tkwi|siedzi|wisi|spoczywa|cumuje|"

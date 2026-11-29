@@ -409,6 +409,7 @@ class QualifiedReply:
     brief_exercises: bool = False
     exercise_followup: bool = False
     exact_sentences: int | None = None
+    preparation_steps: int | None = None
     short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None
 
@@ -426,6 +427,7 @@ class QualifiedReply:
             or self.count is not None
             or self.calendar_context
             or self.exact_sentences is not None
+            or self.preparation_steps is not None
             or self.caption is not None
             or self.exercise_followup
         )

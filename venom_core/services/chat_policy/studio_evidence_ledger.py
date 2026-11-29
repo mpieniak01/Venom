@@ -41,13 +41,13 @@ _NUMBER = rf"(?:{'|'.join(_COUNTS)}|[0-9]{{1,4}})"
 _TOPIC = r"[^.!?,;„”\"]{2,75}"
 _ROLES = r"(?:kierowniczka|kierownik|koordynatorka|koordynator|redaktorka|redaktor)"
 _END = re.compile(
-    r"[.!?](?:\s+|$)|;\s*|,\s+(?:(?:a|ale|lecz|natomiast|zaś)\s+|"
+    r"[.!?](?:\s+|$)|;\s*|,\s+(?:(?:a(?!\s+co\b)|ale|lecz|natomiast|zaś)\s+|"
     r"(?=(?:(?:pierwsz[ąya]|drug[ąiya]|odpowiedzi|protokołu weryfikacji|w grafiku)\b|"
     rf"{_NUMBER} (?:nikt nie sprawdził|jeszcze nie przejrzano)\b)))",
     re.I,
 )
 _QUESTION = re.compile(
-    r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
+    r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|rozdziel|zachowaj|wypisz|"
     r"zaktualizuj|podsumuj|rozpisz|wskaż|wymień|wyodrębnij|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
@@ -1111,15 +1111,17 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
 
 
 _PRESENCE_ROLE = rf"{_NAME}(?: {_NAME}){{0,2}}"
-_RECORD_PREFIX = r"(?:w (?:aktach|dzienniku|rejestrze|protokole|raporcie) )?"
+_RECORD_PREFIX = (
+    r"(?:w (?:aktach|dokumentach|dzienniku|księdze|rejestrze|protokole|raporcie) )?"
+)
 _RECORDED = r"(?:potwierdzono|odnotowano|zapisano|stwierdzono)"
 _RECORD_SOURCE = (
     r"(?:dziennik(?: wydawania)?|(?:podpisany )?protokół|raport|rejestr|wpis|"
-    r"karta dyżuru|lista obecności)"
+    r"karta dyżuru|lista(?: obecności)?)"
 )
 _NAMED_RECORD = (
     rf"{_RECORD_SOURCE} "
-    r"(?:potwierdza|potwierdził[ao]?|odnotowuje|odnotował[ao]?|wskazuje)"
+    r"(?:potwierdza|potwierdził[ao]?|odnotowuje|odnotował[ao]?|wskazuje|pokazuje)"
 )
 _NAMED_RECORD_GAP = (
     rf"{_RECORD_SOURCE} (?:(?:nadal|jeszcze|dotąd) )?nie potwierdz(?:a|ił[ao]?)"
@@ -1167,15 +1169,16 @@ _PROOF_REQUESTED = re.compile(
 _CONDITIONAL_TIME = (
     rf"{_NAME} zgodził[ao]? się (?P<action>{_TOPIC}?) (?:od|o) (?P<event_time>{_TIME}),? "
     rf"(?:(?:o ile|jeśli|pod warunkiem że) "
-    rf"(?:(?P<role>{_PRESENCE_ROLE}) będzie na miejscu o (?P<time>{_TIME})|"
+    rf"(?:(?P<role>{_PRESENCE_ROLE}) będzie (?:na miejscu o (?P<time>{_TIME})|przy tym obecn[ya])|"
     rf"będzie przy tym (?P<event_role>{_PRESENCE_ROLE}))|"
     rf"pod warunkiem obecności (?P<genitive_role>{_PRESENCE_ROLE}))"
 )
 _TIME_PENDING = (
-    rf"{_RECORD_PREFIX}(?:(?:dotąd )?brak(?:uje)? potwierdzenia|nie ma potwierdzenia|"
+    rf"{_RECORD_PREFIX}(?:protokołu obecności i (?P<unrecorded>{_TOPIC}?) (?:jeszcze )?nie ma|"
+    rf"(?:(?:dotąd )?brak(?:uje)? potwierdzenia|nie ma potwierdzenia|"
     rf"(?:jeszcze )?nie potwierdzono|{_NAMED_RECORD_GAP}(?: jeszcze)?)"
     rf"(?: (?:jej |jego )?obecności(?: (?!(?:ani|i) )(?P<role>{_PRESENCE_ROLE}?))?"
-    rf"(?: (?:ani|i) (?P<event>{_TOPIC}))?)?"
+    rf"(?: (?:ani|i) (?P<event>{_TOPIC}))?)?)"
 )
 _WHEN = rf"(?:{_DAY}|o {_TIME})"
 _ATTENDANCE_PROOF = (
@@ -1191,7 +1194,7 @@ _ARRIVAL_ACCOUNT = (
     rf"(?:stwierdził[ao]?|podał[ao]?|zgłosił[ao]?), że (?:dotarł[ao]?|przyszedł|przyszła)) o {_TIME}"
 )
 _RECORDED_EVENT = (
-    rf"(?:(?:{_RECORD_PREFIX}{_RECORDED}|{_NAMED_RECORD}) "
+    rf"(?:(?:{_RECORD_PREFIX}{_RECORDED}|(?:osobny )?{_NAMED_RECORD}) "
     rf"(?:już )?(?P<absence>brak |niewykonanie )?|(?P<unconfirmed>{_NAMED_RECORD_GAP}) )"
     rf"(?P<event>{_TOPIC})"
 )
@@ -1367,7 +1370,8 @@ def _initial_timed_consent(turn: _Turn) -> _ConditionalConsent | None:
         raw_time = consent["time"] or consent["event_time"]
         genitive_role = consent["genitive_role"]
         role = genitive_role or consent["role"] or consent["event_role"]
-        event, gap, evidence = _timed_event(consent["action"], pending["event"])
+        pending_event = pending["event"] or pending["unrecorded"]
+        event, gap, evidence = _timed_event(consent["action"], pending_event)
         pending_role = pending["role"]
         if (
             pending_role
@@ -1377,9 +1381,15 @@ def _initial_timed_consent(turn: _Turn) -> _ConditionalConsent | None:
                 else _attendance_role_matches(role, pending_role)
             )
         ) or (
-            pending["event"]
-            and not _conditional_event_matches(event, pending["event"])
-            and pending["event"].casefold() not in evidence
+            pending_event
+            and not _conditional_event_matches(event, pending_event)
+            and pending_event.casefold() not in evidence
+            and not (
+                pending["unrecorded"]
+                and any(
+                    item.startswith(pending_event.casefold() + " ") for item in evidence
+                )
+            )
         ):
             return None
         return _ConditionalConsent(
@@ -1689,6 +1699,88 @@ def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
     return f"{_sentence(withdrawal[0])} {_sentence(outside[0])}"
 
 
+_ACCOUNTS = rf"(?P<actor>{_NAME}) (?:mówi|twierdzi|podał[ao]?|zgłosił[ao]?), że (?P<claim>{_TOPIC})"
+_COUNTED_ACCOUNT_REVISION = rf"(?P<actor>{_NAME}) (?:prostuje|sprostował[ao]?|koryguje|poprawił[ao]?) liczbę: (?P<claim>{_TOPIC})"
+_ACCOUNT_RECORD = (
+    rf"(?:formularz|protokół|rejestr|karta) potwierdza (?P<fact>{_TOPIC}?), "
+    rf"(?:rubryka|pole) {_TOPIC}? (?:pozostaje|jest) pust[ae]"
+)
+_RETAINED_RECORD = rf"(?P<event>{_NAME}) w (?:formularzu|protokole|rejestrze|karcie) się nie zmienił[ao]?"
+_COUNTED_ACTION = rf"(?:do {_NAME} )?(?P<action>{_NAME}) {_NUMBER} (?P<item>{_TOPIC})"
+
+
+def _counts_same_object(before: str, after: str) -> bool:
+    old, new = before.casefold().split(), after.casefold().split()
+    return len(old) == len(new) and all(
+        left == right
+        or (left[:-1] == right[:-1] and left[-1] in "eiyaę" and right[-1] in "eiyaę")
+        for left, right in zip(old, new, strict=True)
+    )
+
+
+def _corrected_counted_account(current: _Turn, previous: _Turn) -> str | None:
+    update = current.bind(account=_COUNTED_ACCOUNT_REVISION, retained=_RETAINED_RECORD)
+    if update is None:
+        initial = current.bind(account=_ACCOUNTS, record=_ACCOUNT_RECORD)
+        if initial and re.search(r"\brelacj", current.request, re.I):
+            return (
+                f"{_sentence(initial['account'][0])} {_sentence(initial['record'][0])}"
+            )
+        return None
+    initial = previous.bind(account=_ACCOUNTS, record=_ACCOUNT_RECORD)
+    if initial is None:
+        return None
+    origin, change = initial["account"], update["account"]
+    before = re.fullmatch(_COUNTED_ACTION, origin["claim"], re.I)
+    after = re.fullmatch(_COUNTED_ACTION, change["claim"], re.I)
+    if not (before and after and _same_groups(origin, change, "actor")):
+        return None
+    if not _same_groups(before, after, "action") or not _counts_same_object(
+        before["item"], after["item"]
+    ):
+        return None
+    record = initial["record"]
+    if record["fact"].split()[0].casefold() != update["retained"]["event"].casefold():
+        return None
+    return f"Zgodnie z relacją: {_sentence(change[0])} {_sentence(record[0])}"
+
+
+_CONDITIONAL_GRANT = (
+    rf"(?P<actor>{_NAME}) (?:zgodził[ao]? się|wyraził[ao]? zgodę) na (?P<scope>{_TOPIC}?), "
+    rf"(?:o ile|jeśli|pod warunkiem że) (?P<authority>{_NAME}) (?:to )?potwierdzi"
+)
+_GRANT_PENDING = rf"(?P<authority>{_NAME}) (?:(?:jeszcze|nadal|wciąż) )?(?:nie odpowiedział[ao]?|milczy)"
+_GRANT_RETRACTION = (
+    rf"(?P<actor>{_NAME}) (?:cofnął|cofnęła|wycofał[ao]?) (?:swoją )?zgodę"
+)
+_INDEPENDENT_RECORD = rf"w (?:rejestrze|protokole|formularzu|karcie) (?:jest |już )?(?:wpisan[yo]|zapisano|odnotowano) {_TOPIC}"
+
+
+def _conditional_grant_status(current: _Turn, previous: _Turn) -> str | None:
+    initial = current.bind(
+        grant=_CONDITIONAL_GRANT, pending=_GRANT_PENDING, record=_INDEPENDENT_RECORD
+    )
+    evidence = initial or previous.bind(
+        grant=_CONDITIONAL_GRANT, pending=_GRANT_PENDING, record=_INDEPENDENT_RECORD
+    )
+    if evidence is None or not _same_groups(
+        evidence["grant"], evidence["pending"], "authority"
+    ):
+        return None
+    if initial:
+        return " ".join(_sentence(row[0]) for row in evidence.values())
+    change = current.bind(withdrawal=_GRANT_RETRACTION, pending=_GRANT_PENDING)
+    if change is None or not (
+        _same_groups(evidence["grant"], change["withdrawal"], "actor")
+        and _same_groups(evidence["pending"], change["pending"], "authority")
+    ):
+        return None
+    return (
+        f"{_sentence(change['withdrawal'][0] + ' na ' + evidence['grant']['scope'])} "
+        f"{_sentence(change['pending'][0])} {_sentence(evidence['record'][0])}"
+    )
+
+
 _ORDER_COUNT = (
     r"(?:[1-9][0-9]{0,3}|dwóch|trzech|czterech|pięciu|sześciu|siedmiu|ośmiu|"
     r"dziewięciu|dziesięciu|jedenastu|dwunastu|trzynastu|czternastu|piętnastu|"
@@ -1803,6 +1895,8 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _conditional_approval,
         _plan_after_condition,
         _scoped_agreement,
+        _corrected_counted_account,
+        _conditional_grant_status,
         _ordered_material_status,
     ):
         if answer := interpret(current, previous):

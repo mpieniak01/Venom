@@ -5022,3 +5022,87 @@ def test_delivery_matches_feminine_adjectival_surname():
     )
     assert answer is not None
     assert "Ada Kowalska: Potwierdziła otrzymanie szkicu" in answer
+
+
+@pytest.mark.parametrize(
+    ("proof", "expected"),
+    [
+        ("Lista pokazuje udział portierki o 10:50.", "zgoda pozostaje warunkowa"),
+        ("Lista pokazuje udział portierki o 10:40.", "Tak."),
+        (
+            "W księdze odnotowano, że portierka nie była obecna o 10:40.",
+            "niespełnienie warunku",
+        ),
+        ("Lista pokazuje udział archiwistki o 10:40.", "zgoda pozostaje warunkowa"),
+    ],
+)
+def test_timed_consent_keeps_execution_separate_from_attendance(proof, expected):
+    first = (
+        "Aneta zgodziła się wydać klucz o 10:40, jeśli portierka będzie przy tym obecna. "
+        "W dokumentach brak potwierdzenia obecności i wydania klucza. Co jest ustalone?"
+    )
+    assert "Brak potwierdzenia wydania klucza." in clause_evidence_status(first, [])
+    answer = clause_evidence_status(
+        f"{proof} Osobny rejestr potwierdza wydanie klucza. "
+        "Co wiadomo o warunku na 10:40 i o wykonaniu?",
+        [first],
+    )
+    assert answer
+    assert expected in answer
+    assert "Osobny rejestr potwierdza wydanie klucza." in answer
+
+
+def test_corrected_quantity_in_personal_account_preserves_source_and_record():
+    initial = (
+        "Iga mówi, że oddała dwie kartki. Protokół potwierdza pomiar trzeciej kartki, "
+        "rubryka odbioru jest pusta. Wypisz, co stanowi relację, a co wpis."
+    )
+    assert clause_evidence_status(initial, [])
+    update = (
+        "Iga prostuje liczbę: oddała jedną kartkę. Pomiar w protokole się nie zmienił. "
+        "Jaki jest teraz stan?"
+    )
+    answer = clause_evidence_status(update, [initial])
+    assert answer
+    assert "Zgodnie z relacją: Iga prostuje liczbę: oddała jedną kartkę" in answer
+    assert "pomiar trzeciej kartki, rubryka odbioru jest pusta" in answer
+    assert clause_evidence_status(update.replace("Iga", "Ola"), [initial]) is None
+    assert (
+        clause_evidence_status(update.replace("kartkę", "kopertę"), [initial]) is None
+    )
+    assert clause_evidence_status(update.replace("Pomiar", "Odczyt"), [initial]) is None
+
+
+def test_withdrawal_refers_to_grant_given_by_the_named_person():
+    initial = (
+        "Julia wyraziła zgodę na przeniesienie ramy, o ile kierownik to potwierdzi. "
+        "Kierownik jeszcze nie odpowiedział. W protokole odnotowano pomiar ramy. "
+        "Co jest udokumentowane?"
+    )
+    assert clause_evidence_status(initial, [])
+    update = (
+        "Julia cofnęła zgodę. Kierownik nadal milczy. Co wiadomo o zgodzie i pomiarze?"
+    )
+    assert clause_evidence_status(update, [initial]) == (
+        "Julia cofnęła zgodę na przeniesienie ramy. Kierownik nadal milczy. "
+        "W protokole odnotowano pomiar ramy."
+    )
+    assert clause_evidence_status(update.replace("Julia", "Iga"), [initial]) is None
+    assert (
+        clause_evidence_status(update.replace("Kierownik", "Dyrektor"), [initial])
+        is None
+    )
+
+
+def test_shift_of_proposed_invitation_keeps_proposal_and_time():
+    initial = "Ułóż jednozdaniowe zaproszenie, w którym proponuję próbę na dziedzińcu o 18:20."
+    assert studio_revision(initial, []) == "Proponuję próbę na dziedzińcu o 18:20."
+    history = [
+        HistoryMessage(role="user", content=initial),
+        HistoryMessage(
+            role="assistant", content="Proponuję próbę na dziedzińcu o 18:20."
+        ),
+    ]
+    update = "Zmień tylko miejsce na balkon. Miejsce nadal jest propozycją, godzina bez zmian."
+    assert studio_revision(update, history) == "Na próbę o 18:20 proponuję balkon."
+    assert studio_revision(update.replace("bez zmian", "19:20"), history) is None

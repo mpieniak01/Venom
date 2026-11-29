@@ -952,6 +952,30 @@ def _room_notice_reply(current: str, history: Sequence[HistoryMessage]) -> str |
     return None
 
 
+_PROPOSED_INVITATION = re.compile(
+    rf"(?:napisz|ułóż) (?:gotowe )?jednozdaniowe zaproszenie, "
+    rf"w którym proponuję (?P<event>{_WORD}(?: {_WORD}){{0,2}}) "
+    rf"(?P<place>(?:w|na) {_WORD}(?: {_WORD}){{0,3}}) o (?P<time>(?:[01]?[0-9]|2[0-3]):[0-5][0-9])[.!]?",
+    re.I,
+)
+_PROPOSED_INVITATION_MOVE = re.compile(
+    rf"zmień (?:tylko )?miejsce na (?P<place>{_WORD}(?: {_WORD}){{0,4}})[.] "
+    r"(?:miejsce (?:nadal )?(?:jest|pozostaje) (?:jeszcze |nadal )?propozycją, )?"
+    r"godzina (?:pozostaje ta sama|bez zmian)[.!]?",
+    re.I,
+)
+
+
+def _proposed_invitation(current: str, previous: str) -> str | None:
+    if initial := _PROPOSED_INVITATION.fullmatch(current):
+        return f"Proponuję {initial['event']} {initial['place']} o {initial['time']}."
+    edit = _PROPOSED_INVITATION_MOVE.fullmatch(current)
+    previous_invite = _PROPOSED_INVITATION.fullmatch(previous)
+    if edit and previous_invite:
+        return f"Na {previous_invite['event']} o {previous_invite['time']} proponuję {edit['place']}."
+    return None
+
+
 def studio_revision(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Resolve only recognized edits, using adjacent user turns as evidence."""
     current = " ".join(text.split())
@@ -959,6 +983,7 @@ def studio_revision(text: str, history: Sequence[HistoryMessage]) -> str | None:
     origin = _prior_user(history, 2) if prior else ""
     return (
         communication_note(current, prior)
+        or _proposed_invitation(current, prior)
         or _quoted_rules_reply(current, history)
         or _numbered_edit(current, history)
         or _pickup_reply(current, history)

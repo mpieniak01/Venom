@@ -550,3 +550,7 @@ Kontrakt pelnego agenta znajduje sie w:
 - Podręcznik operatora PL: [OPERATOR_MANUAL.md](OPERATOR_MANUAL.md)
 - Chat internals EN: [../THE_CHAT.md](../THE_CHAT.md), [../CHAT_SESSION.md](../CHAT_SESSION.md)
 - Chat internals PL: [THE_CHAT.md](THE_CHAT.md), [CHAT_SESSION.md](CHAT_SESSION.md)
+
+### Rachunki i procenty w Studio Normal
+
+Użyj `Rachunek:` dla nazwanych pozycji z ilościami i cenami za sztukę w złotych. Polecenie bez prefiksu może zostać rozpoznane, jeśli zawiera pytanie o sumę, a pierwsza pozycja ma ilość i jawną cenę jednostkową. Ilość może być zapisana słownie. Pozostałe sformułowania trafiają do zwykłej obsługi Studio. Jeśli w rozpoznanym rachunku brakuje ceny, zapytaj o sumę znanych pozycji, aby wyświetlić sprawdzoną kwotę i brakujące pole. Polecenie `Kalkulator: 100*18/72 %` zwraca wynik procentowy.

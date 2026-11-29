@@ -19,7 +19,7 @@ _PRICE = re.compile(
 _ASK_PRICE = r"(?:jaka jest (?:teraz )?(?:cena|kwota)|ile (?:teraz )?zapłacę)"
 _PRICE_FACTS = re.compile(
     rf"(?:[^\W\d_]+ ){{1,6}}kosztuje (?P<base>{_MONEY}) zł[.!] "
-    rf"(?:[^\W\d_]+ )?(?P<action>dolicza|odejmuje) {_RATE} od (?:tej|podanej) ceny[.!] "
+    rf"(?:(?!nie\b)[^\W\d_]+ )?(?P<action>dolicza|odejmuje) {_RATE} od (?:tej|podanej) ceny[.!] "
     rf"{_ASK_PRICE}(?: po (?P<operation>rabacie|narzucie))?[.?!]?",
     re.I,
 )

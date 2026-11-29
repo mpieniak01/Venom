@@ -273,7 +273,16 @@ def test_studio_bill_keeps_subtotal_until_multiword_item_price(
     assert not sent
 
 
-def test_studio_bill_binds_spelled_quantities_and_keeps_unknown_addition(studio_chat):
+def test_studio_bill_binds_spelled_quantities_and_keeps_unknown_addition(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
     chat, sent, _ = studio_chat
     session = str(uuid4())
 

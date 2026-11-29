@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|wlej|przetrzyj|osusz|sprawdź|zmierz)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -1181,6 +1181,8 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     return (
         _fragile_label(content, previous)
         or _access_reply(content)
+        or _practical_followup(visible, prior)
+        or _removable_distinction(visible, prior)
         or _device_replacement_reply(visible, prior)
         or _notebook_reply(visible, prior)
         or _drying_reply(visible, prior)
@@ -1212,6 +1214,100 @@ _DRY_STORAGE = re.compile(r"\b(?:wilgotn\w*|mokr\w*)\b", re.I)
 _DRY_GOODS = re.compile(r"\b(?:papierow\w*|naklejk\w*|suchego papieru)\b", re.I)
 _DISTINGUISH = re.compile(r"\b(?:rozróżni\w*|odróżni\w*)\b", re.I)
 _NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
+
+
+_CABLE_FIT = re.compile(r"\b(?:przewód|kab(?:el|la))\b", re.I)
+_LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|sięgnie)\b", re.I)
+_OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
+_AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|plik głosowy)\b", re.I)
+_HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
+_AUDIO_ONLY_QUIET = re.compile(
+    r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
+)
+_WIPING = re.compile(r"\b(?:kurz|pył)\b", re.I)
+_DRY_WIPE = re.compile(r"\b(?:such[ąa]|suchej) ściereczk\w*\b", re.I)
+_STABILITY_CHECK = re.compile(r"\b(?:chwiej\w*|kiwa|przechyla|chwieje)\b", re.I)
+_PACK_AND_CLOSE = re.compile(
+    r"\b(?:pakuję|zapakuj\w*)\b[^.!?]{0,80}\bdo pudełk\w*\b[^.!?]*[.!] "
+    r"mam papier do owinięcia i taśmę do zamknięcia pudełka",
+    re.I,
+)
+
+
+def _practical_followup(visible: str, prior: str) -> str | None:
+    combined = f"{prior} {visible}"
+    if (
+        _AUDIO_CHECK.search(prior)
+        and _HEADPHONE.search(visible)
+        and _PRACTICAL_CHANGE.search(visible)
+        and _AUDIO_ONLY_QUIET.search(combined)
+    ):
+        return (
+            "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
+            "czy ścieżka zawiera sygnał."
+        )
+    if (
+        _OBSCURED.search(visible)
+        and _CABLE_FIT.search(prior)
+        and _LENGTH_FIT.search(prior)
+    ):
+        return (
+            "Zmierz trasę od dostępnego początku do krawędzi przeszkody, "
+            "z zapasem na zakręty; długość odcinka za przeszkodą nadal jest nieznana."
+        )
+    if (
+        _STABILITY_CHECK.search(prior)
+        and _OBSCURED.search(visible)
+        and re.search(r"\b(?:podstaw\w*|wspornik\w*|łącznik\w*)\b", visible, re.I)
+        and re.search(r"\b(?:sprawdz\w*|test|krok)\b", visible, re.I)
+    ):
+        return (
+            "Obejrzyj od boku, czy dostępna część podłoża jest równa, "
+            "bez poruszania osłony ani obciążania przedmiotu."
+        )
+    if (
+        _WIPING.search(prior)
+        and _DRY_WIPE.search(visible)
+        and re.search(r"\b(?:tylko|został[aoe]?|już nie mam)\b", visible, re.I)
+        and requests_single_step(visible)
+    ):
+        return "Delikatnie zbierz luźny kurz suchą ściereczką."
+    if _PACK_AND_CLOSE.search(visible) and ordered_step_count(visible) == 2:
+        return (
+            "1. Owiń przedmiot papierem i ułóż go w pudełku.\n2. Zamknij pudełko taśmą."
+        )
+    return None
+
+
+def _removable_distinction(visible: str, prior: str) -> str | None:
+    if (
+        _IDENTICAL_OBJECTS.search(visible)
+        and _DISTINGUISH.search(visible)
+        and _NO_GLUE.search(visible)
+        and not _MARK_MATERIAL_EXCLUDED.search(visible)
+        and requested_count(visible) == CountRequirement("exact", 2)
+    ):
+        return (
+            "1. Przewiąż jeden przedmiot tasiemką z wyczuwalnym węzłem.\n"
+            "2. Włóż jeden przedmiot do luźnego woreczka, który można zdjąć."
+        )
+    if (
+        _IDENTICAL_OBJECTS.search(prior)
+        and _DISTINGUISH.search(prior)
+        and _NO_GLUE.search(prior)
+        and _TOUCH_ONLY.search(visible)
+        and _SINGLE_MARK.search(visible)
+        and not re.search(
+            r"\b(?:bez|nie mam|nie używaj) (?:woreczk\w*|work\w*|materiał\w*)\b",
+            visible,
+            re.I,
+        )
+    ):
+        return (
+            "Włóż jeden przedmiot do luźnego woreczka o wyraźnej fakturze, "
+            "żeby odróżnić go dotykiem bez klejenia."
+        )
+    return None
 
 
 def ordered_step_count(text: str) -> int | None:
@@ -1280,11 +1376,8 @@ def everyday_decision_hint(text: str, previous: str = "") -> str:
         )
     if _NOTICE_STATUS.search(visible):
         return "Zachowaj dosłownie podane określenie stanu urządzenia, nazwę i godziny. Oddaj sam komunikat."
-    if ordered_step_count(visible):
-        return (
-            "Podaj kolejne etapy jednej czynności, każdy dokładnie raz. "
-            "Przy zbieraniu kurzu wilgotna ściereczka zbiera kurz, a sucha osusza."
-        )
+    if ordered_step_count(visible) and _WIPING.search(visible):
+        return "Przy zbieraniu kurzu wilgotna ściereczka zbiera kurz, a sucha osusza."
     if _LABEL_OWNER_REMOVAL.search(visible):
         return (
             "Oddaj samą etykietę. Usuń właściciela i zachowaj liczbę, nazwę oraz wszystkie "

@@ -1418,6 +1418,18 @@ def _matched_attendance_evidence(
     )
 
 
+def _recorded_execution(
+    clause: str, condition: _ConditionalConsent
+) -> re.Match[str] | None:
+    record = re.fullmatch(_RECORDED_EVENT, clause, re.I)
+    if record and (
+        _conditional_event_matches(condition.event, record["event"])
+        or record["event"].casefold() in condition.event_evidence
+    ):
+        return record
+    return None
+
+
 def _collect_attendance(
     current: _Turn, condition: _ConditionalConsent
 ) -> tuple[list[str], set[bool], set[bool], bool, list[str]]:
@@ -1436,10 +1448,7 @@ def _collect_attendance(
                 attendance.add(not bool(proof["absence"]))
         elif re.fullmatch(_ARRIVAL_ACCOUNT, clause, re.I):
             evidence.append(_sentence(clause))
-        elif (record := re.fullmatch(_RECORDED_EVENT, clause, re.I)) and (
-            _conditional_event_matches(condition.event, record["event"])
-            or record["event"].casefold() in condition.event_evidence
-        ):
+        elif record := _recorded_execution(clause, condition):
             evidence.append(_sentence(clause))
             if record["unconfirmed"]:
                 execution_gap_recorded = True
@@ -1473,6 +1482,22 @@ def _render_attendance(
         )
 
 
+def _render_unresolved(
+    evidence: list[str],
+    unresolved: list[str],
+    attendance: set[bool],
+    condition: _ConditionalConsent,
+) -> None:
+    for item in unresolved:
+        evidence.append(f"Podano: „{item}”.")
+    evidence.append(
+        f"Czy ten zapis potwierdza {condition.missing.replace('obecności ', 'obecność ', 1)}, "
+        "czy dotyczy wykonania?"
+        if not attendance
+        else "Czy ten zapis dotyczy wykonania?"
+    )
+
+
 def _conditional_attendance_update(
     current: _Turn, condition: _ConditionalConsent
 ) -> str | None:
@@ -1493,14 +1518,7 @@ def _conditional_attendance_update(
     if len(execution) > 1:
         evidence.append("Zapisy o wykonaniu są sprzeczne.")
     if unresolved:
-        for item in unresolved:
-            evidence.append(f"Podano: „{item}”.")
-        evidence.append(
-            f"Czy ten zapis potwierdza {condition.missing.replace('obecności ', 'obecność ', 1)}, "
-            "czy dotyczy wykonania?"
-            if not attendance
-            else "Czy ten zapis dotyczy wykonania?"
-        )
+        _render_unresolved(evidence, unresolved, attendance, condition)
         return " ".join(evidence)
     if (
         not execution

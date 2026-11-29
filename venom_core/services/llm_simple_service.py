@@ -1824,7 +1824,7 @@ def _with_studio_ordinary_contract(
             poultry_hint = f" {POULTRY_PREPARATION_HINT}"
         else:
             poultry_hint = ""
-        prepared: QualifiedReply = replace(
+        prepared = replace(
             reply,
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
@@ -1835,7 +1835,7 @@ def _with_studio_ordinary_contract(
             preparation_steps=steps,
             cook_poultry_from_raw=cook_from_raw,
         )
-        return prepared
+        return cast(QualifiedReply, prepared)
     if (
         reply.count
         and reply.count.count > 1

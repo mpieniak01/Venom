@@ -350,6 +350,11 @@ def _format_hint(text: str, restrictions: frozenset[str]) -> str:
             f"Aktywne wykluczenia: {', '.join(constraint_labels(restrictions))}. "
             "Każda opcja ma spełniać je osobno, także przy linkach i załącznikach."
         )
+    if "screen" in restrictions:
+        hints.append(
+            "Każda czynność musi być wykonalna bez włączania ekranu. "
+            "Jeżeli proponujesz lekturę, wybierz książkę papierową."
+        )
     return " ".join(hints)
 
 
@@ -404,6 +409,8 @@ class QualifiedReply:
     brief_exercises: bool = False
     exercise_followup: bool = False
     exact_sentences: int | None = None
+    preparation_steps: int | None = None
+    cook_poultry_from_raw: bool = False
     short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None
 
@@ -421,6 +428,7 @@ class QualifiedReply:
             or self.count is not None
             or self.calendar_context
             or self.exact_sentences is not None
+            or self.preparation_steps is not None
             or self.caption is not None
             or self.exercise_followup
         )

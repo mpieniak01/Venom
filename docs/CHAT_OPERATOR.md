@@ -552,3 +552,7 @@ The full-agent contract lives in:
 ### Bills and percentages in Studio Normal
 
 Use `Rachunek:` for named items with quantities and unit prices in PLN. Unprefixed requests with an explicit total question can also match when the opening item has a quantity and a clear unit price, including quantities written in words. Other wording continues through normal Studio routing. When a verified bill has an item with an unknown price, ask for the known subtotal to see the verified amount and the missing field. Use `Kalkulator: 100*18/72 %` for an explicit percentage result.
+
+### Delivery evidence in Studio
+
+For an update about named recipients, Studio can use the two preceding user turns to link the original dispatch and later confirmations. Sending, receipt and reading remain separate facts. A new question about a schedule or task does not inherit the delivery status.

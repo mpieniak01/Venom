@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -67,6 +68,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
     english_translation_hint,
+    without_quotes,
 )
 from venom_core.services.chat_policy.qualified_chat_revisions import (
     source_revision_hint,
@@ -101,8 +103,16 @@ from venom_core.services.chat_policy.studio_claims import (
 from venom_core.services.chat_policy.studio_dialog import studio_dialog
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
 from venom_core.services.chat_policy.studio_everyday_help import (
+    POULTRY_PREPARATION_HINT,
     everyday_decision_hint,
     everyday_help_reply,
+    has_cooked_poultry,
+    has_preparation_steps,
+    has_raw_poultry,
+    mentions_poultry,
+    preparation_step_count,
+    requests_practical_prose,
+    requests_single_step,
     wants_preparation_steps,
 )
 from venom_core.services.chat_policy.studio_followup import (
@@ -1208,6 +1218,14 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    if reply.preparation_steps is not None and not has_preparation_steps(
+        draft, reply.preparation_steps
+    ):
+        return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
+    if reply.preparation_steps is not None and not has_cooked_poultry(
+        draft, cooking_required=reply.cook_poultry_from_raw
+    ):
+        return "Nie udało się potwierdzić właściwego przygotowania drobiu w przepisie."
     if reply.short_dialogue == "question" and (
         draft.count("?") != 1 or not draft.strip().endswith("?")
     ):
@@ -1227,6 +1245,12 @@ async def _retry_studio_prose(
     system, *history = payload["messages"]
     count = reply.exact_sentences
     shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
+    if reply.preparation_steps is not None:
+        shape += (
+            f" Napisz instrukcję w {reply.preparation_steps} ponumerowanych wierszach, "
+            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym. "
+            f"{POULTRY_PREPARATION_HINT}"
+        )
     if reply.short_dialogue == "action":
         shape += (
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
@@ -1661,7 +1685,7 @@ def _prepare_qualified_reply(
             prose_selection=(
                 SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
                 and model_name.casefold() == QUALIFIED_MODEL
-                and wants_preparation_steps(request.content)
+                and requests_practical_prose(request.content)
             ),
         ):
             return reply
@@ -1727,6 +1751,7 @@ def _prepare_qualified_reply(
                 ordinary_repair
                 and (
                     short_dialogue_kind(request.content)
+                    or requests_single_step(request.content)
                     or wants_preparation_steps(request.content)
                 )
             )
@@ -1786,6 +1811,39 @@ def _with_studio_ordinary_contract(
 ) -> QualifiedReply:
     if hint := everyday_decision_hint(request.content):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
+    if steps := preparation_step_count(request.content):
+        cook_from_raw = has_raw_poultry(request.content) or bool(
+            users and has_raw_poultry(users[-1])
+        )
+        if re.search(
+            r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
+            without_quotes(request.content),
+            re.I,
+        ):
+            cook_from_raw = False
+        if cook_from_raw:
+            poultry_hint = (
+                " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
+                "a przy przekąsce na zimno ostudź je przed złożeniem."
+            )
+        elif mentions_poultry(request.content) or any(
+            mentions_poultry(turn.content) for turn in request.history[-2:]
+        ):
+            poultry_hint = f" {POULTRY_PREPARATION_HINT}"
+        else:
+            poultry_hint = ""
+        prepared = replace(
+            reply,
+            hint=(
+                f"{reply.hint} Liczba kroków przygotowania: {steps}. "
+                "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
+                "W każdym kroku użyj polecenia opisującego konkretną czynność z wybraną potrawą."
+                f"{poultry_hint}"
+            ).strip(),
+            preparation_steps=steps,
+            cook_poultry_from_raw=cook_from_raw,
+        )
+        return cast(QualifiedReply, prepared)
     if (
         reply.count
         and reply.count.count > 1
@@ -1818,8 +1876,10 @@ def _with_studio_ordinary_contract(
     previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
+    if short_dialogue is None and requests_single_step(request.content):
+        short_dialogue = "action"
     if reply.requires_complete_draft and not (
-        exercise
+        (exercise or short_dialogue)
         and reply.restrictions
         and not replace(reply, restrictions=frozenset()).requires_complete_draft
     ):

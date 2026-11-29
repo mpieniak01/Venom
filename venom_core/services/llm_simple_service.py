@@ -110,6 +110,7 @@ from venom_core.services.chat_policy.studio_everyday_help import (
     has_preparation_steps,
     has_raw_poultry,
     mentions_poultry,
+    ordered_step_count,
     preparation_step_count,
     requests_practical_prose,
     requests_single_step,
@@ -1219,7 +1220,7 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
     if reply.preparation_steps is not None and not has_preparation_steps(
-        draft, reply.preparation_steps
+        draft, reply.preparation_steps, require_action=not reply.generic_ordered_steps
     ):
         return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
     if reply.preparation_steps is not None and not has_cooked_poultry(
@@ -1248,9 +1249,10 @@ async def _retry_studio_prose(
     if reply.preparation_steps is not None:
         shape += (
             f" Napisz instrukcję w {reply.preparation_steps} ponumerowanych wierszach, "
-            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym. "
-            f"{POULTRY_PREPARATION_HINT}"
+            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym."
         )
+        if not reply.generic_ordered_steps or reply.cook_poultry_from_raw:
+            shape += f" {POULTRY_PREPARATION_HINT}"
     if reply.short_dialogue == "action":
         shape += (
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
@@ -1756,6 +1758,8 @@ def _prepare_qualified_reply(
                 )
             )
         ),
+        ordered_steps=ordinary_repair
+        and ordered_step_count(request.content) is not None,
         studio_exercise_revision=ordinary_repair,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
@@ -1809,11 +1813,14 @@ def _with_studio_ordinary_contract(
     users: list[str],
     caption: CaptionContract | None,
 ) -> QualifiedReply:
-    if hint := everyday_decision_hint(request.content):
+    previous = users[-1] if users else ""
+    if hint := everyday_decision_hint(request.content, previous):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
-    if steps := preparation_step_count(request.content):
-        cook_from_raw = has_raw_poultry(request.content) or bool(
-            users and has_raw_poultry(users[-1])
+    ordered_steps = ordered_step_count(request.content)
+    cooking_steps = preparation_step_count(request.content)
+    if steps := cooking_steps or ordered_steps:
+        cook_from_raw = has_raw_poultry(request.content) or (
+            cooking_steps is not None and has_raw_poultry(previous)
         )
         if re.search(
             r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
@@ -1826,8 +1833,9 @@ def _with_studio_ordinary_contract(
                 " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
                 "a przy przekąsce na zimno ostudź je przed złożeniem."
             )
-        elif mentions_poultry(request.content) or any(
-            mentions_poultry(turn.content) for turn in request.history[-2:]
+        elif mentions_poultry(request.content) or (
+            cooking_steps is not None
+            and any(mentions_poultry(turn.content) for turn in request.history[-2:])
         ):
             poultry_hint = f" {POULTRY_PREPARATION_HINT}"
         else:
@@ -1837,10 +1845,17 @@ def _with_studio_ordinary_contract(
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
                 "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
-                "W każdym kroku użyj polecenia opisującego konkretną czynność z wybraną potrawą."
-                f"{poultry_hint}"
+                "W każdym kroku użyj polecenia opisującego konkretną czynność i jej przedmiot."
+                + (
+                    " Podaj sposób wykonania każdego kroku, np. położenie lub użyty przedmiot. "
+                    "Ogólny czasownik opisujący sam cel nie jest instrukcją."
+                    if ordered_steps
+                    else ""
+                )
+                + poultry_hint
             ).strip(),
             preparation_steps=steps,
+            generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
             cook_poultry_from_raw=cook_from_raw,
         )
         return cast(QualifiedReply, prepared)
@@ -1851,6 +1866,15 @@ def _with_studio_ordinary_contract(
     ):
         exercise = requests_exercise_options(request.content)
         brief = exercise and requests_brief_exercises(request.content)
+        option_hint = (
+            "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
+            "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
+            "lub powtórzenie ograniczenia to za mało."
+        )
+        if re.match(r"\s*jak sprawdzić\b", request.content, re.I) and not exercise:
+            # The user's explicit task already specifies that each option verifies a result.
+            # Keep the original request while checking the returned options.
+            option_hint = ""
         return replace(
             reply,
             concrete_options=True,
@@ -1861,9 +1885,7 @@ def _with_studio_ordinary_contract(
                     None,
                     (
                         reply.hint,
-                        "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
-                        "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
-                        "lub powtórzenie ograniczenia to za mało.",
+                        option_hint,
                         EXERCISE_OPTION_HINT if exercise else "",
                         "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
                         "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
@@ -1873,7 +1895,6 @@ def _with_studio_ordinary_contract(
                 )
             ),
         )
-    previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
     if short_dialogue is None and requests_single_step(request.content):
@@ -1904,6 +1925,10 @@ def _with_studio_ordinary_contract(
         hint = (
             f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
         )
+        if short_dialogue == "question" and re.search(
+            r"\bzna model\b", without_quotes(request.content), re.I
+        ):
+            hint += " Rozmówca zna model. Zapytaj go wprost o szukaną wartość lub cechę, zamiast prosić o samą nazwę modelu."
         if short_dialogue == "question" and sentence_count > 1:
             hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
         updated = replace(

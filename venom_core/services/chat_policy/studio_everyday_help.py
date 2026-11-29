@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|wlej)\s+\S",
+    r"ułóż|nałóż|przełóż|połóż|przykryj|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń|upiecz|usmaż)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -153,7 +153,8 @@ POULTRY_PREPARATION_HINT = (
     "albo nazwij pełną obróbkę mięsa przed jego użyciem w przekąsce."
 )
 _SINGLE_STEP = re.compile(
-    r"\b(?:zostaw|wybierz|podaj|wskaż) (?:tylko )?jeden (?:krótki |pierwszy )?krok\b",
+    r"\b(?:(?:zostaw|wybierz|podaj|wskaż) (?:tylko )?jeden (?:krótki |pierwszy )?krok|"
+    r"jaki jeden (?:krok|pomiar|test)|podaj jedną (?:czynność|rzecz, którą sprawdzę))\b",
     re.I,
 )
 _SINGLE_WITH_INSTRUCTIONS = re.compile(
@@ -201,7 +202,8 @@ _REVERSIBLE_MARKS = re.compile(
     re.I,
 )
 _TOUCH_ONLY = re.compile(
-    r"\b(?:po dotyku|dotykiem|w dotyku|bez patrzenia|po fakturze|dłonią)\b", re.I
+    r"\b(?:po dotyku|dotykiem|w dotyku|bez patrzenia|po fakturze|dłonią|palcami)\b",
+    re.I,
 )
 _SINGLE_MARK = re.compile(
     r"\b(?:jedną (?:(?:zdejmowaną|odwracalną) )?metodę|"
@@ -578,24 +580,32 @@ def preparation_step_count(text: str) -> int | None:
     return int(label) if label.isdecimal() else _STEP_NUMBERS[label.casefold()]
 
 
-def has_preparation_steps(draft: str, count: int) -> bool:
+def has_preparation_steps(
+    draft: str, count: int, *, require_action: bool = True
+) -> bool:
     lines = [line.strip() for line in draft.splitlines() if line.strip()]
     # A short label for the selected option is separate from the steps.
     if (
-        len(lines) == count + 1
+        require_action
+        and len(lines) == count + 1
         and _PREPARATION_LABEL.fullmatch(lines[0])
         and not _PREPARATION_ACTION.search(lines[0])
     ):
         lines = lines[1:]
     if len(lines) != count:
         return False
+    seen: set[str] = set()
     for index, line in enumerate(lines, 1):
         if (
             (step := _NUMBERED_STEP.fullmatch(line)) is None
             or int(step[1]) != index
-            or _PREPARATION_ACTION.search(step[2]) is None
+            or (require_action and _PREPARATION_ACTION.search(step[2]) is None)
         ):
             return False
+        body = " ".join(step[2].casefold().split()).rstrip(".!?")
+        if not body or body in seen or re.search(r"(?:^|[.!?;]\s+)[1-9][.)]\s", body):
+            return False
+        seen.add(body)
     return True
 
 
@@ -632,6 +642,7 @@ def requests_practical_prose(text: str) -> bool:
         _PICK_AND_PREPARE.search(visible)
         or _SINGLE_STEP.search(visible)
         or _SINGLE_WITH_INSTRUCTIONS.search(visible)
+        or _ORDERED_ACTIONS.search(visible)
     )
 
 
@@ -1080,6 +1091,12 @@ def _card_bundle_reply(content: str, previous: str) -> str | None:
     return None
 
 
+_POUCH_EXCLUDED = re.compile(
+    r"\b(?:bez|nie mam|nie używaj) (?:woreczk\w*|work\w*|materiał\w*)\b",
+    re.I,
+)
+
+
 def _markable_case(text: str) -> str | None:
     if not (
         _IDENTIFICATION.search(text)
@@ -1096,9 +1113,10 @@ def _mark_case_outside(case: str) -> str:
 
 
 def _case_marking_reply(content: str, previous: str) -> str | None:
-    exclusions = _MARK_MATERIAL_EXCLUDED.findall(
-        f"{previous} {content}" if _markable_case(previous) else content
-    )
+    scope = f"{previous} {content}" if _markable_case(previous) else content
+    if _POUCH_EXCLUDED.search(scope):
+        return None
+    exclusions = _MARK_MATERIAL_EXCLUDED.findall(scope)
     if exclusions:
         if (
             requested_count(content) == CountRequirement("exact", 2)
@@ -1179,6 +1197,9 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     return (
         _fragile_label(content, previous)
         or _access_reply(content)
+        or _length_fit_reply(visible, prior)
+        or _practical_followup(visible, prior)
+        or _removable_distinction(visible, prior)
         or _device_replacement_reply(visible, prior)
         or _notebook_reply(visible, prior)
         or _drying_reply(visible, prior)
@@ -1197,8 +1218,295 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     )
 
 
-def everyday_decision_hint(text: str) -> str:
+_ORDERED_ACTIONS = re.compile(
+    r"\b(?:podaj|opisz|zapisz) (?P<count>dwa|trzy|[23]) (?:krótkie )?kroki w kolejności\b",
+    re.I,
+)
+_PRACTICAL_CHANGE = re.compile(
+    r"\b(?:zasłania|zasłonięt\w*|nie działa\w*|został[aoe]? tylko|"
+    r"nie wolno|już nie działają|przestał[aoey]? działać)\b",
+    re.I,
+)
+_CHANGED_RESOURCES = re.compile(
+    r"\b(?:nie mam|nie mogę|nie da się|skończył[ao]? się|jest niedostępn\w*|"
+    r"bez dostępu|tylko teraz|do dyspozycji zosta\w*|mam tylko|okazał[ao]? się)\b",
+    re.I,
+)
+_ADAPT_TASK = re.compile(
+    r"\b(?:jak\w*|co|gdzie|czego|któr\w*|podaj|zaproponuj|wybierz|napisz)\b[^.!?]{0,140}"
+    r"\b(?:zrobi\w*|sprawdz\w*|zmierz\w*|pomiar\w*|prób\w*|"
+    r"krok\w*|czynnoś\w*|sposób|wykon\w*|uży\w*|odłoż\w*|zabezpiecz\w*|pytani\w*)\b",
+    re.I,
+)
+_DRY_STORAGE = re.compile(r"\b(?:wilgotn\w*|mokr\w*)\b", re.I)
+_DRY_GOODS = re.compile(r"\b(?:papierow\w*|naklejk\w*|suchego papieru)\b", re.I)
+_DISTINGUISH = re.compile(r"\b(?:rozróżni\w*|odróżni\w*)\b", re.I)
+_NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
+
+
+_CABLE_FIT = re.compile(r"\b(?:przew(?:ód|odu|odem)|kab(?:el|la|lem))\b", re.I)
+_LINEAR_FIT_ITEM = re.compile(r"\b(?:listw[ayęą]|pręt\w*|przymiar\w*)\b", re.I)
+_LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|(?:do)?sięgnie)\b", re.I)
+_LENGTH_MEASURE = re.compile(r"\b(?:miark\w*|taśm\w* miernicz\w*)\b", re.I)
+_LENGTH_TEMPLATE = re.compile(r"\b(?:sznur\w*|link\w*)\b", re.I)
+_MEASURING_DECLARATION = re.compile(r"\b(?:mam|dysponuję) ([^.!?;]+)", re.I)
+_MEASURING_COMMAND = re.compile(r",? (?:podaj|wypisz|zaproponuj)\b", re.I)
+_MEASURING_TOOLS_EXCLUDED = re.compile(
+    r"\b(?:bez(?: używania)?|nie (?:używaj|mam|korzystaj z|mogę użyć)) "
+    r"(?:miark\w*|taśm\w* miernicz\w*|sznur\w*|link\w*)\b",
+    re.I,
+)
+_PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
+_OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
+_AUDIO_RECORDING = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|plik głosowy)\b", re.I)
+_AUDIO_VERIFICATION = re.compile(
+    r"(?<!\bnie )\b(?:sprawdz\w*|sprawdź|zweryfik\w*)\b"
+    r"|\bczy [^.!?;]{0,100}\bnagrał[ao]?\b",
+    re.I,
+)
+_HEADPHONE_NAME = r"słucha(?:wk\w*|wek)"
+_HEADPHONE = re.compile(rf"\b{_HEADPHONE_NAME}\b", re.I)
+_HEADPHONE_EXCLUDED = re.compile(
+    r"\b(?:bez(?: używania)?|nie (?:używaj|mam|korzystaj ze?|(?:wolno|mogę) użyć)) "
+    rf"{_HEADPHONE_NAME}\b",
+    re.I,
+)
+_AUDIO_ONLY_QUIET = re.compile(
+    r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
+)
+_NO_AUDIO_PLAYBACK = re.compile(
+    r"\b(?:bez odtwarzania|nie odtwarzaj|nie (?:mogę|wolno) odtwarzać)\b"
+    r"(?! (?:na głos|(?:przez|z) głośnik\w*)\b)",
+    re.I,
+)
+_WIPING = re.compile(r"\b(?:kurz|pył)\b", re.I)
+_DRY_WIPE = re.compile(
+    r"\b(?:(?:such[ąa]|suchej) ściereczk\w*|została (?:tylko )?sucha)\b", re.I
+)
+_STABILITY_CHECK = re.compile(r"\b(?:chwiej\w*|kiwa|przechyla)\b", re.I)
+_PACK_AND_CLOSE = re.compile(
+    r"\b(?:pakuję|zapakuj\w*)\b[^.!?]{0,80}\bdo pudełk\w*\b[^.!?]*[.!] "
+    r"mam papier do owinięcia i taśmę do zamknięcia pudełka",
+    re.I,
+)
+
+
+def _has_declared_measuring_tools(text: str) -> bool:
+    declaration = _MEASURING_DECLARATION.search(text)
+    if declaration is None:
+        return False
+    tools = _MEASURING_COMMAND.split(declaration[1], maxsplit=1)[0]
+    return bool(
+        3 <= len(tools) <= 100
+        and _LENGTH_MEASURE.search(tools)
+        and _LENGTH_TEMPLATE.search(tools)
+        and not re.search(r"\b(?:bez|nie)\b", tools, re.I)
+    )
+
+
+def _length_fit_reply(visible: str, prior: str) -> str | None:
+    if not (
+        _LENGTH_FIT.search(visible)
+        and _LENGTH_MEASURE.search(visible)
+        and _LENGTH_TEMPLATE.search(visible)
+        and requested_count(visible) == CountRequirement("exact", 2)
+    ):
+        if (
+            _OBSCURED.search(visible)
+            and not re.search(r"\bnie zasłan\w*\b", visible, re.I)
+            and _PARTIAL_MEASUREMENT.search(visible)
+            and _LENGTH_FIT.search(prior)
+            and (_CABLE_FIT.search(prior) or _LINEAR_FIT_ITEM.search(prior))
+        ):
+            if _CABLE_FIT.search(prior):
+                return (
+                    "Zmierz trasę od dostępnego początku do krawędzi przeszkody, "
+                    "z zapasem na zakręty; długość odcinka za przeszkodą nadal jest nieznana."
+                )
+            return (
+                "Zmierz od dostępnego początku do krawędzi przeszkody. "
+                "Poznasz długość widocznej części, ale bez pomiaru reszty "
+                "nie ustalisz, czy przedmiot sięgnie do celu."
+            )
+        return None
+    if (
+        _CHANGED_RESOURCES.search(visible)
+        or _PRACTICAL_CHANGE.search(visible)
+        or _MEASURING_TOOLS_EXCLUDED.search(f"{prior} {visible}")
+    ):
+        return None
+    if _CABLE_FIT.search(visible):
+        return (
+            "1. Zmierz odcinki trasy miarką, dodaj zapas na zakręty i porównaj sumę z długością przewodu.\n"
+            "2. Ułóż sznur wzdłuż całej trasy z zakrętami, potem przymierz do niego niepodłączony przewód."
+        )
+    if _LINEAR_FIT_ITEM.search(visible) and _has_declared_measuring_tools(visible):
+        return (
+            "1. Zmierz taśmą od punktu początkowego do celu i porównaj odległość z długością przedmiotu.\n"
+            "2. Rozciągnij sznur między tymi punktami, zaznacz końce i przyłóż sznur do przedmiotu."
+        )
+    return None
+
+
+_VIEWING_CONTRAST = re.compile(
+    r"\b(?:czy problem zależy od kąta|czy kąt wpływa na (?:widoczność|czytelność))\b",
+    re.I,
+)
+_VIEWING_MOVE = re.compile(
+    r"\b(?:mogę (?:stanąć|spojrzeć) [wz] inn\w*|zmienić miejsce obserwacji)\b", re.I
+)
+_READABLE_FEATURE = re.compile(
+    r"\b(?:podpis\w*|napis\w*|tekst\w*|czytelnoś\w*)\b", re.I
+)
+
+
+def _recording_check_reply(visible: str, prior: str) -> str | None:
+    if not _AUDIO_VERIFICATION.search(visible):
+        return None
+    recording = _AUDIO_RECORDING.search(visible)
+    previous_recording = _AUDIO_RECORDING.search(prior)
+    changed_headphones = (
+        previous_recording
+        and _HEADPHONE.search(visible)
+        and _PRACTICAL_CHANGE.search(visible)
+    )
+    if not (recording or changed_headphones):
+        return None
+    scope = f"{prior} {visible}" if previous_recording else visible
+    quiet = _AUDIO_ONLY_QUIET.search(scope)
+    if _NO_AUDIO_PLAYBACK.search(scope) or (
+        quiet and (changed_headphones or _HEADPHONE_EXCLUDED.search(scope))
+    ):
+        return (
+            "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
+            "czy ścieżka zawiera sygnał. Sama fala nie potwierdza, czy mowę da się zrozumieć."
+        )
+    if (
+        recording
+        and quiet
+        and re.search(r"\bmam (?:przewodowe )?słuchawki\b", visible, re.I)
+        and not re.search(
+            r"\b(?:zepsut|niesprawn|nie dział|nie (?:wolno|mogę) uży)", visible, re.I
+        )
+    ):
+        return (
+            "Odtwórz krótki fragment nagrania w słuchawkach i sprawdź, "
+            "czy słychać głos, bez włączania głośnika."
+        )
+    return None
+
+
+def _practical_followup(visible: str, prior: str) -> str | None:
+    if (
+        _VIEWING_CONTRAST.search(visible)
+        and _VIEWING_MOVE.search(visible)
+        and _READABLE_FEATURE.search(prior)
+    ):
+        return (
+            "Spójrz na ten sam napis od przodu i z boku przy niezmienionym świetle; "
+            "jeśli czytelność się zmieni, kąt ma znaczenie."
+        )
+    if recording := _recording_check_reply(visible, prior):
+        return recording
+    if (
+        _STABILITY_CHECK.search(prior)
+        and _OBSCURED.search(visible)
+        and re.search(r"\b(?:podstaw\w*|wspornik\w*|łącznik\w*)\b", visible, re.I)
+        and re.search(r"\b(?:sprawdz\w*|test|krok)\b", visible, re.I)
+    ):
+        return (
+            "Obejrzyj od boku, czy dostępna część podłoża jest równa, "
+            "bez poruszania osłony ani obciążania przedmiotu."
+        )
+    if (
+        _WIPING.search(prior)
+        and _DRY_WIPE.search(visible)
+        and re.search(r"\b(?:tylko|został[aoe]?|już nie mam)\b", visible, re.I)
+        and requests_single_step(visible)
+    ):
+        return "Delikatnie zbierz luźny kurz suchą ściereczką."
+    if _PACK_AND_CLOSE.search(visible) and ordered_step_count(visible) == 2:
+        return (
+            "1. Owiń przedmiot papierem i ułóż go w pudełku.\n2. Zamknij pudełko taśmą."
+        )
+    return None
+
+
+def _removable_distinction(visible: str, prior: str) -> str | None:
+    if (
+        _IDENTICAL_OBJECTS.search(visible)
+        and _DISTINGUISH.search(visible)
+        and _NO_GLUE.search(visible)
+        and not _MARK_MATERIAL_EXCLUDED.search(visible)
+        and not _POUCH_EXCLUDED.search(visible)
+        and requested_count(visible) == CountRequirement("exact", 2)
+    ):
+        return (
+            "1. Przewiąż jeden przedmiot tasiemką z wyczuwalnym węzłem.\n"
+            "2. Włóż jeden przedmiot do luźnego woreczka, który można zdjąć."
+        )
+    if (
+        _IDENTICAL_OBJECTS.search(prior)
+        and _DISTINGUISH.search(prior)
+        and _NO_GLUE.search(prior)
+        and _TOUCH_ONLY.search(visible)
+        and _SINGLE_MARK.search(visible)
+        and not _POUCH_EXCLUDED.search(f"{prior} {visible}")
+    ):
+        return (
+            "Włóż jeden przedmiot do luźnego woreczka o wyraźnej fakturze, "
+            "żeby odróżnić go dotykiem bez klejenia."
+        )
+    return None
+
+
+def ordered_step_count(text: str) -> int | None:
+    match = _ORDERED_ACTIONS.search(without_quotes(text))
+    if match is None:
+        return None
+    return 2 if match["count"].casefold() in {"dwa", "2"} else 3
+
+
+def _practical_context_hint(visible: str, prior: str) -> str:
+    exchange = f"{prior} {visible}"
+    if (
+        _DRY_STORAGE.search(exchange)
+        and _DRY_GOODS.search(exchange)
+        and re.search(r"\b(?:pudł\w*|pudełk\w*)\b", exchange, re.I)
+    ):
+        return (
+            "Suchą zawartość zabezpiecz w pudełku, a wilgotny przedmiot odłóż poza nim, "
+            "w miejscu, gdzie może wyschnąć. Nie zakładaj dostępności dodatkowych opakowań."
+        )
+    if _DISTINGUISH.search(exchange) and _NO_GLUE.search(exchange):
+        return (
+            "Daj fizycznie odwracalne oznaczenia bez kleju i uszkadzania powierzchni. "
+            "Przy rozpoznaniu dotykiem wykorzystaj wyczuwalny luźny znacznik lub osłonę "
+            "na jednym przedmiocie. Pomiń materiały wykluczone w rozmowie."
+        )
+    if prior and (
+        _PRACTICAL_CHANGE.search(visible)
+        or (_CHANGED_RESOURCES.search(visible) and _ADAPT_TASK.search(visible))
+    ):
+        return (
+            "Zachowaj cel z poprzedniego pytania i nadal obowiązujące ograniczenia. "
+            "Zastosuj najnowszą zmianę do wskazanego elementu, a nie do całego zadania. "
+            "Wskaż wykonalny krok na dostępnej części lub z dostępnym wyposażeniem. "
+            "Pomiń wycofany wariant. Jeżeli można ustalić tylko część wyniku, "
+            "nazwij osobno, co krok sprawdzi i czego nadal nie wiadomo."
+        )
+    return ""
+
+
+_LABEL_OWNER_REMOVAL = re.compile(
+    r"\bz etykiety usuń (?:informację o|wzmiankę o) właścicielu\b",
+    re.I,
+)
+
+
+def everyday_decision_hint(text: str, previous: str = "") -> str:
     visible = without_quotes(text)
+    context_hint = _practical_context_hint(visible, without_quotes(previous))
     if _INSPECTION.search(visible) and _FASTENER.search(visible):
         return (
             "Proponuj wyłącznie kontrole, np. oględziny zużycia lub przeszkody. "
@@ -1222,10 +1530,17 @@ def everyday_decision_hint(text: str) -> str:
         )
     if _NOTICE_STATUS.search(visible):
         return "Zachowaj dosłownie podane określenie stanu urządzenia, nazwę i godziny. Oddaj sam komunikat."
+    if ordered_step_count(visible) and _WIPING.search(visible):
+        return "Przy zbieraniu kurzu wilgotna ściereczka zbiera kurz, a sucha osusza."
+    if _LABEL_OWNER_REMOVAL.search(visible):
+        return (
+            "Oddaj samą etykietę. Usuń właściciela i zachowaj liczbę, nazwę oraz wszystkie "
+            "pozostałe cechy zawartości podane przez użytkownika."
+        )
     if _LABEL.search(visible):
         return "W gotowej etykiecie nazwij zawartość i podane cechy, zamiast słowa «przedmioty»."
     if _REMOVE_LABEL_MATERIAL.search(visible):
         return "Usuń wyłącznie materiał. W etykiecie zachowaj konkretną nazwę zawartości i ostrzeżenie."
     if _STATED_RULE.match(visible) and _COMPARE_RULES.search(visible):
         return "Podaj wybór i krótko wskaż warunek dla każdej z możliwości zapisanych w treści."
-    return ""
+    return context_hint

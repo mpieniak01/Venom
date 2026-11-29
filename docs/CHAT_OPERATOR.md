@@ -177,6 +177,14 @@ form shows that ID and retries the same submission with the same key. The
 server checks the existing event before issuing a new write. A failure without
 a known event ID returns error.
 
+With `ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED` enabled, local Gemma
+in Studio Normal can handle recognized everyday requests before model
+generation. Examples include word games for two, sizing a case from
+measurements, and short practice with a familiar passage. Unmatched requests
+follow the ordinary model path. Some requests get additional guidance about
+constraints and formats. A request for one action retains the user's explicit
+sentence count.
+
 ### Academy campaigns
 
 In the local Full Venom chat, type `/academy` to see campaign commands. Enable Academy to use this route. The commands execute locally with the selected model left idle. `start` requires the ID and hash of a saved plan. `start` and `resume` wait while the task queue is paused or at its configured capacity. `stop` is available during a pause. [Academy campaign commands](PL/ACADEMY_EKSPERYMENTY.md#sterowanie-kampanią-z-czatu-venom)

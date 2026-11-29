@@ -172,6 +172,15 @@ przypadkach zachowuje też drugą opcję lub metodę podziału po korekcie.
 Rozpoznana prośba i jej wycofanie są zapisywane oddzielnie od potwierdzenia
 wykonania.
 
+Przy włączonej fladze `ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED`
+lokalna Gemma w Studio Normal może obsłużyć rozpoznane prośby o codzienną
+pomoc przed generowaniem odpowiedzi. Dotyczy to np. gier słownych dla pary,
+doboru pokrowca według wymiarów i krótkiej próby znanego fragmentu. Jeśli
+polecenie nie pasuje do lokalnej reguły, Studio korzysta ze zwykłej ścieżki
+modelu. Niektóre prośby otrzymują dodatkowe wskazówki dotyczące ograniczeń
+i formy odpowiedzi. Kontrola zachowuje jawną liczbę zdań przy prośbie
+o jedną czynność.
+
 Weryfikowany zapis do kalendarza zwraca sukces po potwierdzeniu parametrów
 przez Google. Gdy Google zwróci identyfikator, ale parametry pozostaną
 niepotwierdzone, formularz pokaże identyfikator i użyje tego samego klucza

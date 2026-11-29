@@ -3712,3 +3712,38 @@ def test_studio_prepares_focused_hint_for_next_generation(review_pilot, prompt, 
     replies.append(native("Zapisana odpowiedź."))
     assert chat(prompt, stream=False, verify_history=True) == "Zapisana odpowiedź."
     assert hint in sent[0]["payload"]["messages"][0]["content"]
+
+
+def test_studio_bill_carries_verified_subtotal_and_handles_free_pickup(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert chat(
+        "4 farby po 25 zł i 2 pędzle po 11 zł. Odbiór własny darmo. Oblicz koszt.",
+        session=session,
+    ).endswith("Razem: 122 zł")
+    assert chat(
+        "Popraw tylko cenę jednostkową pędzla na 13 zł.", session=session
+    ).endswith("Razem: 126 zł")
+    session = str(uuid4())
+    assert chat(
+        "Kupuję 4 pelargonie po 7 zł i 3 lobelie po 10 zł. Wylicz kwotę.",
+        session=session,
+    ).endswith("Razem: 58 zł")
+    partial = chat(
+        "Dochodzą dwie osłonki o nieznanej cenie. Co wiadomo o kwocie?",
+        session=session,
+    )
+    assert "Suma znanych pozycji: 58 zł" in partial
+    assert "Pełna kwota jest nieznana" in partial
+    assert "osłonki" in partial
+    assert chat("Osłonki kosztują po 4 zł.", session=session).endswith("Razem: 66 zł")
+    assert not sent

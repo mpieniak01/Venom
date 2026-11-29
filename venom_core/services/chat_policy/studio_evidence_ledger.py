@@ -43,7 +43,7 @@ _END = re.compile(
     re.I,
 )
 _QUESTION = re.compile(
-    r"(?:co|czy|jak|jaki(?:e|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
+    r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
     r"zaktualizuj|podsumuj|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
@@ -662,12 +662,390 @@ def _planned_access(text: _Turn, previous: _Turn) -> str | None:
     return f"{update['confirmed'][0].capitalize()}, ale {update['postponed'][0][0].lower() + update['postponed'][0][1:]}."
 
 
+_SIGNATURE_FIELDS = (
+    rf"w (?:formularzu|dokumencie|protokole) (?:jest|są|przewidziano) "
+    rf"(?:pole podpisu|pola podpisów) (?P<first>{_NAME}) (?:i|oraz) (?P<second>{_NAME})"
+)
+_FIELD_FILLED = rf"(?:wypełniono|uzupełniono) (?:(?:tylko|jedynie|wyłącznie) )?pole(?: podpisu)? (?P<role>{_NAME})"
+_COPY_WITHOUT_FIELDS = (
+    r"(?:(?:formularz|dokument|protokół) (?:się uszkodził|uległ uszkodzeniu|został zniszczony)|"
+    r"oryginał (?:odłożono|zarchiwizowano|wycofano))"
+    r",? (?:a )?do (?:nowego|nowej kopii) przepisano tylko (?P<field>adres|datę|numer)"
+)
+_SIGNATURE_QUERY = re.compile(
+    r"(?:co jest udokumentowane|co (?:nadal )?wiadomo o podpisach|jaki jest stan podpisów)",
+    re.I,
+)
+
+
+def _signature_copy(current: _Turn, previous: _Turn) -> str | None:
+    if not _SIGNATURE_QUERY.fullmatch(current.request):
+        return None
+    slots = {"fields": _SIGNATURE_FIELDS, "filled": _FIELD_FILLED}
+    initial = current.bind(**slots)
+    facts = initial or previous.bind(**slots)
+    if facts is None:
+        return None
+    known = facts["filled"]["role"].casefold()
+    others = [
+        facts["fields"][key]
+        for key in ("first", "second")
+        if facts["fields"][key].casefold() != known
+    ]
+    if len(others) != 1:
+        return None
+    preserved = (
+        f"W oryginale wypełniono pole podpisu {facts['filled']['role']}. "
+        f"Brak potwierdzenia wypełnienia pola podpisu {others[0]}."
+    )
+    if initial:
+        return preserved
+    if update := re.fullmatch(_COPY_WITHOUT_FIELDS, " ".join(current.clauses), re.I):
+        return (
+            f"{preserved} Do nowego dokumentu przepisano tylko {update['field']}. "
+            "Podpisów do niego nie przeniesiono."
+        )
+    return None
+
+
+_PLANNED_MARKING = (
+    rf"{_NAME} miały otrzymać etykiety (?:rano|przed południem|po południu|wieczorem)"
+)
+_ASSIGNEE_ONLY = r"w (?:kartach|dzienniku|rejestrze) (?:zapisano|wpisano|wskazano) tylko osobę odpowiedzialną"
+_MARKING_PROOF = rf"(?:sygnowany rejestr|podpisany (?:wpis|protokół)) (?:odnotował|potwierdza) naklejenie (?:etykiet )?dla serii (?P<batch>{_NAME})"
+_PLAN_STATUS_QUERY = re.compile(
+    r"(?:jaki (?:status|stan) wpisać|co wpis(?:ać|ujemy) w statusie)", re.I
+)
+
+
+_MARKING_WITHDRAWAL = re.compile(
+    rf"(?:podpisany )?wpis (?:o naklejeniu )?dla serii (?P<batch>{_NAME}) "
+    r"(?:wycofano|unieważniono)(?: jako błędny)?",
+    re.I,
+)
+_MARKING_NEGATION = re.compile(
+    rf"etykiet dla serii (?P<batch>{_NAME}) nie naklejono", re.I
+)
+_UNSCOPED_MARKING_WITHDRAWAL = re.compile(
+    r"\b(?:wpis|protokół)\b[^.!?]{0,120}\b(?:wycofan\w*|unieważnion\w*)\b",
+    re.I,
+)
+
+
+def _previous_marking_proofs(
+    earlier: Sequence[str], batch: str
+) -> dict[str, str] | None:
+    confirmed: dict[str, str] = {}
+    for text in earlier:
+        for clause in _END.split(text):
+            if proof := re.fullmatch(_MARKING_PROOF, clause, re.I):
+                name = proof["batch"]
+                confirmed[name.casefold()] = name
+            elif withdrawal := _MARKING_WITHDRAWAL.fullmatch(
+                clause
+            ) or _MARKING_NEGATION.fullmatch(clause):
+                confirmed.pop(withdrawal["batch"].casefold(), None)
+            elif confirmed and _UNSCOPED_MARKING_WITHDRAWAL.search(clause):
+                return None
+    confirmed.pop(batch.casefold(), None)
+    return confirmed
+
+
+def _marking_status(
+    current: _Turn, previous: _Turn, earlier: Sequence[str]
+) -> str | None:
+    roles = {"plan": _PLANNED_MARKING, "assignment": _ASSIGNEE_ONLY}
+    if (initial := current.bind(**roles)) and _PLAN_STATUS_QUERY.fullmatch(
+        current.request
+    ):
+        return (
+            f"{_sentence(initial['plan'][0])} {_sentence(initial['assignment'][0])} "
+            "Brak potwierdzenia naklejenia etykiet."
+        )
+    if not (previous.bind(**roles) and _PLAN_STATUS_QUERY.fullmatch(previous.request)):
+        return None
+    update = current.bind(proof=_MARKING_PROOF)
+    if update is None:
+        return None
+    batch = update["proof"]["batch"]
+    if not re.fullmatch(
+        rf"podaj stan {re.escape(batch)} i (?:reszty|pozostałych serii)",
+        current.request,
+        re.I,
+    ):
+        return None
+    confirmed = _previous_marking_proofs(earlier, batch)
+    if confirmed is None:
+        return None
+    status = _sentence(update["proof"][0])
+    if confirmed:
+        series = ", ".join(confirmed.values())
+        return (
+            f"{status} Wcześniejsze podpisane wpisy potwierdzają naklejenie etykiet "
+            f"dla serii {series}. Brak potwierdzenia dla serii bez podpisanego wpisu."
+        )
+    return f"{status} Brak potwierdzenia naklejenia etykiet w pozostałych seriach."
+
+
+_READY_REPORT = rf"(?P<source>{_NAME}) (?:podał[ao]?|zgłosił[ao]?), że (?P<item>{_TOPIC}?) przygotowano"
+_HANDOVER_KEY = (
+    r"(?:magazyn|skład|portiernia) (?:odnotował[ao]?|potwierdził[ao]?) wydanie klucza"
+)
+_READY_UPDATE = rf"(?P<source>{_NAME}) prostuje: (?:miał[ao]? na myśli|chodziło o) (?P<item>{_TOPIC})"
+_READY_QUERY = re.compile(r"co (?:teraz )?wiadomo(?: o gotowości)?", re.I)
+
+
+def _readiness_status(current: _Turn, previous: _Turn) -> str | None:
+    if not _READY_QUERY.fullmatch(current.request):
+        return None
+    roles = {"report": _READY_REPORT, "key": _HANDOVER_KEY}
+    initial = current.bind(**roles)
+    original = initial or previous.bind(**roles)
+    if original is None:
+        return None
+    report = original["report"]
+    item = report["item"]
+    if initial is None:
+        update = current.bind(correction=_READY_UPDATE)
+        if not update or not _same_groups(report, update["correction"], "source"):
+            return None
+        item = update["correction"]["item"]
+    return (
+        f"{report['source'].capitalize()} podaje, że {item} przygotowano. "
+        f"{_sentence(original['key'][0])} Wydanie klucza nie potwierdza przygotowania."
+    )
+
+
+_COMPONENT_REPORT = (
+    rf"(?:serwisant|techniczka|technik|serwisantka) mówi, że (?P<done>{_TOPIC}?),? "
+    rf"i (?:planuje|zamierza) (?:wymienić|zamontować|zainstalować) (?P<part>{_TOPIC})"
+)
+_DIARY_ONE = rf"(?:dziennik|rejestr) potwierdza (?P<done>{_TOPIC}?) tylko (?P<scope>[A-Z0-9]{{1,5}})"
+_RELEASE = rf"(?:magazyn|skład) (?:potwierdził|odnotował) wydanie (?P<part>{_TOPIC})"
+
+
+def _parts(text: str) -> tuple[str, ...]:
+    return tuple(text.casefold().split())
+
+
+def _released_component(current: _Turn, previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"co (?:to )?rozstrzyga|co potwierdza wydanie", current.request, re.I
+    ):
+        return None
+    initial = previous.bind(report=_COMPONENT_REPORT, proof=_DIARY_ONE)
+    update = current.bind(release=_RELEASE)
+    if initial is None or update is None:
+        return None
+    documented = initial["proof"]["scope"].casefold()
+    planned = _parts(initial["report"]["part"])
+    released = _parts(update["release"]["part"])
+    reported_done = _parts(initial["report"]["done"])
+    if (
+        len(planned) != 2
+        or len(released) != 2
+        or not (
+            released[0] == planned[0] + "u"
+            or _case_forms(planned[0]) & _case_forms(released[0])
+        )
+        or planned[1] != released[1]
+        or documented == planned[1]
+        or not reported_done
+        or documented != reported_done[-1]
+    ):
+        return None
+    return (
+        f"{_sentence(initial['proof'][0])} {_sentence(update['release'][0])} "
+        "Wydanie części nie potwierdza wykonania montażu ani wymiany."
+    )
+
+
+_REPORTED_COLLECTION = rf"(?:dostawca|kurier|pracownik) (?:deklaruje|zgłasza) odbiór (?P<item>{_TOPIC}?) z (?P<place>{_NAME})"
+_COLLECTION_LOCATIONS = {
+    "parter": "parteru",
+    "piętro": "piętra",
+    "piwnicę": "piwnicy",
+    "magazyn": "magazynu",
+    "szatnię": "szatni",
+}
+_COLLECTION_CONFIRMED = (
+    rf"(?:dziennik|rejestr) potwierdza (?P<place>{'|'.join(_COLLECTION_LOCATIONS)})"
+)
+_NEW_COLLECTION_CANCELLED = r"(?:dyspozytor|koordynator|koordynatorka) (?:anulował[ao]?|odwołał[ao]?) (?:kolejny|następny) odbiór(?: bez podania powodu| bez powodu)?"
+
+
+def _retained_collection(current: _Turn, previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"co (?:pozostaje|nadal jest) potwierdzone", current.request, re.I
+    ):
+        return None
+    first = previous.bind(report=_REPORTED_COLLECTION, record=_COLLECTION_CONFIRMED)
+    update = current.bind(cancelled=_NEW_COLLECTION_CANCELLED)
+    if first is None or update is None:
+        return None
+    confirmed = _COLLECTION_LOCATIONS[first["record"]["place"].casefold()]
+    reported = first["report"]
+    if reported["place"].casefold() == confirmed:
+        return None
+    return (
+        f"Nadal potwierdzony jest odbiór {reported['item']} z {confirmed}. "
+        f"Odbiór z {reported['place']} pozostaje relacją. {_sentence(update['cancelled'][0])}"
+    )
+
+
+_HOURS = rf"{_TIME}\s*[-–—]\s*{_TIME}"
+_POSTED_HOURS = rf"(?:na wejściu {_TOPIC}? ma podane|na tablicy (?:podano|widnieją)) (?P<hours>{_HOURS})"
+_DRAFT_HOURS = rf"(?:edytowalny )?szkic (?:pokazuje|podaje|ma) (?P<hours>{_HOURS})"
+_REVIEW_APPROVAL = r"szkic (?:zatwierdzono|zaakceptowano) (?:jedynie|tylko|wyłącznie) do (?:przeglądu|wglądu)"
+
+
+def _posted_schedule(current: _Turn, previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"jakie godziny podać (?:odwiedzającym|gościom|klientom)", current.request, re.I
+    ):
+        return None
+    original = previous.bind(posted=_POSTED_HOURS, draft=_DRAFT_HOURS)
+    update = current.bind(review=_REVIEW_APPROVAL)
+    if original is None or update is None:
+        return None
+    return (
+        f"Podaj opublikowane godziny {original['posted']['hours']}. "
+        f"{_sentence(update['review'][0])} Brak potwierdzenia publikacji szkicu."
+    )
+
+
+_ATTENDANCE_PLAN = (
+    rf"(?P<event>spotkanie|wizytę|pokaz|próbę) zaplanowano na (?P<time>{_TIME}),? "
+    rf"pod warunkiem obecności (?P<role>{_NAME})"
+)
+_CHECK_AVAILABILITY = rf"(?P<actor>{_NAME}) miał[ao]? sprawdzić dostępność"
+_ATTENDANCE_UPDATE = rf"(?P<actor>{_NAME}) potwierdził[ao]? (?P<fact>dostępność|obecność) (?P<role>{_NAME})"
+_ATTENDANCE_QUERY = re.compile(
+    r"jaki jest (?:aktualny )?status (?P<event>wizyty|spotkania|pokazu|próby)|zaktualizuj status",
+    re.I,
+)
+
+
+_ATTENDANCE_EVENT_FORMS = {
+    "wizytę": "wizyty",
+    "spotkanie": "spotkania",
+    "pokaz": "pokazu",
+    "próbę": "próby",
+}
+
+
+def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
+    roles = {"plan": _ATTENDANCE_PLAN, "checker": _CHECK_AVAILABILITY}
+    if re.fullmatch(r"co wiadomo o planie", current.request, re.I) and (
+        first := current.bind(**roles)
+    ):
+        return f"{_sentence(first['plan'][0])} {_sentence(first['checker'][0])}"
+    query = _ATTENDANCE_QUERY.fullmatch(current.request)
+    if query is None:
+        return None
+    first = previous.bind(**roles)
+    updated = current.bind(check=_ATTENDANCE_UPDATE)
+    if (
+        first is None
+        or updated is None
+        or not _same_groups(first["checker"], updated["check"], "actor")
+        or not _same_groups(first["plan"], updated["check"], "role")
+    ):
+        return None
+    event = query["event"]
+    if (
+        event
+        and event.casefold()
+        != _ATTENDANCE_EVENT_FORMS[first["plan"]["event"].casefold()]
+    ):
+        return None
+    check = updated["check"]
+    if check["fact"].casefold() == "dostępność":
+        status = "Potwierdzono dostępność. Brak potwierdzenia obecności."
+    else:
+        status = "Potwierdzono obecność. Brak potwierdzenia wykonania planu."
+    return f"{_sentence(first['plan'][0])} {status}"
+
+
+_CONDITIONAL_DAY = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<event>{_TOPIC}?) (?P<day>{_DAY}) tylko przy obecności (?P<role>{_NAME})"
+_ATTENDANCE_DAYS = {
+    "w poniedziałek": "poniedziałkowej",
+    "we wtorek": "wtorkowej",
+    "w środę": "środowej",
+    "w czwartek": "czwartkowej",
+    "w piątek": "piątkowej",
+    "w sobotę": "sobotniej",
+    "w niedzielę": "niedzielnej",
+}
+_ATTENDANCE_PENDING = (
+    rf"(?P<day>{'|'.join(_ATTENDANCE_DAYS.values())}) obecności nie potwierdzono"
+)
+
+
+def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"co (?:już )?ustalono|jaki jest status", current.request, re.I
+    ):
+        return None
+    parts = current.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING)
+    if parts is None:
+        return None
+    day = parts["approval"]["day"].casefold()
+    if _ATTENDANCE_DAYS.get(day) != parts["pending"]["day"].casefold():
+        return None
+    return f"{_sentence(parts['approval'][0])} {_sentence(parts['pending'][0])}"
+
+
+_CONSENT_GIVEN = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<scope>{_TOPIC})"
+_NOT_AGREED = rf"(?P<scope>{_TOPIC}) nie został[aoy]? uzgodnion[yae]"
+_CONSENT_WITHDRAWAL = rf"(?P<actor>{_NAME}) (?:właśnie )?(?:cofnął|cofnęła|wycofał[ao]?) zgodę na (?P<scope>{_TOPIC})"
+_CONSENT_QUESTIONS = re.compile(
+    r"jaki jest (?:aktualny )?stan(?: (?:zgód|uzgodnień))?|"
+    r"jakie (?:zgody|uzgodnienia) (?:pozostały|nadal obowiązują)|co (?:uzgodniono|nadal uzgodnione)",
+    re.I,
+)
+_PHONE_CONSENT = frozenset({"telefon", "rozmowę przez telefon", "rozmowę telefoniczną"})
+
+
+def _consent_scope(raw: str) -> str:
+    scope = raw.casefold()
+    return "telefon" if scope in _PHONE_CONSENT else scope
+
+
+def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
+    if not _CONSENT_QUESTIONS.fullmatch(current.request):
+        return None
+    update = current.bind(withdrawal=_CONSENT_WITHDRAWAL)
+    grants = (previous if update else current).bind(
+        consent=_CONSENT_GIVEN, outside=_NOT_AGREED
+    )
+    if grants is None:
+        return None
+    consent, outside = grants["consent"], grants["outside"]
+    scope = _consent_scope(consent["scope"])
+    if scope == _consent_scope(outside["scope"]):
+        return None
+    if update is None:
+        return (
+            f"{_sentence(consent[0])} {_sentence(outside[0])} "
+            "Brak potwierdzenia wykonania uzgodnionej czynności."
+        )
+    withdrawal = update["withdrawal"]
+    if not _same_groups(consent, withdrawal, "actor") or scope != _consent_scope(
+        withdrawal["scope"]
+    ):
+        return None
+    return f"{_sentence(withdrawal[0])} {_sentence(outside[0])}"
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
     if not current.clauses:
         return None
     previous = _Turn.parse(earlier[-1]) if earlier else _Turn((), "")
+    if marking := _marking_status(current, previous, earlier):
+        return marking
     for interpret in (
         _task_report,
         _dispatch,
@@ -681,6 +1059,14 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _shift_status,
         _correction_status,
         _planned_access,
+        _signature_copy,
+        _readiness_status,
+        _released_component,
+        _retained_collection,
+        _posted_schedule,
+        _attendance_status,
+        _conditional_day_approval,
+        _scoped_agreement,
     ):
         if answer := interpret(current, previous):
             return answer

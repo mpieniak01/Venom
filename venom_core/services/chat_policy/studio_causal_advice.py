@@ -30,7 +30,7 @@ _COLD_TO_WARM = re.compile(
 )
 _INTO_WARM = re.compile(r"\bdo (?:ciepł|cieplejsz|ogrzan)\w+ [^\W\d_]+\b")
 _COLD_CONTAINER = re.compile(
-    rf"\b(?:zimn|chłodn)\w+ (?:{_CONTAINER_KINDS})\w*|"
+    rf"\b(?:zimn|chłodn|schłodzon)\w+ (?:{_CONTAINER_KINDS})\w*|"
     rf"\b(?:{_CONTAINER_KINDS})\w* (?:schłodzono|schłodzon\w+)"
 )
 _MOVEMENT = re.compile(r"\b(?:wnosz|wnies|wynies|przenosz|przenies)\w*")
@@ -66,7 +66,7 @@ _OMIT_WORD = re.compile(
 )
 _RESTATE = re.compile(
     r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz|opowiedz) to "
-    r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[,.!]?\s*)?"
+    r"(?:prościej|(?:dziecku|młodszej osobie)(?: prościej)?|prostszym językiem)[,.!]?\s*)?"
     r"(?:(?:podaj|zachowaj|zostaw) przyczynę i (?:jedną )?(?:radę|poradę) "
     r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach|"
     r"zachowaj (?:dwa|2) zdania, przyczynę i jedną radę)[.!]?"
@@ -147,7 +147,10 @@ def _wipe_recurrence(text: str, users: list[str]) -> str | None:
         vessel
         and text.startswith("czy ")
         and re.search(r"\b(?:wytrę|wytarcie)\b", text)
-        and re.search(r"\b(?:przed|po) wniesieniu\b", text)
+        and re.search(
+            r"\b(?:przed (?:wniesieniem|przeniesieniem)|po (?:wniesieniu|przeniesieniu))\b",
+            text,
+        )
     ):
         return None
     for turn in reversed(users[-2:]):
@@ -184,7 +187,8 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     if visible != without_quotes(visible):
         return None
     choose_container = bool(_CONTAINER_CHOICE.fullmatch(visible))
-    if choose_container or _RESTATE.fullmatch(visible):
+    restate = bool(_RESTATE.fullmatch(visible))
+    if choose_container or restate:
         previous = next(
             (turn.content for turn in reversed(history) if turn.role == "user"), ""
         )
@@ -200,6 +204,11 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         if answer != _CONTAINER_TRANSITION:
             return None
         answer = answer[0], _USE_DRY_CONTAINER
+    if restate and answer == _CONTAINER_TRANSITION:
+        answer = (
+            "Powietrze obok zimnego naczynia ochładza się, a woda z powietrza zostaje na naczyniu w postaci kropli.",
+            answer[1],
+        )
     reply = " ".join(answer)
     if omitted:
         word = next(word for word in omitted.groups() if word is not None)

@@ -457,6 +457,156 @@ def _later_evidence_reply(users: list[str], current: tuple[str, ...]) -> str | N
     )
 
 
+_PICKUP_ALLOCATIONS = re.compile(
+    rf"(?:szykuję|przygotowuję|odkładam) dwa komplety (?P<item>{_WORD}): "
+    rf"(?P<first_color>{_WORD}) dla (?P<first>{_WORD}) (?:i|oraz) "
+    rf"(?P<second_color>{_WORD}) dla (?P<second>{_WORD})",
+    re.I,
+)
+_PICKUP_PLAN = re.compile(
+    r"(?:mają je odebrać|odbiór(?: jest planowany)?) (?P<when>po [^.!?]{3,75})",
+    re.I,
+)
+_PICKUP_EDIT = re.compile(
+    rf"(?P<who>{_WORD}) (?:bierze|dostanie|ma dostać) jednak "
+    rf"(?P<new>{_WORD}), (?:a )?nie (?P<old>{_WORD})",
+    re.I,
+)
+_PICKUP_KEEP = re.compile(
+    rf"(?:reszta bez zmian|(?P<other>{_WORD}) (?:bez zmian|zostaje przy swoim))",
+    re.I,
+)
+_PICKUP_QUERY = re.compile(
+    rf"który komplet (?:mam odłożyć|jest) dla (?P<who>{_WORD})"
+    r"(?:,)? (?:i|oraz) czy (?:już )?go (?:już )?odebrał[ao]?",
+    re.I,
+)
+_PICKUP_PROOF = re.compile(
+    rf"(?:podpisany wpis potwierdza|potwierdzam),? że (?P<who>{_WORD}) "
+    rf"(?P<negative>nie )?odebrał[ao]? (?P<color>{_WORD}) komplet(?:u)?",
+    re.I,
+)
+
+
+def _pickup_summary(item: str, people: list[str], colors: list[str], when: str) -> str:
+    return (
+        f"{colors[0].capitalize()} komplet {item} dla {people[0]}, "
+        f"{colors[1]} dla {people[1]}. Odbiór zaplanowano {when}."
+    )
+
+
+def _initial_collection_reply(current: tuple[str, ...]) -> str | None:
+    if len(current) != 2:
+        return None
+    allocations = _PICKUP_ALLOCATIONS.fullmatch(current[0])
+    plan = _PICKUP_PLAN.fullmatch(current[1])
+    if allocations is None or plan is None:
+        return None
+    people = [allocations["first"], allocations["second"]]
+    if people[0].casefold() == people[1].casefold():
+        return None
+    return _pickup_summary(
+        allocations["item"],
+        people,
+        [allocations["first_color"], allocations["second_color"]],
+        plan["when"],
+    )
+
+
+@dataclass(frozen=True)
+class _PickupAllocation:
+    item: str
+    people: list[str]
+    colors: list[str]
+    when: str
+
+
+def _revised_pickup_allocation(
+    origin: tuple[str, ...], update: tuple[str, ...]
+) -> _PickupAllocation | None:
+    if len(origin) != 2 or len(update) != 2:
+        return None
+    allocations = _PICKUP_ALLOCATIONS.fullmatch(origin[0])
+    plan = _PICKUP_PLAN.fullmatch(origin[1])
+    edit = _PICKUP_EDIT.fullmatch(update[0])
+    keep = _PICKUP_KEEP.fullmatch(update[1])
+    if not (allocations and plan and edit and keep):
+        return None
+    people = [allocations["first"], allocations["second"]]
+    colors = [allocations["first_color"], allocations["second_color"]]
+    matches = [
+        index
+        for index, (person, color) in enumerate(zip(people, colors, strict=True))
+        if _matches_field(person.casefold(), edit["who"])
+        and color.casefold() == edit["old"].casefold()
+    ]
+    if len(matches) != 1 or people[0].casefold() == people[1].casefold():
+        return None
+    slot = matches[0]
+    if keep["other"] and not _matches_field(people[1 - slot].casefold(), keep["other"]):
+        return None
+    colors[slot] = edit["new"]
+    return _PickupAllocation(allocations["item"], people, colors, plan["when"])
+
+
+def _pickup_outcome(
+    allocation: _PickupAllocation, recipient: int, current: tuple[str, ...]
+) -> str | None:
+    pending = f"Odbiór zaplanowano {allocation.when}. Brak potwierdzenia odbioru."
+    if len(current) == 1:
+        return pending
+    proof = _PICKUP_PROOF.fullmatch(current[0])
+    if proof is None:
+        return None
+    matches = [
+        index
+        for index, person in enumerate(allocation.people)
+        if _matches_field(person.casefold(), proof["who"])
+    ]
+    adjective = allocation.colors[recipient].casefold()
+    color_forms = {adjective}
+    if proof["negative"] and adjective.endswith(("y", "i")):
+        color_forms.add(adjective[:-1] + ("iego" if adjective.endswith("i") else "ego"))
+    if matches != [recipient] or proof["color"].casefold() not in color_forms:
+        return pending
+    return "Potwierdzono brak odbioru." if proof["negative"] else "Odbiór potwierdzono."
+
+
+def _collection_reply(users: list[str], current: tuple[str, ...]) -> str | None:
+    if not users or len(current) not in (1, 2):
+        return None
+    editing = bool(_PICKUP_EDIT.fullmatch(current[0]))
+    if not editing and len(users) < 2:
+        return None
+    origin = _sentences(users[-1] if editing else users[-2])
+    update = current if editing else _sentences(users[-1])
+    allocation = _revised_pickup_allocation(origin, update)
+    if allocation is None:
+        return None
+    if editing:
+        return _pickup_summary(
+            allocation.item, allocation.people, allocation.colors, allocation.when
+        )
+    query = _PICKUP_QUERY.fullmatch(current[-1])
+    if query is None:
+        return None
+    who = query["who"]
+    requested = next(
+        (
+            i
+            for i, person in enumerate(allocation.people)
+            if person.casefold() == who.casefold()
+        ),
+        None,
+    )
+    if requested is None:
+        return None
+    outcome = _pickup_outcome(allocation, requested, current)
+    if outcome is None:
+        return None
+    return f"Dla {who} przeznaczono {allocation.colors[requested]} komplet {allocation.item}. {outcome}"
+
+
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Render uniquely bound versions and recorded facts without reinterpreting them."""
     current = _sentences(text)
@@ -464,6 +614,7 @@ def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | 
         return None
     initial = (
         _initial_version_reply(current)
+        or _initial_collection_reply(current)
         or _report_with_record(current[:-1], current)
         or _withdrawn_consent_reply(current[:-1], current)
     )
@@ -472,7 +623,8 @@ def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | 
     users = [item.content for item in history if item.role == "user"]
     facts = Record.parse(users[-1]).facts if users else ()
     return (
-        _accepted_version_reply(facts, current)
+        _collection_reply(users, current)
+        or _accepted_version_reply(facts, current)
         or _latest_version_reply(users, current)
         or _later_evidence_reply(users, current)
         or _scoped_record_reply(facts, current)

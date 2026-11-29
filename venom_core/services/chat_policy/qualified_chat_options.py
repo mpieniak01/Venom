@@ -133,12 +133,12 @@ def requested_count(text: str) -> CountRequirement | None:
 
 _EXERCISE_TARGET = re.compile(
     r"^\s+(?:(?:różn|prost|krótk|łatw|samodzieln|praktyczn|konkretn|podstawow)\w*\s+){0,3}"
-    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?ćwiczeni[ae])\b",
+    r"(?:ćwiczeni[ae]|ćwiczeń|(?:sposob(?:y|ów)|metod[ya]?)\s+(?:na\s+)?(?:ćwiczeni[ae]|powtórki))\b",
     re.I,
 )
 _EXERCISE_COMMAND = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|ćwicz|idź|weź|klaszcz|tup|uderz|unieś|"
-    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|nazwij|wyobraź)\s+\S",
+    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|opowiedz|nazwij|wyobraź)\s+\S",
     re.I,
 )
 _EXERCISE_PROCEDURE = re.compile(
@@ -153,7 +153,7 @@ _EXERCISE_GENERIC_COMMAND = re.compile(
     r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
 )
 _EXERCISE_FOLLOWUP = re.compile(
-    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|chcę spróbować tego, które)\b",
+    r"\b(?:wybierz z nich|zostaw tylko jedno ćwiczenie|zostaw jedną metodę z ćwiczeniem|chcę spróbować tego, które)\b",
     re.I,
 )
 
@@ -175,6 +175,30 @@ def requests_exercise_options(text: str) -> bool:
         for pattern in (_REQUEST, _BARE_REQUEST)
         for match in pattern.finditer(visible)
     )
+
+
+_BRIEF_EXERCISES = re.compile(
+    r"\bkrótk(?:ie|ich) (?:(?:różn|prost|łatw|praktyczn)\w* ){0,2}ćwicze\w*\b", re.I
+)
+_ALPHABET_RANGE = (
+    r"\b(?:od (?:litery )?a do (?:litery )?z|"
+    r"(?:wszystkie litery|wszystkich liter|każd\w* liter\w*) alfabetu)\b"
+)
+_SENTENCE_CUE = r"\bzdani\w*\b"
+_FULL_ALPHABET_OF_SENTENCES = re.compile(
+    rf"{_SENTENCE_CUE}[^.!?]{{0,120}}{_ALPHABET_RANGE}|"
+    rf"{_ALPHABET_RANGE}[^.!?]{{0,120}}{_SENTENCE_CUE}",
+    re.I,
+)
+
+
+def requests_brief_exercises(text: str) -> bool:
+    return bool(_BRIEF_EXERCISES.search(_without_quotes(text)))
+
+
+def brief_exercise_fits(text: str) -> bool:
+    """A separate sentence per letter of the whole alphabet is a long task."""
+    return not _FULL_ALPHABET_OF_SENTENCES.search(text)
 
 
 def is_exercise_instruction(text: str) -> bool:

@@ -11,7 +11,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -61,7 +61,9 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     exercise_followup_hint,
     has_exercise_alternatives,
     requested_count,
+    requests_brief_exercises,
     requests_exercise_options,
+    split_options,
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
     english_translation_hint,
@@ -75,11 +77,13 @@ from venom_core.services.chat_policy.qualified_chat_rss import (
     requests_first_rss_headline,
 )
 from venom_core.services.chat_policy.qualified_chat_writing import (
+    CaptionContract,
     caption_contract,
     concrete_dialogue_hint,
     draft_sentence_count,
     exact_sentence_request,
     ordinary_reply_hint,
+    short_dialogue_kind,
     writing_hint,
 )
 from venom_core.services.chat_policy.review_draft import (
@@ -96,6 +100,11 @@ from venom_core.services.chat_policy.studio_claims import (
 )
 from venom_core.services.chat_policy.studio_dialog import studio_dialog
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
+from venom_core.services.chat_policy.studio_everyday_help import (
+    everyday_decision_hint,
+    everyday_help_reply,
+    wants_preparation_steps,
+)
 from venom_core.services.chat_policy.studio_followup import (
     studio_concise_hint,
     studio_followup,
@@ -1199,6 +1208,12 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    if reply.short_dialogue == "question" and (
+        draft.count("?") != 1 or not draft.strip().endswith("?")
+    ):
+        return "Nie udało się przygotować jednego gotowego pytania."
+    if reply.short_dialogue == "action" and len(split_options(draft)) != 1:
+        return "Nie udało się przygotować jednej konkretnej czynności."
     if reply.exercise_followup and has_exercise_alternatives(draft):
         return (
             "Nie udało się przygotować jednej wersji ćwiczenia zgodnej z ograniczeniem."
@@ -1212,6 +1227,12 @@ async def _retry_studio_prose(
     system, *history = payload["messages"]
     count = reply.exact_sentences
     shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
+    if reply.short_dialogue == "action":
+        shape += (
+            " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
+        )
+    if reply.short_dialogue == "question":
+        shape += " Zakończ jednym bezpośrednim pytaniem o cel z ostatniej prośby użytkownika."
     if reply.exercise_followup:
         shape += (
             " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."
@@ -1220,7 +1241,7 @@ async def _retry_studio_prose(
         **system,
         "content": (
             f"{system['content']}\n\n"
-            "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
+            "Podaj krótką, kompletną odpowiedź od razu. Pomiń zbędne wprowadzenia i powtórzenia. "
             "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
             "Oddziel fakty potwierdzone od planów i danych nieznanych. "
             "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem." + shape
@@ -1634,7 +1655,14 @@ def _prepare_qualified_reply(
                     retry_truncated=SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED,
                 )
         if reply := prepare_studio_reply(
-            request.content, request.history, token_budget=request.max_tokens
+            request.content,
+            request.history,
+            token_budget=request.max_tokens,
+            prose_selection=(
+                SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
+                and model_name.casefold() == QUALIFIED_MODEL
+                and wants_preparation_steps(request.content)
+            ),
         ):
             return reply
         if (
@@ -1668,6 +1696,7 @@ def _prepare_qualified_reply(
             and (
                 answer := phone_prerequisite_reply(request.content, request.history)
                 or causal_advice_reply(request.content, request.history)
+                or everyday_help_reply(request.content, request.history)
             )
         ):
             return QualifiedReply(local_text=answer)
@@ -1682,10 +1711,26 @@ def _prepare_qualified_reply(
         exact_sentence_request(request.content) if ordinary_repair else None
     )
     users = [turn.content for turn in request.history if turn.role == "user"]
+    previous_user = users[-1] if users else ""
+    caption = (
+        caption_contract(request.content, previous_user, earlier=users[:-1])
+        if ordinary_repair
+        else None
+    )
     original = prepare_reply(
         request.content,
         request.history,
-        prose_with_advice=exact_sentences is not None,
+        prose_with_advice=(
+            exact_sentences is not None
+            or caption is not None
+            or bool(
+                ordinary_repair
+                and (
+                    short_dialogue_kind(request.content)
+                    or wants_preparation_steps(request.content)
+                )
+            )
+        ),
         studio_exercise_revision=ordinary_repair,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
@@ -1713,9 +1758,12 @@ def _prepare_qualified_reply(
             original = replace(
                 original, hint=" ".join(filter(None, (original.hint, hint)))
             )
-    if (
-        SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED
-        and not original.requires_complete_draft
+    if SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED and (
+        not original.requires_complete_draft
+        or (
+            ordinary_repair
+            and not replace(original, restrictions=frozenset()).requires_complete_draft
+        )
     ):
         original = replace(
             original,
@@ -1724,7 +1772,7 @@ def _prepare_qualified_reply(
         )
     if ordinary_repair:
         original = _with_studio_ordinary_contract(
-            original, request, exact_sentences, users
+            original, request, exact_sentences, users, caption
         )
     return original
 
@@ -1734,17 +1782,22 @@ def _with_studio_ordinary_contract(
     request: SimpleChatRequest,
     count: int | None,
     users: list[str],
+    caption: CaptionContract | None,
 ) -> QualifiedReply:
+    if hint := everyday_decision_hint(request.content):
+        reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
     if (
         reply.count
         and reply.count.count > 1
         and not (reply.timed or reply.rewrite or reply.rss)
     ):
         exercise = requests_exercise_options(request.content)
+        brief = exercise and requests_brief_exercises(request.content)
         return replace(
             reply,
             concrete_options=True,
             exercise_options=exercise,
+            brief_exercises=brief,
             hint=" ".join(
                 filter(
                     None,
@@ -1754,12 +1807,17 @@ def _with_studio_ordinary_contract(
                         "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
                         "lub powtórzenie ograniczenia to za mało.",
                         EXERCISE_OPTION_HINT if exercise else "",
+                        "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
+                        "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
+                        if brief
+                        else "",
                     ),
                 )
             ),
         )
     previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
+    short_dialogue = short_dialogue_kind(request.content)
     if reply.requires_complete_draft and not (
         exercise
         and reply.restrictions
@@ -1768,7 +1826,34 @@ def _with_studio_ordinary_contract(
         return reply
     if exercise and reply.restrictions:
         exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
-    caption = caption_contract(request.content, previous, earlier=users[:-1])
+    if short_dialogue:
+        instructions = {
+            "question": (
+                "Napisz tylko jedno gotowe pytanie do wypowiedzenia przez użytkownika. "
+                "Użyj pytania wprost do rozmówcy i znaku zapytania. "
+                "Z poprzedniej tury weź konkretny cel użytkownika, np. jednorazową próbę. "
+                "Pomiń wstęp «zapytaj, czy» oraz wszystkie dodatkowe pytania."
+            ),
+            "action": (
+                "Podaj jedną konkretną czynność do wykonania od razu. "
+                "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
+                "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
+            ),
+        }
+        sentence_count = count if count is not None else 1
+        hint = (
+            f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
+        )
+        if short_dialogue == "question" and sentence_count > 1:
+            hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
+        updated = replace(
+            reply,
+            hint=" ".join(filter(None, (reply.hint, hint))),
+            exact_sentences=sentence_count,
+            short_dialogue=short_dialogue,
+        )
+        # Sonar models replace as returning the base DataclassInstance protocol.
+        return cast(QualifiedReply, updated)  # type: ignore[redundant-cast]
     hint = (
         caption.hint
         if caption is not None

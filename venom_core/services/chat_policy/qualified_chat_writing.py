@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from venom_core.services.chat_policy.qualified_chat_quote import (
     single_quoted_operand,
@@ -207,7 +208,7 @@ _EXACT_DIRECTIVE_REQUEST = re.compile(
     r"\bw (?P<number>jednym|1) (?:krótkim )?poleceniu\b", re.I
 )
 _NONEXACT = re.compile(r"\b(?:najwyżej|maksymalnie|co najmniej|około)\b", re.I)
-_CAPTION = re.compile(r"\bpodpis\w* do zdjęcia\b", re.I)
+_CAPTION = re.compile(r"\b(?:podpis|tytuł)\w* do zdjęcia\b", re.I)
 
 _CAPTION_WORD = r"[^\W\d_]{2,24}"
 _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
@@ -218,8 +219,8 @@ _CAPTION_TIME = (
 )
 _CAPTION_PLACE = r"(?:na|w|we|pod|nad|przy|obok)"
 _CAPTION_SCENE = re.compile(
-    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj) "
-    rf"(?:{_CAPTION_WORD} ){{0,4}}podpis do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
+    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj|stwórz) "
+    rf"(?:{_CAPTION_WORD} ){{0,4}}(?P<kind>podpis|tytuł) do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
     rf"(?P<location>{_CAPTION_PLACE} {_CAPTION_GROUP}) (?P<time>{_CAPTION_TIME})",
     re.I,
 )
@@ -232,22 +233,23 @@ _CAPTION_TONE = (
 )
 _CAPTION_INTENSITY = r"(?:(?:lekko|nieco|bardziej|mniej|odrobinę) )?"
 _CAPTION_TONE_CHANGE = re.compile(
-    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu)? na "
+    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu| tytułu)? na "
     rf"{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     rf"nadaj (?:temu )?podpisowi {_CAPTION_INTENSITY}{_CAPTION_TONE} ton|"
     rf"(?:teraz )?ma brzmieć {_CAPTION_INTENSITY}{_CAPTION_TONE}"
     r"(?:,? ale nadal jako jeden gotowy podpis)?|"
-    rf"niech (?:podpis |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE})"
+    rf"niech (?:podpis |tytuł |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    rf"ma być {_CAPTION_INTENSITY}{_CAPTION_TONE})"
     r"(?:,? zachowując (?:kolor|miejsce|porę|szczegóły)(?:, (?:kolor|miejsce|porę))?"
-    r"(?: i (?:kolor|miejsce|porę))?)?",
+    r"(?: i (?:kolor|miejsce|porę))?)?(?:,? nadal wskazując (?:porę i miejsce|miejsce i porę))?",
     re.I,
 )
 _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
-    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis"
+    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?(?:podpis|tytuł)"
     r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
-    r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
+    r"(?:jeden (?:podpis|tytuł)|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"
     r"popraw (?:tylko|wyłącznie) (?:miejsce|to ustawienie(?: w podpisie)?))",
     re.I,
@@ -260,6 +262,18 @@ _CAPTION_MOVE = re.compile(
 )
 _CAPTION_META = re.compile(
     r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|wersja|propozycja)\s*[:–-])", re.I
+)
+_CAPTION_POSITION = (
+    r"(?:stoi|leży|jest|czeka|odpoczywa|drzemie|śpi|tkwi|siedzi|wisi|spoczywa|cumuje|"
+    r"stoją|odpoczywają|wiszą|leżą|czekają|są)"
+)
+_CAPTION_LINK_GAP = re.compile(rf"\b(?:{_CAPTION_POSITION} )", re.I)
+_SHORT_QUESTION = re.compile(r"\bo co (?:krótko |jednym zdaniem )?zapytać\b", re.I)
+_ONE_ACTION = re.compile(
+    r"\b(?:tylko (?:na )?jedną rzecz|podaj jedną (?:rzecz|czynność|radę), "
+    r"któr[ąej] (?:mogę|spróbuję)|zaproponuj jeden pierwszy krok|"
+    r"wybierz coś (?:cichego|prostego|wykonalnego))\b",
+    re.I,
 )
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
 _CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
@@ -377,6 +391,26 @@ def _has_caption_group(
     )
 
 
+def _caption_links_subject(draft: str, subject: str, location: str) -> bool:
+    # A location in a subordinate clause can describe a different object.
+    preposition, *place_words = location.split()
+    places = (location, " ".join((preposition, *reversed(place_words))))
+    subjects = (subject, " ".join(reversed(subject.split())))
+    linked = {
+        phrase
+        for place in places
+        for name in subjects
+        for phrase in (f"{name} {place}", f"{place} {name}")
+    }
+    spaced = re.sub(_CAPTION_TIME, " ", draft.casefold())
+    for clause in re.split(r"[.!?;:]", spaced):
+        words = _CAPTION_TOKENS.findall(_CAPTION_LINK_GAP.sub("", clause))
+        forms = tuple(_caption_case_forms(word) for word in words)
+        if any(_has_caption_group(phrase, forms) for phrase in linked):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class CaptionContract:
     """Protect explicit groups from a short, unambiguous scene description."""
@@ -384,15 +418,36 @@ class CaptionContract:
     subject: str
     location: str
     time: str
+    link_position: bool = False
+    revised_location: str = ""
+    kind: str = "podpis"
 
     @property
     def hint(self) -> str:
+        link = (
+            " Połącz przedmiot i określenie jego położenia w jednym krótkim członie, "
+            "a dopiero potem dodaj żart lub inny ton."
+            if self.link_position
+            else ""
+        )
+        location_hint = (
+            f" Zachowaj też cechy miejsca z opisu „{self.location.partition(' ')[2]}”."
+            if self.revised_location
+            else ""
+        )
+        place = self.revised_location or self.location
         return (
-            "Oddaj jeden gotowy podpis, bez nagłówka ani objaśnienia. "
+            f"Oddaj jeden gotowy {self.kind}, bez nagłówka ani objaśnienia. "
             "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
-            f"z zachowaniem ich cech: „{self.subject}”, „{self.location}”, „{self.time}”. "
+            f"z zachowaniem ich cech: „{self.subject}”, „{place}”, „{self.time}”. "
             "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
-            "przy tym samym przedmiocie. W korekcie zmień tylko ton."
+            "przy tym samym przedmiocie. "
+            + location_hint
+            + (
+                " Zmień tylko to, czego dotyczy polecenie." + link
+                if link
+                else "W korekcie zmień tylko ton."
+            )
         )
 
     def accepts(self, draft: str) -> bool:
@@ -406,6 +461,10 @@ class CaptionContract:
         if not (
             _has_caption_group(self.subject, draft_forms, reorder_from=0)
             and _has_caption_group(self.location, draft_forms, reorder_from=1)
+        ):
+            return False
+        if self.link_position and not _caption_links_subject(
+            clean, self.subject, self.location
         ):
             return False
         time_words = _CAPTION_TOKENS.findall(
@@ -432,7 +491,12 @@ def _scene_from_clauses(clauses: list[str]) -> CaptionContract | None:
     scene = _CAPTION_SCENE.fullmatch(clauses[0])
     if not scene or _CAPTION_INTRUSION.search(clauses[0]):
         return None
-    return CaptionContract(scene["subject"], scene["location"], scene["time"])
+    return CaptionContract(
+        scene["subject"],
+        scene["location"],
+        scene["time"],
+        kind=scene["kind"].casefold(),
+    )
 
 
 def _caption_message(text: str) -> list[str]:
@@ -464,20 +528,30 @@ def _updated_caption_place(
         " ".join(supplied), tuple(_caption_case_forms(word) for word in place)
     ):
         return None
-    return replace(scene, location=f"{move['after']} {scene.location.split(' ', 1)[1]}")
+    return CaptionContract(
+        subject=scene.subject,
+        location=f"{move['after']} {scene.location.split(' ', 1)[1]}",
+        time=scene.time,
+        link_position=scene.link_position,
+        revised_location=f"{move['after']} {move['place']}",
+        kind=scene.kind,
+    )
 
 
 def caption_contract(
     text: str, previous: str, *, earlier: Sequence[str] = ()
 ) -> CaptionContract | None:
     moves = []
+    position_needed = False
     for message in (text, *reversed((*earlier[-5:], previous))):
         clauses = _caption_message(message)
         if not clauses:
             break
         if _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+            position_needed = True
             continue
         if move := _caption_move(clauses):
+            position_needed = True
             moves.append(move)
             continue
         scene = _scene_from_clauses(clauses)
@@ -485,7 +559,18 @@ def caption_contract(
             if scene is None:
                 break
             scene = _updated_caption_place(scene, move)
-        return scene
+        return (
+            replace(scene, link_position=position_needed) if scene is not None else None
+        )
+    return None
+
+
+def short_dialogue_kind(text: str) -> Literal["action", "question"] | None:
+    visible = without_quotes(text)
+    if _SHORT_QUESTION.search(visible):
+        return "question"
+    if _ONE_ACTION.search(visible):
+        return "action"
     return None
 
 

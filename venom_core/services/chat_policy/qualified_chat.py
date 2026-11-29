@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services.chat_policy.qualified_chat_constraints import (
@@ -25,6 +25,7 @@ from venom_core.services.chat_policy.qualified_chat_mechanisms import (
 )
 from venom_core.services.chat_policy.qualified_chat_options import (
     CountRequirement,
+    brief_exercise_fits,
     exercise_revision_seconds,
     has_selected_exercise,
     is_concrete_option,
@@ -400,8 +401,10 @@ class QualifiedReply:
     retry_truncated: bool = False
     concrete_options: bool = False
     exercise_options: bool = False
+    brief_exercises: bool = False
     exercise_followup: bool = False
     exact_sentences: int | None = None
+    short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None
 
     @property
@@ -477,6 +480,7 @@ class QualifiedReply:
                     == 1
                 )
                 and self._allowed(item)
+                and (not self.brief_exercises or brief_exercise_fits(item))
             ):
                 accepted.setdefault(option_key(item), item.strip())
         return list(accepted.values())
@@ -501,6 +505,7 @@ class QualifiedReply:
             or type(seconds) is not int
             or not 1 <= seconds <= 59
             or (self.retained_seconds is not None and seconds != self.retained_seconds)
+            or (self.exercise_followup and _FIXED_REPETITIONS.search(action))
             or not self._allowed(action)
         ):
             return _CLARIFICATION
@@ -546,7 +551,11 @@ class QualifiedReply:
 
 
 def prepare_studio_reply(
-    text: str, history: Sequence[HistoryMessage], *, token_budget: int | None = None
+    text: str,
+    history: Sequence[HistoryMessage],
+    *,
+    token_budget: int | None = None,
+    prose_selection: bool = False,
 ) -> QualifiedReply | None:
     if revises_opening_only(text):
         return QualifiedReply(
@@ -574,7 +583,7 @@ def prepare_studio_reply(
         return QualifiedReply(local_text=answer)
     if explanation := checked_explanation(text, history, token_budget=token_budget):
         return QualifiedReply(local_text=explanation.text())
-    if history and selects_one_proposal(text):
+    if history and not prose_selection and selects_one_proposal(text):
         messages = [{"role": turn.role, "content": turn.content} for turn in history]
         messages.append({"role": "user", "content": text})
         restrictions = active_constraints(messages)
@@ -661,15 +670,52 @@ def _proposal_constraints(
     return count, hint
 
 
+_FIXED_REPETITIONS = re.compile(
+    r"\b(?:[1-9]\d{0,2}|raz|dwa|dwie|trzy|cztery|pięć|kilka) "
+    r"(?:razy|powtórzeni[ae]|powtórzeń)\b|"
+    r"\b(?:cały|całą|całe|całego|całej) (?:utwór|utworu|wiersz|wiersza|tekst|tekstu|piosenkę|piosenki)\b",
+    re.I,
+)
+_OPTIONAL_REPETITIONS = re.compile(
+    r", (?:wykonując|robiąc) (?:[1-9]\d{0,2}|dwa|dwie|trzy|cztery|pięć|kilka) "
+    r"(?:powtórzeni[ae]|powtórzeń)(?: cał(?:ego|ej) [^.!?;]{2,35})?[.!]?$",
+    re.I,
+)
+
+
 _SELECTED_EXERCISE_LABEL = re.compile(r"^ćwiczenie(?: (?:nr )?\d+)?[.:] *", re.I)
+_EXERCISE_DECLINE = re.compile(
+    r"^(?:nie (?:udało się|mogę|mam|widzę|podał\w+|wybrano)|"
+    r"potrzebuję|proszę, podaj)\b",
+    re.I,
+)
 
 
 def _selected_instruction(text: str) -> str | None:
     selected = _SELECTED_EXERCISE_LABEL.sub("", text.strip(), count=1)
+    if _EXERCISE_DECLINE.match(selected):
+        return None
     action = opening_sentence(selected)
     # A date or a heading is not an instruction, even if the old reply used a
     # label. Keep only the actionable sentence the user referred to.
     return action if is_single_exercise_option(action) else None
+
+
+def _local_exercise_revision(
+    text: str,
+    history: Sequence[HistoryMessage],
+    users: Sequence[str],
+    seconds: int | None,
+) -> str | None:
+    if not has_selected_exercise(users) or history[-1].role != "assistant":
+        return None
+    if not (action := _selected_instruction(history[-1].content)):
+        return None
+    if seconds is not None:
+        bounded = _OPTIONAL_REPETITIONS.sub("", action).rstrip(".!")
+        if not (_STATED_TIME.search(bounded) or _FIXED_REPETITIONS.search(bounded)):
+            return f"Masz {_seconds_text(seconds)}, więc {bounded[0].lower()}{bounded[1:]}."
+    return revise_exercise_word(text, action)
 
 
 def prepare_reply(
@@ -690,26 +736,21 @@ def prepare_reply(
     exercise_seconds = (
         exercise_revision_seconds(text, users) if studio_exercise_revision else None
     )
-    if (
-        studio_exercise_revision
-        and has_selected_exercise(users)
-        and history[-1].role == "assistant"
-    ):
-        action = _selected_instruction(history[-1].content)
-        revised = revise_exercise_word(text, action) if action else None
-        if action and exercise_seconds is not None and not _STATED_TIME.search(action):
-            revised = f"Masz {_seconds_text(exercise_seconds)}, więc {action[0].lower()}{action[1:]}"
+    if studio_exercise_revision:
+        revision = _local_exercise_revision(text, history, users, exercise_seconds)
         if (
-            revised
-            and QualifiedReply(restrictions=restrictions).publish(revised) == revised
+            revision
+            and QualifiedReply(restrictions=restrictions).publish(revision) == revision
         ):
-            return QualifiedReply(local_text=revised)
+            return QualifiedReply(local_text=revision)
     time_bound, preserved = _duration(text, history, users)
     hint = _format_hint(text, restrictions)
     if exercise_seconds is not None:
         time_bound, preserved = True, exercise_seconds
         hint += (
-            f" Zachowaj wybrane ćwiczenie i wpisz {exercise_seconds} w polu seconds."
+            f" Wpisz {exercise_seconds} w polu seconds. Zachowaj technikę wybranego ćwiczenia. "
+            "Podaj fragment lub początek ćwiczenia, które można przerwać w dowolnej chwili. "
+            "Pomiń liczbę powtórzeń i wymóg ukończenia całości."
         )
     count, hint = _proposal_constraints(
         text, users, restrictions, time_bound, hint, prose_with_advice
@@ -720,5 +761,6 @@ def prepare_reply(
         count=count,
         timed=time_bound,
         retained_seconds=preserved,
+        exercise_followup=exercise_seconds is not None,
         calendar_context=any(_CALENDAR_CONTEXT.search(turn) for turn in (*users, text)),
     )

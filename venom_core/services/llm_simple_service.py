@@ -76,6 +76,7 @@ from venom_core.services.chat_policy.qualified_chat_rss import (
     requests_first_rss_headline,
 )
 from venom_core.services.chat_policy.qualified_chat_writing import (
+    CaptionContract,
     caption_contract,
     concrete_dialogue_hint,
     draft_sentence_count,
@@ -1688,10 +1689,21 @@ def _prepare_qualified_reply(
         exact_sentence_request(request.content) if ordinary_repair else None
     )
     users = [turn.content for turn in request.history if turn.role == "user"]
+    caption = (
+        caption_contract(
+            request.content, users[-1] if users else "", earlier=users[:-1]
+        )
+        if ordinary_repair
+        else None
+    )
     original = prepare_reply(
         request.content,
         request.history,
-        prose_with_advice=exact_sentences is not None,
+        prose_with_advice=(
+            exact_sentences is not None
+            or caption is not None
+            or bool(ordinary_repair and short_dialogue_kind(request.content))
+        ),
         studio_exercise_revision=ordinary_repair,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
@@ -1730,7 +1742,7 @@ def _prepare_qualified_reply(
         )
     if ordinary_repair:
         original = _with_studio_ordinary_contract(
-            original, request, exact_sentences, users
+            original, request, exact_sentences, users, caption
         )
     return original
 
@@ -1740,6 +1752,7 @@ def _with_studio_ordinary_contract(
     request: SimpleChatRequest,
     count: int | None,
     users: list[str],
+    caption: CaptionContract | None,
 ) -> QualifiedReply:
     if (
         reply.count
@@ -1766,6 +1779,7 @@ def _with_studio_ordinary_contract(
         )
     previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
+    short_dialogue = short_dialogue_kind(request.content)
     if reply.requires_complete_draft and not (
         exercise
         and reply.restrictions
@@ -1774,7 +1788,7 @@ def _with_studio_ordinary_contract(
         return reply
     if exercise and reply.restrictions:
         exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
-    if short_dialogue := short_dialogue_kind(request.content):
+    if short_dialogue:
         instructions = {
             "question": (
                 "Napisz tylko jedno gotowe pytanie do wypowiedzenia przez użytkownika. "
@@ -1794,7 +1808,6 @@ def _with_studio_ordinary_contract(
             exact_sentences=1,
             short_dialogue=short_dialogue,
         )
-    caption = caption_contract(request.content, previous, earlier=users[:-1])
     hint = (
         caption.hint
         if caption is not None

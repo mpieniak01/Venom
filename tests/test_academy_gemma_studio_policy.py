@@ -3299,3 +3299,49 @@ def test_short_studio_turn_checks_the_requested_form(
     replies.extend([native(draft), native(answer)])
     assert chat(request_text, verify_history=True) == answer
     assert len(sent) == 2
+
+
+def test_one_caption_uses_scene_validation_instead_of_options(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    reply = "Niebieska torba pod drewnianą skrzynią o zmierzchu bierze wolne."
+    replies.extend([native("Torba bierze wolne."), native(reply)])
+    history = [
+        {
+            "role": "user",
+            "content": "Wymyśl podpis do zdjęcia niebieskiej torby pod drewnianą skrzynią o zmierzchu.",
+        },
+        {"role": "assistant", "content": "Niebieska torba pod skrzynią o zmierzchu."},
+    ]
+    assert (
+        chat(
+            "Zmień ton na żartobliwy. Podaj jeden podpis bez wyjaśnień.",
+            history,
+            verify_history=True,
+        )
+        == reply
+    )
+    assert len(sent) == 2
+    assert all("format" not in row["payload"] for row in sent)
+
+
+def test_causal_wipe_before_carrying_uses_polish_case():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="W dwóch zdaniach wyjaśnij, skąd woda na chłodnej szklance po przeniesieniu do ogrzanej pracowni, i podaj jedną poradę.",
+        ),
+        HistoryMessage(
+            role="user",
+            content="Powiedz to młodszej osobie prościej bez słowa „skraplanie”. Zostaw przyczynę i jedną poradę w dwóch zdaniach.",
+        ),
+    ]
+    result = causal_advice_reply(
+        "Czy jeśli wytrę szklankę przed wniesieniem, woda już się nie pojawi w pracowni?",
+        history,
+    )
+    assert result and result.startswith("Wytarcie usuwa istniejące krople.")

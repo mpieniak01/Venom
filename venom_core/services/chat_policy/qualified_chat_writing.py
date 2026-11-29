@@ -411,6 +411,7 @@ class CaptionContract:
     location: str
     time: str
     link_position: bool = False
+    revised_location: str = ""
 
     @property
     def hint(self) -> str:
@@ -420,14 +421,21 @@ class CaptionContract:
             if self.link_position
             else ""
         )
+        location_hint = (
+            f" Zachowaj też cechy miejsca z opisu „{self.location.partition(' ')[2]}”."
+            if self.revised_location
+            else ""
+        )
+        place = self.revised_location or self.location
         return (
             "Oddaj jeden gotowy podpis, bez nagłówka ani objaśnienia. "
             "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
-            f"z zachowaniem ich cech: „{self.subject}”, „{self.location}”, „{self.time}”. "
+            f"z zachowaniem ich cech: „{self.subject}”, „{place}”, „{self.time}”. "
             "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
             "przy tym samym przedmiocie. "
+            + location_hint
             + (
-                "Zmień tylko to, czego dotyczy polecenie." + link
+                " Zmień tylko to, czego dotyczy polecenie." + link
                 if link
                 else "W korekcie zmień tylko ton."
             )
@@ -506,7 +514,11 @@ def _updated_caption_place(
         " ".join(supplied), tuple(_caption_case_forms(word) for word in place)
     ):
         return None
-    return replace(scene, location=f"{move['after']} {scene.location.split(' ', 1)[1]}")
+    return replace(
+        scene,
+        location=f"{move['after']} {scene.location.split(' ', 1)[1]}",
+        revised_location=f"{move['after']} {move['place']}",
+    )
 
 
 def caption_contract(

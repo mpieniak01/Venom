@@ -147,7 +147,10 @@ def _wipe_recurrence(text: str, users: list[str]) -> str | None:
         vessel
         and text.startswith("czy ")
         and re.search(r"\b(?:wytrę|wytarcie)\b", text)
-        and re.search(r"\b(?:przed|po) wniesieniu\b", text)
+        and re.search(
+            r"\b(?:przed (?:wniesieniem|przeniesieniem)|po (?:wniesieniu|przeniesieniu))\b",
+            text,
+        )
     ):
         return None
     for turn in reversed(users[-2:]):

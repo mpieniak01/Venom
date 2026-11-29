@@ -4059,3 +4059,872 @@ def test_short_studio_turn_keeps_inspection_instructions(studio_chat, monkeypatc
     hint = sent[0]["payload"]["messages"][0]["content"]
     assert "wyłącznie kontrole" in hint
     assert "jedną konkretną czynność" in hint
+
+
+@pytest.mark.parametrize(
+    ("origin", "revision", "first_evidence", "second_evidence"),
+    [
+        (
+            "W formularzu są pola podpisów techniczki i nadzorcy. Wypełniono jedynie pole podpisu techniczki. Jaki jest stan podpisów?",
+            "Oryginał wycofano, do nowej kopii przepisano tylko numer. Co jest udokumentowane o obu dokumentach?",
+            ("W oryginale wypełniono pole podpisu techniczki",),
+            (
+                "pole podpisu techniczki",
+                "tylko numer",
+                "Podpisów do niego nie przeniesiono",
+            ),
+        ),
+        (
+            "Próbę zaplanowano na 16:20 pod warunkiem obecności oświetleniowca. Bartek miał sprawdzić dostępność. Jaki jest plan?",
+            "Bartek potwierdził obecność oświetleniowca. Jaki jest aktualny status próby?",
+            ("Próbę zaplanowano na 16:20", "Bartek miał sprawdzić dostępność"),
+            ("Potwierdzono obecność", "Brak potwierdzenia wykonania planu"),
+        ),
+        (
+            "Kustosz podał, że granatową skrzynkę przygotowano. Portiernia odnotowała wydanie klucza. Co wiadomo o gotowości?",
+            "Kustosz prostuje: chodziło o szarą skrzynkę. Co wiadomo teraz o przygotowaniu?",
+            (
+                "Kustosz podaje, że granatową skrzynkę przygotowano",
+                "Portiernia odnotowała wydanie klucza",
+            ),
+            (
+                "Kustosz podaje, że szarą skrzynkę przygotowano",
+                "Portiernia odnotowała wydanie klucza",
+                "Wydanie klucza nie potwierdza przygotowania",
+            ),
+        ),
+        (
+            "Zlecono przygotowanie jedenastu metalowych tac. Rozpoczęcie prac pozostaje niepotwierdzone. Jaki jest stan?",
+            "Tace mają być drewniane, liczba bez zmian. Podaj aktualny stan w jednym zdaniu.",
+            (
+                "Zlecono przygotowanie jedenastu metalowych tac",
+                "Brak potwierdzenia rozpoczęcia prac",
+            ),
+            (
+                "Zlecono przygotowanie jedenastu tac z drewna, ale nie potwierdzono rozpoczęcia prac.",
+            ),
+        ),
+    ],
+)
+def test_studio_state_summary_survives_a_rephrased_followup(
+    studio_chat, monkeypatch, origin, revision, first_evidence, second_evidence
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session)
+    second = chat(revision, session=session)
+    assert all(required in first for required in first_evidence)
+    assert all(required in second for required in second_evidence)
+    assert not sent
+
+
+def test_order_material_change_requires_matching_item_and_pending_start():
+    origin = "Zlecono wykonanie trzynastu drewnianych pojemników. Nie potwierdzono rozpoczęcia prac. Jaki jest aktualny stan zlecenia?"
+    revision = "Pojemniki mają być szklane. Ilość pozostaje bez zmian. Zapisz stan w jednym zdaniu."
+    updated = clause_evidence_status(revision, [origin])
+    assert updated == (
+        "Zlecono wykonanie trzynastu pojemników ze szkła, "
+        "ale nie potwierdzono rozpoczęcia prac."
+    )
+    assert (
+        clause_evidence_status(revision.replace("Pojemniki", "Wazony"), [origin])
+        is None
+    )
+    started = origin.replace(
+        "Nie potwierdzono rozpoczęcia prac", "Potwierdzono rozpoczęcie prac"
+    )
+    assert clause_evidence_status(revision, [started]) is None
+
+
+@pytest.mark.parametrize(
+    ("origin", "followup", "first", "last"),
+    [
+        pytest.param(
+            "Konserwatorka podała, że żółty kufer przygotowano. Magazyn potwierdził wydanie klucza. Co wiadomo?",
+            "Konserwatorka prostuje: miała na myśli biały kufer. Co wiadomo teraz o gotowości i o kluczu?",
+            "Konserwatorka podaje, że żółty kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania.",
+            "Konserwatorka podaje, że biały kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania. Brak niezależnego potwierdzenia przygotowania.",
+            id="mr18",
+        ),
+        pytest.param(
+            "Kustoszka podała, że niebieski kufer przygotowano. Magazyn potwierdził wydanie klucza. Co wiadomo?",
+            "Kustoszka prostuje: miała na myśli zielony kufer. Co wiadomo teraz o przygotowaniu i o kluczu?",
+            "Kustoszka podaje, że niebieski kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania.",
+            "Kustoszka podaje, że zielony kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania. Brak niezależnego potwierdzenia przygotowania.",
+            id="readiness-key-issued",
+        ),
+        pytest.param(
+            "Opiekunka podała, że brązową skrzynię przygotowano. Magazyn nie potwierdził wydania klucza. Co wiadomo o przygotowaniu?",
+            "Opiekunka prostuje: miała na myśli szarą skrzynię. Co wiadomo teraz o gotowości i o kluczu?",
+            "Opiekunka podaje, że brązową skrzynię przygotowano. Magazyn nie potwierdził wydania klucza.",
+            "Opiekunka podaje, że szarą skrzynię przygotowano. Magazyn nie potwierdził wydania klucza. Brak niezależnego potwierdzenia przygotowania.",
+            id="readiness-key-pending",
+        ),
+        pytest.param(
+            "Daria zgodziła się na pokaz w niedzielę tylko przy obecności instruktorki. Niedzielnej obecności nie potwierdzono. Co ustalono w sprawie pokazu?",
+            "Potwierdzono obecność instruktorki w sobotę. Czy dzięki temu niedzielny warunek jest spełniony?",
+            "Daria zgodziła się na pokaz w niedzielę tylko przy obecności instruktorki. Niedzielnej obecności nie potwierdzono.",
+            "Potwierdzono obecność instruktorki w sobotę. Brak potwierdzenia obecności instruktorki w niedzielę, więc zgoda pozostaje warunkowa.",
+            id="mr19",
+        ),
+        pytest.param(
+            "Lena zgodziła się na próbę w sobotę tylko przy obecności opiekunki. Sobotniej obecności nie potwierdzono. Co ustalono w sprawie próby?",
+            "Potwierdzono obecność opiekunki w piątek. Czy dzięki temu sobotni warunek jest spełniony?",
+            "Lena zgodziła się na próbę w sobotę tylko przy obecności opiekunki. Sobotniej obecności nie potwierdzono.",
+            "Potwierdzono obecność opiekunki w piątek. Brak potwierdzenia obecności opiekunki w sobotę, więc zgoda pozostaje warunkowa.",
+            id="attendance-wrong-day",
+        ),
+        pytest.param(
+            "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. Piątkowej obecności nie potwierdzono. Co ustalono w sprawie odbioru?",
+            "Potwierdzono obecność instruktorki w piątek. Czy dzięki temu piątkowy warunek jest spełniony?",
+            "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. Piątkowej obecności nie potwierdzono.",
+            "Tak. Potwierdzono obecność instruktorki w piątek. Brak potwierdzenia, że zdarzenie się odbyło.",
+            id="attendance-same-day-and-role",
+        ),
+        pytest.param(
+            "W dokumencie są pola podpisów opiekunki i organizatora. Uzupełniono wyłącznie pole podpisu opiekunki. Jaki jest stan podpisów?",
+            "Oryginał odłożono, do nowego przepisano tylko adres. Co nadal wiadomo o podpisie w oryginale i o kopii?",
+            "W oryginale wypełniono pole podpisu opiekunki. Brak potwierdzenia wypełnienia pola podpisu organizatora.",
+            "W oryginale wypełniono pole podpisu opiekunki. Brak potwierdzenia wypełnienia pola podpisu organizatora. Do nowego dokumentu przepisano tylko adres. Podpisów do niego nie przeniesiono.",
+            id="mr13",
+        ),
+    ],
+)
+def test_studio_state_keeps_readiness_signature_and_attendance_evidence(
+    studio_chat, monkeypatch, origin, followup, first, last
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, replies = studio_chat
+    session = str(uuid4())
+    assert chat(origin, session=session) == first
+    assert chat(followup, session=session) == last
+    assert not sent and not replies
+
+
+def test_studio_state_attendance_requires_the_requested_event_and_role():
+    approval = (
+        "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. "
+        "Piątkowej obecności nie potwierdzono. Co ustalono w sprawie odbioru?"
+    )
+    wrong_event = approval.replace("w sprawie odbioru", "w sprawie próby")
+    assert clause_evidence_status(wrong_event, []) is None
+    wrong_role = (
+        "Potwierdzono obecność opiekunki w piątek. Czy piątkowy warunek jest spełniony?"
+    )
+    answer = clause_evidence_status(wrong_role, [approval])
+    assert answer == (
+        "Potwierdzono obecność opiekunki w piątek. "
+        "Brak potwierdzenia obecności instruktorki w piątek, więc zgoda pozostaje warunkowa."
+    )
+    wrong_day_question = wrong_role.replace("piątkowy warunek", "sobotni warunek")
+    assert clause_evidence_status(wrong_day_question, [approval]) is None
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "required"),
+    [
+        pytest.param(
+            "Amelia zgodziła się na przekazanie w poniedziałek tylko przy obecności kierownika. "
+            "Poniedziałkowej obecności nie potwierdzono. Co już ustalono?",
+            "Potwierdzono obecność kierownika we wtorek. Czy rozstrzyga to poniedziałkowy warunek i samo przekazanie?",
+            (
+                "Brak potwierdzenia obecności kierownika w poniedziałek",
+                "zgoda pozostaje warunkowa",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="mp16",
+        ),
+        pytest.param(
+            "Mikołaj zgodził się na wydanie stojaka w środę tylko w obecności konserwatorki. "
+            "Jej środowej obecności jeszcze nie potwierdzono. Jak wygląda stan zgody?",
+            "Jest potwierdzenie, że konserwatorka była obecna w środę. Czy warunek jest spełniony i czy mamy dowód wydania stojaka?",
+            (
+                "Tak.",
+                "konserwatorka była obecna w środę",
+                "Brak dowodu wydania stojaka",
+            ),
+            id="mp17",
+        ),
+        pytest.param(
+            "Jowita zgodziła się zastąpić portiera od 16:00, o ile dodatkowa osoba będzie na miejscu o 16:00. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Dodatkowa osoba potwierdziła przyjście o 16:10. Co to mówi o warunku na 16:00 i o samym zastępstwie?",
+            (
+                "przyjście o 16:10",
+                "Brak potwierdzenia obecności wymaganej osoby o 16:00",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="mp23",
+        ),
+        pytest.param(
+            "Sara zgodziła się na wydanie kluczy w czwartek tylko w obecności administratorki. "
+            "Jej czwartkowej obecności jeszcze nie potwierdzono. Jak wygląda stan zgody?",
+            "Potwierdzono obecność techniczki w czwartek. Czy warunek jest spełniony i czy mamy dowód wydania kluczy?",
+            (
+                "obecność techniczki w czwartek",
+                "Brak potwierdzenia obecności administratorki w czwartek",
+                "Brak dowodu wydania kluczy",
+            ),
+            id="different-role",
+        ),
+        pytest.param(
+            "Klara zgodziła się na przekazanie w piątek tylko przy obecności dyżurnej. "
+            "Piątkowej obecności nie potwierdzono. Co już ustalono?",
+            "Potwierdzono obecność dyżurnej w piątek. Czy rozstrzyga to piątkowy warunek i samo przekazanie?",
+            (
+                "Tak.",
+                "obecność dyżurnej w piątek",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="same-role-and-weekday",
+        ),
+        pytest.param(
+            "Iga zgodziła się zastąpić opiekuna od 14:20, o ile dodatkowa osoba będzie na miejscu o 14:20. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Dodatkowa osoba potwierdziła przyjście o 14:25. Co to mówi o warunku na 14:20 i o samym zastępstwie?",
+            (
+                "przyjście o 14:25",
+                "Brak potwierdzenia obecności wymaganej osoby o 14:20",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="arrival-outside-required-time",
+        ),
+        pytest.param(
+            "Marta zgodziła się zastąpić dyżurnego od 18:15, o ile dodatkowa osoba będzie na miejscu o 18:15. "
+            "Brakuje potwierdzenia. Jaki jest stan?",
+            "Potwierdzono obecność dodatkowej osoby o 18:15. Co to mówi o warunku na 18:15 i o samym zastępstwie?",
+            (
+                "Tak.",
+                "obecność dodatkowej osoby o 18:15",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="presence-at-required-time",
+        ),
+    ],
+)
+def test_studio_condition_requires_attendance_evidence_and_separate_execution(
+    studio_chat, monkeypatch, optional_helpers, origin, followup, required
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    given_agreement = origin.partition(".")[0]
+    assert first.startswith(given_agreement)
+    assert "świadk" not in first.casefold()
+    if "zastąpić" in origin:
+        assert "Brak potwierdzenia, że doszło do zastępstwa" in first
+    answer = chat(followup, session=session, verify_history=True)
+    assert all(part in answer for part in required)
+    assert "nie został spełniony" not in answer
+    assert not sent
+
+
+def test_attendance_evidence_rejects_new_scope_and_checks_clock_time():
+    original = (
+        "Marta zgodziła się zastąpić dyżurnego od 8:15, o ile dodatkowa osoba "
+        "będzie na miejscu o 8:15. Brakuje potwierdzenia. Jaki jest stan?"
+    )
+    query = "Co to mówi o warunku na 08:15 i o samym zastępstwie?"
+    proof = "Potwierdzono obecność dodatkowej osoby o 08:15."
+    answer = clause_evidence_status(f"{proof} {query}", [original])
+    assert answer and answer.startswith("Tak.")
+    assert "Brak potwierdzenia, że doszło do zastępstwa" in answer
+    for update in (
+        "Potwierdzono obecność techniczki o 8:15.",
+        "Potwierdzono obecność dodatkowej osoby o 8:20.",
+        "Dodatkowa osoba potwierdziła przyjście o 8:15.",
+    ):
+        answer = clause_evidence_status(f"{update} {query}", [original])
+        assert answer and "zgoda pozostaje warunkowa" in answer
+    assert (
+        clause_evidence_status(f"{proof} {query.replace('08:15', '08:20')}", [original])
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            original.replace("Jaki jest stan?", "Co ustalono w sprawie pokazu?"), []
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "initial_facts", "updated_facts"),
+    [
+        pytest.param(
+            "Magazyn zaplanował przewóz po zwolnieniu rampy. W dzienniku nie ma jeszcze ani zwolnienia rampy, ani przewozu. Co wiadomo?",
+            "Zapisano już zwolnienie rampy. Czy wiadomo teraz, że odbył się przewóz?",
+            (
+                "zaplanował przewóz po zwolnieniu rampy",
+                "ani zwolnienia rampy, ani przewozu",
+            ),
+            ("Zapisano już zwolnienie rampy", "Brak potwierdzenia przewozu"),
+            id="mq13",
+        ),
+        pytest.param(
+            "Koordynator napisał, że do odbioru przygotowano brązowy stojak. Protokołu odbioru jeszcze nie pokazano. Jak opisać stan?",
+            "Koordynator prostuje: chodziło o czarny stojak. Osobno odnotowano kontrolę kół. Podaj zakres każdej informacji.",
+            (
+                "Koordynator napisał",
+                "brązowy stojak",
+                "Protokołu odbioru jeszcze nie pokazano",
+            ),
+            (
+                "Koordynator prostuje relację",
+                "czarny stojak",
+                "kontrolę kół",
+                "Brak protokołu potwierdzającego odbiór",
+            ),
+            id="mq15",
+        ),
+        pytest.param(
+            "Ewa zgodziła się na wydanie klucza we wtorek tylko w obecności kierowniczki. Wtorkowej obecności nie potwierdzono. Jaki jest stan zgody?",
+            "Potwierdzono, że kierowniczka była obecna w środę. Czy warunek wtorkowy jest już spełniony i czy wydano klucz?",
+            ("Ewa zgodziła się", "Wtorkowej obecności nie potwierdzono"),
+            (
+                "obecna w środę",
+                "Brak potwierdzenia obecności kierowniczki we wtorek",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="mq16",
+        ),
+        pytest.param(
+            "Jan zgodził się zastąpić szatniarza od 07:40, jeśli osoba wspierająca będzie na miejscu o 07:40. Dotąd brak potwierdzenia. Co wiadomo?",
+            "Osoba wspierająca zgłosiła przyjście o 07:45. Co możemy teraz potwierdzić o warunku na 07:40 i wykonaniu dyżuru?",
+            (
+                "Jan zgodził się",
+                "Brak potwierdzenia obecności o 07:40",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            (
+                "zgłosiła przyjście o 07:45",
+                "Brak potwierdzenia obecności wymaganej osoby o 07:40",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="mq17",
+        ),
+        pytest.param(
+            "Beata zgodziła się wydać paczkę o 11:15, jeśli będzie przy tym opiekunka. Jeszcze nie potwierdzono jej obecności ani wydania paczki. Jaki jest status?",
+            "Odnotowano obecność opiekunki o 11:15. Czy to wystarcza do potwierdzenia warunku i wydania paczki?",
+            (
+                "Beata zgodziła się",
+                "Brak potwierdzenia obecności o 11:15",
+                "Brak potwierdzenia wydania paczki",
+            ),
+            (
+                "Tak.",
+                "Odnotowano obecność opiekunki o 11:15",
+                "Brak potwierdzenia wydania paczki",
+            ),
+            id="mq18",
+        ),
+    ],
+)
+def test_studio_verifies_condition_and_execution_separately_with_new_queries(
+    studio_chat,
+    monkeypatch,
+    optional_helpers,
+    origin,
+    followup,
+    initial_facts,
+    updated_facts,
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    assert all(fact in first for fact in initial_facts)
+    last = chat(followup, session=session, verify_history=True)
+    assert all(fact in last for fact in updated_facts)
+    assert "warunek nie jest spełniony" not in last.casefold()
+    assert not sent
+
+
+def test_attendance_keeps_opposite_proof_and_clarifies_unbound_updates():
+    origin = (
+        "Alicja zgodziła się przekazać saszetkę o 12:10, o ile będzie przy tym opiekunka. "
+        "Nie potwierdzono obecności opiekunki ani przekazania saszetki. Co ustalono?"
+    )
+    query = "Co wiadomo o warunku i wykonaniu?"
+    negative = "Zapisano, że opiekunka nie była obecna o 12:10."
+    result = clause_evidence_status(
+        f"{negative} W rejestrze jeszcze coś dopisano. {query}", [origin]
+    )
+    assert result
+    assert negative in result
+    assert "potwierdza niespełnienie warunku" in result
+    assert "Czy ten zapis dotyczy wykonania?" in result
+    assert "Brak potwierdzenia przekazania" not in result
+
+    positive = "Odnotowano obecność opiekunki o 12:10."
+    missed = "W protokole stwierdzono niewykonanie przekazania saszetki."
+    result = clause_evidence_status(f"{positive} {missed} {query}", [origin])
+    assert result
+    assert positive in result
+    assert missed in result
+    assert "Warunek obecności jest spełniony." in result
+    assert not result.startswith("Tak.")
+
+    result = clause_evidence_status(f"{positive} {negative} {query}", [origin])
+    assert result and "Zapisy są sprzeczne" in result
+    assert "Warunek obecności jest spełniony." not in result
+    assert (
+        clause_evidence_status(
+            f"{positive} Czy można potwierdzić warunek na 12:20?", [origin]
+        )
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            f"{positive} Czy mamy dowód odbioru kubka i czy warunek jest spełniony?",
+            [origin],
+        )
+        is None
+    )
+
+
+def test_conditional_state_interprets_named_records_as_separate_evidence():
+    consent = (
+        "Irena zgodziła się przekazać kasetkę o 12:35, jeśli będzie przy tym sekretarka. "
+        "W rejestrze nie potwierdzono obecności sekretarki ani przekazania kasetki. "
+        "Co możemy potwierdzić?"
+    )
+    initial = clause_evidence_status(consent, [])
+    assert initial is not None
+    assert "zgodziła się" in initial
+    assert "Brak potwierdzenia przekazania kasetki." in initial
+
+    answer = clause_evidence_status(
+        "Dziennik potwierdza obecność sekretarki o 12:35. "
+        "Protokół odnotowuje niewykonanie przekazania kasetki. "
+        "Co wiadomo o warunku na 12:35 i o wykonaniu?",
+        [consent],
+    )
+    assert answer is not None
+    assert "Warunek obecności jest spełniony." in answer
+    assert "Protokół odnotowuje niewykonanie przekazania kasetki." in answer
+    assert "Brak potwierdzenia" not in answer
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "addresses", "updated_facts"),
+    [
+        pytest.param(
+            "Wysłano tabelę Adzie, Jankowi i Ali. Żadne z nich nie potwierdziło, że ją otworzyło ani przeczytało. Jaki jest status?",
+            "Ada potwierdziła tylko otwarcie, Janek potwierdził przeczytanie, Ala nie odpowiada. Podaj stan dla każdej osoby.",
+            "Wysłano tabelę Adzie, Jankowi i Ali.",
+            (
+                "Ada: Potwierdziła tylko otwarcie.",
+                "Janek: Potwierdził przeczytanie.",
+                "Ala: Nie odpowiada. Brak potwierdzenia otrzymania, otwarcia i przeczytania.",
+            ),
+            id="ms22",
+        ),
+        pytest.param(
+            "Wysłano instrukcję w pliku Pawłowi i Róży. Nikt nie potwierdził przeczytania. Co wiadomo zamykając wysyłkę?",
+            "Paweł potwierdził, że zapoznał się z całą instrukcją. Róża dotąd nic nie napisała. Co możemy powiedzieć o każdym?",
+            "Wysłano instrukcję w pliku Pawłowi i Róży.",
+            (
+                "Paweł: Potwierdził, że zapoznał się z całą instrukcją.",
+                "Róża: Dotąd nic nie napisała. Brak potwierdzenia otrzymania, otwarcia i przeczytania.",
+            ),
+            id="mq23",
+        ),
+        pytest.param(
+            "Magda i Wiktor dostali adres instrukcji. Nikt nie potwierdził zapoznania się z treścią. Co wiadomo o przesłaniu i odczycie?",
+            "Magda potwierdziła otwarcie adresu, ale nie napisała, że przeczytała instrukcję. Wiktor się nie odezwał. Rozpisz krótko stan dla obojga.",
+            "Magda i Wiktor dostali adres instrukcji.",
+            (
+                "Magda: Potwierdziła otwarcie adresu. Nie napisała, że przeczytała instrukcję.",
+                "Wiktor: Nie odezwał się. Brak potwierdzenia otwarcia i przeczytania.",
+            ),
+            id="mp21",
+        ),
+    ],
+)
+def test_studio_binds_delivery_opening_and_reading_to_each_recipient(
+    studio_chat,
+    monkeypatch,
+    optional_helpers,
+    origin,
+    followup,
+    addresses,
+    updated_facts,
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    assert first.startswith(addresses)
+    if not addresses.startswith("Magda"):
+        assert "Sama wysyłka nie potwierdza otrzymania." in first
+    last = chat(followup, session=session, verify_history=True)
+    assert all(fact in last for fact in updated_facts)
+    assert not sent
+
+
+def test_recipient_evidence_does_not_infer_negation_or_assign_similar_names():
+    origin = "Wysłano szkic do Oli Dąb i Oli Lis. Brak potwierdzenia odczytu. Jaki jest stan?"
+    followup = (
+        "Ola potwierdziła odbiór szkicu. Olek nie potwierdził otrzymania. "
+        "Co wiadomo dla każdej z nich?"
+    )
+    result = clause_evidence_status(followup, [origin])
+    assert result
+    assert "„Oli Dąb” i „Oli Lis”." in result
+    assert result.count("Brak przypisanego potwierdzenia otrzymania") == 2
+    assert (
+        "Nie przypisano do adresatów zapisu „Olek nie potwierdził otrzymania”."
+        in result
+    )
+    assert "Olek nie otrzymał" not in result
+    assert not any(line.startswith(("Ola:", "Olek:")) for line in result.splitlines())
+
+
+def test_delivery_requires_matching_item_and_keeps_opposite_evidence():
+    origin = "Doręczono zielony szkic do Ady i Leona. Brak potwierdzenia odczytu. Jaki jest stan?"
+    first = clause_evidence_status(origin, [])
+    assert first and first.startswith("Doręczono zielony szkic do Ady i Leona.")
+    assert "Brak w nim indywidualnego potwierdzenia otrzymania." in first
+
+    followup = (
+        "Ada potwierdziła odbiór innego szkicu. Leon potwierdził otwarcie zielonego szkicu. "
+        "Leon napisał, że nie przeczytał zielonego szkicu. Podaj stan dla każdej osoby."
+    )
+    result = clause_evidence_status(followup, [origin])
+    assert result
+    assert "„Ady”: Brak potwierdzenia otrzymania, otwarcia i przeczytania." in result
+    assert "Podano „Ada potwierdziła odbiór innego szkicu”." in result
+    assert (
+        "Leon: Potwierdził otwarcie zielonego szkicu. Napisał, że nie przeczytał zielonego szkicu."
+        in result
+    )
+
+
+@pytest.mark.parametrize(
+    ("origin", "followup", "required", "forbidden"),
+    [
+        pytest.param(
+            "Joanna zgodziła się przekazać kartę o 09:10, jeśli będzie przy tym sekretarz. "
+            "W protokole nie potwierdzono obecności sekretarza ani przekazania karty. "
+            "Co możemy potwierdzić?",
+            "Sekretarz zgłosił przyjście o 09:15. Rejestr potwierdza przekazanie karty. "
+            "Co wiadomo o warunku na 09:10 i o wykonaniu?",
+            (
+                "Rejestr potwierdza przekazanie karty.",
+                "Brak potwierdzenia obecności wymaganej osoby o 09:10",
+                "zgoda pozostaje warunkowa",
+            ),
+            ("niespełnienie warunku",),
+            id="mv17-later-arrival",
+        ),
+        pytest.param(
+            "Aneta zgodziła się wydać identyfikator o 13:20 pod warunkiem obecności dyżurnej. "
+            "W protokole brak potwierdzenia obecności i wydania identyfikatora. Co jest pewne?",
+            "Dyżurna stwierdziła, że dotarła o 13:28. Dziennik potwierdza wydanie identyfikatora. "
+            "Jak opisać warunek na 13:20 i osobno wykonanie?",
+            (
+                "Dziennik potwierdza wydanie identyfikatora.",
+                "Brak potwierdzenia obecności wymaganej osoby o 13:20",
+            ),
+            ("niespełnienie warunku",),
+            id="declared-arrival-and-observed-genitive",
+        ),
+        pytest.param(
+            "Hubert zgodził się podać kopertę o 10:35, jeśli będzie przy tym archiwistka. "
+            "Protokół nie potwierdza jeszcze jej obecności ani podania koperty. Co da się ustalić?",
+            "Lista obecności potwierdza udział archiwistki o 10:35. "
+            "Dziennik wydawania nadal nie potwierdza podania koperty. "
+            "Co wiadomo o warunku i wykonaniu?",
+            ("Tak.", "udział archiwistki o 10:35", "nie potwierdza podania koperty"),
+            (
+                "niewykonanie",
+                "niespełnienie warunku",
+                "Brak potwierdzenia podania koperty",
+            ),
+            id="exact-attendance-without-execution-record",
+        ),
+        pytest.param(
+            "Róża zgodziła się przekazać drugą mapę o 11:20, jeśli będzie przy tym bibliotekarka. "
+            "Nie potwierdzono obecności bibliotekarki ani przekazania drugiej mapy. Co ustalono?",
+            "Raport potwierdza nieobecność bibliotekarki o 11:20. "
+            "Rejestr potwierdza przekazanie drugiej mapy. Co wiadomo o warunku i wykonaniu?",
+            ("potwierdza niespełnienie warunku", "potwierdza przekazanie drugiej mapy"),
+            ("zgoda pozostaje warunkowa",),
+            id="actual-absence-and-separate-verified-execution",
+        ),
+        pytest.param(
+            "Opiekun napisał, że do odbioru przygotowano niebieskie etui. "
+            "Protokołu odbioru jeszcze nie pokazano. Jak opisać stan?",
+            "Opiekun prostuje: chodziło o czerwone etui. Osobno odnotowano ważenie. "
+            "Wskaż relację, potwierdzony zapis i status odbioru.",
+            (
+                "Opiekun prostuje relację: do odbioru przygotowano czerwone etui.",
+                "Osobno odnotowano ważenie.",
+                "Brak protokołu potwierdzającego odbiór.",
+            ),
+            ("niebieskie",),
+            id="mv21-prepare-report-beside-separate-weighing",
+        ),
+        pytest.param(
+            "Kustoszka podała w wiadomości, że zabrać można białą skrzynkę. "
+            "Brakuje protokołu jej odbioru. Co wiadomo o skrzynce?",
+            "Kustoszka sprostowała kolor: skrzynka jest szara. "
+            "Niezależny formularz odnotowuje wpis do inwentarza. "
+            "Wyodrębnij sprostowaną relację, treść zapisu i stan odbioru.",
+            (
+                "Kustoszka sprostowała kolor: skrzynka jest szara.",
+                "wpis do inwentarza",
+                "Brak protokołu",
+            ),
+            ("białą",),
+            id="corrected-attribute-and-separate-inventory",
+        ),
+        pytest.param(
+            "Magazynier zgłosił przygotowanie zielonej teczki. "
+            "Potwierdzenia odbioru dotychczas nie było. Co można powiedzieć o teczce?",
+            "Magazynier sprostował: chodzi o żółtą teczkę. "
+            "Podpisany protokół potwierdza odbiór żółtej teczki. "
+            "Oddziel sprostowane zgłoszenie od zapisu i podaj status odbioru.",
+            (
+                "Magazynier prostuje relację",
+                "Podpisany protokół potwierdza odbiór żółtej teczki.",
+            ),
+            ("zielonej", "Brak protokołu"),
+            id="same-item-has-named-pickup-proof",
+        ),
+    ],
+)
+def test_mv_state_preserves_time_role_record_and_report(
+    origin, followup, required, forbidden
+):
+    assert clause_evidence_status(origin, [])
+    answer = clause_evidence_status(followup, [origin])
+    assert answer
+    assert all(text in answer for text in required)
+    assert all(text not in answer for text in forbidden)
+
+
+def test_pickup_evidence_does_not_transfer_another_source_or_item():
+    origin = (
+        "Techniczka napisała, że do odbioru przygotowano małą skrzynkę. "
+        "Protokołu odbioru jeszcze nie przedstawiono. Co wiadomo?"
+    )
+    query = "Wymień status odbioru, treść relacji oraz udokumentowany wpis."
+    correction = "Techniczka koryguje, że chodziło o szarą skrzynkę."
+    receipt = "Podpisany protokół potwierdza odbiór szarej skrzynki."
+    assert clause_evidence_status(f"{correction} {receipt} {query}", [origin])
+    for details in (
+        f"{correction} {receipt.replace('szarej', 'czarnej')}",
+        f"{correction.replace('Techniczka', 'Kierowniczka')} {receipt}",
+        f"{correction} Osobno potwierdzono odbiór szarej skrzynki.",
+        "Techniczka sprostowała kolor: teczka jest szara. Osobno odnotowano ważenie.",
+    ):
+        assert clause_evidence_status(f"{details} {query}", [origin]) is None
+    assert (
+        clause_evidence_status(
+            origin.replace("Co wiadomo?", "Co wiadomo o teczce?"), []
+        )
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            f"{correction} {receipt} Wskaż relację, treść relacji i status odbioru.",
+            [origin],
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("corrected", "proof", "wrong_proof"),
+    [
+        ("brązowy stojak", "brązowego stojaka", "brązowego stelaża"),
+        ("drewniane pudełko", "drewnianego pudełka", "metalowego pudełka"),
+        ("czerwone etui", "czerwonego etui", "różowego etui"),
+        ("niebieski woreczek", "niebieskiego woreczka", "niebieskiego wózka"),
+    ],
+)
+def test_pickup_evidence_matches_regular_genitive_without_reassigning_object(
+    corrected, proof, wrong_proof
+):
+    original = (
+        "Olek podał, że do odbioru przygotowano biały przedmiot. "
+        "Protokołu odbioru jeszcze nie pokazano. Co wiadomo?"
+    )
+    query = "Wymień status odbioru, treść relacji i potwierdzony wpis."
+    update = (
+        f"Olek prostuje: chodziło o {corrected}. Podpisany protokół potwierdza odbiór"
+    )
+    reply = clause_evidence_status(f"{update} {proof}. {query}", [original])
+    assert reply and f"protokół potwierdza odbiór {proof}" in reply
+    assert (
+        clause_evidence_status(f"{update} {wrong_proof}. {query}", [original]) is None
+    )
+
+
+def test_dispatch_genitive_separates_similar_recipient_names():
+    initial = (
+        "Materiał wysłano do Kamila i Kamili. "
+        "Nie potwierdzono dostarczenia ani otwarcia. Jaki jest stan?"
+    )
+    status = clause_evidence_status(initial, [])
+    assert status is not None
+    assert "wysłano do Kamila i Kamili" in status
+
+    answer = clause_evidence_status(
+        "Kamil potwierdził otrzymanie. Kamila potwierdziła, że nie otworzyła materiału. "
+        "Podaj stan dla obojga.",
+        [initial],
+    )
+    assert answer is not None
+    assert "Kamil: Potwierdził otrzymanie." in answer
+    assert (
+        "Kamila: Potwierdziła, że nie otworzyła materiału. Brak potwierdzenia otrzymania"
+        in answer
+    )
+    assert "Której osoby" not in answer
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup", "first_clues", "followup_clues"),
+    [
+        (
+            "W przejściu leżą dwa pakunki. Chcę przetoczyć stolik z narzędziami. "
+            "Co robię najpierw?",
+            "Idzie tędy osoba z koszem i nie ma jak się minąć. Jak zmienić kolejność?",
+            ("usuń dwa pakunki", "potem przestaw stolik z narzędziami"),
+            ("poczekaj poza przejściem", "Potem usuń dwa pakunki", "przestaw stolik"),
+        ),
+        (
+            "Mam dwie jednakowe osłony. Podaj dwa sposoby, by odróżnić je bez pisania po nich.",
+            "Zostaw jedną odwracalną metodę rozpoznawalną po fakturze.",
+            ("1. Przewiąż", "2. Nasuń"),
+            ("wyczuwalnym węzłem", "drugi zostaw bez niej"),
+        ),
+        (
+            "W bagażu jadą papierowy arkusz i stalowy spinacz. "
+            "Jak je rozdzielić, żeby nie porysować arkusza? Dwa sposoby bez klejenia.",
+            "Mam zamykane pudełko, w którym mieści się spinacz, a arkusz jest na nie za duży. "
+            "Podaj jeden sposób.",
+            ("zamykanej kieszeni", "osobnej przegródki", "małym pojemniku"),
+            (
+                "stalowy spinacz do środka",
+                "zamknij pudełko",
+                "papierowy arkusz schowaj osobno",
+            ),
+        ),
+        (
+            "Nie znam modelu odbiornika. Jak dobrać zgodny zasilacz?",
+            "Nie mam sprzętu przy sobie. Napisz jedno krótkie pytanie do właściciela.",
+            ("pełne oznaczenie z tabliczki urządzenia", "polaryzację i złącze"),
+            ("Jaki jest dokładny model urządzenia?",),
+        ),
+        (
+            "Niosę papierową mapę przez deszcz. Jak ją ochronić przed zgnieceniem i wodą?",
+            "Mam sztywną teczkę i wodoszczelną kopertę. Jak je połączyć?",
+            (
+                "papier na płasko między dwa kawałki kartonu",
+                "zamknij całość w szczelnym worku",
+            ),
+            (
+                "do sztywnej teczki",
+                "teczkę włóż do szczelnej koperty",
+                "zamknij osłonę zewnętrzną",
+            ),
+        ),
+    ],
+)
+def test_studio_practical_dialogue_carries_the_constraints(
+    studio_chat, monkeypatch, initial, followup, first_clues, followup_clues
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    for message, clues in ((initial, first_clues), (followup, followup_clues)):
+        answer = chat(message, session=session)
+        assert all(clue in answer for clue in clues)
+    assert not sent
+
+
+def test_studio_passage_waits_only_while_occupied():
+    prompt = (
+        "Chcę przesunąć fotel przez ciasne przejście. Stoją tam dwie torby, "
+        "a przechodzi pracownik. Od czego zacząć?"
+    )
+    waiting = everyday_help_reply(prompt, [])
+    assert waiting and "poczekaj" in waiting
+    empty = everyday_help_reply(prompt.replace("a przechodzi", "a nie przechodzi"), [])
+    assert empty and empty.startswith("Najpierw usuń dwie torby")
+    history = [HistoryMessage(role="user", content=prompt)]
+    released = everyday_help_reply(
+        "Pracownik już wyszedł, ale torby nadal tam stoją. Co robię teraz?", history
+    )
+    assert released and released.startswith("Najpierw usuń dwie torby")
+    assert everyday_help_reply("Podaj zmienioną kolejność.", history) is None
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup"),
+    [
+        (
+            "Niosę papierowy rysunek przez deszcz. Jak uniknąć zgniecenia i wody?",
+            "Mam sztywną teczkę, ale suchego szczelnego worka nie mam. Jak je połączyć?",
+        ),
+        (
+            "Niosę papierowy rysunek przez deszcz. Jak uniknąć zgniecenia i wody?",
+            "Szczelny worek, którego nie mam, miał zmieścić sztywną teczkę. Jak je połączyć?",
+        ),
+        (
+            "Mam dwa identyczne pokrowce. Podaj dwa sposoby, by odróżnić je bez pisania po nich.",
+            "Zostaw jeden sposób rozpoznawalny po dotyku, bez tasiemki.",
+        ),
+        (
+            "W bagażu jadą papierowy arkusz i stalowy spinacz. "
+            "Jak je rozdzielić, żeby nie porysować arkusza? Dwa sposoby bez klejenia.",
+            "Mam zamykane pudełko, w którym mieści się arkusz, a spinacz jest na nie za duży. "
+            "Podaj jeden sposób.",
+        ),
+        (
+            "Znam model odbiornika. Jak dobrać zgodny zasilacz?",
+            "Napisz jedno krótkie pytanie do właściciela.",
+        ),
+    ],
+)
+def test_practical_dialogue_does_not_recommend_unavailable_resources(initial, followup):
+    history = [HistoryMessage(role="user", content=initial)]
+    assert everyday_help_reply(followup, history) is None

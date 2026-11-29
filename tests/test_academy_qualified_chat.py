@@ -3889,3 +3889,482 @@ def test_studio_bill_carries_verified_subtotal_and_handles_free_pickup(
     assert "osłonki" in partial
     assert chat("Osłonki kosztują po 4 zł.", session=session).endswith("Razem: 66 zł")
     assert not sent
+
+
+def test_studio_fit_followup_asks_about_the_precise_item(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    intro = chat(
+        "Nie znam rozmiaru okularów syna. Jak dobrać pasujące etui, nie psując niespodzianki?",
+        session=session,
+    )
+    assert "wymiary okularów syna" in intro
+    assert (
+        chat(
+            "Nie mam teraz okularów pod ręką. Zadaj jedno pytanie, które pomoże mi dobrać etui.",
+            session=session,
+            verify_history=True,
+        )
+        == "Czy znasz dokładne wymiary albo oznaczenie modelu okularów syna?"
+    )
+    assert not sent
+
+
+def test_studio_single_game_and_moves_can_be_requested_in_one_sentence(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    intro = chat(
+        "Zaproponuj dwie proste gry słowne dla dwóch osób w poczekalni, bez pisania.",
+        session=session,
+    )
+    assert len(split_options(intro)) == 2
+    assert (
+        chat(
+            "Wybierz grę bez nazw własnych i pokaż dwa przykładowe ruchy.",
+            session=session,
+            verify_history=True,
+        )
+        == "Wybierz Zwierzęta na zmianę. Pierwsza osoba mówi „kot”, druga „pies”."
+    )
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        "Wybierz jedną wersję i wyjaśnij, jak ją przygotować bez kuchenki.",
+        "Wybierz jedną opcję i podaj instrukcję przygotowania.",
+        "Wybierz jedną propozycję i opisz kroki przygotowania.",
+    ],
+)
+def test_studio_explain_preparation_keeps_the_instruction_instead_of_options(
+    studio_chat, monkeypatch, selection
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    history = [
+        turn("Podaj dwa zimne śniadania bez jajek."),
+        turn("1. Owsianka nocna.\n2. Kanapki z hummusem.", role="assistant"),
+    ]
+    result = "Posmaruj chleb hummusem i połóż na nim plasterki ogórka."
+    scripted.append(native(result))
+    assert (
+        chat(
+            f"Odpada także nabiał. {selection}",
+            history=history,
+            stream=False,
+            verify_history=True,
+        )
+        == result
+    )
+    payload = sent[0]["payload"]
+    assert "format" not in payload
+    assert "krótki sposób przygotowania" in payload["messages"][0]["content"]
+
+
+def test_studio_single_action_and_retained_exclusion_are_both_checked(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    history = [
+        turn("Chcę odpocząć bez ekranu. Co mogę zrobić w pokoju?"),
+        turn(
+            "Możesz medytować albo policzyć kilka spokojnych oddechów.",
+            role="assistant",
+        ),
+    ]
+    result = "Zamknij oczy i przez chwilę spokojnie oddychaj."
+    scripted.extend(
+        [native("Możesz medytować lub spokojnie oddychać."), native(result)]
+    )
+    assert (
+        chat(
+            "Nie mogę teraz wstawać. Chcę tylko jedną rzecz, którą zrobię cicho na siedząco.",
+            history=history,
+            stream=False,
+            verify_history=True,
+        )
+        == result
+    )
+    assert len(sent) == 2
+    for item in sent:
+        hint = item["payload"]["messages"][0]["content"]
+        assert "bez ekranu" in hint
+        assert "jedną konkretną czynność" in hint
+
+
+def test_screen_constraint_rejects_ebooks_but_accepts_paper_and_audio():
+    assert find_violations("Przeczytaj e-booka (bez ekranu).", ("screen",)) == (
+        "screen",
+    )
+    assert (
+        find_violations("Przeczytaj papierową książkę zamiast e-booka.", ("screen",))
+        == ()
+    )
+    assert find_violations("Posłuchaj audiobooka.", ("screen",)) == ()
+
+
+@pytest.mark.parametrize(
+    "first,followup,count,checks",
+    [
+        (
+            "Chcę po przerwie regularnie pisać dziennik odręcznie. Jak do tego wrócić? Podaj dwa małe kroki.",
+            "Dzisiaj mam dwie minuty. Zostaw jeden krok bez zmiany sposobu pisania.",
+            2,
+            ("Zapisz ręcznie", "jedno krótkie zdanie"),
+        ),
+        (
+            "Moje trampki przemokły w deszczu. Podaj dwa sposoby wysuszenia ich przed schowaniem.",
+            "Nie użyję suszarki ani kaloryfera. Jak osuszyć mokre trampki w mieszkaniu?",
+            2,
+            ("chłonny papier", "w temperaturze pokojowej"),
+        ),
+        (
+            "Nie znam wymiarów aparatu córki. Jak dobrać pasujący pokrowiec, zachowując niespodziankę?",
+            "Nie mogę teraz zobaczyć aparatu. Zadaj tylko jedno pytanie, żebym ustalił rozmiar albo model.",
+            None,
+            ("Czy znasz dokładne wymiary albo oznaczenie modelu aparatu córki?",),
+        ),
+        (
+            "Mamy dwa identyczne bidony. Jak je odróżnić bez uszkodzenia obudowy? Podaj dwie propozycje.",
+            "Nie chcemy używać naklejek. Zostaw jeden wariant i pokaż, jak go użyć.",
+            2,
+            ("Zawiąż kolorową tasiemkę",),
+        ),
+        (
+            "Idę z papierowym dyplomem w deszczu. Jak go ochronić przed zmoczeniem i zagnieceniem?",
+            "Nie mam sztywnej teczki. Wskaż jeden sposób z rzeczy dostępnych w domu.",
+            1,
+            ("dwa kawałki kartonu", "szczelnym worku"),
+        ),
+    ],
+    ids=["pisanie", "trampki", "aparat", "bidony", "dyplom"],
+)
+def test_studio_practical_dialogue_reuses_the_feasible_solution(
+    studio_chat, monkeypatch, first, followup, count, checks
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    initial = chat(first, session=session)
+    if count is not None:
+        assert len(split_options(initial)) == count
+    published = chat(followup, session=session, verify_history=True)
+    assert all(fragment in published for fragment in checks)
+    assert not sent
+
+
+def test_studio_household_protection_avoids_unavailable_material(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    result = "Wsuń dyplom między dwie czyste deseczki, a całość zabezpiecz w szczelnym worku."
+    scripted.append(native(result))
+    history = [
+        turn("Jak ochronić papierowy dyplom przed zmoczeniem i zagnieceniem?"),
+        turn("Spróbuj użyć kartonu.", "assistant"),
+    ]
+    assert (
+        chat(
+            "Nie mam kartonu. Wskaż jeden sposób z rzeczy dostępnych w domu.",
+            history=history,
+            verify_history=True,
+            stream=False,
+        )
+        == result
+    )
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "first,followup,first_contains,final_contains",
+    [
+        (
+            "Dwie teczki przeglądam codziennie. Mam wolne pudełko i półkę na wysokości pasa. Co wybrać do ich odkładania i dlaczego?",
+            "Półka jest jednak zajęta. Pudełko mogę postawić tylko na podłodze. Jak je ułożyć, żeby móc je łatwo wyjmować?",
+            ("półkę", "bez schylania"),
+            ("teczki", "w pudełku na podłodze", "obok siebie", "bez przekładania"),
+        ),
+        (
+            "Ludzie przy sąsiednim biurku mówią coraz głośniej. Daj dwie grzeczne wersje prośby, by rozmawiali ciszej.",
+            "Mówię do wszystkich naraz. Zostaw jedno zdanie bez sugerowania, kto hałasuje.",
+            ("1. Czy możecie", "2. Proszę, mówcie"),
+            ("Czy możecie rozmawiać trochę ciszej?",),
+        ),
+        (
+            "Potrzebuję na chwilę postawić chropowatą doniczkę na lakierowanym blacie. Zaproponuj dwa odwracalne sposoby, żeby go nie porysować.",
+            "Została mi tylko ściereczka. Bez przyklejania. Jak zabezpieczyć blat?",
+            ("1. Rozłóż na blacie", "2. Połóż na blacie", "podkładkę filcową"),
+            ("suchą ściereczkę", "chropowatą doniczkę", "całe dno"),
+        ),
+        (
+            "Mam dwa jednakowe materiałowe futerały. Jak je odróżnić bez pisania po nich i bez robienia dziur? Daj dwa pomysły.",
+            "Nie mogę nic wkładać do środka. Wybierz jeden zdejmowany sposób i napisz, gdzie zamocować znacznik.",
+            ("1. Przewiąż", "2. Przypnij", "gładkim klipsem"),
+            ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
+        ),
+        (
+            "Dyskusja trwa dłużej. Następny punkt możemy omówić w piątek. Zaproponuj dwie uprzejme wersje prośby o zamknięcie obecnego wątku.",
+            "Wybierz jedną krótką wersję do całego zespołu. Bez wskazywania, kto przedłużył rozmowę.",
+            (
+                "1. Czy możemy już zamknąć ten wątek?",
+                "2. Proponuję zakończyć ten wątek",
+            ),
+            ("Czy możemy już zamknąć ten wątek?",),
+        ),
+        (
+            "Przeciąg porusza wydrukiem harmonogramu. Daj dwa sposoby, by przytrzymać kartkę bez taśmy i bez robienia otworów.",
+            "Z dostępnych rzeczy mam tylko notes. Jak go użyć, żeby dalej dało się odczytać tabelę?",
+            ("1. Dociśnij", "2. Przytrzymaj"),
+            ("Dociśnij notesem", "narożnik kartki", "zapisaną część odsłoniętą"),
+        ),
+        (
+            "Zawilgotniała plastikowa okładka segregatora. Podaj dwie metody osuszenia bez podgrzewania przed schowaniem do szuflady.",
+            "Została mi wyłącznie sucha ściereczka. Podaj jeden sposób wysuszenia okładki przed włożeniem jej do szuflady.",
+            (
+                "1. Zbierz wilgoć",
+                "2. Zostaw okładkę odsłoniętą",
+                "w temperaturze pokojowej",
+            ),
+            ("suchą ściereczką", "w przewiewnym miejscu", "zanim ją schowasz"),
+        ),
+        (
+            "Przy wejściu do magazynu stoją puste skrzynki. Najpierw przesunąć wózek czy usunąć skrzynki z drogi? Podaj kolejność i krótko wyjaśnij.",
+            "Do wąskiego przejścia weszła dostawczyni i nie damy rady się minąć. Jaka teraz kolejność?",
+            ("Najpierw usuń skrzynki", "miejsce na bezpieczny manewr"),
+            (
+                "Najpierw poczekaj",
+                "przejście będzie wolne",
+                "Potem usuń skrzynki",
+                "na końcu przestaw wózek",
+            ),
+        ),
+        (
+            "Mam dwa jednakowe twarde futerały na okulary. Chcę je rozróżnić i nie zostawić śladu. Podaj dwa sposoby.",
+            "Bez naklejek. Wewnątrz niczego nie zmieszczę. Wybierz jeden sposób i podaj miejsce na znacznik.",
+            ("1. Przewiąż", "2. Noś jeden futerał w osobnym kolorowym woreczku"),
+            ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
+        ),
+        (
+            "Na odprawie zeszliśmy na inne sprawy. Chcę wrócić do harmonogramu warsztatów. Zaproponuj dwie gotowe grzeczne prośby do zespołu.",
+            "Zostaw jedną krótką wersję. Nie obwiniaj żadnej osoby i nie podawaj powodu zmiany tematu.",
+            ("1. Czy możemy wrócić do harmonogramu warsztatów?", "2. Wróćmy, proszę"),
+            ("Czy możemy wrócić do harmonogramu warsztatów?",),
+        ),
+        (
+            "Muszę włożyć suchy szkicownik do plecaka razem z metalowymi kluczami. Podaj dwie zdejmowane osłony przed rysami, bez klejenia na okładce.",
+            "Mam jedynie kopertę papierową: klucze wejdą, szkicownik się nie zmieści. Zostaw jeden sposób.",
+            (
+                "1. Schowaj klucze do zamykanego woreczka",
+                "2. Wsuń między szkicownik i klucze",
+            ),
+            (
+                "Włóż klucze do koperty",
+                "oddzielić je od okładki",
+                "szkicownik włóż obok",
+            ),
+        ),
+        (
+            "W przejeździe leżą składane krzesła. Najpierw przesunąć stolik na kółkach czy usunąć krzesła z drogi? Uzasadnij kolejność.",
+            "Do przejazdu wszedł ktoś z dużą paczką i nie da się tam swobodnie minąć. Jaki powinien być teraz pierwszy krok, a co potem?",
+            ("Najpierw usuń krzesła", "potem przestaw stolik"),
+            (
+                "Najpierw poczekaj",
+                "przejście będzie wolne",
+                "Potem usuń krzesła",
+                "na końcu przestaw stolik",
+            ),
+        ),
+        (
+            "Mam dwie talie takich samych kart treningowych. Podaj dwa sposoby odróżnienia bez pisania po nich.",
+            "Światło będzie zgaszone i kolorów nie odróżnię. Wybierz jedną metodę, która zadziała dotykiem i nie uszkodzi kart.",
+            ("1. Na jeden komplet", "2. Trzymaj każdy komplet"),
+            ("szeroką opaskę", "wąską opaską", "samym dotykiem"),
+        ),
+        (
+            "Nie mogę przyjąć dodatkowej zmiany. Nie zobowiążę się do innego terminu. Zaproponuj dwie krótkie, uprzejme odpowiedzi.",
+            "Pomiń uzasadnienie. Zostaw jedno gotowe zdanie do wysłania.",
+            ("1. Dziękuję", "2. Przykro mi", "nie mogę przyjąć dodatkowej zmiany"),
+            ("Dziękuję za propozycję, ale nie mogę przyjąć dodatkowej zmiany.",),
+        ),
+        (
+            "Niosę papierowy plakat na zewnątrz w deszczu. Jak go osłonić przed przemoknięciem i zagięciem?",
+            "Dostępne są tylko wodoszczelna torba i sztywna teczka. Podaj jeden sposób, który chroni przed obydwoma problemami.",
+            ("na płasko między dwa kawałki kartonu", "szczelnym worku"),
+            (
+                "plakat na płasko",
+                "do sztywnej teczki",
+                "do szczelnej torby",
+                "ochroni przed wodą",
+            ),
+        ),
+    ],
+    ids=[
+        "teczki",
+        "prośba",
+        "doniczka",
+        "futerały",
+        "wątek",
+        "wydruk",
+        "okładka",
+        "przejście",
+        "etui",
+        "powrót-do-tematu",
+        "koperta-na-klucze",
+        "przejazd",
+        "dotyk",
+        "odmowa",
+        "plakat-w-deszczu",
+    ],
+)
+def test_studio_keeps_object_and_practical_limit_after_correction(
+    studio_chat, monkeypatch, first, followup, first_contains, final_contains
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    initial = chat(first, session=session)
+    final = chat(followup, session=session, verify_history=True)
+    assert all(fragment in initial for fragment in first_contains)
+    assert all(fragment in final for fragment in final_contains)
+    assert len(split_options(final)) == 1
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        "Ryby też nie mogę zabrać. Wybierz jedną z propozycji i opisz w dwóch krokach, jak ją przygotować.",
+        "Ryby też nie mogę zabrać. Wybierz jedną z tych opcji i w 2 krokach wyjaśnij, jak ją zrobić.",
+    ],
+)
+def test_studio_preparation_retries_incomplete_procedure(
+    studio_chat, monkeypatch, followup
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    first = "Wymyśl dwie zimne przekąski do pudełka, bez soi."
+    history = [
+        turn(first),
+        turn("1. Sałatka z kaszą.\n2. Tortilla z hummusem i warzywami.", "assistant"),
+    ]
+    result = (
+        "1. Rozłóż placek tortilli i posmaruj go hummusem.\n"
+        "2. Przełóż pokrojone warzywa na placek i zwiń tortillę."
+    )
+    scripted.extend([native("Tortilla z hummusem i warzywami."), native(result)])
+    assert chat(followup, history, stream=False, verify_history=True) == result
+    assert len(sent) == 2
+    first_payload, retry_payload = [call["payload"] for call in sent]
+    assert "format" not in first_payload
+    assert first in str(first_payload["messages"])
+    assert "Liczba kroków przygotowania: 2." in first_payload["messages"][0]["content"]
+    assert "2 ponumerowanych wierszach" in retry_payload["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "declared_raw,bad_recipe",
+    [
+        (
+            False,
+            "1. Ugotuj makaron i pokrój kurczaka oraz warzywa.\n2. Wymieszaj składniki z oliwą i ziołami.",
+        ),
+        (
+            True,
+            "1. Wymieszaj surowego kurczaka z sałatą.\n2. Ugotuj kurczaka.",
+        ),
+        (
+            True,
+            "1. Pokrój ugotowaną pierś z kurczaka.\n2. Zawiń mięso i warzywa w tortillę.",
+        ),
+    ],
+)
+def test_studio_checks_cooking_is_bound_to_poultry_and_precedes_serving(
+    studio_chat, monkeypatch, declared_raw, bad_recipe
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    raw = "Mam surową pierś z kurczaka. " if declared_raw else ""
+    history = [
+        turn(f"{raw}Podaj dwie przekąski do jedzenia na zimno z kurczakiem, bez soi."),
+        turn(
+            "1. Roladki z kurczakiem i sałatą.\n2. Sałatka z kurczakiem i ryżem.",
+            "assistant",
+        ),
+    ]
+    reply = (
+        "1. Ugotuj pierś z kurczaka i odstaw ją do wystudzenia.\n"
+        "2. Pokrój mięso i zawiń je z sałatą w placek tortilli bez dodatku soi i mleka."
+    )
+    scripted.extend([native(bad_recipe), native(reply)])
+    assert (
+        chat(
+            "Nie mam też nabiału. Wybierz jedną z tych opcji i podaj dwa proste kroki przygotowania.",
+            history,
+            stream=False,
+            verify_history=True,
+        )
+        == reply
+    )
+    assert len(sent) == 2
+    prompt = sent[0]["payload"]["messages"][0]["content"]
+    if declared_raw:
+        assert "surowego drobiu" in prompt and "ostudź je przed złożeniem" in prompt
+    else:
+        assert "pełną obróbkę mięsa" in prompt
+
+
+@pytest.mark.parametrize(
+    "label", ["Sałatka z kurczakiem i awokado", "Wybieram tortillę."]
+)
+def test_studio_preparation_counts_numbered_steps_with_short_label(label):
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    steps = "1. Pokrój warzywa.\n2. Wymieszaj je w misce."
+    assert has_preparation_steps(f"{label}\n\n{steps}", 2)
+    assert not has_preparation_steps(f"Pokrój dodatkowe warzywa.\n{steps}", 2)
+    assert not has_preparation_steps(f"Fakty: świeże warzywa.\n{steps}", 2)

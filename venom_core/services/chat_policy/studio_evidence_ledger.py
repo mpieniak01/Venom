@@ -6,6 +6,10 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from venom_core.services.chat_policy.studio_delivery_evidence import (
+    delivery_evidence_status,
+)
+
 _NAME = r"[^\W\d_]+(?:-[^\W\d_]+)?"
 _TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _DAY = r"(?:w poniedziałek|we wtorek|w środę|w czwartek|w piątek|w sobotę|w niedzielę)"
@@ -44,7 +48,7 @@ _END = re.compile(
 )
 _QUESTION = re.compile(
     r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
-    r"zaktualizuj|podsumuj|stan proszę)\b[^.!?]{2,120}",
+    r"zaktualizuj|podsumuj|rozpisz|wskaż|wymień|wyodrębnij|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
 
@@ -670,10 +674,12 @@ _FIELD_FILLED = rf"(?:wypełniono|uzupełniono) (?:(?:tylko|jedynie|wyłącznie)
 _COPY_WITHOUT_FIELDS = (
     r"(?:(?:formularz|dokument|protokół) (?:się uszkodził|uległ uszkodzeniu|został zniszczony)|"
     r"oryginał (?:odłożono|zarchiwizowano|wycofano))"
-    r",? (?:a )?do (?:nowego|nowej kopii) przepisano tylko (?P<field>adres|datę|numer)"
+    r",? (?:a )?do (?:nowego|nowej kopii) przepisano (?:tylko|jedynie|wyłącznie) (?P<field>adres|datę|numer)"
 )
 _SIGNATURE_QUERY = re.compile(
-    r"(?:co jest udokumentowane|co (?:nadal )?wiadomo o podpisach|jaki jest stan podpisów)",
+    r"co (?:jest|pozostaje) udokumentowane(?: o obu dokumentach)?|"
+    r"co (?:nadal )?wiadomo o (?:podpisach|podpisie w oryginale i o kopii)|"
+    r"jaki jest stan podpisów",
     re.I,
 )
 
@@ -789,10 +795,16 @@ def _marking_status(
 
 _READY_REPORT = rf"(?P<source>{_NAME}) (?:podał[ao]?|zgłosił[ao]?), że (?P<item>{_TOPIC}?) przygotowano"
 _HANDOVER_KEY = (
-    r"(?:magazyn|skład|portiernia) (?:odnotował[ao]?|potwierdził[ao]?) wydanie klucza"
+    r"(?:magazyn|skład|portiernia) "
+    r"(?:(?P<issued>odnotował[ao]?|potwierdził[ao]?) wydanie|"
+    r"nie (?:odnotował[ao]?|potwierdził[ao]?) wydania) klucza"
 )
 _READY_UPDATE = rf"(?P<source>{_NAME}) prostuje: (?:miał[ao]? na myśli|chodziło o) (?P<item>{_TOPIC})"
-_READY_QUERY = re.compile(r"co (?:teraz )?wiadomo(?: o gotowości)?", re.I)
+_READY_QUERY = re.compile(
+    r"co (?:teraz )?wiadomo(?: teraz)?"
+    r"(?: o (?:gotowości|przygotowaniu)(?: i o kluczu)?)?",
+    re.I,
+)
 
 
 def _readiness_status(current: _Turn, previous: _Turn) -> str | None:
@@ -810,9 +822,129 @@ def _readiness_status(current: _Turn, previous: _Turn) -> str | None:
         if not update or not _same_groups(report, update["correction"], "source"):
             return None
         item = update["correction"]["item"]
+    key = original["key"]
+    separation = (
+        " Wydanie klucza nie potwierdza przygotowania." if key["issued"] else ""
+    )
+    confirmation = (
+        " Brak niezależnego potwierdzenia przygotowania." if initial is None else ""
+    )
     return (
         f"{report['source'].capitalize()} podaje, że {item} przygotowano. "
-        f"{_sentence(original['key'][0])} Wydanie klucza nie potwierdza przygotowania."
+        f"{_sentence(key[0])}{separation}{confirmation}"
+    )
+
+
+_READY_FOR_PICKUP = (
+    rf"(?P<source>{_NAME}) "
+    rf"(?:(?:napisał[ao]?|podał[ao]?|zgłosił[ao]?)(?: w wiadomości)?, że "
+    rf"(?P<claim>do odbioru przygotowano|zabrać można)|zgłosił[ao]? przygotowanie) "
+    rf"(?P<item>{_TOPIC})"
+)
+_PICKUP_PROTOCOL_PENDING = (
+    r"(?:protokołu odbioru (?:jeszcze )?nie (?:pokazano|przedstawiono|okazano)|"
+    r"brakuje protokołu (?:jej |jego )?odbioru|potwierdzenia odbioru dotychczas nie było)"
+)
+_PICKUP_CORRECTION = (
+    rf"(?P<source>{_NAME}) (?:prostuje|koryguje|sprostował[ao]?)"
+    rf"(?:(?::|, że) (?:miał[ao]? na myśli|chodziło o|chodzi o) (?P<item>{_TOPIC})|"
+    rf" (?:barwę|kolor): (?P<subject>{_NAME}) jest {_TOPIC})"
+)
+_SEPARATE_WORK = (
+    rf"(?:(?:osobno|w osobnym (?:zapisie|wpisie)) "
+    rf"(?:odnotowano|potwierdzono|zapisano)|(?:niezależny|odrębny) "
+    rf"(?:formularz|wpis|zapis) (?:odnotowuje|potwierdza|wskazuje)) "
+    rf"(?P<event>{_TOPIC})"
+)
+_PICKUP_EVENT = re.compile(r"\b(?:odbiór|odbioru|odebra\w*)\b", re.I)
+_PICKUP_STATUS_QUESTION = re.compile(
+    r"jak opisać stan|jaki jest stan|co wiadomo|podaj zakres każdej informacji|"
+    r"co potwierdza każdy z zapisów",
+    re.I,
+)
+_PICKUP_ITEM_QUESTION = re.compile(
+    rf"co (?:wiadomo|można powiedzieć) o (?P<item>{_NAME})", re.I
+)
+_PICKUP_REQUEST_FIELDS = (
+    re.compile(r"(?:sprostowan[ąe] )?(?:relację|zgłoszenie)|treść relacji", re.I),
+    re.compile(
+        r"(?:potwierdzony|udokumentowany) (?:zapis|wpis|fakt)|(?:treść )?zapisu", re.I
+    ),
+    re.compile(r"(?:stan|status|potwierdzenie) odbioru", re.I),
+)
+
+
+def _requests_pickup_evidence(request: str) -> bool:
+    if _PICKUP_STATUS_QUESTION.fullmatch(request):
+        return True
+    verb, _, details = request.partition(" ")
+    if verb.casefold() not in {"wskaż", "wymień", "podaj", "oddziel", "wyodrębnij"}:
+        return False
+    fields = re.split(r",\s*| (?:i|oraz|od) (?:podaj )?", details, flags=re.I)
+    return len(fields) == len(_PICKUP_REQUEST_FIELDS) and all(
+        any(pattern.fullmatch(field) for field in fields)
+        for pattern in _PICKUP_REQUEST_FIELDS
+    )
+
+
+def _pickup_initial_question(request: str, item: str) -> bool:
+    if _requests_pickup_evidence(request):
+        return True
+    query = _PICKUP_ITEM_QUESTION.fullmatch(request)
+    if query is None:
+        return False
+    noun = item.casefold().split()[-1]
+    if noun.endswith(("kę", "ki")):
+        noun = noun[:-2] + "ce"
+    return query["item"].casefold() == noun
+
+
+def _corrected_pickup_report(
+    report: re.Match[str], correction: re.Match[str]
+) -> str | None:
+    if not _same_groups(report, correction, "source"):
+        return None
+    if subject := correction["subject"]:
+        if report["item"].casefold().split()[-1] not in _case_forms(subject):
+            return None
+        return _sentence(correction[0])
+    claim = report["claim"] or "do odbioru przygotowano"
+    return f"{correction['source'].capitalize()} prostuje relację: {claim} {correction['item']}."
+
+
+def _readiness_for_pickup(current: _Turn, previous: _Turn) -> str | None:
+    slots = {"report": _READY_FOR_PICKUP, "pending": _PICKUP_PROTOCOL_PENDING}
+    if initial := current.bind(**slots):
+        if _pickup_initial_question(current.request, initial["report"]["item"]):
+            return (
+                f"{_sentence(initial['report'][0])} {_sentence(initial['pending'][0])}"
+            )
+        return None
+    if not _requests_pickup_evidence(current.request) or not (
+        origin := previous.bind(**slots)
+    ):
+        return None
+    confirmed = current.bind(correction=_PICKUP_CORRECTION, receipt=_PICKUP_RECEIPT)
+    update = confirmed or current.bind(
+        correction=_PICKUP_CORRECTION, work=_SEPARATE_WORK
+    )
+    if update is None:
+        return None
+    correction = update["correction"]
+    corrected = _corrected_pickup_report(origin["report"], correction)
+    if corrected is None:
+        return None
+    if confirmed:
+        item = correction["item"]
+        receipt = confirmed["receipt"]
+        if item and _genitive_object_matches(item, receipt["item"]):
+            return f"{corrected} {_sentence(receipt[0])}"
+        return None
+    if _PICKUP_EVENT.search(update["work"]["event"]):
+        return None
+    return (
+        f"{corrected} {_sentence(update['work'][0])} "
+        "Brak protokołu potwierdzającego odbiór."
     )
 
 
@@ -931,14 +1063,16 @@ _ATTENDANCE_EVENT_FORMS = {
     "spotkanie": "spotkania",
     "pokaz": "pokazu",
     "próbę": "próby",
+    "odbiór": "odbioru",
+    "zastępstwo": "zastępstwa",
 }
 
 
 def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
     roles = {"plan": _ATTENDANCE_PLAN, "checker": _CHECK_AVAILABILITY}
-    if re.fullmatch(r"co wiadomo o planie", current.request, re.I) and (
-        first := current.bind(**roles)
-    ):
+    if re.fullmatch(
+        r"co wiadomo o planie|jaki jest (?:aktualny )?plan", current.request, re.I
+    ) and (first := current.bind(**roles)):
         return f"{_sentence(first['plan'][0])} {_sentence(first['checker'][0])}"
     query = _ATTENDANCE_QUERY.fullmatch(current.request)
     if query is None:
@@ -967,33 +1101,471 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
     return f"{_sentence(first['plan'][0])} {status}"
 
 
-_CONDITIONAL_DAY = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<event>{_TOPIC}?) (?P<day>{_DAY}) tylko przy obecności (?P<role>{_NAME})"
-_ATTENDANCE_DAYS = {
-    "w poniedziałek": "poniedziałkowej",
-    "we wtorek": "wtorkowej",
-    "w środę": "środowej",
-    "w czwartek": "czwartkowej",
-    "w piątek": "piątkowej",
-    "w sobotę": "sobotniej",
-    "w niedzielę": "niedzielnej",
-}
-_ATTENDANCE_PENDING = (
-    rf"(?P<day>{'|'.join(_ATTENDANCE_DAYS.values())}) obecności nie potwierdzono"
+_PRESENCE_ROLE = rf"{_NAME}(?: {_NAME}){{0,2}}"
+_RECORD_PREFIX = r"(?:w (?:aktach|dzienniku|rejestrze|protokole|raporcie) )?"
+_RECORDED = r"(?:potwierdzono|odnotowano|zapisano|stwierdzono)"
+_RECORD_SOURCE = (
+    r"(?:dziennik(?: wydawania)?|(?:podpisany )?protokół|raport|rejestr|wpis|"
+    r"karta dyżuru|lista obecności)"
 )
+_NAMED_RECORD = (
+    rf"{_RECORD_SOURCE} "
+    r"(?:potwierdza|potwierdził[ao]?|odnotowuje|odnotował[ao]?|wskazuje)"
+)
+_NAMED_RECORD_GAP = (
+    rf"{_RECORD_SOURCE} (?:(?:nadal|jeszcze|dotąd) )?nie potwierdz(?:a|ił[ao]?)"
+)
+_PICKUP_RECEIPT = rf"{_NAMED_RECORD} odbiór (?P<item>{_TOPIC})"
+_CONDITIONAL_DAY = (
+    rf"{_NAME} (?:zgodził[ao]? się na|udzielił[ao]? zgody na|wyraził[ao]? zgodę na) "
+    rf"(?P<event>{_TOPIC}?) (?P<day>{_DAY}) "
+    rf"(?:tylko (?:przy|w)|pod warunkiem) obecności (?P<role>{_PRESENCE_ROLE})"
+)
+_ATTENDANCE_DAYS = {
+    "w poniedziałek": ("poniedziałkowej", "poniedziałkowy"),
+    "we wtorek": ("wtorkowej", "wtorkowy"),
+    "w środę": ("środowej", "środowy"),
+    "w czwartek": ("czwartkowej", "czwartkowy"),
+    "w piątek": ("piątkowej", "piątkowy"),
+    "w sobotę": ("sobotniej", "sobotni"),
+    "w niedzielę": ("niedzielnej", "niedzielny"),
+}
+_ATTENDANCE_GENITIVE = "|".join(forms[0] for forms in _ATTENDANCE_DAYS.values())
+_ATTENDANCE_PENDING = (
+    rf"(?:jej |jego )?(?P<day>{_ATTENDANCE_GENITIVE}) obecności (?:jeszcze )?nie potwierdzono|"
+    rf"nie potwierdzono (?:jeszcze )?(?P<adjective>{_ATTENDANCE_GENITIVE}) obecności (?P<role>{_PRESENCE_ROLE})"
+)
+_CONDITIONAL_STATUS_QUERY = re.compile(
+    r"co (?:już )?(?:ustalono|wiadomo|jest ustalone|"
+    r"(?:można|możemy) (?:zapisać|potwierdzić|powiedzieć)|da się ustalić|jest pewne)"
+    rf"(?: w sprawie (?P<event>{_TOPIC})| o (?:zgodzie|warunku))?|"
+    r"jaki jest (?:status|stan)(?: zgody)?|jak (?:wygląda stan zgody|opisać stan)",
+    re.I,
+)
+_CONDITION_QUESTION = re.compile(r"\bwarun(?:ek|ku|kowi|kiem)\b", re.I)
+_CONDITION_STATUS = re.compile(
+    r"\b(?:spełni\w*|odnotow\w*|potwierdz\w*|rozstrzyg\w*|wiadomo|mówi|wynika|dowód|opisać)\b",
+    re.I,
+)
+_EXECUTION_QUESTION = re.compile(
+    r"\b(?:i (?:czy|o) |i (?:sam\w*|wykonaniu|wydania|przekazania|otwarcia)\b|"
+    r"czy mamy dowód|wykonaniu|czy jest dowód)\b",
+    re.I,
+)
+_PROOF_REQUESTED = re.compile(rf"\b(?:mamy|jest) dowód (?P<proof>{_TOPIC})", re.I)
+_CONDITIONAL_TIME = (
+    rf"{_NAME} zgodził[ao]? się (?P<action>{_TOPIC}?) (?:od|o) (?P<event_time>{_TIME}),? "
+    rf"(?:(?:o ile|jeśli|pod warunkiem że) "
+    rf"(?:(?P<role>{_PRESENCE_ROLE}) będzie na miejscu o (?P<time>{_TIME})|"
+    rf"będzie przy tym (?P<event_role>{_PRESENCE_ROLE}))|"
+    rf"pod warunkiem obecności (?P<genitive_role>{_PRESENCE_ROLE}))"
+)
+_TIME_PENDING = (
+    rf"{_RECORD_PREFIX}(?:(?:dotąd )?brak(?:uje)? potwierdzenia|nie ma potwierdzenia|"
+    rf"(?:jeszcze )?nie potwierdzono|{_NAMED_RECORD_GAP}(?: jeszcze)?)"
+    rf"(?: (?:jej |jego )?obecności(?: (?!(?:ani|i) )(?P<role>{_PRESENCE_ROLE}?))?"
+    rf"(?: (?:ani|i) (?P<event>{_TOPIC}))?)?"
+)
+_WHEN = rf"(?:{_DAY}|o {_TIME})"
+_ATTENDANCE_PROOF = (
+    rf"(?:{_RECORD_PREFIX}(?:(?P<first>{_WHEN}) )?{_RECORDED}|{_NAMED_RECORD}) "
+    rf"(?:(?P<absence>nie)?obecność|udział) (?P<role>{_PRESENCE_ROLE}?)(?: (?P<last>{_WHEN}))?"
+)
+_ATTENDANCE_ACCOUNT = (
+    rf"(?:{_RECORD_PREFIX}(?:jest potwierdzenie|{_RECORDED})|{_NAMED_RECORD}), że "
+    rf"(?P<person>{_PRESENCE_ROLE}?) (?P<absence>nie )?był[ao]? obecn[ya] (?P<last>{_WHEN})"
+)
+_ARRIVAL_ACCOUNT = (
+    rf"{_PRESENCE_ROLE} (?:(?:potwierdził[ao]?|zgłosił[ao]?) (?:przyjście|przybycie)|"
+    rf"(?:stwierdził[ao]?|podał[ao]?|zgłosił[ao]?), że (?:dotarł[ao]?|przyszedł|przyszła)) o {_TIME}"
+)
+_RECORDED_EVENT = (
+    rf"(?:(?:{_RECORD_PREFIX}{_RECORDED}|{_NAMED_RECORD}) "
+    rf"(?:już )?(?P<absence>brak |niewykonanie )?|(?P<unconfirmed>{_NAMED_RECORD_GAP}) )"
+    rf"(?P<event>{_TOPIC})"
+)
+_EXECUTION_NOT_CONFIRMED = "Brak potwierdzenia, że zdarzenie się odbyło."
+_ACTION_EVENTS = {
+    "wydać": ("wydanie", "wydania"),
+    "podać": ("podanie", "podania"),
+    "otworzyć": ("otwarcie", "otwarcia"),
+    "przekazać": ("przekazanie", "przekazania"),
+    "zastąpić": ("zastępstwo", "zastępstwa"),
+}
 
 
-def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
-    if not re.fullmatch(
-        r"co (?:już )?ustalono|jaki jest status", current.request, re.I
+def _conditional_event_matches(event: str, scope: str | None) -> bool:
+    if scope is None:
+        return True
+    if event.casefold() == scope.casefold():
+        return True
+    noun, _, rest = event.casefold().partition(" ")
+    noun_forms = {noun, _ATTENDANCE_EVENT_FORMS.get(noun, "")}
+    if noun.endswith("nie"):
+        noun_forms.add(noun[:-1] + "a")
+    if noun.endswith("cję"):
+        noun_forms.add(noun[:-1] + "i")
+    return any(
+        scope.casefold() == f"{form} {rest}".rstrip() for form in noun_forms if form
+    )
+
+
+def _attendance_role_matches(nominative: str, genitive: str) -> bool:
+    def genitive_forms(word: str) -> set[str]:
+        forms = _case_forms(word)
+        if word.endswith("a"):
+            forms.add(word[:-1] + "ej")
+        if word.endswith("y"):
+            forms.add(word[:-1] + "ego")
+        return forms
+
+    subject, object_ = nominative.casefold().split(), genitive.casefold().split()
+    return len(subject) == len(object_) and all(
+        required in genitive_forms(word)
+        for word, required in zip(subject, object_, strict=True)
+    )
+
+
+def _attendance_when(raw: str) -> str:
+    value = raw.casefold()
+    if value.startswith("o "):
+        return "o " + value[2:].zfill(5)
+    return value
+
+
+@dataclass(frozen=True)
+class _ConditionalConsent:
+    approval: str
+    pending: str
+    event: str
+    execution_gap: str
+    role: str
+    when: str
+    genitive: bool
+    missing: str
+    event_evidence: tuple[str, ...] = ()
+
+
+def _feminine_object_genitive(subject: str) -> str:
+    """Rebind a regular accusative object to the explicit genitive event record."""
+    words = subject.split()
+    for index, word in enumerate(words):
+        if word.endswith("ą"):
+            continue
+        if not word.endswith("ę"):
+            break
+        stem = word[:-1]
+        ending = (
+            "" if stem.endswith("i") else "i" if stem.endswith(("g", "j", "k")) else "y"
+        )
+        agreement = [
+            adjective[:-1] + ("iej" if adjective.endswith(("gą", "ką")) else "ej")
+            for adjective in words[:index]
+        ]
+        return " ".join([*agreement, stem + ending, *words[index + 1 :]])
+    return subject
+
+
+def _genitive_object_matches(original: str, observed: str) -> bool:
+    """Compare every word, allowing inflection in the direction used by the proof."""
+    base, proof = original.casefold(), observed.casefold()
+    if proof in {base, _feminine_object_genitive(base)}:
+        return True
+    item, scope = base.split(), proof.split()
+    if len(item) != len(scope):
+        return False
+    noun, recorded_noun = item[-1], scope[-1]
+    forms = {noun}
+    if noun.endswith(("o", "e")):
+        forms.add(noun[:-1] + "a")
+    elif re.fullmatch(_NAME, noun) and noun[-1] not in "aeiouyąęó":
+        forms.update({noun + "a", noun + "u"})
+        if noun.endswith("ek"):
+            forms.add(noun[:-2] + "ka")
+    if recorded_noun not in forms:
+        return False
+    return all(
+        before == after
+        or (
+            before.endswith(("y", "i", "e"))
+            and after == before[:-1] + ("iego" if before.endswith("i") else "ego")
+        )
+        for before, after in zip(item[:-1], scope[:-1], strict=True)
+    )
+
+
+def _timed_event(
+    action: str, pending_event: str | None
+) -> tuple[str, str, tuple[str, ...]]:
+    verb, _, subject = action.partition(" ")
+    group = _ACTION_EVENTS.get(verb.casefold())
+    if group is None:
+        return action, _EXECUTION_NOT_CONFIRMED, ()
+    event, genitive = group
+    if verb.casefold() == "zastąpić":
+        return event, "Brak potwierdzenia, że doszło do zastępstwa.", (event, genitive)
+    if subject.endswith("ek"):
+        subject = subject[:-2] + "ka"
+    else:
+        item = _feminine_object_genitive(subject)
+        if pending_event:
+            event_form, _, object_form = pending_event.partition(" ")
+            if event_form.casefold() in group and _genitive_object_matches(
+                subject, object_form
+            ):
+                item = object_form
+        subject = item
+    event = f"{event} {subject}"
+    genitive = f"{genitive} {subject}"
+    return (
+        event,
+        f"Brak potwierdzenia {genitive}.",
+        (
+            event.casefold(),
+            genitive.casefold(),
+        ),
+    )
+
+
+def _initial_conditional_consent(turn: _Turn) -> _ConditionalConsent | None:
+    if parts := turn.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING):
+        consent, pending = parts["approval"], parts["pending"]
+        day = consent["day"].casefold()
+        pending_day = pending["day"] or pending["adjective"]
+        if pending_day.casefold() != _ATTENDANCE_DAYS[day][0]:
+            return None
+        if pending["role"] and not _same_groups(consent, pending, "role"):
+            return None
+        return _ConditionalConsent(
+            _sentence(consent[0]),
+            _sentence(pending[0]),
+            consent["event"],
+            _EXECUTION_NOT_CONFIRMED,
+            consent["role"],
+            day,
+            True,
+            f"obecności {consent['role']} {day}",
+        )
+
+    if parts := turn.bind(approval=_CONDITIONAL_TIME, pending=_TIME_PENDING):
+        consent, pending = parts["approval"], parts["pending"]
+        raw_time = consent["time"] or consent["event_time"]
+        genitive_role = consent["genitive_role"]
+        role = genitive_role or consent["role"] or consent["event_role"]
+        event, gap, evidence = _timed_event(consent["action"], pending["event"])
+        pending_role = pending["role"]
+        if (
+            pending_role
+            and not (
+                pending_role.casefold() == role.casefold()
+                if genitive_role
+                else _attendance_role_matches(role, pending_role)
+            )
+        ) or (
+            pending["event"]
+            and not _conditional_event_matches(event, pending["event"])
+            and pending["event"].casefold() not in evidence
+        ):
+            return None
+        return _ConditionalConsent(
+            _sentence(consent[0]),
+            f"Brak potwierdzenia obecności o {raw_time}.",
+            event,
+            gap,
+            role,
+            f"o {raw_time}",
+            bool(genitive_role),
+            f"obecności wymaganej osoby o {raw_time}",
+            evidence,
+        )
+    return None
+
+
+def _requested_attendance_period(request: str) -> set[str]:
+    days = {
+        day
+        for day, forms in _ATTENDANCE_DAYS.items()
+        if re.search(rf"\b(?:{'|'.join(forms)})\b", request, re.I)
+    }
+    periods = re.findall(rf"\b(?:{_DAY}|{_TIME})\b", request, re.I)
+    return days | {_attendance_when(p if " " in p else f"o {p}") for p in periods}
+
+
+def _matched_attendance_evidence(
+    condition: _ConditionalConsent, proof: re.Match[str]
+) -> bool:
+    periods = [
+        value for key in ("first", "last") if (value := proof.groupdict().get(key))
+    ]
+    if {_attendance_when(value) for value in periods} != {
+        _attendance_when(condition.when)
+    }:
+        return False
+    person = proof.groupdict().get("person")
+    if condition.genitive:
+        return (
+            _attendance_role_matches(person, condition.role)
+            if person
+            else proof["role"].casefold() == condition.role.casefold()
+        )
+    return (
+        person.casefold() == condition.role.casefold()
+        if person
+        else _attendance_role_matches(condition.role, proof["role"])
+    )
+
+
+def _conditional_attendance_update(
+    current: _Turn, condition: _ConditionalConsent
+) -> str | None:
+    request = current.request
+    if not (_CONDITION_QUESTION.search(request) and _CONDITION_STATUS.search(request)):
+        return None
+    period = _requested_attendance_period(request)
+    scope = _PROOF_REQUESTED.search(request)
+    if period and period != {_attendance_when(condition.when)}:
+        return None
+    if scope and not _conditional_event_matches(condition.event, scope["proof"]):
+        return None
+
+    evidence: list[str] = []
+    attendance: set[bool] = set()
+    execution: set[bool] = set()
+    execution_gap_recorded = False
+    unresolved: list[str] = []
+    for clause in current.clauses:
+        proof = re.fullmatch(_ATTENDANCE_PROOF, clause, re.I) or re.fullmatch(
+            _ATTENDANCE_ACCOUNT, clause, re.I
+        )
+        if proof:
+            evidence.append(_sentence(clause))
+            if _matched_attendance_evidence(condition, proof):
+                attendance.add(not bool(proof["absence"]))
+        elif re.fullmatch(_ARRIVAL_ACCOUNT, clause, re.I):
+            evidence.append(_sentence(clause))
+        elif record := re.fullmatch(_RECORDED_EVENT, clause, re.I):
+            if _conditional_event_matches(condition.event, record["event"]) or (
+                record["event"].casefold() in condition.event_evidence
+            ):
+                evidence.append(_sentence(clause))
+                if record["unconfirmed"]:
+                    execution_gap_recorded = True
+                else:
+                    execution.add(not bool(record["absence"]))
+            else:
+                unresolved.append(clause)
+        else:
+            unresolved.append(clause)
+
+    if attendance == {True}:
+        if False in execution or unresolved:
+            evidence.append("Warunek obecności jest spełniony.")
+        else:
+            evidence[0] = f"Tak. {evidence[0]}"
+    elif attendance == {False}:
+        evidence.append("Zapis o nieobecności potwierdza niespełnienie warunku.")
+    elif attendance:
+        evidence.append("Zapisy są sprzeczne. Spełnienie warunku wymaga wyjaśnienia.")
+    elif not unresolved:
+        evidence.append(
+            f"Brak potwierdzenia {condition.missing}, więc zgoda pozostaje warunkowa."
+        )
+    if len(execution) > 1:
+        evidence.append("Zapisy o wykonaniu są sprzeczne.")
+    if unresolved:
+        for item in unresolved:
+            evidence.append(f"Podano: „{item}”.")
+        evidence.append(
+            f"Czy ten zapis potwierdza {condition.missing.replace('obecności ', 'obecność ', 1)}, "
+            "czy dotyczy wykonania?"
+            if not attendance
+            else "Czy ten zapis dotyczy wykonania?"
+        )
+        return " ".join(evidence)
+    if (
+        not execution
+        and not execution_gap_recorded
+        and (
+            condition.event_evidence
+            or attendance == {True}
+            or _EXECUTION_QUESTION.search(request)
+        )
     ):
+        evidence.append(
+            f"Brak dowodu {scope['proof']}." if scope else condition.execution_gap
+        )
+    return " ".join(evidence)
+
+
+def _conditional_approval(current: _Turn, previous: _Turn) -> str | None:
+    if condition := _initial_conditional_consent(current):
+        query = _CONDITIONAL_STATUS_QUERY.fullmatch(current.request)
+        if query and _conditional_event_matches(condition.event, query["event"]):
+            initial = f"{condition.approval} {condition.pending}"
+            return (
+                f"{initial} {condition.execution_gap}"
+                if condition.when.startswith("o ")
+                else initial
+            )
+    if condition := _initial_conditional_consent(previous):
+        return _conditional_attendance_update(current, condition)
+    return None
+
+
+_PLAN_AFTER_CONDITION = (
+    rf"{_PRESENCE_ROLE} zaplanował[ao]? (?P<event>{_TOPIC}?) po (?P<condition>{_TOPIC})"
+)
+_PLAN_AFTER_PENDING = (
+    rf"w (?:dzienniku|rejestrze) (?:nie ma (?:jeszcze )?ani|brak wpisu o) "
+    rf"(?P<first>{_TOPIC}?),? (?:ani|i) (?P<second>{_TOPIC})"
+)
+_PLAN_EVENT_FORMS = {"przewozie": "przewozu", "przewóz": "przewozu"}
+
+
+def _plan_event_key(expression: str) -> str:
+    noun, _, scope = expression.casefold().partition(" ")
+    noun = _PLAN_EVENT_FORMS.get(noun, noun)
+    if noun.endswith(("nie", "niu", "nia", "cie", "ciu", "cia")):
+        noun = noun[:-1] + "a"
+    return f"{noun} {scope}".rstrip()
+
+
+def _plan_after_condition(current: _Turn, previous: _Turn) -> str | None:
+    slots = {"plan": _PLAN_AFTER_CONDITION, "pending": _PLAN_AFTER_PENDING}
+    initial = current.bind(**slots)
+    origin = initial or previous.bind(**slots)
+    if origin is None:
         return None
-    parts = current.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING)
-    if parts is None:
+    plan, pending = origin["plan"], origin["pending"]
+    condition = _plan_event_key(plan["condition"])
+    event = _plan_event_key(plan["event"])
+    if {condition, event} != {
+        _plan_event_key(pending[key]) for key in ("first", "second")
+    }:
         return None
-    day = parts["approval"]["day"].casefold()
-    if _ATTENDANCE_DAYS.get(day) != parts["pending"]["day"].casefold():
+    if initial:
+        return (
+            f"{_sentence(plan[0])} {_sentence(pending[0])}"
+            if _CONDITIONAL_STATUS_QUERY.fullmatch(current.request)
+            else None
+        )
+    if not _CONDITION_STATUS.search(current.request):
         return None
-    return f"{_sentence(parts['approval'][0])} {_sentence(parts['pending'][0])}"
+    confirmed: set[str] = set()
+    recorded: list[str] = []
+    for clause in current.clauses:
+        entry = re.fullmatch(_RECORDED_EVENT, clause, re.I)
+        if entry is None or (item := _plan_event_key(entry["event"])) not in {
+            condition,
+            event,
+        }:
+            return None
+        confirmed.add(item)
+        recorded.append(_sentence(clause))
+    for item in (condition, event):
+        if item not in confirmed:
+            recorded.append(f"Brak potwierdzenia {item}.")
+    return " ".join(recorded)
 
 
 _CONSENT_GIVEN = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<scope>{_TOPIC})"
@@ -1038,12 +1610,81 @@ def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
     return f"{_sentence(withdrawal[0])} {_sentence(outside[0])}"
 
 
+_ORDER_COUNT = (
+    r"(?:[1-9][0-9]{0,3}|dwóch|trzech|czterech|pięciu|sześciu|siedmiu|ośmiu|"
+    r"dziewięciu|dziesięciu|jedenastu|dwunastu|trzynastu|czternastu|piętnastu|"
+    r"szesnastu|siedemnastu|osiemnastu|dziewiętnastu|dwudziestu)"
+)
+_ORDER_MATERIALS = {
+    "ceramiczne": "z ceramiki",
+    "drewniane": "z drewna",
+    "kartonowe": "z kartonu",
+    "metalowe": "z metalu",
+    "papierowe": "z papieru",
+    "plastikowe": "z plastiku",
+    "szklane": "ze szkła",
+    "stalowe": "ze stali",
+}
+_ORDER_MATERIAL_STEMS = "|".join(material[:-1] for material in _ORDER_MATERIALS)
+_ORDER_SPEC = (
+    rf"(?:zlecono|polecono) (?P<task>przygotowanie|wykonanie) "
+    rf"(?P<count>{_ORDER_COUNT}) (?:{_ORDER_MATERIAL_STEMS})ych (?P<item>{_NAME})"
+)
+_ORDER_START_UNCONFIRMED = (
+    r"(?:rozpoczęcie(?: prac)? (?:jest|pozostaje) niepotwierdzone|"
+    r"nie potwierdzono rozpoczęcia(?: prac)?|brak potwierdzenia rozpoczęcia(?: prac)?)"
+)
+_ORDER_MATERIAL_EDIT = re.compile(
+    rf"(?P<item>{_NAME}) mają być (?P<material>{'|'.join(_ORDER_MATERIALS)}),? "
+    r"(?:liczba|ilość) (?:pozostaje )?bez zmian",
+    re.I,
+)
+_ORDER_STATUS_QUERY = re.compile(
+    r"jaki jest (?:aktualny )?stan(?: zlecenia)?|"
+    r"(?:podaj|zapisz) (?:aktualny )?stan(?: zlecenia)? w jednym zdaniu",
+    re.I,
+)
+
+
+def _matches_order_item(original: str, updated: str) -> bool:
+    item = updated.casefold()
+    forms = {item}
+    if item.endswith(("a", "e", "i", "y")):
+        stem = item[:-1]
+        forms.update((stem, stem + "ów", stem + "i", stem + "y"))
+    return original.casefold() in forms
+
+
+def _ordered_material_status(current: _Turn, previous: _Turn) -> str | None:
+    if not _ORDER_STATUS_QUERY.fullmatch(current.request):
+        return None
+    roles = {"order": _ORDER_SPEC, "unknown": _ORDER_START_UNCONFIRMED}
+    if initial := current.bind(**roles):
+        return f"{_sentence(initial['order'][0])} Brak potwierdzenia rozpoczęcia prac."
+    facts = previous.bind(**roles)
+    revision = _ORDER_MATERIAL_EDIT.fullmatch(" ".join(current.clauses))
+    if facts is None or revision is None:
+        return None
+    order = facts["order"]
+    if not _matches_order_item(order["item"], revision["item"]):
+        return None
+    material = _ORDER_MATERIALS[revision["material"].casefold()]
+    return (
+        f"Zlecono {order['task']} {order['count']} {order['item']} {material}, "
+        "ale nie potwierdzono rozpoczęcia prac."
+    )
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
     if not current.clauses:
         return None
     previous = _Turn.parse(earlier[-1]) if earlier else _Turn((), "")
+    if delivery := delivery_evidence_status(
+        current.clauses, current.request, previous.clauses
+    ):
+        return delivery
     if marking := _marking_status(current, previous, earlier):
         return marking
     for interpret in (
@@ -1061,12 +1702,15 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _planned_access,
         _signature_copy,
         _readiness_status,
+        _readiness_for_pickup,
         _released_component,
         _retained_collection,
         _posted_schedule,
         _attendance_status,
-        _conditional_day_approval,
+        _conditional_approval,
+        _plan_after_condition,
         _scoped_agreement,
+        _ordered_material_status,
     ):
         if answer := interpret(current, previous):
             return answer

@@ -54,8 +54,8 @@ _RULES = {
     ),
     "screen": Rule(
         "bez ekranu i oglądania filmów",
-        r"ekran(?:u|y|ów|em|ie|ami)?",
-        r"(?:ekran(?:u|y|ów|em|ie|ami)?|telewizor(?:a|em|ze)?"
+        r"(?:ekran(?:u|y|ów|em|ie|ami)?|e[- ]?book(?:a|u|iem|i|ów|ach|ami)?)",
+        r"(?:ekran(?:u|y|ów|em|ie|ami)?|telewizor(?:a|em|ze)?|e[- ]?book(?:a|u|iem|i|ów|ach|ami)?"
         r"|(?:włącz|obejrzyj|obejrzeć|oglądaj)\s+(?:sobie\s+)?(?:film|serial|telewizję|filmik))",
     ),
     "loud_sound": Rule(

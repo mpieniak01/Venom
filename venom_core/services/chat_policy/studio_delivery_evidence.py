@@ -122,6 +122,8 @@ def _known_stage_words(text: str) -> bool:
 
 
 def _dative_forms(name: str) -> set[str]:
+    if name.endswith(("ska", "cka", "dzka")):
+        return {name, name[:-1] + "iej"}
     forms = {name}
     if name.endswith("a"):
         stem = name[:-1]
@@ -138,6 +140,8 @@ def _dative_forms(name: str) -> set[str]:
 
 
 def _genitive_forms(name: str) -> set[str]:
+    if name.endswith(("ska", "cka", "dzka")):
+        return {name, name[:-1] + "iej"}
     if name.endswith("a"):
         stem = name[:-1]
         return {name, stem + ("i" if stem.endswith(("g", "i", "j", "k", "l")) else "y")}

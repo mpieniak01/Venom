@@ -554,3 +554,7 @@ Kontrakt pelnego agenta znajduje sie w:
 ### Rachunki i procenty w Studio Normal
 
 Użyj `Rachunek:` dla nazwanych pozycji z ilościami i cenami za sztukę w złotych. Polecenie bez prefiksu może zostać rozpoznane, jeśli zawiera pytanie o sumę, a pierwsza pozycja ma ilość i jawną cenę jednostkową. Ilość może być zapisana słownie. Pozostałe sformułowania trafiają do zwykłej obsługi Studio. Jeśli w rozpoznanym rachunku brakuje ceny, zapytaj o sumę znanych pozycji, aby wyświetlić sprawdzoną kwotę i brakujące pole. Polecenie `Kalkulator: 100*18/72 %` zwraca wynik procentowy.
+
+### Dowody dostawy w Studio
+
+Przy aktualizacji dotyczącej wskazanych adresatów Studio może użyć dwóch poprzednich tur użytkownika, aby połączyć wysyłkę z późniejszymi potwierdzeniami. Wysłanie, odbiór i odczyt to oddzielne fakty. Nowe pytanie o harmonogram lub zadanie nie dziedziczy stanu dostawy.

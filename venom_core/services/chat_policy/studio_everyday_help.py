@@ -145,7 +145,9 @@ _AVAILABLE_RAW_POULTRY = re.compile(
 _USE_BEFORE_COOKING = re.compile(
     r"\b(?:podaj|zjedz|serwuj|dołóż|dodaj|nałóż|zawiń|wymieszaj)\b", re.I
 )
-_RECIPE_ACTION_BOUNDARY = re.compile(r"[.;\n]|\b(?:i|a następnie|potem) (?=\w+)", re.I)
+_RECIPE_ACTION_BOUNDARY = re.compile(
+    r"[.;\n]|\b(?:i|a następnie|następnie|potem) (?=\w+)", re.I
+)
 POULTRY_PREPARATION_HINT = (
     "Jeśli wariant zawiera drób, użyj już ugotowanego drobiu "
     "albo nazwij pełną obróbkę mięsa przed jego użyciem w przekąsce."

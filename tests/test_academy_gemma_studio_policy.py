@@ -5008,3 +5008,16 @@ def test_poultry_must_be_cooked_before_use_within_same_clause():
         "Wymieszaj surowego kurczaka z sałatą, następnie ugotuj kurczaka."
     )
     assert has_cooked_poultry("Ugotuj kurczaka, następnie wymieszaj kurczaka z sałatą.")
+    assert has_cooked_poultry(
+        "Wymieszaj sos, następnie ugotuj kurczaka. Nałóż kurczaka z sosem na ryż."
+    )
+
+
+def test_delivery_matches_feminine_adjectival_surname():
+    initial = "Wysłano szkic do Ady Kowalskiej i Leona Nowaka. Nikt nie potwierdził otrzymania ani odczytu. Co wiadomo?"
+    answer = clause_evidence_status(
+        "Ada Kowalska potwierdziła otrzymanie szkicu. Podaj stan dla każdej osoby.",
+        [initial],
+    )
+    assert answer is not None
+    assert "Ada Kowalska: Potwierdziła otrzymanie szkicu" in answer

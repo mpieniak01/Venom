@@ -68,6 +68,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
     english_translation_hint,
+    without_quotes,
 )
 from venom_core.services.chat_policy.qualified_chat_revisions import (
     source_revision_hint,
@@ -1815,7 +1816,9 @@ def _with_studio_ordinary_contract(
             users and has_raw_poultry(users[-1])
         )
         if re.search(
-            r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b", request.content, re.I
+            r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
+            without_quotes(request.content),
+            re.I,
         ):
             cook_from_raw = False
         if cook_from_raw:

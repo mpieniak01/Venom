@@ -513,23 +513,24 @@ def _initial_collection_reply(current: tuple[str, ...]) -> str | None:
     )
 
 
-def _collection_reply(users: list[str], current: tuple[str, ...]) -> str | None:
-    if not users or len(current) not in (1, 2):
-        return None
-    editing = bool(_PICKUP_EDIT.fullmatch(current[0]))
-    if not editing and len(users) < 2:
-        return None
-    origin = _sentences(users[-1] if editing else users[-2])
-    if len(origin) != 2:
+@dataclass(frozen=True)
+class _PickupAllocation:
+    item: str
+    people: list[str]
+    colors: list[str]
+    when: str
+
+
+def _revised_pickup_allocation(
+    origin: tuple[str, ...], update: tuple[str, ...]
+) -> _PickupAllocation | None:
+    if len(origin) != 2 or len(update) != 2:
         return None
     allocations = _PICKUP_ALLOCATIONS.fullmatch(origin[0])
     plan = _PICKUP_PLAN.fullmatch(origin[1])
-    update = current if editing else _sentences(users[-1])
-    if not (allocations and plan and len(update) == 2):
-        return None
     edit = _PICKUP_EDIT.fullmatch(update[0])
     keep = _PICKUP_KEEP.fullmatch(update[1])
-    if not (edit and keep):
+    if not (allocations and plan and edit and keep):
         return None
     people = [allocations["first"], allocations["second"]]
     colors = [allocations["first_color"], allocations["second_color"]]
@@ -545,42 +546,65 @@ def _collection_reply(users: list[str], current: tuple[str, ...]) -> str | None:
     if keep["other"] and not _matches_field(people[1 - slot].casefold(), keep["other"]):
         return None
     colors[slot] = edit["new"]
-    when = plan["when"]
-    if editing:
-        return _pickup_summary(allocations["item"], people, colors, when)
+    return _PickupAllocation(allocations["item"], people, colors, plan["when"])
 
+
+def _pickup_outcome(
+    allocation: _PickupAllocation, recipient: int, current: tuple[str, ...]
+) -> str | None:
+    pending = f"Odbiór zaplanowano {allocation.when}. Brak potwierdzenia odbioru."
+    if len(current) == 1:
+        return pending
+    proof = _PICKUP_PROOF.fullmatch(current[0])
+    if proof is None:
+        return None
+    matches = [
+        index
+        for index, person in enumerate(allocation.people)
+        if _matches_field(person.casefold(), proof["who"])
+    ]
+    adjective = allocation.colors[recipient].casefold()
+    color_forms = {adjective}
+    if proof["negative"] and adjective.endswith(("y", "i")):
+        color_forms.add(adjective[:-1] + ("iego" if adjective.endswith("i") else "ego"))
+    if matches != [recipient] or proof["color"].casefold() not in color_forms:
+        return pending
+    return "Potwierdzono brak odbioru." if proof["negative"] else "Odbiór potwierdzono."
+
+
+def _collection_reply(users: list[str], current: tuple[str, ...]) -> str | None:
+    if not users or len(current) not in (1, 2):
+        return None
+    editing = bool(_PICKUP_EDIT.fullmatch(current[0]))
+    if not editing and len(users) < 2:
+        return None
+    origin = _sentences(users[-1] if editing else users[-2])
+    update = current if editing else _sentences(users[-1])
+    allocation = _revised_pickup_allocation(origin, update)
+    if allocation is None:
+        return None
+    if editing:
+        return _pickup_summary(
+            allocation.item, allocation.people, allocation.colors, allocation.when
+        )
     query = _PICKUP_QUERY.fullmatch(current[-1])
     if query is None:
         return None
-    requested = [
-        i
-        for i, person in enumerate(people)
-        if person.casefold() == query["who"].casefold()
-    ]
-    if len(requested) != 1:
+    who = query["who"]
+    requested = next(
+        (
+            i
+            for i, person in enumerate(allocation.people)
+            if person.casefold() == who.casefold()
+        ),
+        None,
+    )
+    if requested is None:
         return None
-    color = colors[requested[0]]
-    outcome = f"Odbiór zaplanowano {when}. Brak potwierdzenia odbioru."
-    if len(current) == 2:
-        proof = _PICKUP_PROOF.fullmatch(current[0])
-        if proof is None:
-            return None
-        adjective = color.casefold()
-        color_forms = {adjective}
-        if proof["negative"] and adjective.endswith(("y", "i")):
-            color_forms.add(
-                adjective[:-1] + ("iego" if adjective.endswith("i") else "ego")
-            )
-        if (
-            _matches_field(query["who"].casefold(), proof["who"])
-            and proof["color"].casefold() in color_forms
-        ):
-            outcome = (
-                "Potwierdzono brak odbioru."
-                if proof["negative"]
-                else "Odbiór potwierdzono."
-            )
-    return f"Dla {query['who']} przeznaczono {color} komplet {allocations['item']}. {outcome}"
+    outcome = _pickup_outcome(allocation, requested, current)
+    if outcome is None:
+        return None
+    return f"Dla {who} przeznaczono {allocation.colors[requested]} komplet {allocation.item}. {outcome}"
 
 
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:

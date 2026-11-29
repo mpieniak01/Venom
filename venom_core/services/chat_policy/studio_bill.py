@@ -285,10 +285,7 @@ class Bill:
         elif FREE_PICKUP.fullmatch(clause):
             return True
         elif TOTAL.fullmatch(clause):
-            if any(
-                word in clause
-                for word in ("całość", "cały zestaw", "zamówienia", "łączny")
-            ):
+            if any(word in clause for word in ("cał", "pełn", "łączn", "zamówienia")):
                 self.only = None
         else:
             return False
@@ -313,15 +310,11 @@ class Bill:
         for name, item in self.items.items():
             if item.removed or self.only not in (None, name):
                 continue
-            if item.price_disputed:
-                raise BillQuestion(
-                    f"Czy zmieniasz cenę pozycji „{name}”? Która cena jednostkowa jest aktualna?"
-                )
-            if item.count_disputed:
-                raise BillQuestion(f"Jaka ilość pozycji „{name}” jest aktualna?")
+            _check_bill_dispute(name, item)
             if item.count is None or item.price is None:
-                missing = "ilość" if item.count is None else "cenę za sztukę w zł"
-                clarification = f"Podaj {missing} dla pozycji „{name}”."
+                clarification = _missing_bill_value(
+                    name, count_missing=item.count is None
+                )
                 if not include_subtotal:
                     raise BillQuestion(clarification)
                 missing_values.append(clarification)
@@ -342,6 +335,20 @@ class Bill:
                 ]
             )
         return "\n".join([*lines, f"Razem: {total} zł"])
+
+
+def _missing_bill_value(name: str, *, count_missing: bool) -> str:
+    field = "ilość" if count_missing else "cenę za sztukę w zł"
+    return f"Podaj {field} dla pozycji „{name}”."
+
+
+def _check_bill_dispute(name: str, item: Item) -> None:
+    if item.price_disputed:
+        raise BillQuestion(
+            f"Czy zmieniasz cenę pozycji „{name}”? Która cena jednostkowa jest aktualna?"
+        )
+    if item.count_disputed:
+        raise BillQuestion(f"Jaka ilość pozycji „{name}” jest aktualna?")
 
 
 def _checked_text(text: str) -> str:

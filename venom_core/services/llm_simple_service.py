@@ -11,7 +11,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -1208,7 +1208,9 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
-    if reply.short_dialogue == "question" and not draft.strip().endswith("?"):
+    if reply.short_dialogue == "question" and (
+        draft.count("?") != 1 or not draft.strip().endswith("?")
+    ):
         return "Nie udało się przygotować jednego gotowego pytania."
     if reply.short_dialogue == "action" and len(split_options(draft)) != 1:
         return "Nie udało się przygotować jednej konkretnej czynności."
@@ -1230,7 +1232,7 @@ async def _retry_studio_prose(
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
         )
     if reply.short_dialogue == "question":
-        shape += " Oddaj wyłącznie bezpośrednie pytanie o cel z ostatniej prośby użytkownika."
+        shape += " Zakończ jednym bezpośrednim pytaniem o cel z ostatniej prośby użytkownika."
     if reply.exercise_followup:
         shape += (
             " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."
@@ -1239,7 +1241,7 @@ async def _retry_studio_prose(
         **system,
         "content": (
             f"{system['content']}\n\n"
-            "Podaj krótką, kompletną odpowiedź od razu. Pomiń wstęp i powtórzenia. "
+            "Podaj krótką, kompletną odpowiedź od razu. Pomiń zbędne wprowadzenia i powtórzenia. "
             "Zachowaj wszystkie wymagane fakty, warunki, korekty i format. "
             "Oddziel fakty potwierdzone od planów i danych nieznanych. "
             "Jeżeli liczysz, sprawdź zgodność wyniku z działaniem." + shape
@@ -1709,10 +1711,9 @@ def _prepare_qualified_reply(
         exact_sentence_request(request.content) if ordinary_repair else None
     )
     users = [turn.content for turn in request.history if turn.role == "user"]
+    previous_user = users[-1] if users else ""
     caption = (
-        caption_contract(
-            request.content, users[-1] if users else "", earlier=users[:-1]
-        )
+        caption_contract(request.content, previous_user, earlier=users[:-1])
         if ordinary_repair
         else None
     )
@@ -1834,17 +1835,25 @@ def _with_studio_ordinary_contract(
                 "Pomiń wstęp «zapytaj, czy» oraz wszystkie dodatkowe pytania."
             ),
             "action": (
-                "Podaj w jednym zdaniu jedną konkretną czynność do wykonania od razu. "
+                "Podaj jedną konkretną czynność do wykonania od razu. "
                 "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
                 "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
             ),
         }
-        return replace(
+        sentence_count = count if count is not None else 1
+        hint = (
+            f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
+        )
+        if short_dialogue == "question" and sentence_count > 1:
+            hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
+        updated = replace(
             reply,
-            hint=instructions[short_dialogue],
-            exact_sentences=1,
+            hint=" ".join(filter(None, (reply.hint, hint))),
+            exact_sentences=sentence_count,
             short_dialogue=short_dialogue,
         )
+        # Sonar models replace as returning the base DataclassInstance protocol.
+        return cast(QualifiedReply, updated)  # type: ignore[redundant-cast]
     hint = (
         caption.hint
         if caption is not None

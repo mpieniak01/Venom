@@ -718,7 +718,42 @@ _PLAN_STATUS_QUERY = re.compile(
 )
 
 
-def _marking_status(current: _Turn, previous: _Turn) -> str | None:
+_MARKING_WITHDRAWAL = re.compile(
+    rf"(?:podpisany )?wpis (?:o naklejeniu )?dla serii (?P<batch>{_NAME}) "
+    r"(?:wycofano|unieważniono)(?: jako błędny)?",
+    re.I,
+)
+_MARKING_NEGATION = re.compile(
+    rf"etykiet dla serii (?P<batch>{_NAME}) nie naklejono", re.I
+)
+_UNSCOPED_MARKING_WITHDRAWAL = re.compile(
+    r"\b(?:wpis|protokół)\b[^.!?]{0,120}\b(?:wycofan\w*|unieważnion\w*)\b",
+    re.I,
+)
+
+
+def _previous_marking_proofs(
+    earlier: Sequence[str], batch: str
+) -> dict[str, str] | None:
+    confirmed: dict[str, str] = {}
+    for text in earlier:
+        for clause in _END.split(text):
+            if proof := re.fullmatch(_MARKING_PROOF, clause, re.I):
+                name = proof["batch"]
+                confirmed[name.casefold()] = name
+            elif withdrawal := _MARKING_WITHDRAWAL.fullmatch(
+                clause
+            ) or _MARKING_NEGATION.fullmatch(clause):
+                confirmed.pop(withdrawal["batch"].casefold(), None)
+            elif confirmed and _UNSCOPED_MARKING_WITHDRAWAL.search(clause):
+                return None
+    confirmed.pop(batch.casefold(), None)
+    return confirmed
+
+
+def _marking_status(
+    current: _Turn, previous: _Turn, earlier: Sequence[str]
+) -> str | None:
     roles = {"plan": _PLANNED_MARKING, "assignment": _ASSIGNEE_ONLY}
     if (initial := current.bind(**roles)) and _PLAN_STATUS_QUERY.fullmatch(
         current.request
@@ -739,7 +774,17 @@ def _marking_status(current: _Turn, previous: _Turn) -> str | None:
         re.I,
     ):
         return None
-    return f"{_sentence(update['proof'][0])} Brak potwierdzenia naklejenia etykiet w pozostałych seriach."
+    confirmed = _previous_marking_proofs(earlier, batch)
+    if confirmed is None:
+        return None
+    status = _sentence(update["proof"][0])
+    if confirmed:
+        series = ", ".join(confirmed.values())
+        return (
+            f"{status} Wcześniejsze podpisane wpisy potwierdzają naklejenie etykiet "
+            f"dla serii {series}. Brak potwierdzenia dla serii bez podpisanego wpisu."
+        )
+    return f"{status} Brak potwierdzenia naklejenia etykiet w pozostałych seriach."
 
 
 _READY_REPORT = rf"(?P<source>{_NAME}) (?:podał[ao]?|zgłosił[ao]?), że (?P<item>{_TOPIC}?) przygotowano"
@@ -876,9 +921,17 @@ _ATTENDANCE_PLAN = (
 _CHECK_AVAILABILITY = rf"(?P<actor>{_NAME}) miał[ao]? sprawdzić dostępność"
 _ATTENDANCE_UPDATE = rf"(?P<actor>{_NAME}) potwierdził[ao]? (?P<fact>dostępność|obecność) (?P<role>{_NAME})"
 _ATTENDANCE_QUERY = re.compile(
-    r"jaki jest (?:aktualny )?status (?:wizyty|spotkania|pokazu|próby)|zaktualizuj status",
+    r"jaki jest (?:aktualny )?status (?P<event>wizyty|spotkania|pokazu|próby)|zaktualizuj status",
     re.I,
 )
+
+
+_ATTENDANCE_EVENT_FORMS = {
+    "wizytę": "wizyty",
+    "spotkanie": "spotkania",
+    "pokaz": "pokazu",
+    "próbę": "próby",
+}
 
 
 def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
@@ -887,7 +940,8 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
         first := current.bind(**roles)
     ):
         return f"{_sentence(first['plan'][0])} {_sentence(first['checker'][0])}"
-    if not _ATTENDANCE_QUERY.fullmatch(current.request):
+    query = _ATTENDANCE_QUERY.fullmatch(current.request)
+    if query is None:
         return None
     first = previous.bind(**roles)
     updated = current.bind(check=_ATTENDANCE_UPDATE)
@@ -896,6 +950,13 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
         or updated is None
         or not _same_groups(first["checker"], updated["check"], "actor")
         or not _same_groups(first["plan"], updated["check"], "role")
+    ):
+        return None
+    event = query["event"]
+    if (
+        event
+        and event.casefold()
+        != _ATTENDANCE_EVENT_FORMS[first["plan"]["event"].casefold()]
     ):
         return None
     check = updated["check"]
@@ -983,6 +1044,8 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     if not current.clauses:
         return None
     previous = _Turn.parse(earlier[-1]) if earlier else _Turn((), "")
+    if marking := _marking_status(current, previous, earlier):
+        return marking
     for interpret in (
         _task_report,
         _dispatch,
@@ -997,7 +1060,6 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _correction_status,
         _planned_access,
         _signature_copy,
-        _marking_status,
         _readiness_status,
         _released_component,
         _retained_collection,

@@ -393,14 +393,20 @@ def _has_caption_group(
 
 def _caption_links_subject(draft: str, subject: str, location: str) -> bool:
     # A location in a subordinate clause can describe a different object.
+    preposition, *place_words = location.split()
+    places = (location, " ".join((preposition, *reversed(place_words))))
+    subjects = (subject, " ".join(reversed(subject.split())))
+    linked = {
+        phrase
+        for place in places
+        for name in subjects
+        for phrase in (f"{name} {place}", f"{place} {name}")
+    }
     spaced = re.sub(_CAPTION_TIME, " ", draft.casefold())
     for clause in re.split(r"[.!?;:]", spaced):
         words = _CAPTION_TOKENS.findall(_CAPTION_LINK_GAP.sub("", clause))
         forms = tuple(_caption_case_forms(word) for word in words)
-        if any(
-            _has_caption_group(phrase, forms)
-            for phrase in (f"{subject} {location}", f"{location} {subject}")
-        ):
+        if any(_has_caption_group(phrase, forms) for phrase in linked):
             return True
     return False
 
@@ -522,10 +528,13 @@ def _updated_caption_place(
         " ".join(supplied), tuple(_caption_case_forms(word) for word in place)
     ):
         return None
-    return replace(
-        scene,
+    return CaptionContract(
+        subject=scene.subject,
         location=f"{move['after']} {scene.location.split(' ', 1)[1]}",
+        time=scene.time,
+        link_position=scene.link_position,
         revised_location=f"{move['after']} {move['place']}",
+        kind=scene.kind,
     )
 
 

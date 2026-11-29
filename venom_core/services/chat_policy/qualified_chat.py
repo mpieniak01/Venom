@@ -701,6 +701,23 @@ def _selected_instruction(text: str) -> str | None:
     return action if is_single_exercise_option(action) else None
 
 
+def _local_exercise_revision(
+    text: str,
+    history: Sequence[HistoryMessage],
+    users: Sequence[str],
+    seconds: int | None,
+) -> str | None:
+    if not has_selected_exercise(users) or history[-1].role != "assistant":
+        return None
+    if not (action := _selected_instruction(history[-1].content)):
+        return None
+    if seconds is not None:
+        bounded = _OPTIONAL_REPETITIONS.sub("", action).rstrip(".!")
+        if not (_STATED_TIME.search(bounded) or _FIXED_REPETITIONS.search(bounded)):
+            return f"Masz {_seconds_text(seconds)}, więc {bounded[0].lower()}{bounded[1:]}."
+    return revise_exercise_word(text, action)
+
+
 def prepare_reply(
     text: str,
     history: Sequence[HistoryMessage],
@@ -719,22 +736,13 @@ def prepare_reply(
     exercise_seconds = (
         exercise_revision_seconds(text, users) if studio_exercise_revision else None
     )
-    if (
-        studio_exercise_revision
-        and has_selected_exercise(users)
-        and history[-1].role == "assistant"
-    ):
-        action = _selected_instruction(history[-1].content)
-        revised = revise_exercise_word(text, action) if action else None
-        if action and exercise_seconds is not None:
-            bounded = _OPTIONAL_REPETITIONS.sub("", action).rstrip(".!")
-            if not (_STATED_TIME.search(bounded) or _FIXED_REPETITIONS.search(bounded)):
-                revised = f"Masz {_seconds_text(exercise_seconds)}, więc {bounded[0].lower()}{bounded[1:]}."
+    if studio_exercise_revision:
+        revision = _local_exercise_revision(text, history, users, exercise_seconds)
         if (
-            revised
-            and QualifiedReply(restrictions=restrictions).publish(revised) == revised
+            revision
+            and QualifiedReply(restrictions=restrictions).publish(revision) == revision
         ):
-            return QualifiedReply(local_text=revised)
+            return QualifiedReply(local_text=revision)
     time_bound, preserved = _duration(text, history, users)
     hint = _format_hint(text, restrictions)
     if exercise_seconds is not None:

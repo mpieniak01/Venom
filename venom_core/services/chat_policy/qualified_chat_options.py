@@ -180,9 +180,14 @@ def requests_exercise_options(text: str) -> bool:
 _BRIEF_EXERCISES = re.compile(
     r"\bkrótk(?:ie|ich) (?:(?:różn|prost|łatw|praktyczn)\w* ){0,2}ćwicze\w*\b", re.I
 )
+_ALPHABET_RANGE = (
+    r"\b(?:od (?:litery )?a do (?:litery )?z|"
+    r"(?:wszystkie litery|wszystkich liter|każd\w* liter\w*) alfabetu)\b"
+)
+_SENTENCE_CUE = r"\bzdani\w*\b"
 _FULL_ALPHABET_OF_SENTENCES = re.compile(
-    r"\bzdani\w*\b[^.!?]{0,120}"
-    r"\b(?:od (?:litery )?a do (?:litery )?z|(?:wszystkie litery|wszystkich liter) alfabetu)\b",
+    rf"{_SENTENCE_CUE}[^.!?]{{0,120}}{_ALPHABET_RANGE}|"
+    rf"{_ALPHABET_RANGE}[^.!?]{{0,120}}{_SENTENCE_CUE}",
     re.I,
 )
 

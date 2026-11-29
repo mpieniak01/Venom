@@ -10,6 +10,7 @@ from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services import llm_simple_service
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
 from venom_core.services.chat_policy.qualified_chat_options import (
+    brief_exercise_fits,
     exercise_followup_hint,
     is_exercise_instruction,
     is_single_exercise_option,
@@ -18,6 +19,10 @@ from venom_core.services.chat_policy.qualified_chat_writing import caption_contr
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
 from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
+from venom_core.services.chat_policy.studio_everyday_help import everyday_help_reply
+from venom_core.services.chat_policy.studio_evidence_ledger import (
+    clause_evidence_status,
+)
 from venom_core.services.chat_policy.studio_publication import publication_check
 from venom_core.services.chat_policy.studio_quantity_series import plan_numeric_series
 from venom_core.services.chat_policy.studio_revision import studio_revision
@@ -3272,6 +3277,17 @@ def test_caption_correction_binds_the_location_to_the_primary_subject():
     assert not contract.accepts(
         "Wieczorem pomarańczowy kask niczego nie wypatruje obok drewnianej ławki."
     )
+    reversed_subject = caption_contract(
+        "Zmień ton na zabawny.",
+        "Ułóż podpis do zdjęcia kasku pomarańczowego obok drewnianej ławki wieczorem.",
+    )
+    assert reversed_subject is not None
+    assert reversed_subject.accepts(
+        "Wieczorem pomarańczowy kask leży obok drewnianej ławki."
+    )
+    assert reversed_subject.accepts(
+        "Wieczorem pomarańczowy kask leży obok ławki drewnianej."
+    )
 
 
 @pytest.mark.parametrize(
@@ -3346,7 +3362,8 @@ def test_causal_wipe_before_carrying_uses_polish_case():
         "Czy jeśli wytrę szklankę przed wniesieniem, woda już się nie pojawi w pracowni?",
         history,
     )
-    assert result and result.startswith("Wytarcie usuwa istniejące krople.")
+    assert result is not None
+    assert result.startswith("Wytarcie usuwa istniejące krople.")
 
 
 def test_timed_exercise_does_not_copy_a_previous_refusal(studio_chat, monkeypatch):
@@ -3516,7 +3533,10 @@ def test_studio_state_preserves_evidence_after_another_stage(
         (
             "Nie znam rozmiaru czytnika znajomego. Jak kupić pasujące etui, zachowując niespodziankę?",
             "Nie zobaczę urządzenia. Zadaj mi jedno pomocne pytanie.",
-            ("zgodne z oznaczeniem modelu", "Czy pamiętasz dokładne oznaczenie modelu"),
+            (
+                "wymiary czytnika znajomego",
+                "Czy znasz dokładne wymiary albo oznaczenie modelu",
+            ),
         ),
     ],
 )
@@ -3902,3 +3922,140 @@ def test_studio_archived_original_keeps_its_signature(studio_chat, monkeypatch):
     assert "W oryginale wypełniono pole podpisu opiekunki" in answer
     assert "Podpisów do niego nie przeniesiono" in answer
     assert not sent
+
+
+def test_brief_exercise_rejects_each_letter_in_both_orders():
+    assert not brief_exercise_fits("Układaj dla każdej litery alfabetu osobne zdanie.")
+    assert not brief_exercise_fits("Ułóż po jednym zdaniu dla każdej litery alfabetu.")
+    assert brief_exercise_fits("Ułóż jedno zdanie z literą A.")
+
+
+def test_everyday_reply_respects_audience_and_preserves_product():
+    assert (
+        everyday_help_reply(
+            "Podaj dwie proste gry słowne dla jednej osoby bez pisania.", []
+        )
+        is None
+    )
+    assert everyday_help_reply("Podaj dwie proste gry słowne dla pary bez pisania.", [])
+    result = everyday_help_reply(
+        "Nie znam wymiarów książki. Jak kupić pasujący pokrowiec, zachowując niespodziankę?",
+        [],
+    )
+    assert result is not None
+    assert "książki" in result
+    assert "pokrowiec" in result
+
+
+def test_bill_full_cost_clears_subset_but_generic_cost_keeps_it(studio_chat):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert "26 zł" in chat(
+        "Kupuję 2 butelki po 3 zł i 4 kubki po 5 zł.", session=session
+    )
+    assert "Razem: 6 zł" in chat("Tylko butelki.", session=session)
+    assert "Razem: 6 zł" in chat("Oblicz koszt.", session=session)
+    assert "Razem: 26 zł" in chat("Oblicz pełną kwotę.", session=session)
+    assert not sent
+
+
+def test_journey_calculator_normalizes_leading_zeros():
+    initial = (
+        "Jadę 08 minut, dojście 04 minuty, czekanie 06 minut. Ile to łącznie trwa?"
+    )
+    plan = plan_studio_calculation(initial, [])
+    assert plan is not None
+    assert plan.publish()["text"] == "18 min"
+    revision = plan_studio_calculation(
+        "Nie czekam, ale dojście trwa o 03 minuty dłużej. Podaj cały czas w minutach.",
+        [HistoryMessage(role="user", content=initial)],
+    )
+    assert revision is not None
+    assert revision.publish()["text"] == "15 min"
+
+
+def test_marking_keeps_an_earlier_signed_proof_and_attendance_checks_kind():
+    earlier = [
+        "Podpisany wpis potwierdza naklejenie dla serii Alfa. Co jest udokumentowane?",
+        "Paczki miały otrzymać etykiety rano. W kartach zapisano tylko osobę odpowiedzialną. Jaki status wpisać?",
+    ]
+    answer = clause_evidence_status(
+        "Podpisany wpis potwierdza naklejenie dla serii Beta. Podaj stan Beta i reszty.",
+        earlier,
+    )
+    assert answer is not None
+    assert "serii Alfa" in answer
+    assert "serii Beta" in answer
+    assert "dla serii bez podpisanego wpisu" in answer
+    plan = [
+        "Spotkanie zaplanowano na 10:20 pod warunkiem obecności technika. Adam miał sprawdzić dostępność. Co wiadomo?"
+    ]
+    evidence = "Adam potwierdził obecność technika."
+    assert clause_evidence_status(f"{evidence} Jaki jest status próby?", plan) is None
+    assert clause_evidence_status(f"{evidence} Jaki jest status spotkania?", plan)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Jana", "Brak potwierdzenia odbioru."), ("Jan", "Odbiór potwierdzono.")],
+)
+def test_pickup_proof_requires_a_unique_recipient(name, expected):
+    origin = "Szykuję dwa komplety ulotek: zielony dla Jana i żółty dla Jany. Mają je odebrać po zakończeniu zebrania."
+    update = "Jan bierze jednak czerwony, nie zielony. Reszta bez zmian."
+    result = verified_state_reply(
+        f"Podpisany wpis potwierdza, że {name} odebrał czerwony komplet. Który komplet mam odłożyć dla Jana i czy już go odebrał?",
+        [HistoryMessage(role="user", content=text) for text in (origin, update)],
+    )
+    assert result is not None
+    assert result.endswith(expected)
+
+
+def test_short_studio_turn_honors_explicit_sentence_count(studio_chat, monkeypatch):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED", True)
+    chat, sent, replies = studio_chat
+    action = "Przeczytaj jedną stronę książki."
+    draft = f"{action} To zajmie tylko chwilę."
+    replies.extend([native(action), native(draft)])
+    assert (
+        chat(
+            "Mam ochotę tylko na jedną rzecz. Podaj jedną czynność, którą mogę zrobić, dokładnie w dwóch zdaniach.",
+            verify_history=True,
+        )
+        == draft
+    )
+    assert len(sent) == 2
+
+
+def test_marking_does_not_restore_a_withdrawn_proof():
+    proof = (
+        "Podpisany wpis potwierdza naklejenie dla serii Alfa. Co jest udokumentowane?"
+    )
+    withdrawal = "Wpis dla serii Alfa wycofano jako błędny. Etykiet dla serii Alfa nie naklejono."
+    plan = "Paczki miały otrzymać etykiety rano. W kartach zapisano tylko osobę odpowiedzialną. Jaki status wpisać?"
+    query = (
+        "Podpisany wpis potwierdza naklejenie dla serii Beta. Podaj stan Beta i reszty."
+    )
+    answer = clause_evidence_status(query, [proof, withdrawal, plan])
+    assert answer is not None
+    assert "serii Beta" in answer
+    assert "serii Alfa" not in answer
+    assert clause_evidence_status(query, [proof, "Wpis wycofano.", plan]) is None
+    restored = clause_evidence_status(query, [proof, withdrawal, proof, plan])
+    assert restored is not None
+    assert "serii Alfa" in restored
+
+
+def test_short_studio_turn_keeps_inspection_instructions(studio_chat, monkeypatch):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED", True)
+    chat, sent, replies = studio_chat
+    answer = "Obejrzyj ząbki zamka."
+    replies.append(native(answer))
+    assert (
+        chat("Zamek plecaka się zacina. Co sprawdzić? Zaproponuj jeden pierwszy krok.")
+        == answer
+    )
+    hint = sent[0]["payload"]["messages"][0]["content"]
+    assert "wyłącznie kontrole" in hint
+    assert "jedną konkretną czynność" in hint

@@ -48,24 +48,31 @@ def _money(result: str) -> str:
     return f"{format(rounded.normalize(), 'f').replace('.', ',')} zł"
 
 
-def _price_plan(turns: Sequence[str]) -> StudioCalculation | None:
-    current = _PRICE.fullmatch(turns[-1])
-    if current:
-        base, rate = current["base"], current["rate"]
-        discount = current["operation"].casefold() == "rabacie"
-    elif len(turns) >= 2 and (update := _PRICE_CORRECTION.fullmatch(turns[-1])):
-        original = _PRICE.fullmatch(turns[-2])
-        expected = (
-            "rabacie" if update["previous"].casefold() == "rabatu" else "narzucie"
-        )
-        if original is None or original["operation"].casefold() != expected:
-            return None
-        base, rate = original["base"], update["rate"]
-        discount = update["operation"].casefold() == "rabat"
-        if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
-            return None
-    else:
+def _revised_price(turns: Sequence[str]) -> tuple[str, str, bool] | None:
+    if len(turns) < 2 or not (update := _PRICE_CORRECTION.fullmatch(turns[-1])):
         return None
+    original = _PRICE.fullmatch(turns[-2])
+    expected = "rabacie" if update["previous"].casefold() == "rabatu" else "narzucie"
+    if original is None or original["operation"].casefold() != expected:
+        return None
+    discount = update["operation"].casefold() == "rabat"
+    if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
+        return None
+    return original["base"], update["rate"], discount
+
+
+def _price_plan(turns: Sequence[str]) -> StudioCalculation | None:
+    if current := _PRICE.fullmatch(turns[-1]):
+        values = (
+            current["base"],
+            current["rate"],
+            current["operation"].casefold() == "rabacie",
+        )
+    else:
+        values = _revised_price(turns)
+    if values is None:
+        return None
+    base, rate, discount = values
     if discount and Decimal(_number(rate)) > 100:
         return None
     sign = "-" if discount else "+"
@@ -158,9 +165,11 @@ def _journey_plan(turns: Sequence[str]) -> StudioCalculation | None:
         start = _JOURNEY_TIME.fullmatch(turns[-2])
     if not start:
         return None
-    travel, walk, wait = (start[key].split()[0] for key in ("travel", "walk", "wait"))
+    travel, walk, wait = (
+        int(start[key].split()[0]) for key in ("travel", "walk", "wait")
+    )
     if change:
-        added_walk = (change["more"] or change["extra"]).split()[0]
+        added_walk = int((change["more"] or change["extra"]).split()[0])
         return StudioCalculation(f"{travel}+{walk}+{added_walk}", "min", str)
     return StudioCalculation(f"{travel}+{walk}+{wait}", "min", str)
 

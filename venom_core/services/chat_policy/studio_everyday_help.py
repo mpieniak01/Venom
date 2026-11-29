@@ -10,7 +10,8 @@ from venom_core.services.chat_policy.qualified_chat_quote import without_quotes
 
 _GAMES = re.compile(
     r"(?:podaj|zaproponuj|wymień) dwie (?:krótkie |proste )?gry słowne"
-    r"(?: dla [^.!?,]{3,60})?,? bez (?:pisania|notowania)[.!?]?",
+    r"(?: dla (?:pary|dwojga|dwóch osób|dwu osób)(?: [^.!?,]{1,48})?)?"
+    r",? bez (?:pisania|notowania)[.!?]?",
     re.I,
 )
 _GAME_MOVES = re.compile(
@@ -29,8 +30,8 @@ _NEW_PAINT = re.compile(
     re.I,
 )
 _UNCERTAIN_FIT = re.compile(
-    r"nie znam (?:rozmiaru|modelu|wymiarów) [^.!?]{3,70}[.!] "
-    r"jak (?:kupić|dobrać) pasując[ey] (?:etui|pokrowiec),? "
+    r"nie znam (?:rozmiaru|modelu|wymiarów) (?P<item>[^.!?]{3,70})[.!] "
+    r"jak (?:kupić|dobrać) pasując[ey] (?P<cover>etui|pokrowiec),? "
     r"(?:zachowując|nie psując) niespodziank[ęi][.!?]?",
     re.I,
 )
@@ -177,14 +178,15 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
             "Postaw ramkę na stabilnej półce lub stojaku. Świeża farba może się uszkodzić "
             "pod mocowaniem, zanim się utwardzi."
         )
-    if _UNCERTAIN_FIT.fullmatch(content):
+    if fit := _UNCERTAIN_FIT.fullmatch(content):
         return (
-            "Ustal dokładny model urządzenia, np. zapytaj dyskretnie kogoś, kto go zna. "
-            "Wybierz etui zgodne z oznaczeniem modelu. Jeśli nie da się go ustalić, "
-            "wstrzymaj zakup albo wybierz możliwość zwrotu po sprawdzeniu wymiarów."
+            f"Ustal dokładne wymiary {fit['item']} albo oznaczenie modelu, jeśli jest dostępne. "
+            "Zapytaj dyskretnie kogoś, kto może to sprawdzić. "
+            f"Dobierz {fit['cover']} według tych danych. Jeśli nadal ich nie masz, "
+            "wstrzymaj zakup albo wybierz ofertę z możliwością zwrotu."
         )
     if _FIT_QUESTION.fullmatch(content) and _UNCERTAIN_FIT.fullmatch(previous):
-        return "Czy pamiętasz dokładne oznaczenie modelu tego urządzenia?"
+        return "Czy znasz dokładne wymiary albo oznaczenie modelu tego przedmiotu?"
     if _FAMILIAR_PRACTICE.fullmatch(content):
         return "Przećwicz powoli krótki fragment, który już znasz."
     move = _MOVE_AROUND_PET.fullmatch(content)

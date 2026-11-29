@@ -261,6 +261,17 @@ _CAPTION_MOVE = re.compile(
 _CAPTION_META = re.compile(
     r"^\s*(?:#+|[-*•] |\d+[.)] |(?:podpis|wersja|propozycja)\s*[:–-])", re.I
 )
+_CAPTION_POSITION = (
+    r"(?:stoi|leży|jest|czeka|odpoczywa|drzemie|śpi|tkwi|siedzi|wisi|spoczywa|cumuje|"
+    r"stoją|odpoczywają|wiszą|leżą|czekają|są)"
+)
+_CAPTION_LINK_GAP = re.compile(rf"\b(?:{_CAPTION_POSITION} )", re.I)
+_SHORT_QUESTION = re.compile(r"\bo co (?:krótko |jednym zdaniem )?zapytać\b", re.I)
+_ONE_ACTION = re.compile(
+    r"\b(?:tylko (?:na )?jedną rzecz|podaj jedną (?:rzecz|czynność|radę), "
+    r"któr[ąej] (?:mogę|spróbuję)|zaproponuj jeden pierwszy krok)\b",
+    re.I,
+)
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
 _CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
 _CAPTION_TIME_EQUIVALENTS = {"po południu": ("popołudnie", "popołudniu")}
@@ -377,6 +388,20 @@ def _has_caption_group(
     )
 
 
+def _caption_links_subject(draft: str, subject: str, location: str) -> bool:
+    # A location in a subordinate clause can describe a different object.
+    spaced = re.sub(_CAPTION_TIME, " ", draft.casefold())
+    for clause in re.split(r"[.!?;:]", spaced):
+        words = _CAPTION_TOKENS.findall(_CAPTION_LINK_GAP.sub("", clause))
+        forms = tuple(_caption_case_forms(word) for word in words)
+        if any(
+            _has_caption_group(phrase, forms)
+            for phrase in (f"{subject} {location}", f"{location} {subject}")
+        ):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class CaptionContract:
     """Protect explicit groups from a short, unambiguous scene description."""
@@ -384,15 +409,23 @@ class CaptionContract:
     subject: str
     location: str
     time: str
+    link_position: bool = False
 
     @property
     def hint(self) -> str:
+        link = (
+            " Połącz przedmiot i określenie jego położenia w jednym krótkim członie, "
+            "a dopiero potem dodaj żart lub inny ton."
+            if self.link_position
+            else ""
+        )
         return (
             "Oddaj jeden gotowy podpis, bez nagłówka ani objaśnienia. "
             "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
             f"z zachowaniem ich cech: „{self.subject}”, „{self.location}”, „{self.time}”. "
             "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
-            "przy tym samym przedmiocie. W korekcie zmień tylko ton."
+            "przy tym samym przedmiocie. Zmień tylko to, czego dotyczy polecenie."
+            + link
         )
 
     def accepts(self, draft: str) -> bool:
@@ -406,6 +439,10 @@ class CaptionContract:
         if not (
             _has_caption_group(self.subject, draft_forms, reorder_from=0)
             and _has_caption_group(self.location, draft_forms, reorder_from=1)
+        ):
+            return False
+        if self.link_position and not _caption_links_subject(
+            clean, self.subject, self.location
         ):
             return False
         time_words = _CAPTION_TOKENS.findall(
@@ -471,13 +508,16 @@ def caption_contract(
     text: str, previous: str, *, earlier: Sequence[str] = ()
 ) -> CaptionContract | None:
     moves = []
+    position_needed = False
     for message in (text, *reversed((*earlier[-5:], previous))):
         clauses = _caption_message(message)
         if not clauses:
             break
         if _CAPTION_TONE_CHANGE.fullmatch(clauses[0]):
+            position_needed = True
             continue
         if move := _caption_move(clauses):
+            position_needed = True
             moves.append(move)
             continue
         scene = _scene_from_clauses(clauses)
@@ -485,11 +525,18 @@ def caption_contract(
             if scene is None:
                 break
             scene = _updated_caption_place(scene, move)
-        return scene
+        return (
+            replace(scene, link_position=position_needed) if scene is not None else None
+        )
     return None
 
 
 def concrete_dialogue_hint(text: str, previous: str) -> str:
+    visible = without_quotes(text)
+    if _SHORT_QUESTION.search(visible):
+        return "Podaj jedno gotowe pytanie do rozmówcy. Zakończ po znaku zapytania."
+    if _ONE_ACTION.search(visible):
+        return "Podaj jedną konkretną czynność do zrobienia teraz. Zakończ po niej."
     if _CAPTION.search(without_quotes(text)) or (
         _CAPTION.search(without_quotes(previous))
         and re.search(r"\b(?:podpis\w*|brzmieć|ton)\b", text, re.I)

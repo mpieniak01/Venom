@@ -3181,3 +3181,92 @@ def test_studio_proof_of_execution_does_not_restore_consent(
     assert "Marzena cofnęła zgodę bez podania powodu." in result
     assert ("Brak wpisu o transmisji." in result) == keeps_gap
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("evidence", "status"),
+    [
+        ("", "Brak potwierdzenia odbioru."),
+        (
+            "Potwierdzam, że Adam nie odebrał czerwonego kompletu. ",
+            "Potwierdzono brak odbioru.",
+        ),
+        (
+            "Podpisany wpis potwierdza, że Adam odebrał czerwony komplet. ",
+            "Odbiór potwierdzono.",
+        ),
+    ],
+)
+def test_studio_allocated_pickup_keeps_plan_and_proof_separate(
+    studio_chat, monkeypatch, evidence, status
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    origin = (
+        "Szykuję dwa komplety ulotek: niebieski dla Izy i zielony dla Adama. "
+        "Mają je odebrać po zakończeniu zebrania."
+    )
+    correction = "Adam bierze jednak czerwony, nie zielony. Iza bez zmian."
+    assert "Odbiór zaplanowano po zakończeniu zebrania." in chat(origin)
+    history = [
+        {"role": "user", "content": origin},
+        {"role": "assistant", "content": "Adam odebrał zielony komplet."},
+    ]
+    revised = chat(correction, history, verify_history=True)
+    assert revised == (
+        "Niebieski komplet ulotek dla Izy, czerwony dla Adama. "
+        "Odbiór zaplanowano po zakończeniu zebrania."
+    )
+    history += [
+        {"role": "user", "content": correction},
+        {"role": "assistant", "content": revised},
+    ]
+    question = "Który komplet mam odłożyć dla Adama i czy już go odebrał?"
+    assert chat(evidence + question, history, verify_history=True).endswith(status)
+    assert not sent
+
+
+def test_short_exercise_drops_fixed_repeats_but_keeps_reading_technique(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {"role": "user", "content": "Podaj dwa ćwiczenia czytania na głos."},
+        {"role": "assistant", "content": "1. Artykulacja. 2. Tempo."},
+        {"role": "user", "content": "Wybierz z nich jedno i podaj instrukcję."},
+        {
+            "role": "assistant",
+            "content": "Ćwiczenie 1: Czytaj na głos z wyraźną artykulacją, wykonując 3 powtórzenia całego utworu.",
+        },
+    ]
+    result = chat(
+        "Mam tylko 15 sekund. Dopasuj tę samą metodę w jednym zdaniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Masz 15 sekund, więc czytaj na głos z wyraźną artykulacją."
+    assert not sent
+
+
+def test_caption_correction_binds_the_location_to_the_primary_subject():
+    contract = caption_contract(
+        "Kask leży jednak obok ławki, a nie pod nią. Popraw tylko miejsce.",
+        "Zmień ton na zabawny.",
+        earlier=[
+            "Ułóż podpis do zdjęcia pomarańczowego kasku pod drewnianą ławką wieczorem."
+        ],
+    )
+    assert contract is not None
+    assert contract.accepts(
+        "Wieczorem pomarańczowy kask leży obok drewnianej ławki i udaje, że odpoczywa po pracy."
+    )
+    assert not contract.accepts(
+        "Wieczorem pomarańczowy kask niczego nie wypatruje obok drewnianej ławki."
+    )

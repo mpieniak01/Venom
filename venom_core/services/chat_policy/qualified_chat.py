@@ -501,6 +501,7 @@ class QualifiedReply:
             or type(seconds) is not int
             or not 1 <= seconds <= 59
             or (self.retained_seconds is not None and seconds != self.retained_seconds)
+            or (self.exercise_followup and _FIXED_REPETITIONS.search(action))
             or not self._allowed(action)
         ):
             return _CLARIFICATION
@@ -661,6 +662,19 @@ def _proposal_constraints(
     return count, hint
 
 
+_FIXED_REPETITIONS = re.compile(
+    r"\b(?:[1-9]\d{0,2}|raz|dwa|dwie|trzy|cztery|pięć|kilka) "
+    r"(?:razy|powtórzeni[ae]|powtórzeń)\b|"
+    r"\b(?:cały|całą|całe|całego|całej) (?:utwór|utworu|wiersz|wiersza|tekst|tekstu|piosenkę|piosenki)\b",
+    re.I,
+)
+_OPTIONAL_REPETITIONS = re.compile(
+    r", (?:wykonując|robiąc) (?:[1-9]\d{0,2}|dwa|dwie|trzy|cztery|pięć|kilka) "
+    r"(?:powtórzeni[ae]|powtórzeń)(?: cał(?:ego|ej) [^.!?;]{2,35})?[.!]?$",
+    re.I,
+)
+
+
 _SELECTED_EXERCISE_LABEL = re.compile(r"^ćwiczenie(?: (?:nr )?\d+)?[.:] *", re.I)
 
 
@@ -697,8 +711,10 @@ def prepare_reply(
     ):
         action = _selected_instruction(history[-1].content)
         revised = revise_exercise_word(text, action) if action else None
-        if action and exercise_seconds is not None and not _STATED_TIME.search(action):
-            revised = f"Masz {_seconds_text(exercise_seconds)}, więc {action[0].lower()}{action[1:]}"
+        if action and exercise_seconds is not None:
+            bounded = _OPTIONAL_REPETITIONS.sub("", action).rstrip(".!")
+            if not (_STATED_TIME.search(bounded) or _FIXED_REPETITIONS.search(bounded)):
+                revised = f"Masz {_seconds_text(exercise_seconds)}, więc {bounded[0].lower()}{bounded[1:]}."
         if (
             revised
             and QualifiedReply(restrictions=restrictions).publish(revised) == revised
@@ -709,7 +725,9 @@ def prepare_reply(
     if exercise_seconds is not None:
         time_bound, preserved = True, exercise_seconds
         hint += (
-            f" Zachowaj wybrane ćwiczenie i wpisz {exercise_seconds} w polu seconds."
+            f" Wpisz {exercise_seconds} w polu seconds. Zachowaj technikę wybranego ćwiczenia. "
+            "Podaj fragment lub początek ćwiczenia, które można przerwać w dowolnej chwili. "
+            "Pomiń liczbę powtórzeń i wymóg ukończenia całości."
         )
     count, hint = _proposal_constraints(
         text, users, restrictions, time_bound, hint, prose_with_advice
@@ -720,5 +738,6 @@ def prepare_reply(
         count=count,
         timed=time_bound,
         retained_seconds=preserved,
+        exercise_followup=exercise_seconds is not None,
         calendar_context=any(_CALENDAR_CONTEXT.search(turn) for turn in (*users, text)),
     )

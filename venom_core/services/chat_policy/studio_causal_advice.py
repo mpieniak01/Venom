@@ -66,7 +66,7 @@ _OMIT_WORD = re.compile(
 )
 _RESTATE = re.compile(
     r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz|opowiedz) to "
-    r"(?:prościej|dziecku|młodszej osobie|prostszym językiem)[,.!]?\s*)?"
+    r"(?:prościej|(?:dziecku|młodszej osobie)(?: prościej)?|prostszym językiem)[,.!]?\s*)?"
     r"(?:(?:podaj|zachowaj|zostaw) przyczynę i (?:jedną )?(?:radę|poradę) "
     r"w (?:dokładnie )?(?:dwóch|2) (?:krótkich )?zdaniach|"
     r"zachowaj (?:dwa|2) zdania, przyczynę i jedną radę)[.!]?"

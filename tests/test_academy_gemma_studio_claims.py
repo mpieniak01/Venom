@@ -527,3 +527,85 @@ def test_studio_joins_optional_action_after_address_before_message(
         studio_revision_facts(revision.replace("mogę", "muszę"), _history(source))
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("scene", "edit", "first", "second"),
+    [
+        (
+            "drewnianej ścianie z plakatem w zielonej ramie obok schodów",
+            "Rama jest czarna. Zmień w zdaniu wyłącznie kolor ramy.",
+            "Na drewnianej ścianie plakat w zielonej ramie znajduje się obok schodów.",
+            "Na drewnianej ścianie plakat w czarnej ramie znajduje się obok schodów.",
+        ),
+        (
+            "ceglanej ścianie z obrazem w niebieskiej ramie przy wejściu",
+            "Rama jest biała. Zmień w zdaniu tylko barwę ramy.",
+            "Na ceglanej ścianie obraz w niebieskiej ramie znajduje się przy wejściu.",
+            "Na ceglanej ścianie obraz w białej ramie znajduje się przy wejściu.",
+        ),
+    ],
+)
+def test_studio_changes_frame_color_without_relocating_attached_object(
+    scene, edit, first, second
+):
+    original = f"Ułóż jedno neutralne zdanie o {scene}."
+    assert studio_revision_facts(original, ()) == first
+    assert studio_revision_facts(edit, _history(original)) == second
+    assert (
+        studio_revision_facts(edit.replace("ramy", "ściany"), _history(original))
+        is None
+    )
+
+
+def test_studio_opening_hours_do_not_include_verb_in_venue_name():
+    original = (
+        "Podaj w jednym zdaniu: galeria jest czynna w godzinach 10:30–18:00, "
+        "w soboty od 12, tylko płatność kartą."
+    )
+    edit = (
+        "Galeria będzie nieczynna przez całą sobotę. "
+        "Resztę zostaw, nadal użyj jednego zdania."
+    )
+    assert studio_revision_facts(original, ()) == (
+        "Galeria jest czynna w godzinach 10:30–18:00, w soboty otwiera się o 12, "
+        "a płatność jest możliwa wyłącznie kartą."
+    )
+    assert studio_revision_facts(edit, _history(original)) == (
+        "Galeria jest czynna w pozostałe dni w godzinach 10:30–18:00, "
+        "w sobotę jest nieczynna, a płatność jest możliwa wyłącznie kartą."
+    )
+
+
+@pytest.mark.parametrize(
+    ("topic", "edit"),
+    [
+        (
+            "kontroli",
+            "Cofam odłożenie, terminu nadal nie wybrano. Podaj wyłącznie jedno pytanie",
+        ),
+        (
+            "warsztatów",
+            "Wycofuję odłożenie, terminu wciąż nie wybrano. Zadaj tylko jedno pytanie",
+        ),
+    ],
+)
+def test_studio_asks_which_date_to_choose_after_postponement_is_withdrawn(topic, edit):
+    original = (
+        f"Napisz w jednym zdaniu do zespołu, że odkładamy wybór terminu {topic}. "
+        "Nie podawaj powodu."
+    )
+    question = f"{edit} o wybór terminu {topic}."
+    assert studio_revision_facts(question, _history(original)) == (
+        f"Jaki termin {topic} wybieramy?"
+    )
+    assert (
+        studio_revision_facts(
+            question, _history(original.replace("odkładamy", "nie odkładamy"))
+        )
+        is None
+    )
+    assert (
+        studio_revision_facts(question.replace(topic, "odbioru"), _history(original))
+        is None
+    )

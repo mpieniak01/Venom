@@ -257,7 +257,7 @@ _WEEKDAYS = {
 _OPENING_HOUR = r"(?:[01]?[0-9]|2[0-3])(?::[0-5][0-9])?"
 _OPENING_HOURS = re.compile(
     rf"(?:napisz|zapisz|podaj) (?:krótko )?w jednym zdaniu: "
-    rf"(?P<place>{_WORD}(?: {_WORD}){{0,2}}) (?:jest )?(?P<open>czynn[ay]) "
+    rf"(?P<place>{_WORD}(?: {_WORD}){{0,2}}?) (?:jest )?(?P<open>czynn[ay]) "
     rf"(?:w godzinach )?(?P<opening>{_OPENING_HOUR})\s*[–—-]\s*(?P<closing>{_OPENING_HOUR}), "
     rf"(?P<weekday>w(?:e)? (?:{'|'.join(_WEEKDAYS)})) od (?:godziny )?(?P<later>{_OPENING_HOUR}), "
     r"(?:tylko płatność|płatność tylko) (?P<payment>gotówką|kartą)[.!]?",
@@ -266,7 +266,8 @@ _OPENING_HOURS = re.compile(
 _FULL_DAY_CLOSURE = re.compile(
     rf"(?P<place>{_WORD}(?: {_WORD}){{0,2}}) (?:ma być|będzie|jest) (?P<closed>nieczynn[ay]) "
     rf"przez (?:cały|całą) (?P<day>{'|'.join(_WEEKDAYS.values())})[.!] "
-    r"(?:reszta bez zmian i nadal jedno zdanie|zachowaj resztę w jednym zdaniu)[.!]?",
+    r"(?:reszta bez zmian i nadal jedno zdanie|zachowaj resztę w jednym zdaniu|"
+    r"resztę (?:zostaw|zachowaj), nadal użyj jednego zdania)[.!]?",
     re.I,
 )
 
@@ -316,6 +317,7 @@ _SCENE_SETTINGS = {
     "świetlicy": "w",
     "murze": "na",
     "płocie": "na",
+    "ścianie": "na",
 }
 _FEMININE_SCENE_OBJECTS = {
     "lampą": "lampa",
@@ -332,9 +334,12 @@ _SCENE_OBJECTS = {
     "znakiem": "znak",
 }
 _COLOR_STEM = r"(?:biał|czarn|szar|czerwon|zielon|niebiesk|żółt|brązow|fioletow|granatow|pomarańczow|różow|beżow)"
-_COLOR_SCENE = re.compile(
+_SCENE_DESCRIPTION = (
     rf"(?:ułóż|napisz|daj|podaj) (?:jedno )?neutralne zdanie o "
-    rf"(?P<setting>(?:{_WORD} ){{0,2}}(?P<place>{'|'.join(_SCENE_SETTINGS)})) "
+    rf"(?P<setting>(?:{_WORD} ){{0,2}}(?P<place>{'|'.join(_SCENE_SETTINGS)}))"
+)
+_COLOR_SCENE = re.compile(
+    rf"{_SCENE_DESCRIPTION} "
     rf"z (?P<color>{_COLOR_STEM})(?P<ending>ą|im|ym) (?P<object>{'|'.join(_SCENE_OBJECTS)}) "
     rf"(?P<anchor>{_LOCATION})[.!]?",
     re.I,
@@ -378,6 +383,73 @@ def _scene_color_reply(text: str, previous: str) -> str | None:
     )
 
 
+_FRAMED_OBJECTS = {
+    "plakatem": "plakat",
+    "obrazem": "obraz",
+    "zdjęciem": "zdjęcie",
+    "grafiką": "grafika",
+    "planszą": "plansza",
+    "ryciną": "rycina",
+}
+_FRAMED_SCENE = re.compile(
+    rf"{_SCENE_DESCRIPTION} z (?P<object>{'|'.join(_FRAMED_OBJECTS)}) "
+    rf"w (?P<color>{_COLOR_STEM})(?P<ending>ej|iej) ramie (?P<anchor>{_LOCATION})[.!]?",
+    re.I,
+)
+_FRAME_COLOR_EDIT = re.compile(
+    rf"rama jest (?P<color>{_COLOR_STEM})a[.!] "
+    r"(?:zmień|popraw) (?:w (?:tym )?zdaniu )?(?:wyłącznie|tylko) (?:kolor|barwę) ramy[.!]?",
+    re.I,
+)
+
+
+def _frame_color_reply(text: str, previous: str) -> str | None:
+    update = _FRAME_COLOR_EDIT.fullmatch(text)
+    scene = _FRAMED_SCENE.fullmatch(previous if update else text)
+    if not scene or _UNCERTAIN.search(scene["setting"] + " " + scene["anchor"]):
+        return None
+    original_color = scene["color"].casefold()
+    if scene["ending"].casefold() != _frame_color_ending(original_color):
+        return None
+    color = update["color"].casefold() if update else original_color
+    subject = _FRAMED_OBJECTS[scene["object"].casefold()]
+    preposition = _SCENE_SETTINGS[scene["place"].casefold()].capitalize()
+    return (
+        f"{preposition} {scene['setting']} {subject} w {color}{_frame_color_ending(color)} "
+        f"ramie znajduje się {scene['anchor']}."
+    )
+
+
+def _frame_color_ending(stem: str) -> str:
+    return "iej" if stem.endswith("k") else "ej"
+
+
+_UNCHOSEN_DATE_TOPIC = rf"{_WORD}(?: {_WORD}){{0,2}}"
+_POSTPONED_DATE_CHOICE = re.compile(
+    rf"(?:^|\bże )odkładamy wybór terminu (?P<topic>{_UNCHOSEN_DATE_TOPIC})[.!]",
+    re.I,
+)
+_RESTORED_DATE_CHOICE = re.compile(
+    r"(?:cofam|wycofuję) (?:wcześniejsze )?(?:odłożenie|odroczenie), "
+    r"(?:terminu (?:nadal|wciąż) nie wybrano|termin (?:nadal|wciąż) nie został wybrany)[.!] "
+    rf"(?:podaj|zadaj) (?:wyłącznie|tylko) jedno pytanie o wybór terminu (?P<topic>{_UNCHOSEN_DATE_TOPIC})[.!]?",
+    re.I,
+)
+
+
+def _date_choice_question(text: str, previous: str) -> str | None:
+    choice = _RESTORED_DATE_CHOICE.fullmatch(text)
+    postponed = _POSTPONED_DATE_CHOICE.search(without_quotes(previous))
+    if (
+        choice
+        and postponed
+        and choice["topic"].casefold() == postponed["topic"].casefold()
+        and not _UNCERTAIN.search(choice["topic"])
+    ):
+        return f"Jaki termin {choice['topic']} wybieramy?"
+    return None
+
+
 def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Render supported edits from user-authored clauses and bound evidence."""
     current = " ".join(text.split())
@@ -392,4 +464,6 @@ def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str |
         or _delivery_permission(current, previous)
         or _opening_hours_reply(current, previous)
         or _scene_color_reply(current, previous)
+        or _frame_color_reply(current, previous)
+        or _date_choice_question(current, previous)
     )

@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -202,7 +202,8 @@ _REVERSIBLE_MARKS = re.compile(
     re.I,
 )
 _TOUCH_ONLY = re.compile(
-    r"\b(?:po dotyku|dotykiem|w dotyku|bez patrzenia|po fakturze|dłonią)\b", re.I
+    r"\b(?:po dotyku|dotykiem|w dotyku|bez patrzenia|po fakturze|dłonią|palcami)\b",
+    re.I,
 )
 _SINGLE_MARK = re.compile(
     r"\b(?:jedną (?:(?:zdejmowaną|odwracalną) )?metodę|"

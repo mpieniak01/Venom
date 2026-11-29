@@ -91,7 +91,7 @@ _MISSING_PRICE_CONTEXT = re.compile(
     r"[.!] (?:ich ceny nie (?:mam|znam)|nie znam ich ceny)(?=[.!]|$)"
 )
 _SUBTOTAL_DETAILS = re.compile(
-    rf"({KNOWN_SUBTOTAL.pattern}) i na jaką informację czekam(?=[.?!]|$)"
+    rf"({KNOWN_SUBTOTAL.pattern}) i (?:na jaką informację czekam|jakiej informacji brakuje)(?=[.?!]|$)"
 )
 ITEM_PRICE = re.compile(rf"{NAME} (?:kosztuje|kosztują po|po) {PRICE}{UNIT}")
 UNKNOWN_COUNT = re.compile(rf"nie wiadomo ile {NAME} dokupię")

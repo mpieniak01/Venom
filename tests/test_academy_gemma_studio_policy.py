@@ -5252,3 +5252,61 @@ def test_practical_hint_carries_forward_only_the_relevant_context(
     )
 
     assert expected in everyday_decision_hint(prompt, previous)
+
+
+def test_revising_a_proposed_invitation_time_does_not_confirm_it():
+    initial = "Ułóż jedno zdanie zaproszenia, w którym proponuję odprawę przy tablicy o 10:15."
+    draft = studio_revision(initial, [])
+    assert draft == "Proponuję odprawę przy tablicy o 10:15."
+    history = [
+        HistoryMessage(role="user", content=initial),
+        HistoryMessage(role="assistant", content=draft),
+    ]
+    assert (
+        studio_revision(
+            "Zmień porę na 11:20 bez zmiany miejsca. To wciąż propozycja.", history
+        )
+        == "Proponuję odprawę przy tablicy o 11:20."
+    )
+
+
+def test_studio_does_not_reject_valid_drying_and_storage_steps(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    verified = "1. Wysusz ściereczkę na stojaku.\n2. Schowaj ją do szuflady."
+    replies.append(native(verified))
+    assert (
+        chat(
+            "Chcę wysuszyć ściereczkę i schować ją do szuflady. Podaj dwa kroki w kolejności.",
+            stream=False,
+        )
+        == verified
+    )
+    assert len(sent) == 1
+
+
+def test_unpriced_added_item_can_be_requested_without_repeating_the_known_bill(
+    studio_chat,
+):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert "Razem: 35 zł" in chat(
+        "Dwie lupy kosztują po 10 zł, a trzy podstawy po 5 zł. Ile płacę za te rzeczy?",
+        session=session,
+        stream=False,
+    )
+    output = chat(
+        "Do koszyka dodano dwie płytki. Ich ceny nie mam. "
+        "Co mogę powiedzieć o koszcie i jakiej informacji brakuje?",
+        session=session,
+        stream=False,
+    )
+    assert "Suma znanych pozycji: 35 zł" in output
+    assert "płytki" in output
+    assert not sent

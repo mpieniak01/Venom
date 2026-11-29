@@ -952,10 +952,11 @@ def _room_notice_reply(current: str, history: Sequence[HistoryMessage]) -> str |
     return None
 
 
+_INVITE_TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _PROPOSED_INVITATION = re.compile(
-    rf"(?:napisz|ułóż) (?:gotowe )?jednozdaniowe zaproszenie, "
+    rf"(?:napisz|ułóż) (?:gotowe )?(?:jednozdaniowe zaproszenie|jedno zdanie zaproszenia), "
     rf"w którym proponuję (?P<event>{_WORD}(?: {_WORD}){{0,2}}) "
-    rf"(?P<place>(?:w|na) {_WORD}(?: {_WORD}){{0,3}}) o (?P<time>(?:[01]?[0-9]|2[0-3]):[0-5][0-9])[.!]?",
+    rf"(?P<place>(?:w|we|na|przy|pod|przed|obok) {_WORD}(?: {_WORD}){{0,3}}) o (?P<time>{_INVITE_TIME})[.!]?",
     re.I,
 )
 _PROPOSED_INVITATION_MOVE = re.compile(
@@ -966,13 +967,25 @@ _PROPOSED_INVITATION_MOVE = re.compile(
 )
 
 
+_PROPOSED_INVITATION_TIME_EDIT = re.compile(
+    rf"(?:zmień|popraw) (?:tylko )?(?:porę|godzinę) na (?P<time>{_INVITE_TIME}) "
+    r"(?:bez zmiany miejsca|z tym samym miejscem)[.] "
+    r"to (?:wciąż|nadal) propozycja[.!]?",
+    re.I,
+)
+
+
 def _proposed_invitation(current: str, previous: str) -> str | None:
     if initial := _PROPOSED_INVITATION.fullmatch(current):
         return f"Proponuję {initial['event']} {initial['place']} o {initial['time']}."
     edit = _PROPOSED_INVITATION_MOVE.fullmatch(current)
     previous_invite = _PROPOSED_INVITATION.fullmatch(previous)
-    if edit and previous_invite:
+    if previous_invite is None:
+        return None
+    if edit:
         return f"Na {previous_invite['event']} o {previous_invite['time']} proponuję {edit['place']}."
+    if time_edit := _PROPOSED_INVITATION_TIME_EDIT.fullmatch(current):
+        return f"Proponuję {previous_invite['event']} {previous_invite['place']} o {time_edit['time']}."
     return None
 
 

@@ -4059,3 +4059,81 @@ def test_short_studio_turn_keeps_inspection_instructions(studio_chat, monkeypatc
     hint = sent[0]["payload"]["messages"][0]["content"]
     assert "wyłącznie kontrole" in hint
     assert "jedną konkretną czynność" in hint
+
+
+@pytest.mark.parametrize(
+    ("origin", "revision", "first_evidence", "second_evidence"),
+    [
+        (
+            "W formularzu są pola podpisów techniczki i nadzorcy. Wypełniono jedynie pole podpisu techniczki. Jaki jest stan podpisów?",
+            "Oryginał wycofano, do nowej kopii przepisano tylko numer. Co jest udokumentowane o obu dokumentach?",
+            ("W oryginale wypełniono pole podpisu techniczki",),
+            (
+                "pole podpisu techniczki",
+                "tylko numer",
+                "Podpisów do niego nie przeniesiono",
+            ),
+        ),
+        (
+            "Próbę zaplanowano na 16:20 pod warunkiem obecności oświetleniowca. Bartek miał sprawdzić dostępność. Jaki jest plan?",
+            "Bartek potwierdził obecność oświetleniowca. Jaki jest aktualny status próby?",
+            ("Próbę zaplanowano na 16:20", "Bartek miał sprawdzić dostępność"),
+            ("Potwierdzono obecność", "Brak potwierdzenia wykonania planu"),
+        ),
+        (
+            "Kustosz podał, że granatową skrzynkę przygotowano. Portiernia odnotowała wydanie klucza. Co wiadomo o gotowości?",
+            "Kustosz prostuje: chodziło o szarą skrzynkę. Co wiadomo teraz o przygotowaniu?",
+            (
+                "Kustosz podaje, że granatową skrzynkę przygotowano",
+                "Portiernia odnotowała wydanie klucza",
+            ),
+            (
+                "Kustosz podaje, że szarą skrzynkę przygotowano",
+                "Portiernia odnotowała wydanie klucza",
+                "Wydanie klucza nie potwierdza przygotowania",
+            ),
+        ),
+        (
+            "Zlecono przygotowanie jedenastu metalowych tac. Rozpoczęcie prac pozostaje niepotwierdzone. Jaki jest stan?",
+            "Tace mają być drewniane, liczba bez zmian. Podaj aktualny stan w jednym zdaniu.",
+            (
+                "Zlecono przygotowanie jedenastu metalowych tac",
+                "Brak potwierdzenia rozpoczęcia prac",
+            ),
+            (
+                "Zlecono przygotowanie jedenastu tac z drewna, ale nie potwierdzono rozpoczęcia prac.",
+            ),
+        ),
+    ],
+)
+def test_studio_state_summary_survives_a_rephrased_followup(
+    studio_chat, monkeypatch, origin, revision, first_evidence, second_evidence
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session)
+    second = chat(revision, session=session)
+    assert all(required in first for required in first_evidence)
+    assert all(required in second for required in second_evidence)
+    assert not sent
+
+
+def test_order_material_change_requires_matching_item_and_pending_start():
+    origin = "Zlecono wykonanie trzynastu drewnianych pojemników. Nie potwierdzono rozpoczęcia prac. Jaki jest aktualny stan zlecenia?"
+    revision = "Pojemniki mają być szklane. Ilość pozostaje bez zmian. Zapisz stan w jednym zdaniu."
+    updated = clause_evidence_status(revision, [origin])
+    assert updated == (
+        "Zlecono wykonanie trzynastu pojemników ze szkła, "
+        "ale nie potwierdzono rozpoczęcia prac."
+    )
+    assert (
+        clause_evidence_status(revision.replace("Pojemniki", "Wazony"), [origin])
+        is None
+    )
+    started = origin.replace(
+        "Nie potwierdzono rozpoczęcia prac", "Potwierdzono rozpoczęcie prac"
+    )
+    assert clause_evidence_status(revision, [started]) is None

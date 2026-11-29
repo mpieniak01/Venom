@@ -670,10 +670,11 @@ _FIELD_FILLED = rf"(?:wypełniono|uzupełniono) (?:(?:tylko|jedynie|wyłącznie)
 _COPY_WITHOUT_FIELDS = (
     r"(?:(?:formularz|dokument|protokół) (?:się uszkodził|uległ uszkodzeniu|został zniszczony)|"
     r"oryginał (?:odłożono|zarchiwizowano|wycofano))"
-    r",? (?:a )?do (?:nowego|nowej kopii) przepisano tylko (?P<field>adres|datę|numer)"
+    r",? (?:a )?do (?:nowego|nowej kopii) przepisano (?:tylko|jedynie|wyłącznie) (?P<field>adres|datę|numer)"
 )
 _SIGNATURE_QUERY = re.compile(
-    r"(?:co jest udokumentowane|co (?:nadal )?wiadomo o podpisach|jaki jest stan podpisów)",
+    r"co (?:jest|pozostaje) udokumentowane(?: o obu dokumentach)?|"
+    r"co (?:nadal )?wiadomo o podpisach|jaki jest stan podpisów",
     re.I,
 )
 
@@ -792,7 +793,9 @@ _HANDOVER_KEY = (
     r"(?:magazyn|skład|portiernia) (?:odnotował[ao]?|potwierdził[ao]?) wydanie klucza"
 )
 _READY_UPDATE = rf"(?P<source>{_NAME}) prostuje: (?:miał[ao]? na myśli|chodziło o) (?P<item>{_TOPIC})"
-_READY_QUERY = re.compile(r"co (?:teraz )?wiadomo(?: o gotowości)?", re.I)
+_READY_QUERY = re.compile(
+    r"co (?:teraz )?wiadomo(?: teraz)?(?: o (?:gotowości|przygotowaniu))?", re.I
+)
 
 
 def _readiness_status(current: _Turn, previous: _Turn) -> str | None:
@@ -936,9 +939,9 @@ _ATTENDANCE_EVENT_FORMS = {
 
 def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
     roles = {"plan": _ATTENDANCE_PLAN, "checker": _CHECK_AVAILABILITY}
-    if re.fullmatch(r"co wiadomo o planie", current.request, re.I) and (
-        first := current.bind(**roles)
-    ):
+    if re.fullmatch(
+        r"co wiadomo o planie|jaki jest (?:aktualny )?plan", current.request, re.I
+    ) and (first := current.bind(**roles)):
         return f"{_sentence(first['plan'][0])} {_sentence(first['checker'][0])}"
     query = _ATTENDANCE_QUERY.fullmatch(current.request)
     if query is None:
@@ -1038,6 +1041,71 @@ def _scoped_agreement(current: _Turn, previous: _Turn) -> str | None:
     return f"{_sentence(withdrawal[0])} {_sentence(outside[0])}"
 
 
+_ORDER_COUNT = (
+    r"(?:[1-9][0-9]{0,3}|dwóch|trzech|czterech|pięciu|sześciu|siedmiu|ośmiu|"
+    r"dziewięciu|dziesięciu|jedenastu|dwunastu|trzynastu|czternastu|piętnastu|"
+    r"szesnastu|siedemnastu|osiemnastu|dziewiętnastu|dwudziestu)"
+)
+_ORDER_MATERIALS = {
+    "ceramiczne": "z ceramiki",
+    "drewniane": "z drewna",
+    "kartonowe": "z kartonu",
+    "metalowe": "z metalu",
+    "papierowe": "z papieru",
+    "plastikowe": "z plastiku",
+    "szklane": "ze szkła",
+    "stalowe": "ze stali",
+}
+_ORDER_MATERIAL_STEMS = "|".join(material[:-1] for material in _ORDER_MATERIALS)
+_ORDER_SPEC = (
+    rf"(?:zlecono|polecono) (?P<task>przygotowanie|wykonanie) "
+    rf"(?P<count>{_ORDER_COUNT}) (?:{_ORDER_MATERIAL_STEMS})ych (?P<item>{_NAME})"
+)
+_ORDER_START_UNCONFIRMED = (
+    r"(?:rozpoczęcie(?: prac)? (?:jest|pozostaje) niepotwierdzone|"
+    r"nie potwierdzono rozpoczęcia(?: prac)?|brak potwierdzenia rozpoczęcia(?: prac)?)"
+)
+_ORDER_MATERIAL_EDIT = re.compile(
+    rf"(?P<item>{_NAME}) mają być (?P<material>{'|'.join(_ORDER_MATERIALS)}),? "
+    r"(?:liczba|ilość) (?:pozostaje )?bez zmian",
+    re.I,
+)
+_ORDER_STATUS_QUERY = re.compile(
+    r"jaki jest (?:aktualny )?stan(?: zlecenia)?|"
+    r"(?:podaj|zapisz) (?:aktualny )?stan(?: zlecenia)? w jednym zdaniu",
+    re.I,
+)
+
+
+def _matches_order_item(original: str, updated: str) -> bool:
+    item = updated.casefold()
+    forms = {item}
+    if item.endswith(("a", "e", "i", "y")):
+        stem = item[:-1]
+        forms.update((stem, stem + "ów", stem + "i", stem + "y"))
+    return original.casefold() in forms
+
+
+def _ordered_material_status(current: _Turn, previous: _Turn) -> str | None:
+    if not _ORDER_STATUS_QUERY.fullmatch(current.request):
+        return None
+    roles = {"order": _ORDER_SPEC, "unknown": _ORDER_START_UNCONFIRMED}
+    if initial := current.bind(**roles):
+        return f"{_sentence(initial['order'][0])} Brak potwierdzenia rozpoczęcia prac."
+    facts = previous.bind(**roles)
+    revision = _ORDER_MATERIAL_EDIT.fullmatch(" ".join(current.clauses))
+    if facts is None or revision is None:
+        return None
+    order = facts["order"]
+    if not _matches_order_item(order["item"], revision["item"]):
+        return None
+    material = _ORDER_MATERIALS[revision["material"].casefold()]
+    return (
+        f"Zlecono {order['task']} {order['count']} {order['item']} {material}, "
+        "ale nie potwierdzono rozpoczęcia prac."
+    )
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
@@ -1067,6 +1135,7 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _attendance_status,
         _conditional_day_approval,
         _scoped_agreement,
+        _ordered_material_status,
     ):
         if answer := interpret(current, previous):
             return answer

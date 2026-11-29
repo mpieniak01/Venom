@@ -3,10 +3,13 @@ from collections.abc import Sequence
 import pytest
 
 from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.services.chat_policy.qualified_chat_writing import caption_contract
 from venom_core.services.chat_policy.studio_claims import (
     _package_subject_forms,
     prepare_studio_claim_check,
 )
+from venom_core.services.chat_policy.studio_everyday_help import everyday_help_reply
+from venom_core.services.chat_policy.studio_revision_facts import studio_revision_facts
 
 _SMS = (
     "Napisz krótki SMS do Kai, że kolacja jest przełożona na 20. "
@@ -345,4 +348,61 @@ def test_inventory_redirects_an_observation_away_from_a_different_unresolved_ite
     ) == (
         "Rzutnik: zwrot niepotwierdzony (termin jutro). "
         "Kabel HDMI jest na półce według Twojej informacji."
+    )
+
+
+def test_studio_morning_title_keeps_subject_place_and_time_after_tone_edit():
+    source = "Daj jeden tytuł do zdjęcia starego pomostu nad cichym jeziorem rano."
+    update = "Zmień tylko ton tytułu na stonowany. Oddaj jeden tytuł bez wyjaśnień."
+    initial = caption_contract(source, "")
+    revised = caption_contract(update, source)
+    assert initial is not None
+    assert revised is not None
+    assert initial.accepts("Stary pomost nad cichym jeziorem o poranku")
+    assert revised.accepts("Rankiem nad cichym jeziorem – stary pomost")
+    assert not revised.accepts("Stary pomost rano")
+
+
+def test_studio_fragile_label_removes_material_without_replacing_contents():
+    source = (
+        "Zaproponuj jeden napis na pudło z kruchymi fajansowymi miskami do przewozu."
+    )
+    update = "Usuń tylko materiał z etykiety. Zostaw kruchość i nazwę zawartości."
+    assert everyday_help_reply(source, ()) == (
+        "Uwaga, kruche fajansowe miski. Przenoś ostrożnie."
+    )
+    assert everyday_help_reply(update, _history(source)) == (
+        "Uwaga, kruche miski. Przenoś ostrożnie."
+    )
+
+
+def test_studio_delivery_merges_permission_without_promising_action():
+    source = (
+        "Ułóż jedno zdanie do Kasi: dostarczę pakiet przed 13 i będę przy recepcji."
+    )
+    update = (
+        "Jeśli Kasi nie będzie, wolno mi zostawić pakiet w szafce. "
+        "Dodaj to do tej samej wiadomości w jednym zdaniu."
+    )
+    assert studio_revision_facts(update, _history(source)) == (
+        "Dostarczę pakiet przed 13 i będę przy recepcji, a jeśli Cię nie będzie, "
+        "mogę zostawić pakiet w szafce."
+    )
+    assert (
+        studio_revision_facts(update.replace("Kasi", "Ani"), _history(source)) is None
+    )
+
+
+def test_studio_color_edit_keeps_location_attached_to_original_object():
+    source = "Ułóż neutralne zdanie o niskiej drewnianej werandzie z czarną lampą przy drzwiach."
+    update = "Lampa jest szara. Zmień w tym zdaniu wyłącznie jej kolor."
+    assert studio_revision_facts(source, ()) == (
+        "Na niskiej drewnianej werandzie czarna lampa znajduje się przy drzwiach."
+    )
+    assert studio_revision_facts(update, _history(source)) == (
+        "Na niskiej drewnianej werandzie szara lampa znajduje się przy drzwiach."
+    )
+    assert (
+        studio_revision_facts(update.replace("Lampa", "Ławka"), _history(source))
+        is None
     )

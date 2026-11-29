@@ -3747,3 +3747,118 @@ def test_studio_bill_carries_verified_subtotal_and_handles_free_pickup(
     assert "osłonki" in partial
     assert chat("Osłonki kosztują po 4 zł.", session=session).endswith("Razem: 66 zł")
     assert not sent
+
+
+def test_studio_fit_followup_asks_about_the_precise_item(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    intro = chat(
+        "Nie znam rozmiaru okularów syna. Jak dobrać pasujące etui, nie psując niespodzianki?",
+        session=session,
+    )
+    assert "wymiary okularów syna" in intro
+    assert (
+        chat(
+            "Nie mam teraz okularów pod ręką. Zadaj jedno pytanie, które pomoże mi dobrać etui.",
+            session=session,
+            verify_history=True,
+        )
+        == "Czy znasz dokładne wymiary albo oznaczenie modelu okularów syna?"
+    )
+    assert not sent
+
+
+def test_studio_single_game_and_moves_can_be_requested_in_one_sentence(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    intro = chat(
+        "Zaproponuj dwie proste gry słowne dla dwóch osób w poczekalni, bez pisania.",
+        session=session,
+    )
+    assert len(split_options(intro)) == 2
+    assert (
+        chat(
+            "Wybierz grę bez nazw własnych i pokaż dwa przykładowe ruchy.",
+            session=session,
+            verify_history=True,
+        )
+        == "Wybierz Zwierzęta na zmianę. Pierwsza osoba mówi „kot”, druga „pies”."
+    )
+    assert not sent
+
+
+def test_studio_explain_preparation_keeps_the_instruction_instead_of_options(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    history = [
+        turn("Podaj dwa zimne śniadania bez jajek."),
+        turn("1. Owsianka nocna.\n2. Kanapki z hummusem.", role="assistant"),
+    ]
+    result = "Posmaruj chleb hummusem i połóż na nim plasterki ogórka."
+    scripted.append(native(result))
+    assert (
+        chat(
+            "Odpada także nabiał. Wybierz jedną wersję i wyjaśnij, jak ją przygotować bez kuchenki.",
+            history=history,
+            stream=False,
+            verify_history=True,
+        )
+        == result
+    )
+    payload = sent[0]["payload"]
+    assert "format" not in payload
+    assert "krótki sposób przygotowania" in payload["messages"][0]["content"]
+
+
+def test_studio_single_action_and_retained_exclusion_are_both_checked(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    history = [
+        turn("Chcę odpocząć bez ekranu. Co mogę zrobić w pokoju?"),
+        turn(
+            "Możesz medytować albo policzyć kilka spokojnych oddechów.",
+            role="assistant",
+        ),
+    ]
+    result = "Zamknij oczy i przez chwilę spokojnie oddychaj."
+    scripted.extend(
+        [native("Możesz medytować lub spokojnie oddychać."), native(result)]
+    )
+    assert (
+        chat(
+            "Nie mogę teraz wstawać. Chcę tylko jedną rzecz, którą zrobię cicho na siedząco.",
+            history=history,
+            stream=False,
+            verify_history=True,
+        )
+        == result
+    )
+    assert len(sent) == 2
+    for item in sent:
+        hint = item["payload"]["messages"][0]["content"]
+        assert "bez ekranu" in hint
+        assert "jedną konkretną czynność" in hint

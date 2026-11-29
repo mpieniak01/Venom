@@ -15,7 +15,8 @@ _GAMES = re.compile(
     re.I,
 )
 _GAME_MOVES = re.compile(
-    r"(?:wybierz|zostaw) (?:tę|grę|jedną(?: grę)?) bez nazw (?:miast|własnych)[.!] "
+    r"(?:wybierz|zostaw) (?:tę(?: grę)?|grę|jedną(?: grę)?) bez nazw (?:miast|własnych)"
+    r"(?:[.!]|,? (?:i|oraz)) "
     r"(?:pokaż|podaj) (?:dwa pierwsze ruchy|dwa przykładowe ruchy)[.!?]?",
     re.I,
 )
@@ -36,8 +37,10 @@ _UNCERTAIN_FIT = re.compile(
     re.I,
 )
 _FIT_QUESTION = re.compile(
-    r"nie (?:zobaczę urządzenia|mogę obejrzeć urządzenia)[.!] "
-    r"zadaj mi jedno (?:pomocne|krótkie) pytanie[.!?]?",
+    r"nie (?:zobaczę urządzenia|mogę (?:teraz )?obejrzeć urządzenia|"
+    r"mam (?:teraz )?[^.!?]{2,60} pod ręką)[.!] "
+    r"zadaj (?:mi )?jedno (?:(?:pomocne|krótkie) )?pytanie"
+    r"(?:,? które pomoże (?:mi )?(?:dobrać|wybrać) (?:etui|pokrowiec))?[.!?]?",
     re.I,
 )
 _FAMILIAR_PRACTICE = re.compile(
@@ -70,7 +73,8 @@ _COMPARE_RULES = re.compile(
 
 
 _PICK_AND_PREPARE = re.compile(
-    r"\bwybierz (?:jeden wariant|jedną (?:wersję|propozycję)) i (?:napisz|podaj|opisz),? jak (?:go |ją )?przygotować\b",
+    r"\bwybierz (?:jeden wariant|jedną (?:wersję|propozycję)) i "
+    r"(?:napisz|podaj|opisz|wyjaśnij|wytłumacz),? jak (?:go |ją )?przygotować\b",
     re.I,
 )
 _NOTICE_STATUS = re.compile(
@@ -101,7 +105,8 @@ _FRAGILE_LABEL = re.compile(
 _FRAGILE_EDIT = re.compile(
     r"usuń (?:tylko )?materiał(?: z (?:napisu|etykiety))?"
     r"(?:, pozostań przy jednej etykiecie|[.!] zostaw jedną etykietę|"
-    r"[.!] kruchość i nazwa zawartości zostają)?[.!?]?",
+    r"[.!] (?:kruchość i nazwa zawartości zostają|zachowaj kruchość i nazwę zawartości|"
+    r"zostaw kruchość i nazwę zawartości))?[.!?]?",
     re.I,
 )
 _FASTENER = re.compile(r"\b(?:suwak|zamek)\w*\b", re.I)
@@ -185,8 +190,8 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
             f"Dobierz {fit['cover']} według tych danych. Jeśli nadal ich nie masz, "
             "wstrzymaj zakup albo wybierz ofertę z możliwością zwrotu."
         )
-    if _FIT_QUESTION.fullmatch(content) and _UNCERTAIN_FIT.fullmatch(previous):
-        return "Czy znasz dokładne wymiary albo oznaczenie modelu tego przedmiotu?"
+    if _FIT_QUESTION.fullmatch(content) and (fit := _UNCERTAIN_FIT.fullmatch(previous)):
+        return f"Czy znasz dokładne wymiary albo oznaczenie modelu {fit['item']}?"
     if _FAMILIAR_PRACTICE.fullmatch(content):
         return "Przećwicz powoli krótki fragment, który już znasz."
     move = _MOVE_AROUND_PET.fullmatch(content)

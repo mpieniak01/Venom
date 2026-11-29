@@ -1819,7 +1819,7 @@ def _with_studio_ordinary_contract(
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
     if reply.requires_complete_draft and not (
-        exercise
+        (exercise or short_dialogue)
         and reply.restrictions
         and not replace(reply, restrictions=frozenset()).requires_complete_draft
     ):

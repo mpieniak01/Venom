@@ -215,14 +215,90 @@ def _message_reply(text: str, previous: str) -> str | None:
     return _render_messages(clauses)
 
 
+_ADDRESSED_DELIVERY = re.compile(
+    rf"(?:ułóż|napisz|przygotuj) (?:jedno zdanie|wiadomość w jednym zdaniu) do (?P<recipient>{_WORD}): "
+    r"(?P<body>(?:dostarczę|przyniosę|podrzucę) [^.!?,]{2,115} i będę [^.!?,]{2,60})[.!]?",
+    re.I,
+)
+_CONDITIONAL_PERMISSION = re.compile(
+    rf"(?:jeśli|jeżeli|gdy) (?P<recipient>{_WORD}) nie będzie, (?:wolno mi|mogę) "
+    r"(?P<action>(?:zostawić|odłożyć|przekazać) [^.!?,]{2,100})[.!] "
+    r"(?:dodaj to do (?:tej samej wiadomości|tego samego zdania)|"
+    r"połącz to z poprzednią wiadomością) w jednym zdaniu[.!]?",
+    re.I,
+)
+
+
+def _delivery_permission(text: str, previous: str) -> str | None:
+    condition = _CONDITIONAL_PERMISSION.fullmatch(text)
+    original = _ADDRESSED_DELIVERY.fullmatch(previous)
+    if not (condition and original):
+        return None
+    if condition["recipient"].casefold() != original["recipient"].casefold():
+        return None
+    body = original["body"]
+    return f"{body[0].upper()}{body[1:]}, a jeśli Cię nie będzie, mogę {condition['action']}."
+
+
+_SCENE_SETTINGS = {
+    "werandzie": "na",
+    "tarasie": "na",
+    "balkonie": "na",
+    "ganku": "na",
+    "korytarzu": "w",
+    "pokoju": "w",
+    "przedsionku": "w",
+    "świetlicy": "w",
+}
+_SCENE_OBJECTS = {
+    "lampą": "lampa",
+    "latarką": "latarka",
+    "donicą": "donica",
+    "skrzynką": "skrzynka",
+    "ławką": "ławka",
+}
+_COLOR_STEM = r"(?:biał|czarn|szar|czerwon|zielon|niebiesk|żółt|brązow|fioletow|granatow|pomarańczow|różow|beżow)"
+_COLOR_SCENE = re.compile(
+    rf"(?:ułóż|napisz|daj|podaj) (?:jedno )?neutralne zdanie o "
+    rf"(?P<setting>(?:{_WORD} ){{0,2}}(?P<place>{'|'.join(_SCENE_SETTINGS)})) "
+    rf"z (?P<color>{_COLOR_STEM})ą (?P<object>{'|'.join(_SCENE_OBJECTS)}) (?P<anchor>{_LOCATION})[.!]?",
+    re.I,
+)
+_COLOR_ONLY_EDIT = re.compile(
+    rf"(?P<object>{'|'.join(_SCENE_OBJECTS.values())}) jest (?P<color>{_COLOR_STEM})a[.!] "
+    r"(?:zmień|popraw) (?:w tym zdaniu )?(?:wyłącznie|tylko) "
+    r"(?:jej )?(?:kolor|barwę)(?: w tym zdaniu)?[.!]?",
+    re.I,
+)
+
+
+def _scene_color_reply(text: str, previous: str) -> str | None:
+    update = _COLOR_ONLY_EDIT.fullmatch(text)
+    scene = _COLOR_SCENE.fullmatch(previous if update else text)
+    if not scene or _UNCERTAIN.search(scene["setting"] + " " + scene["anchor"]):
+        return None
+    subject = _SCENE_OBJECTS[scene["object"].casefold()]
+    if update and update["object"].casefold() != subject:
+        return None
+    color = (update or scene)["color"].casefold() + "a"
+    preposition = _SCENE_SETTINGS[scene["place"].casefold()].capitalize()
+    return (
+        f"{preposition} {scene['setting']} {color} {subject} "
+        f"znajduje się {scene['anchor']}."
+    )
+
+
 def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Render supported edits from user-authored clauses and bound evidence."""
     current = " ".join(text.split())
     users = [" ".join(turn.content.split()) for turn in history if turn.role == "user"][
         -4:
     ]
+    previous = users[-1] if users else ""
     return (
         _sound_reply(current, users)
         or _cessation_reply(current, users)
-        or _message_reply(current, users[-1] if users else "")
+        or _message_reply(current, previous)
+        or _delivery_permission(current, previous)
+        or _scene_color_reply(current, previous)
     )

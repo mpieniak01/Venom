@@ -215,11 +215,11 @@ _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
 _CAPTION_TIME = (
     r"o (?:świcie|zmierzchu|zmroku|północy|południu|wschodzie słońca|zachodzie słońca)"
     r"|(?:tuż )?(?:przed|po) (?:świtem|zmierzchem|północą|północy|południem|południu)"
-    rf"|w (?:{_CAPTION_WORD} )?(?:poranek|wieczór)|rano|nocą|wieczorem"
+    rf"|w (?:{_CAPTION_WORD} )?(?:poranek|wieczór)|rano|rankiem|o poranku|nocą|wieczorem"
 )
 _CAPTION_PLACE = r"(?:na|w|we|pod|nad|przy|obok)"
 _CAPTION_SCENE = re.compile(
-    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj|stwórz) "
+    rf"(?:napisz|ułóż|wymyśl|przygotuj|zaproponuj|podaj|stwórz|daj) "
     rf"(?:{_CAPTION_WORD} ){{0,4}}(?P<kind>podpis|tytuł) do zdjęcia (?P<subject>{_CAPTION_GROUP}) "
     rf"(?P<location>{_CAPTION_PLACE} {_CAPTION_GROUP}) (?P<time>{_CAPTION_TIME})",
     re.I,
@@ -277,7 +277,11 @@ _ONE_ACTION = re.compile(
 )
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")
 _CAPTION_DEICTIC = re.compile(r"\b(w|we|o) (?:ten|tym|tę) ", re.I)
-_CAPTION_TIME_EQUIVALENTS = {"po południu": ("popołudnie", "popołudniu")}
+_MORNING_FORMS = ("rano", "rankiem", "o poranku", "poranek")
+_CAPTION_TIME_EQUIVALENTS = {
+    "po południu": ("popołudnie", "popołudniu"),
+    **dict.fromkeys(_MORNING_FORMS, _MORNING_FORMS),
+}
 _CAPTION_WORD_EQUIVALENTS = {
     "łódka": "łód",
     "łódk": "łód",

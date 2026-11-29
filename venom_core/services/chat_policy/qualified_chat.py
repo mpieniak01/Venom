@@ -677,10 +677,17 @@ _OPTIONAL_REPETITIONS = re.compile(
 
 
 _SELECTED_EXERCISE_LABEL = re.compile(r"^ćwiczenie(?: (?:nr )?\d+)?[.:] *", re.I)
+_EXERCISE_DECLINE = re.compile(
+    r"^(?:nie (?:udało się|mogę|mam|widzę|podał\w+|wybrano)|"
+    r"potrzebuję|proszę, podaj)\b",
+    re.I,
+)
 
 
 def _selected_instruction(text: str) -> str | None:
     selected = _SELECTED_EXERCISE_LABEL.sub("", text.strip(), count=1)
+    if _EXERCISE_DECLINE.match(selected):
+        return None
     action = opening_sentence(selected)
     # A date or a heading is not an instruction, even if the old reply used a
     # label. Keep only the actionable sentence the user referred to.

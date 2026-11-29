@@ -3345,3 +3345,33 @@ def test_causal_wipe_before_carrying_uses_polish_case():
         history,
     )
     assert result and result.startswith("Wytarcie usuwa istniejące krople.")
+
+
+def test_timed_exercise_does_not_copy_a_previous_refusal(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = [
+        {"role": "user", "content": "Podaj dwa ćwiczenia opowiadania na głos."},
+        {"role": "assistant", "content": "1. Opowiedz anegdotę. 2. Opisz przedmiot."},
+        {"role": "user", "content": "Wybierz z nich jedno."},
+        {
+            "role": "assistant",
+            "content": "Nie podałeś wcześniej ćwiczeń, więc nie mogę wybrać.",
+        },
+    ]
+    replies.append(native('{"action":"opisz na głos przedmiot", "seconds":24}'))
+    result = chat(
+        "Mam tylko 24 sekundy. Dopasuj tę samą metodę w jednym zdaniu.",
+        history,
+        verify_history=True,
+    )
+    assert result == "Przez 24 sekundy opisz na głos przedmiot."
+    assert len(sent) == 1
+
+
+def test_exercise_option_accepts_a_direct_storytelling_instruction():
+    assert is_exercise_instruction("Opowiedz anegdotę z naciskiem na pauzy.")

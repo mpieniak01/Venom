@@ -270,7 +270,8 @@ _CAPTION_LINK_GAP = re.compile(rf"\b(?:{_CAPTION_POSITION} )", re.I)
 _SHORT_QUESTION = re.compile(r"\bo co (?:krótko |jednym zdaniem )?zapytać\b", re.I)
 _ONE_ACTION = re.compile(
     r"\b(?:tylko (?:na )?jedną rzecz|podaj jedną (?:rzecz|czynność|radę), "
-    r"któr[ąej] (?:mogę|spróbuję)|zaproponuj jeden pierwszy krok)\b",
+    r"któr[ąej] (?:mogę|spróbuję)|zaproponuj jeden pierwszy krok|"
+    r"wybierz coś (?:cichego|prostego|wykonalnego))\b",
     re.I,
 )
 _CAPTION_TOKENS = re.compile(r"[^\W\d_]+")

@@ -1219,6 +1219,12 @@ async def _retry_studio_prose(
     system, *history = payload["messages"]
     count = reply.exact_sentences
     shape = f" Odpowiedź ma mieć dokładnie {count} zdań." if count is not None else ""
+    if reply.short_dialogue == "action":
+        shape += (
+            " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
+        )
+    if reply.short_dialogue == "question":
+        shape += " Oddaj wyłącznie bezpośrednie pytanie o cel z ostatniej prośby użytkownika."
     if reply.exercise_followup:
         shape += (
             " Podaj jedną wykonalną instrukcję, bez wyboru między środkami wykonania."

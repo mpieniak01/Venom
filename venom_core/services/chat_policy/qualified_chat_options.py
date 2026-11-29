@@ -138,7 +138,7 @@ _EXERCISE_TARGET = re.compile(
 )
 _EXERCISE_COMMAND = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|ćwicz|idź|weź|klaszcz|tup|uderz|unieś|"
-    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|nazwij|wyobraź)\s+\S",
+    r"wstań|siądź|zrób|połóż|powtórz|zmień|wymień|opisz|opowiedz|nazwij|wyobraź)\s+\S",
     re.I,
 )
 _EXERCISE_PROCEDURE = re.compile(

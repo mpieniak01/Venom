@@ -30,7 +30,7 @@ _COLD_TO_WARM = re.compile(
 )
 _INTO_WARM = re.compile(r"\bdo (?:ciepł|cieplejsz|ogrzan)\w+ [^\W\d_]+\b")
 _COLD_CONTAINER = re.compile(
-    rf"\b(?:zimn|chłodn)\w+ (?:{_CONTAINER_KINDS})\w*|"
+    rf"\b(?:zimn|chłodn|schłodzon)\w+ (?:{_CONTAINER_KINDS})\w*|"
     rf"\b(?:{_CONTAINER_KINDS})\w* (?:schłodzono|schłodzon\w+)"
 )
 _MOVEMENT = re.compile(r"\b(?:wnosz|wnies|wynies|przenosz|przenies)\w*")

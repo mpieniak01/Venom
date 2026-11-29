@@ -49,6 +49,18 @@ _FIT_QUESTION = re.compile(
     r",? żebym ustalił[ao]? (?:rozmiar|wymiary) (?:albo|lub|i) model)?[.!?]?",
     re.I,
 )
+_UNKNOWN_MODEL = re.compile(r"\bnie (?:znam|znamy) (?:jego |jej )?modelu\b", re.I)
+_COMPATIBLE_REPLACEMENT = re.compile(
+    r"\b(?:zgodn\w*|pasując\w*) (?:zamiennik\w*|zasilacz\w*|osprzęt\w*|częś[ćc]\w*)\b",
+    re.I,
+)
+_POWER_ADAPTER = re.compile(r"\bzasilacz\w*\b", re.I)
+_SINGLE_DEVICE_QUESTION = re.compile(
+    r"\b(?:zadaj|napisz|ułóż|podaj) (?:tylko )?jedno (?:krótkie )?pytanie\b", re.I
+)
+_ASK_DEVICE_OWNER = re.compile(
+    r"\b(?:do wysłania|(?:wyślę|wysłać) (?:do )?właściciel\w*|do właściciel\w*)\b", re.I
+)
 _FAMILIAR_PRACTICE = re.compile(
     r"(?:mam (?:tylko )?(?:[0-9]{1,2}|parę|kilka|pięć|trzy|dwie|dwa) minut(?:y)?[.!] )?"
     r"(?:podaj|zaproponuj) jeden pierwszy krok (?:z (?:krótkim )?fragmentem,? "
@@ -174,12 +186,28 @@ _DRY_AT_HOME = re.compile(
     r" (?:w mieszkaniu|w domu)[.!?]?",
     re.I,
 )
-_IDENTICAL_CONTAINERS = re.compile(
-    r"\bdwa (?:jednakowe|identyczne) (?:termosy|bidony|pojemniki)\b",
+_WORD = r"[^\W\d_]+"
+_ITEM = rf"{_WORD}(?: {_WORD}){{0,4}}"
+_IDENTICAL_OBJECTS = re.compile(
+    rf"\bdw(?:a|ie) (?:jednakow[ae]|identyczn[ae]|takie same) {_WORD}\b"
+    r"|\bdw(?:a|ie)\b[^.!?]{1,85}\b(?:wyglądają|są) (?:tak samo|identyczne|jednakowe)\b",
     re.I,
 )
 _REVERSIBLE_MARKS = re.compile(
-    r"\bodróżnić(?: je| ich)?,? (?:nie uszkadzając|bez uszkodzenia) obudowy\b",
+    r"\b(?:odróżni\w*|rozróżni\w*|oznacz\w*|rozpozna\w*)\b[^.!?]{0,90}"
+    r"\b(?:nie uszkadzając|bez (?:uszkodzenia|pisania (?:po|na)|śladów|rysowania|trwałych zmian|markera))\b",
+    re.I,
+)
+_TOUCH_ONLY = re.compile(
+    r"\b(?:po dotyku|dotykiem|w dotyku|bez patrzenia|po fakturze|dłonią)\b", re.I
+)
+_SINGLE_MARK = re.compile(
+    r"\b(?:jedną (?:(?:zdejmowaną|odwracalną) )?metodę|"
+    r"jeden (?:odwracalny )?(?:sposób|znacznik))\b",
+    re.I,
+)
+_MARK_MATERIAL_EXCLUDED = re.compile(
+    r"\b(?:nie mam|bez|nie używaj|nie mogę użyć) (?:opas\w*|tasiem\w*|sznurka|gum\w*|materiał\w*)\b",
     re.I,
 )
 _NO_STICKERS = re.compile(
@@ -187,24 +215,52 @@ _NO_STICKERS = re.compile(
     re.I,
 )
 _PAPER = re.compile(
-    r"\bpapierow\w* (?:map\w*|dyplom\w*|dokument\w*|arkusz\w*|afisz\w*|plakat\w*)\b",
-    re.I,
+    rf"\b(?:papierow(?:y|ą|e|ego) {_WORD}|papier|kartk(?:ę|i|a)|wydruk)\b", re.I
 )
 _WATER = re.compile(
-    r"\b(?:nie zmoczyć|wodą|zmoczeniem|przemoknięciem|deszcz(?:em|u))\b", re.I
+    r"\b(?:nie zmoczyć|wodą|(?:za)?moczeniem|przemoknięciem|deszcz(?:em|u)|"
+    r"mżawk\w*|wilgocią|zawilgoceniem)\b",
+    re.I,
 )
 _POSTER = re.compile(r"\b(?:plakat|afisz)\b", re.I)
-_RIGID_FOLDER = re.compile(r"\bsztywn(?:ą|a) teczk(?:ę|a)\b", re.I)
-_WATERTIGHT_BAG = re.compile(r"\b(?:szczeln[ąa]|wodoszczeln[ąa]) torb[ęa]\b", re.I)
+_RIGID_FOLDER = re.compile(r"\bsztywn(?:ą|a) (?P<cover>teczk|okładk)[ęa]\b", re.I)
+_SEALED_COVERS = {
+    "torba": "szczelną torbę",
+    "torbę": "szczelną torbę",
+    "worek": "szczelny worek",
+    "woreczek": "szczelny woreczek",
+    "pokrowiec": "szczelny pokrowiec",
+    "koperta": "szczelną kopertę",
+    "kopertę": "szczelną kopertę",
+    "opakowanie": "szczelne opakowanie",
+    "etui": "szczelne etui",
+}
+_WATERTIGHT_BAG = re.compile(
+    r"\b(?:szczeln(?:[ąay]|e)|wodoszczeln(?:[ąay]|e)) "
+    rf"(?P<bag>{'|'.join(_SEALED_COVERS)})\b",
+    re.I,
+)
+_COMBINE_PROTECTIONS = re.compile(
+    r"\b(?:razem|połączyć|obie (?:funkcje|osłony)|jaka kolejność|kolejno spakować)\b",
+    re.I,
+)
 _ONE_METHOD = re.compile(
     r"\b(?:podaj|opisz|zostaw|wybierz) (?:tylko )?(?:jeden (?:wykonalny )?sposób|jedną metodę)\b",
     re.I,
 )
-_CREASE = re.compile(r"\b(?:nie pognieść|zagnieceniem|zagięciem|zgnieceniem)\b", re.I)
+_CREASE = re.compile(
+    r"\b(?:nie pognieść|zagniecenia|zagnieceniem|zagięci(?:a|em)|zgnieceni(?:a|em))\b",
+    re.I,
+)
+_PACKING_MATERIAL = (
+    r"karton\w*|tektur\w*|okładk\w*|teczk\w*|worek|work\w*|foli\w*|woreczk\w*|"
+    r"torb\w*|kopert\w*|opakowa\w*|pokrow\w*|etui"
+)
+_PACKING_QUALIFIER = r"(?:sztywn\w*|szczeln\w*|wodoszczeln\w*|such\w*),?"
 _PAPER_MATERIALS_UNAVAILABLE = re.compile(
-    r"\b(?:bez|nie mam|nie mam też|nie mogę użyć|odpada) "
-    r"(?:(?:sztywnego|szczelnego|suchego|suchej) )?"
-    r"(?:karton\w*|tektur\w*|work\w*|foli\w*|woreczk\w*)\b",
+    rf"\b(?:(?:bez|nie mam(?: też)?|nie mogę użyć|odpada) "
+    rf"(?:{_PACKING_QUALIFIER} ){{0,2}}(?:{_PACKING_MATERIAL})"
+    rf"|(?:{_PACKING_MATERIAL})(?:,? któr\w*)? (?:nie mam|nie mogę użyć|odpada))\b",
     re.I,
 )
 _HOUSEHOLD_MATERIALS = re.compile(
@@ -313,29 +369,45 @@ _DRY_REQUEST = re.compile(
 )
 _STORE_DRY = re.compile(r"\b(?:przed schowaniem|przed włożeniem|zanim trafi)\b", re.I)
 _PASSAGE_AREA = re.compile(
-    r"\b(?:w przejściu|w przejeździe|na drodze|z drogi|z przejścia)\b", re.I
+    r"\b(?:przejści\w*|przejeździe|na drodze|z drogi|korytarz\w*|przez drzwi)\b",
+    re.I,
 )
 _PASSAGE_MOVE = re.compile(
-    r"\b(?:przestawić|przesunąć|przepchnąć) (?P<object>wózek|fotel|krzesło|stolik|pojemnik)"
-    r"(?: na (?:kołach|kółkach))?\b",
+    rf"\b(?:przestawić|przesunąć|przepchnąć|przetoczyć) (?P<object>{_ITEM}?)"
+    r"(?=\s*(?:,|[.!?]|(?:czy|przez)\b|$))",
+    re.I,
+)
+_PASSAGE_CLEAR = re.compile(
+    rf"\b(?:zdjąć|usunąć|zabrać|wynieść|odsunąć|uprzątnąć) "
+    rf"(?P<obstacles>{_ITEM}?) z (?:drogi|przejścia|przejazdu)\b",
     re.I,
 )
 _PASSAGE_OBSTACLE = re.compile(
-    r"\b(?:zdjąć|usunąć|zabrać|wynieść|odsunąć) "
-    r"(?P<obstacles>kartony|skrzynki|pudła|pakunki|torby|krzesła)"
-    r"(?: z (?:drogi|przejścia))?\b",
+    rf"\b(?:stoją|leżą) (?:tam )?(?P<obstacles>{_ITEM}?)(?=\s*(?:,|[.!?]|$))",
     re.I,
 )
-_MOVE_ORDER_CHOICE = re.compile(r"\bnajpierw\b[^?]{1,125}\bczy\b", re.I)
+_MOVE_ORDER_CHOICE = re.compile(
+    r"\b(?:najpierw\b[^?]{1,125}\bczy|co robię najpierw|od czego zacząć)\b", re.I
+)
 _NO_PASSING = re.compile(
-    r"\b(?:nie ma miejsca na mijanie|"
+    r"\b(?:nie ma miejsca na mijanie|nie ma jak się minąć|nie pomieści nas obu|"
     r"(?:nie ma miejsca,? (?:żeby|by)|nie (?:damy rady|możemy|da się)) "
     r"(?:tam )?(?:(?:bezpiecznie|swobodnie) )?(?:się )?minąć)\b",
     re.I,
 )
+_OCCUPIED_NARROW_PASSAGE = re.compile(
+    r"\b(?:ciasn\w*|wąsk\w*) (?:przejści\w*|korytarz\w*)\b[^?]{0,140}"
+    r"\b(?<!nie )(?:przechodzi|przeciska się)\b(?!\s+(?:nikt|żadn\w*)\b)",
+    re.I,
+)
+_PASSAGE_RELEASED = re.compile(
+    r"\b(?:już (?:wyszedł|wyszła|przeszedł|przeszła|minął|minęła)|(?:przejście|droga) (?:jest )?(?:już )?woln[ae])\b",
+    re.I,
+)
 _ORDER_FOLLOWUP = re.compile(
     r"\b(?:(?:co|jaka) (?:teraz )?(?:z kolejnością|kolejność)|"
-    r"co zrobić teraz jako pierwsze|jaki powinien być (?:teraz )?pierwszy krok)\b",
+    r"(?:jak (?:zmienić|ustalić|ułożyć)|podaj zmienioną) kolejność|co (?:robię|zrobić) teraz|"
+    r"jaki powinien być (?:teraz )?pierwszy krok)\b",
     re.I,
 )
 _FURNITURE = re.compile(
@@ -374,6 +446,25 @@ _SCRATCH_PROTECTION = re.compile(
     re.I,
 )
 _COVER_NO_ADHESIVE = re.compile(r"\bbez (?:przyklejania|klejenia)\b", re.I)
+_BAGGAGE_CARRYING_PAIR = re.compile(
+    rf"\b(?:(?:przenosz\w*|przewoż\w*|nios\w*) w (?:torbie|plecaku|bagażu)|"
+    rf"w (?:torbie|plecaku|bagażu) (?:jadą|będą|niosę|mam)) "
+    rf"(?P<protected>{_ITEM}?) (?:i|oraz) (?P<hard>{_ITEM}?)(?=[.!?])",
+    re.I,
+)
+_TRANSPORT_SCRATCH = re.compile(
+    r"\b(?:rozdzielić|oddzielić|separacj\w*)\b[^.!?]{0,85}"
+    r"\b(?:porysow\w*|zarysow\w*|porysuj\w*|zarysuj\w*|rysami)\b",
+    re.I,
+)
+_HARD_ITEM = re.compile(r"\b(?:tward\w*|metalow\w*|stalow\w*|szklan\w*)\b", re.I)
+_CLOSEABLE_CONTAINER = re.compile(
+    r"\bzamykane (?P<container>[^\W\d_]+)\b,? "
+    r"(?:które mieści|w którym mieści się) "
+    rf"(?P<fits>{_ITEM}?)(?:,? ale nie (?P<excludes>{_ITEM}?)|"
+    rf",? a (?P<too_big>{_ITEM}?) jest (?:na nie )?za duż[eya])(?=[.!?])",
+    re.I,
+)
 _KEYS_IN_ENVELOPE = re.compile(
     r"\b(?:papierową kopertę|kopertę papierową)\b[^.!?]{0,90}"
     r"\b(?:mieści klucze, ale nie|klucze (?:wejdą|się zmieszczą))\b",
@@ -585,6 +676,27 @@ def _fit_question(content: str, previous: str) -> str | None:
     return f"Czy znasz dokładne wymiary albo oznaczenie modelu {fit['item']}?"
 
 
+def _device_replacement_reply(content: str, previous: str) -> str | None:
+    if (
+        _UNKNOWN_MODEL.search(previous)
+        and _COMPATIBLE_REPLACEMENT.search(previous)
+        and _SINGLE_DEVICE_QUESTION.search(content)
+        and _ASK_DEVICE_OWNER.search(content)
+    ):
+        return "Jaki jest dokładny model urządzenia?"
+    if (
+        _UNKNOWN_MODEL.search(content)
+        and _COMPATIBLE_REPLACEMENT.search(content)
+        and _POWER_ADAPTER.search(content)
+    ):
+        return (
+            "Odczytaj pełne oznaczenie z tabliczki urządzenia i sprawdź wymagania w jego instrukcji "
+            "lub na oryginalnym zasilaczu. Zamiennik musi mieć zgodne napięcie, typ prądu, "
+            "polaryzację i złącze oraz wydajność prądową co najmniej taką, jakiej wymaga urządzenie."
+        )
+    return None
+
+
 def _notebook_reply(content: str, previous: str) -> str | None:
     if (
         _HANDWRITTEN.search(content)
@@ -616,26 +728,28 @@ def _drying_reply(content: str, previous: str) -> str | None:
     return None
 
 
+def _removable_mark_request(text: str) -> bool:
+    return bool(_IDENTICAL_OBJECTS.search(text) and _REVERSIBLE_MARKS.search(text))
+
+
 def _marking_reply(content: str, previous: str) -> str | None:
-    loop = (
-        "Zawiąż kolorową tasiemkę wokół jednego pojemnika, żeby go od razu rozpoznać."
-    )
-    if (
-        _IDENTICAL_CONTAINERS.search(content)
-        and _REVERSIBLE_MARKS.search(content)
-        and requested_count(content) == CountRequirement("exact", 2)
+    if _MARK_MATERIAL_EXCLUDED.search(content):
+        return None
+    tactile = "Przewiąż jeden przedmiot tasiemką z wyczuwalnym węzłem, a drugi zostaw bez niej."
+    if _removable_mark_request(content) and (
+        requested_count(content) == CountRequirement("exact", 2)
+        or re.search(r"\bna (?:dwa sposoby|dwie metody)\b", content, re.I)
     ):
         return (
-            f"1. {loop}\n"
-            "2. Nasuń zdejmowaną opaskę silikonową na środek jednego pojemnika."
+            f"1. {tactile}\n"
+            "2. Nasuń na jeden przedmiot zdejmowaną opaskę silikonową w kontrastowym kolorze."
         )
-    if (
-        _NO_STICKERS.search(content)
-        and _SINGLE_WITH_INSTRUCTIONS.search(content)
-        and _IDENTICAL_CONTAINERS.search(previous)
-        and _REVERSIBLE_MARKS.search(previous)
-    ):
-        return loop
+    if not _removable_mark_request(previous):
+        return None
+    if _TOUCH_ONLY.search(content) and _SINGLE_MARK.search(content):
+        return tactile
+    if _NO_STICKERS.search(content) and _SINGLE_WITH_INSTRUCTIONS.search(content):
+        return "Zawiąż kolorową tasiemkę wokół jednego pojemnika, żeby go od razu rozpoznać."
     return None
 
 
@@ -644,24 +758,27 @@ def _protects_paper(text: str) -> bool:
 
 
 def _paper_reply(content: str, previous: str) -> str | None:
+    if _PAPER_MATERIALS_UNAVAILABLE.search(content):
+        return None
     if (
-        _ONE_METHOD.search(content)
-        and _RIGID_FOLDER.search(content)
-        and _WATERTIGHT_BAG.search(content)
+        (_ONE_METHOD.search(content) or _COMBINE_PROTECTIONS.search(content))
+        and (cover := _RIGID_FOLDER.search(content))
+        and (bag := _WATERTIGHT_BAG.search(content))
         and _protects_paper(previous)
     ):
         poster = _POSTER.search(previous)
         item = poster[0].casefold() if poster else "papier"
+        protector = cover["cover"].casefold()
+        outer = _SEALED_COVERS[bag["bag"].casefold()]
         return (
-            f"Włóż {item} na płasko do sztywnej teczki, a teczkę włóż do szczelnej torby. "
-            "Teczka utrzyma płaski kształt, a torba ochroni przed wodą."
+            f"Włóż {item} na płasko do sztywnej {protector}i, a {protector}ę włóż w {outer} "
+            "i zamknij osłonę zewnętrzną. Sztywna osłona chroni przed zgnieceniem, "
+            "a szczelna przed wodą."
         )
-    if _PAPER_MATERIALS_UNAVAILABLE.search(
-        content
-    ) or _PAPER_MATERIALS_UNAVAILABLE.search(previous):
-        return None
     if _protects_paper(content) or (
-        _HOUSEHOLD_MATERIALS.search(content) and _protects_paper(previous)
+        _HOUSEHOLD_MATERIALS.search(content)
+        and not _PAPER_MATERIALS_UNAVAILABLE.search(previous)
+        and _protects_paper(previous)
     ):
         return (
             "Włóż papier na płasko między dwa kawałki kartonu i zamknij całość w szczelnym worku. "
@@ -797,30 +914,32 @@ def _passage_plan(text: str) -> tuple[str, str] | None:
         _PASSAGE_AREA.search(text)
         and _MOVE_ORDER_CHOICE.search(text)
         and (move := _PASSAGE_MOVE.search(text))
-        and (clear := _PASSAGE_OBSTACLE.search(text))
+        and (clear := _PASSAGE_CLEAR.search(text) or _PASSAGE_OBSTACLE.search(text))
     ):
-        return clear["obstacles"].casefold(), move["object"].casefold()
+        return clear["obstacles"], move["object"]
     return None
 
 
 def _passage_reply(content: str, previous: str) -> str | None:
-    if plan := _passage_plan(content):
-        obstacles, moving = plan
-        return (
-            f"Najpierw usuń {obstacles} z drogi, potem przestaw {moving}. "
-            "Po usunięciu przeszkód będziesz mieć miejsce na bezpieczny manewr."
-        )
-    if (
-        _NO_PASSING.search(content)
-        and _ORDER_FOLLOWUP.search(content)
-        and (plan := _passage_plan(previous))
+    plan = _passage_plan(content)
+    if plan is None and _ORDER_FOLLOWUP.search(content):
+        plan = _passage_plan(previous)
+        if not (_NO_PASSING.search(content) or _PASSAGE_RELEASED.search(content)):
+            return None
+    if plan is None:
+        return None
+    obstacles, moving = plan
+    if not _PASSAGE_RELEASED.search(content) and (
+        _NO_PASSING.search(content) or _OCCUPIED_NARROW_PASSAGE.search(content)
     ):
-        obstacles, moving = plan
         return (
-            "Najpierw poczekaj, aż druga osoba przejdzie i przejście będzie wolne. "
-            f"Potem usuń {obstacles} z drogi, a na końcu przestaw {moving}."
+            "Najpierw poczekaj poza przejściem, aż druga osoba minie przeszkody i droga będzie wolna. "
+            f"Potem usuń {obstacles} z drogi, a na końcu przesuń {moving}."
         )
-    return None
+    return (
+        f"Najpierw usuń {obstacles} z drogi, potem przesuń {moving}. "
+        "Po usunięciu przeszkód będziesz mieć miejsce na bezpieczny manewr."
+    )
 
 
 def _surface_reply(content: str, previous: str) -> str | None:
@@ -878,6 +997,47 @@ def _cover_transport_reply(content: str, previous: str) -> str | None:
             f"a {item} włóż obok koperty."
         )
     return None
+
+
+def _transport_pair(text: str) -> tuple[str, str] | None:
+    pair = _BAGGAGE_CARRYING_PAIR.search(text)
+    if (
+        pair is None
+        or not _TRANSPORT_SCRATCH.search(text)
+        or not _PAPER.search(pair["protected"])
+        or not _HARD_ITEM.search(pair["hard"])
+    ):
+        return None
+    return pair["protected"], pair["hard"]
+
+
+def _isolated_transport_reply(content: str, previous: str) -> str | None:
+    pair = _transport_pair(content)
+    count = requested_count(content)
+    if pair and (
+        count == CountRequirement("exact", 2)
+        or re.search(r"\bdwa sposoby bez\b", content, re.I)
+    ):
+        protected, hard = pair
+        return (
+            f"1. Włóż {hard} do zamykanej kieszeni, a {protected} do osobnej przegródki.\n"
+            f"2. Zamknij {hard} w małym pojemniku i ułóż go z dala od dokumentu."
+        )
+    if not (fit := _CLOSEABLE_CONTAINER.search(content)) or not (
+        pair := _transport_pair(previous)
+    ):
+        return None
+    protected, hard = pair
+    excluded = fit["excludes"] or fit["too_big"]
+    if not (
+        hard.casefold().endswith(f" {fit['fits'].casefold()}")
+        and protected.casefold().endswith(f" {excluded.casefold()}")
+    ):
+        return None
+    return (
+        f"Włóż {hard} do środka, zamknij {fit['container']}, "
+        f"a {protected} schowaj osobno w bagażu."
+    )
 
 
 def _card_bundle_reply(content: str, previous: str) -> str | None:
@@ -985,6 +1145,7 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     return (
         _fragile_label(content, previous)
         or _access_reply(content)
+        or _device_replacement_reply(visible, prior)
         or _notebook_reply(visible, prior)
         or _drying_reply(visible, prior)
         or _marking_reply(visible, prior)
@@ -997,6 +1158,7 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _surface_reply(visible, prior)
         or _case_marking_reply(visible, prior)
         or _cover_transport_reply(visible, prior)
+        or _isolated_transport_reply(visible, prior)
         or _card_bundle_reply(visible, prior)
     )
 

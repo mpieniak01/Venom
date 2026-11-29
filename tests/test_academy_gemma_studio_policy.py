@@ -4631,6 +4631,168 @@ def test_delivery_requires_matching_item_and_keeps_opposite_evidence():
     )
 
 
+@pytest.mark.parametrize(
+    ("origin", "followup", "required", "forbidden"),
+    [
+        pytest.param(
+            "Joanna zgodziła się przekazać kartę o 09:10, jeśli będzie przy tym sekretarz. "
+            "W protokole nie potwierdzono obecności sekretarza ani przekazania karty. "
+            "Co możemy potwierdzić?",
+            "Sekretarz zgłosił przyjście o 09:15. Rejestr potwierdza przekazanie karty. "
+            "Co wiadomo o warunku na 09:10 i o wykonaniu?",
+            (
+                "Rejestr potwierdza przekazanie karty.",
+                "Brak potwierdzenia obecności wymaganej osoby o 09:10",
+                "zgoda pozostaje warunkowa",
+            ),
+            ("niespełnienie warunku",),
+            id="mv17-later-arrival",
+        ),
+        pytest.param(
+            "Aneta zgodziła się wydać identyfikator o 13:20 pod warunkiem obecności dyżurnej. "
+            "W protokole brak potwierdzenia obecności i wydania identyfikatora. Co jest pewne?",
+            "Dyżurna stwierdziła, że dotarła o 13:28. Dziennik potwierdza wydanie identyfikatora. "
+            "Jak opisać warunek na 13:20 i osobno wykonanie?",
+            (
+                "Dziennik potwierdza wydanie identyfikatora.",
+                "Brak potwierdzenia obecności wymaganej osoby o 13:20",
+            ),
+            ("niespełnienie warunku",),
+            id="declared-arrival-and-observed-genitive",
+        ),
+        pytest.param(
+            "Hubert zgodził się podać kopertę o 10:35, jeśli będzie przy tym archiwistka. "
+            "Protokół nie potwierdza jeszcze jej obecności ani podania koperty. Co da się ustalić?",
+            "Lista obecności potwierdza udział archiwistki o 10:35. "
+            "Dziennik wydawania nadal nie potwierdza podania koperty. "
+            "Co wiadomo o warunku i wykonaniu?",
+            ("Tak.", "udział archiwistki o 10:35", "nie potwierdza podania koperty"),
+            (
+                "niewykonanie",
+                "niespełnienie warunku",
+                "Brak potwierdzenia podania koperty",
+            ),
+            id="exact-attendance-without-execution-record",
+        ),
+        pytest.param(
+            "Róża zgodziła się przekazać drugą mapę o 11:20, jeśli będzie przy tym bibliotekarka. "
+            "Nie potwierdzono obecności bibliotekarki ani przekazania drugiej mapy. Co ustalono?",
+            "Raport potwierdza nieobecność bibliotekarki o 11:20. "
+            "Rejestr potwierdza przekazanie drugiej mapy. Co wiadomo o warunku i wykonaniu?",
+            ("potwierdza niespełnienie warunku", "potwierdza przekazanie drugiej mapy"),
+            ("zgoda pozostaje warunkowa",),
+            id="actual-absence-and-separate-verified-execution",
+        ),
+        pytest.param(
+            "Opiekun napisał, że do odbioru przygotowano niebieskie etui. "
+            "Protokołu odbioru jeszcze nie pokazano. Jak opisać stan?",
+            "Opiekun prostuje: chodziło o czerwone etui. Osobno odnotowano ważenie. "
+            "Wskaż relację, potwierdzony zapis i status odbioru.",
+            (
+                "Opiekun prostuje relację: do odbioru przygotowano czerwone etui.",
+                "Osobno odnotowano ważenie.",
+                "Brak protokołu potwierdzającego odbiór.",
+            ),
+            ("niebieskie",),
+            id="mv21-prepare-report-beside-separate-weighing",
+        ),
+        pytest.param(
+            "Kustoszka podała w wiadomości, że zabrać można białą skrzynkę. "
+            "Brakuje protokołu jej odbioru. Co wiadomo o skrzynce?",
+            "Kustoszka sprostowała kolor: skrzynka jest szara. "
+            "Niezależny formularz odnotowuje wpis do inwentarza. "
+            "Wyodrębnij sprostowaną relację, treść zapisu i stan odbioru.",
+            (
+                "Kustoszka sprostowała kolor: skrzynka jest szara.",
+                "wpis do inwentarza",
+                "Brak protokołu",
+            ),
+            ("białą",),
+            id="corrected-attribute-and-separate-inventory",
+        ),
+        pytest.param(
+            "Magazynier zgłosił przygotowanie zielonej teczki. "
+            "Potwierdzenia odbioru dotychczas nie było. Co można powiedzieć o teczce?",
+            "Magazynier sprostował: chodzi o żółtą teczkę. "
+            "Podpisany protokół potwierdza odbiór żółtej teczki. "
+            "Oddziel sprostowane zgłoszenie od zapisu i podaj status odbioru.",
+            (
+                "Magazynier prostuje relację",
+                "Podpisany protokół potwierdza odbiór żółtej teczki.",
+            ),
+            ("zielonej", "Brak protokołu"),
+            id="same-item-has-named-pickup-proof",
+        ),
+    ],
+)
+def test_mv_state_preserves_time_role_record_and_report(
+    origin, followup, required, forbidden
+):
+    assert clause_evidence_status(origin, [])
+    answer = clause_evidence_status(followup, [origin])
+    assert answer
+    assert all(text in answer for text in required)
+    assert all(text not in answer for text in forbidden)
+
+
+def test_pickup_evidence_does_not_transfer_another_source_or_item():
+    origin = (
+        "Techniczka napisała, że do odbioru przygotowano małą skrzynkę. "
+        "Protokołu odbioru jeszcze nie przedstawiono. Co wiadomo?"
+    )
+    query = "Wymień status odbioru, treść relacji oraz udokumentowany wpis."
+    correction = "Techniczka koryguje, że chodziło o szarą skrzynkę."
+    receipt = "Podpisany protokół potwierdza odbiór szarej skrzynki."
+    assert clause_evidence_status(f"{correction} {receipt} {query}", [origin])
+    for details in (
+        f"{correction} {receipt.replace('szarej', 'czarnej')}",
+        f"{correction.replace('Techniczka', 'Kierowniczka')} {receipt}",
+        f"{correction} Osobno potwierdzono odbiór szarej skrzynki.",
+        "Techniczka sprostowała kolor: teczka jest szara. Osobno odnotowano ważenie.",
+    ):
+        assert clause_evidence_status(f"{details} {query}", [origin]) is None
+    assert (
+        clause_evidence_status(
+            origin.replace("Co wiadomo?", "Co wiadomo o teczce?"), []
+        )
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            f"{correction} {receipt} Wskaż relację, treść relacji i status odbioru.",
+            [origin],
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("corrected", "proof", "wrong_proof"),
+    [
+        ("brązowy stojak", "brązowego stojaka", "brązowego stelaża"),
+        ("drewniane pudełko", "drewnianego pudełka", "metalowego pudełka"),
+        ("czerwone etui", "czerwonego etui", "różowego etui"),
+        ("niebieski woreczek", "niebieskiego woreczka", "niebieskiego wózka"),
+    ],
+)
+def test_pickup_evidence_matches_regular_genitive_without_reassigning_object(
+    corrected, proof, wrong_proof
+):
+    original = (
+        "Olek podał, że do odbioru przygotowano biały przedmiot. "
+        "Protokołu odbioru jeszcze nie pokazano. Co wiadomo?"
+    )
+    query = "Wymień status odbioru, treść relacji i potwierdzony wpis."
+    update = (
+        f"Olek prostuje: chodziło o {corrected}. Podpisany protokół potwierdza odbiór"
+    )
+    reply = clause_evidence_status(f"{update} {proof}. {query}", [original])
+    assert reply and f"protokół potwierdza odbiór {proof}" in reply
+    assert (
+        clause_evidence_status(f"{update} {wrong_proof}. {query}", [original]) is None
+    )
+
+
 def test_dispatch_genitive_separates_similar_recipient_names():
     initial = (
         "Materiał wysłano do Kamila i Kamili. "
@@ -4652,3 +4814,117 @@ def test_dispatch_genitive_separates_similar_recipient_names():
         in answer
     )
     assert "Której osoby" not in answer
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup", "first_clues", "followup_clues"),
+    [
+        (
+            "W przejściu leżą dwa pakunki. Chcę przetoczyć stolik z narzędziami. "
+            "Co robię najpierw?",
+            "Idzie tędy osoba z koszem i nie ma jak się minąć. Jak zmienić kolejność?",
+            ("usuń dwa pakunki", "potem przesuń stolik z narzędziami"),
+            ("poczekaj poza przejściem", "Potem usuń dwa pakunki", "przesuń stolik"),
+        ),
+        (
+            "Mam dwie jednakowe osłony. Podaj dwa sposoby, by odróżnić je bez pisania po nich.",
+            "Zostaw jedną odwracalną metodę rozpoznawalną po fakturze.",
+            ("1. Przewiąż", "2. Nasuń"),
+            ("wyczuwalnym węzłem", "drugi zostaw bez niej"),
+        ),
+        (
+            "W bagażu jadą papierowy arkusz i stalowy spinacz. "
+            "Jak je rozdzielić, żeby nie porysować arkusza? Dwa sposoby bez klejenia.",
+            "Mam zamykane pudełko, w którym mieści się spinacz, a arkusz jest na nie za duży. "
+            "Podaj jeden sposób.",
+            ("zamykanej kieszeni", "osobnej przegródki", "małym pojemniku"),
+            (
+                "stalowy spinacz do środka",
+                "zamknij pudełko",
+                "papierowy arkusz schowaj osobno",
+            ),
+        ),
+        (
+            "Nie znam modelu odbiornika. Jak dobrać zgodny zasilacz?",
+            "Nie mam sprzętu przy sobie. Napisz jedno krótkie pytanie do właściciela.",
+            ("pełne oznaczenie z tabliczki urządzenia", "polaryzację i złącze"),
+            ("Jaki jest dokładny model urządzenia?",),
+        ),
+        (
+            "Niosę papierową mapę przez deszcz. Jak ją ochronić przed zgnieceniem i wodą?",
+            "Mam sztywną teczkę i wodoszczelną kopertę. Jak je połączyć?",
+            (
+                "papier na płasko między dwa kawałki kartonu",
+                "zamknij całość w szczelnym worku",
+            ),
+            (
+                "do sztywnej teczki",
+                "teczkę włóż w szczelną kopertę",
+                "zamknij osłonę zewnętrzną",
+            ),
+        ),
+    ],
+)
+def test_studio_practical_dialogue_carries_the_constraints(
+    studio_chat, monkeypatch, initial, followup, first_clues, followup_clues
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    for message, clues in ((initial, first_clues), (followup, followup_clues)):
+        answer = chat(message, session=session)
+        assert all(clue in answer for clue in clues)
+    assert not sent
+
+
+def test_studio_passage_waits_only_while_occupied():
+    prompt = (
+        "Chcę przesunąć fotel przez ciasne przejście. Stoją tam dwie torby, "
+        "a przechodzi pracownik. Od czego zacząć?"
+    )
+    waiting = everyday_help_reply(prompt, [])
+    assert waiting and "poczekaj" in waiting
+    empty = everyday_help_reply(prompt.replace("a przechodzi", "a nie przechodzi"), [])
+    assert empty and empty.startswith("Najpierw usuń dwie torby")
+    history = [HistoryMessage(role="user", content=prompt)]
+    released = everyday_help_reply(
+        "Pracownik już wyszedł, ale torby nadal tam stoją. Co robię teraz?", history
+    )
+    assert released and released.startswith("Najpierw usuń dwie torby")
+    assert everyday_help_reply("Podaj zmienioną kolejność.", history) is None
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup"),
+    [
+        (
+            "Niosę papierowy rysunek przez deszcz. Jak uniknąć zgniecenia i wody?",
+            "Mam sztywną teczkę, ale suchego szczelnego worka nie mam. Jak je połączyć?",
+        ),
+        (
+            "Niosę papierowy rysunek przez deszcz. Jak uniknąć zgniecenia i wody?",
+            "Szczelny worek, którego nie mam, miał zmieścić sztywną teczkę. Jak je połączyć?",
+        ),
+        (
+            "Mam dwa identyczne pokrowce. Podaj dwa sposoby, by odróżnić je bez pisania po nich.",
+            "Zostaw jeden sposób rozpoznawalny po dotyku, bez tasiemki.",
+        ),
+        (
+            "W bagażu jadą papierowy arkusz i stalowy spinacz. "
+            "Jak je rozdzielić, żeby nie porysować arkusza? Dwa sposoby bez klejenia.",
+            "Mam zamykane pudełko, w którym mieści się arkusz, a spinacz jest na nie za duży. "
+            "Podaj jeden sposób.",
+        ),
+        (
+            "Znam model odbiornika. Jak dobrać zgodny zasilacz?",
+            "Napisz jedno krótkie pytanie do właściciela.",
+        ),
+    ],
+)
+def test_practical_dialogue_does_not_recommend_unavailable_resources(initial, followup):
+    history = [HistoryMessage(role="user", content=initial)]
+    assert everyday_help_reply(followup, history) is None

@@ -301,6 +301,16 @@ def test_studio_bill_keeps_subtotal_until_multiword_item_price(
             "Rachunek: 2 zielone pojemniki po 4 zł i 3 zielonych pojemników po 5 zł.",
             "kilka razy",
         ),
+        (
+            "Rachunek: 3 cienkie stalowe linki po 4 zł i 2 grube stalowe linki po 6 zł. "
+            "Zmień cenę cienkich stalowych linek z 4 zł na 8 zł.",
+            "Razem: 36 zł",
+        ),
+        (
+            "Rachunek: 2 matowe etykiety po 3 zł i 1 szeroka taśma po 5 zł. "
+            "Zmień ilość szerokiej taśmy z 1 na 2.",
+            "Razem: 16 zł",
+        ),
         ("Rachunek: 2 mapy po 3 zł i 3 mapy po 8 zł.", "kilka razy"),
         ("Rachunek: 2 mapy po 3 zł. Cena mapy to 9 zł.", "Czy zmieniasz"),
         ("Rachunek: 2 mapy po 3 zł. Cena lupy jednak 4 zł.", "Do której"),

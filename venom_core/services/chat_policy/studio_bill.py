@@ -136,12 +136,18 @@ def _stems(name: str) -> set[str]:
     # Resolve common inflections only against the actual item inventory.
     endings = (
         "ego",
+        "iego",
         "emu",
+        "iemu",
         "ych",
         "ich",
+        "ie",
         "ymi",
         "imi",
+        "ym",
+        "im",
         "ej",
+        "iej",
         "ów",
         "ami",
         "ach",

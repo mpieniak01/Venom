@@ -4118,7 +4118,7 @@ def test_studio_preparation_retries_incomplete_procedure(
     ]
     result = (
         "1. Rozłóż placek tortilli i posmaruj go hummusem.\n"
-        "2. Nałóż pokrojone warzywa i zwiń ręcznie tortillę."
+        "2. Przełóż pokrojone warzywa na placek i zwiń tortillę."
     )
     scripted.extend([native("Tortilla z hummusem i warzywami."), native(result)])
     assert chat(followup, history, stream=False, verify_history=True) == result

@@ -100,7 +100,7 @@ _PICK_AND_PREPARE = re.compile(
 _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
     re.I,
 )
 _SINGLE_STEP = re.compile(

@@ -4503,3 +4503,26 @@ def test_attendance_keeps_opposite_proof_and_clarifies_unbound_updates():
         )
         is None
     )
+
+
+def test_conditional_state_interprets_named_records_as_separate_evidence():
+    consent = (
+        "Irena zgodziła się przekazać kasetkę o 12:35, jeśli będzie przy tym sekretarka. "
+        "W rejestrze nie potwierdzono obecności sekretarki ani przekazania kasetki. "
+        "Co możemy potwierdzić?"
+    )
+    initial = clause_evidence_status(consent, [])
+    assert initial is not None
+    assert "zgodziła się" in initial
+    assert "Brak potwierdzenia przekazania kasetki." in initial
+
+    answer = clause_evidence_status(
+        "Dziennik potwierdza obecność sekretarki o 12:35. "
+        "Protokół odnotowuje niewykonanie przekazania kasetki. "
+        "Co wiadomo o warunku na 12:35 i o wykonaniu?",
+        [consent],
+    )
+    assert answer is not None
+    assert "Warunek obecności jest spełniony." in answer
+    assert "Protokół odnotowuje niewykonanie przekazania kasetki." in answer
+    assert "Brak potwierdzenia" not in answer

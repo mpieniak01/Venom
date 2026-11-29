@@ -1020,6 +1020,12 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
 
 
 _PRESENCE_ROLE = rf"{_NAME}(?: {_NAME}){{0,2}}"
+_RECORD_PREFIX = r"(?:w (?:aktach|dzienniku|rejestrze|protokole|raporcie) )?"
+_RECORDED = r"(?:potwierdzono|odnotowano|zapisano|stwierdzono)"
+_NAMED_RECORD = (
+    r"(?:dziennik|protokół|raport|rejestr|wpis|karta dyżuru) "
+    r"(?:potwierdza|potwierdził[ao]?|odnotowuje|odnotował[ao]?|wskazuje)"
+)
 _CONDITIONAL_DAY = (
     rf"{_NAME} (?:zgodził[ao]? się na|udzielił[ao]? zgody na|wyraził[ao]? zgodę na) "
     rf"(?P<event>{_TOPIC}?) (?P<day>{_DAY}) "
@@ -1040,7 +1046,9 @@ _ATTENDANCE_PENDING = (
     rf"nie potwierdzono (?:jeszcze )?(?P<adjective>{_ATTENDANCE_GENITIVE}) obecności (?P<role>{_PRESENCE_ROLE})"
 )
 _CONDITIONAL_STATUS_QUERY = re.compile(
-    rf"co (?:już )?(?:ustalono|wiadomo|jest ustalone)(?: w sprawie (?P<event>{_TOPIC}))?|"
+    r"co (?:już )?(?:ustalono|wiadomo|jest ustalone|"
+    r"(?:można|możemy) (?:zapisać|potwierdzić|powiedzieć))"
+    rf"(?: w sprawie (?P<event>{_TOPIC})| o (?:zgodzie|warunku))?|"
     r"jaki jest (?:status|stan)(?: zgody)?|jak (?:wygląda stan zgody|opisać stan)",
     re.I,
 )
@@ -1062,23 +1070,24 @@ _CONDITIONAL_TIME = (
     rf"będzie przy tym (?P<event_role>{_PRESENCE_ROLE}))"
 )
 _TIME_PENDING = (
-    rf"(?:(?:dotąd )?brak(?:uje)? potwierdzenia|nie ma potwierdzenia|"
+    rf"{_RECORD_PREFIX}(?:(?:dotąd )?brak(?:uje)? potwierdzenia|nie ma potwierdzenia|"
     rf"(?:jeszcze )?nie potwierdzono)(?: (?:jej |jego )?obecności(?: (?!(?:ani|i) )(?P<role>{_PRESENCE_ROLE}?))?"
     rf"(?: (?:ani|i) (?P<event>{_TOPIC}))?)?"
 )
 _WHEN = rf"(?:{_DAY}|o {_TIME})"
-_RECORD_PREFIX = r"(?:w (?:dzienniku|rejestrze|protokole|raporcie) )?"
-_RECORDED = r"(?:potwierdzono|odnotowano|zapisano|stwierdzono)"
 _ATTENDANCE_PROOF = (
-    rf"{_RECORD_PREFIX}(?:(?P<first>{_WHEN}) )?{_RECORDED} "
+    rf"(?:{_RECORD_PREFIX}(?:(?P<first>{_WHEN}) )?{_RECORDED}|{_NAMED_RECORD}) "
     rf"(?P<absence>nie)?obecność (?P<role>{_PRESENCE_ROLE}?)(?: (?P<last>{_WHEN}))?"
 )
 _ATTENDANCE_ACCOUNT = (
-    rf"{_RECORD_PREFIX}(?:jest potwierdzenie|{_RECORDED}), że "
+    rf"(?:{_RECORD_PREFIX}(?:jest potwierdzenie|{_RECORDED})|{_NAMED_RECORD}), że "
     rf"(?P<person>{_PRESENCE_ROLE}?) (?P<absence>nie )?był[ao]? obecn[ya] (?P<last>{_WHEN})"
 )
 _ARRIVAL_ACCOUNT = rf"{_PRESENCE_ROLE} (?:potwierdził[ao]?|zgłosił[ao]?) (?:przyjście|przybycie) o {_TIME}"
-_RECORDED_EVENT = rf"{_RECORD_PREFIX}{_RECORDED} (?:już )?(?P<absence>brak |niewykonanie )?(?P<event>{_TOPIC})"
+_RECORDED_EVENT = (
+    rf"(?:{_RECORD_PREFIX}{_RECORDED}|{_NAMED_RECORD}) "
+    rf"(?:już )?(?P<absence>brak |niewykonanie )?(?P<event>{_TOPIC})"
+)
 _EXECUTION_NOT_CONFIRMED = "Brak potwierdzenia, że zdarzenie się odbyło."
 _ACTION_EVENTS = {
     "wydać": ("wydanie", "wydania"),

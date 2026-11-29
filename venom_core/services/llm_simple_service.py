@@ -1815,9 +1815,8 @@ def _with_studio_ordinary_contract(
     previous = users[-1] if users else ""
     if hint := everyday_decision_hint(request.content, previous):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
-    if steps := preparation_step_count(request.content) or ordered_step_count(
-        request.content
-    ):
+    ordered_steps = ordered_step_count(request.content)
+    if steps := preparation_step_count(request.content) or ordered_steps:
         cook_from_raw = has_raw_poultry(request.content) or bool(
             users and has_raw_poultry(users[-1])
         )
@@ -1844,7 +1843,13 @@ def _with_studio_ordinary_contract(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
                 "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
                 "W każdym kroku użyj polecenia opisującego konkretną czynność i jej przedmiot."
-                f"{poultry_hint}"
+                + (
+                    " Podaj sposób wykonania każdego kroku, np. położenie lub użyty przedmiot. "
+                    "Ogólny czasownik opisujący sam cel nie jest instrukcją."
+                    if ordered_steps
+                    else ""
+                )
+                + poultry_hint
             ).strip(),
             preparation_steps=steps,
             cook_poultry_from_raw=cook_from_raw,
@@ -1916,6 +1921,10 @@ def _with_studio_ordinary_contract(
         hint = (
             f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
         )
+        if short_dialogue == "question" and re.search(
+            r"\bzna model\b", without_quotes(request.content), re.I
+        ):
+            hint += " Rozmówca zna model. Zapytaj go wprost o szukaną wartość lub cechę, zamiast prosić o samą nazwę modelu."
         if short_dialogue == "question" and sentence_count > 1:
             hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
         updated = replace(

@@ -5448,3 +5448,28 @@ def test_resource_change_hint_preserves_goal_and_partial_result():
     assert "wycofany wariant" in hint
     assert "czego nadal nie wiadomo" in hint
     assert not everyday_decision_hint("Nie mogę się zgodzić. Kto ma rację?", previous)
+
+
+def test_viewing_angle_contrast_preserves_artifact_and_lighting():
+    history = [
+        HistoryMessage(
+            role="user", content="Chcę sprawdzić czytelność napisu na zdjęciu."
+        )
+    ]
+    changed = "Mogę spojrzeć z innego miejsca, bez zdejmowania zdjęcia. Jak sprawdzić, czy problem zależy od kąta?"
+    answer = everyday_help_reply(changed, history)
+    assert answer
+    assert "od przodu i z boku" in answer
+    assert "przy niezmienionym świetle" in answer
+    assert everyday_help_reply(changed, []) is None
+
+
+@pytest.mark.parametrize(
+    "action", ["Połóż kartkę na blacie.", "Przykryj zdjęcie suchym papierem."]
+)
+def test_common_polish_imperatives_are_valid_ordered_steps(action):
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    assert has_preparation_steps(f"1. {action}\n2. Umieść całość w teczce.", 2)

@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń)\s+\S",
+    r"ułóż|nałóż|przełóż|połóż|przykryj|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -1218,9 +1218,9 @@ _CHANGED_RESOURCES = re.compile(
     re.I,
 )
 _ADAPT_TASK = re.compile(
-    r"\b(?:jak|co|gdzie|czego|któr\w*|podaj|zaproponuj|wybierz)\b[^.!?]{0,140}"
+    r"\b(?:jak\w*|co|gdzie|czego|któr\w*|podaj|zaproponuj|wybierz|napisz)\b[^.!?]{0,140}"
     r"\b(?:zrobi\w*|sprawdz\w*|zmierz\w*|pomiar\w*|prób\w*|"
-    r"krok\w*|czynnoś\w*|sposób|wykon\w*|uży\w*|odłoż\w*|odłoż\w*|odłożyć|zabezpiecz\w*)\b",
+    r"krok\w*|czynnoś\w*|sposób|wykon\w*|uży\w*|odłoż\w*|zabezpiecz\w*|pytani\w*)\b",
     re.I,
 )
 _DRY_STORAGE = re.compile(r"\b(?:wilgotn\w*|mokr\w*)\b", re.I)
@@ -1303,8 +1303,29 @@ def _length_fit_reply(visible: str, prior: str) -> str | None:
     return None
 
 
+_VIEWING_CONTRAST = re.compile(
+    r"\b(?:czy problem zależy od kąta|czy kąt wpływa na (?:widoczność|czytelność))\b",
+    re.I,
+)
+_VIEWING_MOVE = re.compile(
+    r"\b(?:mogę (?:stanąć|spojrzeć) (?:w|z) inn\w*|zmienić miejsce obserwacji)\b", re.I
+)
+_READABLE_FEATURE = re.compile(
+    r"\b(?:podpis\w*|napis\w*|tekst\w*|czytelnoś\w*)\b", re.I
+)
+
+
 def _practical_followup(visible: str, prior: str) -> str | None:
     combined = f"{prior} {visible}"
+    if (
+        _VIEWING_CONTRAST.search(visible)
+        and _VIEWING_MOVE.search(visible)
+        and _READABLE_FEATURE.search(prior)
+    ):
+        return (
+            "Spójrz na ten sam napis od przodu i z boku przy niezmienionym świetle; "
+            "jeśli czytelność się zmieni, kąt ma znaczenie."
+        )
     if (
         _AUDIO_CHECK.search(prior)
         and _HEADPHONE.search(visible)

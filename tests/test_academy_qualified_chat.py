@@ -209,6 +209,70 @@ def test_studio_item_bill_in_normal_http(studio_chat, monkeypatch):
     source_read.assert_not_awaited()
 
 
+def test_studio_bill_keeps_full_item_names_across_edits(studio_chat, monkeypatch):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert (
+        chat(
+            "Kupuję 3 papierowe wkłady po 4 zł i 2 filcowe wkłady po 7 zł. Oblicz koszt.",
+            session=session,
+        )
+        == "papierowe wkłady: 3 × 4 zł\nfilcowe wkłady: 2 × 7 zł\nRazem: 26 zł"
+    )
+    assert (
+        chat("Korekta liczby papierowych wkładów: biorę 4.", session=session)
+        == "papierowe wkłady: 4 × 4 zł\nfilcowe wkłady: 2 × 7 zł\nRazem: 30 zł"
+    )
+    assert (
+        chat(
+            "Popraw tylko cenę jednostkową filcowych wkładów na 8 zł.", session=session
+        )
+        == "papierowe wkłady: 4 × 4 zł\nfilcowe wkłady: 2 × 8 zł\nRazem: 32 zł"
+    )
+    assert (
+        chat("Papierowe wkłady opłacono osobno. Podaj sumę.", session=session)
+        == "filcowe wkłady: 2 × 8 zł\nRazem: 16 zł"
+    )
+    assert not sent
+
+
+def test_studio_bill_keeps_subtotal_until_multiword_item_price(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert chat(
+        "Kupuję 3 ramki po 9 zł i 2 papierowe wkłady po 4 zł. Oblicz pełny koszt.",
+        session=session,
+    ).endswith("Razem: 35 zł")
+    assert chat(
+        "Dochodzi jeszcze pięć matowych zawieszek o nieznanej cenie. Co wiadomo o koszcie?",
+        session=session,
+    ).endswith(
+        "Suma znanych pozycji: 35 zł.\nPełna kwota jest nieznana. "
+        "Podaj cenę za sztukę w zł dla pozycji „matowych zawieszek”."
+    )
+    assert chat("Matowe zawieszki kosztują po 2,50 zł.", session=session) == (
+        "ramki: 3 × 9 zł\npapierowe wkłady: 2 × 4 zł\n"
+        "matowych zawieszek: 5 × 2,50 zł\nRazem: 47,5 zł"
+    )
+    assert not sent
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -228,6 +292,15 @@ def test_studio_item_bill_in_normal_http(studio_chat, monkeypatch):
         ("Rachunek: Cena mapy to 12 zł.", "ilość"),
         ("Rachunek: 2 mapy i 3 lupy po 8 zł.", "cenę"),
         ("Rachunek: 3 mapy po 4 zł i 1 gratisowy bilet.", "pełny rachunek"),
+        (
+            "Rachunek: 2 cienkie wkłady po 3 zł i 1 gruby wkład po 7 zł. "
+            "Zmień cenę wkładu z 3 zł na 6 zł.",
+            "Do której pozycji",
+        ),
+        (
+            "Rachunek: 2 zielone pojemniki po 4 zł i 3 zielonych pojemników po 5 zł.",
+            "kilka razy",
+        ),
         ("Rachunek: 2 mapy po 3 zł i 3 mapy po 8 zł.", "kilka razy"),
         ("Rachunek: 2 mapy po 3 zł. Cena mapy to 9 zł.", "Czy zmieniasz"),
         ("Rachunek: 2 mapy po 3 zł. Cena lupy jednak 4 zł.", "Do której"),

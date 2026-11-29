@@ -10,7 +10,13 @@ from venom_core.services.grounded_calculator import CalculationError, calculate
 
 # Each recognized statement must consume its entire clause. A number from a
 # different product or an unparsed modifier cannot become a calculator operand.
-NAME = r"(?P<name>[a-ząćęłńóśźż]+(?:-[a-ząćęłńóśźż]+)?)"
+# Price and payment modifiers belong to the clause, even without a number.
+NAME_WORD = (
+    r"(?!(?:po|za|w cenie|sztuk[ai]?|gratis\w*|bezpłatn\w*|darmo|"
+    r"raba(?:t|c)\w*|zniż[ck]\w*|kosztuj\w*|opłacono)\b)"
+    r"[a-ząćęłńóśźż]+(?:-[a-ząćęłńóśźż]+)?"
+)
+NAME = rf"(?P<name>{NAME_WORD}(?: {NAME_WORD})*?)"
 COUNT = r"(?P<count>[1-9]\d{0,5})"
 COUNT_WORDS = {
     "jeden": "1",
@@ -127,13 +133,36 @@ class Item:
 
 
 def _stems(name: str) -> set[str]:
-    # Only resolve common noun endings against the actual item inventory.
-    endings = ("ów", "ami", "ach", "om", "y", "i", "a", "ę", "e", "u")
-    return {name} | {
+    # Resolve common inflections only against the actual item inventory.
+    endings = (
+        "ego",
+        "emu",
+        "ych",
+        "ich",
+        "ymi",
+        "imi",
+        "ej",
+        "ów",
+        "ami",
+        "ach",
+        "om",
+        "y",
+        "i",
+        "a",
+        "ą",
+        "ę",
+        "e",
+        "u",
+    )
+    stems = {name} | {
         name[: -len(end)]
         for end in endings
         if name.endswith(end) and len(name) - len(end) >= 3
     }
+    # The genitive plural can restore an e, as in zawieszek / zawieszki.
+    if len(name) >= 5 and name.endswith("ek"):
+        stems.add(name[:-2] + "k")
+    return stems
 
 
 @dataclass
@@ -142,7 +171,15 @@ class Bill:
     only: str | None = None
 
     def candidates(self, name: str) -> list[str]:
-        return [key for key in self.items if _stems(key) & _stems(name)]
+        terms = [_stems(word) for word in name.split()]
+        return [
+            key
+            for key in self.items
+            if len(words := key.split()) == len(terms)
+            and all(
+                _stems(word) & term for word, term in zip(words, terms, strict=True)
+            )
+        ]
 
     def resolve(self, name: str) -> str:
         if name in self.items:
@@ -383,7 +420,11 @@ def _bare_value(text: str) -> bool:
 def _follow(text: str) -> bool:
     clause = SEPARATOR.split(text.strip().lower(), maxsplit=1)[0].strip()
     return bool(
-        FOLLOW.match(text) or TOTAL.fullmatch(clause) or SUBSET.fullmatch(clause)
+        FOLLOW.match(text)
+        or TOTAL.fullmatch(clause)
+        or SUBSET.fullmatch(clause)
+        or ITEM_PRICE.fullmatch(clause)
+        or SEPARATELY.fullmatch(clause)
     ) or _bare_value(text)
 
 

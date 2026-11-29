@@ -953,10 +953,12 @@ def _room_notice_reply(current: str, history: Sequence[HistoryMessage]) -> str |
 
 
 _INVITE_TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
+_INVITE_LOCATIVE = r"(?:w|we|na|przy|pod|przed|obok)"
 _PROPOSED_INVITATION = re.compile(
     rf"(?:napisz|ułóż) (?:gotowe )?(?:jednozdaniowe zaproszenie|jedno zdanie zaproszenia), "
-    rf"w którym proponuję (?P<event>{_WORD}(?: {_WORD}){{0,2}}) "
-    rf"(?P<place>(?:w|we|na|przy|pod|przed|obok) {_WORD}(?: {_WORD}){{0,3}}) o (?P<time>{_INVITE_TIME})[.!]?",
+    rf"w którym proponuję (?P<event>{_WORD}(?: (?!{_INVITE_LOCATIVE}\b){_WORD}){{0,2}}) "
+    rf"(?P<place>(?!(?:w sprawie|na temat)\b){_INVITE_LOCATIVE} {_WORD}(?: {_WORD}){{0,3}}) "
+    rf"o (?P<time>{_INVITE_TIME})[.!]?",
     re.I,
 )
 _PROPOSED_INVITATION_MOVE = re.compile(

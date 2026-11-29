@@ -41,7 +41,7 @@ _NUMBER = rf"(?:{'|'.join(_COUNTS)}|[0-9]{{1,4}})"
 _TOPIC = r"[^.!?,;„”\"]{2,75}"
 _ROLES = r"(?:kierowniczka|kierownik|koordynatorka|koordynator|redaktorka|redaktor)"
 _END = re.compile(
-    r"[.!?](?:\s+|$)|;\s*|,\s+(?:(?:a(?!\s+co\b)|ale|lecz|natomiast|zaś)\s+|"
+    r"[.!?](?:\s+|$)|;\s*|,\s+(?:(?:a|ale|lecz|natomiast|zaś)\s+|"
     r"(?=(?:(?:pierwsz[ąya]|drug[ąiya]|odpowiedzi|protokołu weryfikacji|w grafiku)\b|"
     rf"{_NUMBER} (?:nikt nie sprawdził|jeszcze nie przejrzano)\b)))",
     re.I,
@@ -50,6 +50,15 @@ _QUESTION = re.compile(
     r"(?:co|czego|czy|kto|czyj|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|rozdziel|zachowaj|wypisz|"
     r"zaktualizuj|podsumuj|rozpisz|wskaż|wymień|wyodrębnij|stan proszę)\b[^.!?]{2,120}",
     re.I,
+)
+
+
+_ACCOUNT_QUESTION = re.compile(
+    r"(?:wypisz|wskaż|rozdziel|oddziel)[,:]? co (?:stanowi|jest) relacj[ęą]",
+    re.I,
+)
+_ACCOUNT_QUESTION_TAIL = re.compile(
+    r"co (?:wpis|wpisem|stanowi wpis|jest wpisem)", re.I
 )
 
 
@@ -63,6 +72,12 @@ class _Turn:
         if not text or len(text) > 650:
             return cls((), "")
         parts = tuple(part for part in _END.split(text) if part)
+        if (
+            len(parts) >= 3
+            and _ACCOUNT_QUESTION.fullmatch(parts[-2])
+            and _ACCOUNT_QUESTION_TAIL.fullmatch(parts[-1])
+        ):
+            parts = (*parts[:-2], f"{parts[-2]}, a {parts[-1]}")
         if len(parts) < 2 or not _QUESTION.fullmatch(parts[-1]):
             return cls((), "")
         return cls(parts[:-1], parts[-1])
@@ -1738,6 +1753,13 @@ def _counts_same_object(before: str, after: str) -> bool:
     )
 
 
+_COUNTED_ACCOUNT_STATUS = re.compile(
+    r"jaki jest (?:teraz |aktualnie )?stan(?: [^.!?]{2,105})?"
+    r"|co (?:teraz |aktualnie )?wiadomo o [^.!?]{2,105}",
+    re.I,
+)
+
+
 def _corrected_counted_account(current: _Turn, previous: _Turn) -> str | None:
     update = current.bind(account=_COUNTED_ACCOUNT_REVISION, retained=_RETAINED_RECORD)
     if update is None:
@@ -1746,6 +1768,8 @@ def _corrected_counted_account(current: _Turn, previous: _Turn) -> str | None:
             return (
                 f"{_sentence(initial['account'][0])} {_sentence(initial['record'][0])}"
             )
+        return None
+    if not _COUNTED_ACCOUNT_STATUS.fullmatch(current.request):
         return None
     initial = previous.bind(account=_ACCOUNTS, record=_ACCOUNT_RECORD)
     if initial is None:
@@ -1776,7 +1800,18 @@ _GRANT_RETRACTION = (
 _INDEPENDENT_RECORD = rf"w (?:rejestrze|protokole|formularzu|karcie) (?:jest |już )?(?:wpisan[yo]|zapisano|odnotowano) {_TOPIC}"
 
 
+_GRANT_STATUS_QUERY = re.compile(
+    r"co (?:(?:nadal |już )?wiadomo|jest (?:ustalone|udokumentowane))"
+    r"(?: (?:o|po) [^.!?]{2,105})?"
+    r"|co (?:się zmieniło|zmieniło się)(?: [^.!?]{2,105})?"
+    r"|jaki jest (?:teraz |aktualny )?stan zgody",
+    re.I,
+)
+
+
 def _conditional_grant_status(current: _Turn, previous: _Turn) -> str | None:
+    if not _GRANT_STATUS_QUERY.fullmatch(current.request):
+        return None
     initial = current.bind(
         grant=_CONDITIONAL_GRANT, pending=_GRANT_PENDING, record=_INDEPENDENT_RECORD
     )

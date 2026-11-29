@@ -1249,9 +1249,10 @@ async def _retry_studio_prose(
     if reply.preparation_steps is not None:
         shape += (
             f" Napisz instrukcję w {reply.preparation_steps} ponumerowanych wierszach, "
-            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym. "
-            f"{POULTRY_PREPARATION_HINT}"
+            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym."
         )
+        if not reply.generic_ordered_steps or reply.cook_poultry_from_raw:
+            shape += f" {POULTRY_PREPARATION_HINT}"
     if reply.short_dialogue == "action":
         shape += (
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
@@ -1818,8 +1819,8 @@ def _with_studio_ordinary_contract(
     ordered_steps = ordered_step_count(request.content)
     cooking_steps = preparation_step_count(request.content)
     if steps := cooking_steps or ordered_steps:
-        cook_from_raw = has_raw_poultry(request.content) or bool(
-            users and has_raw_poultry(users[-1])
+        cook_from_raw = has_raw_poultry(request.content) or (
+            cooking_steps is not None and has_raw_poultry(previous)
         )
         if re.search(
             r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
@@ -1832,8 +1833,9 @@ def _with_studio_ordinary_contract(
                 " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
                 "a przy przekąsce na zimno ostudź je przed złożeniem."
             )
-        elif mentions_poultry(request.content) or any(
-            mentions_poultry(turn.content) for turn in request.history[-2:]
+        elif mentions_poultry(request.content) or (
+            cooking_steps is not None
+            and any(mentions_poultry(turn.content) for turn in request.history[-2:])
         ):
             poultry_hint = f" {POULTRY_PREPARATION_HINT}"
         else:

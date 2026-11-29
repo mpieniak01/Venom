@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|połóż|przykryj|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń)\s+\S",
+    r"ułóż|nałóż|przełóż|połóż|przykryj|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń|upiecz|usmaż)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -603,7 +603,7 @@ def has_preparation_steps(
         ):
             return False
         body = " ".join(step[2].casefold().split()).rstrip(".!?")
-        if not body or body in seen or re.search(r"\s[1-9][.)]\s", body):
+        if not body or body in seen or re.search(r"(?:^|[.!?;]\s+)[1-9][.)]\s", body):
             return False
         seen.add(body)
     return True
@@ -1091,6 +1091,12 @@ def _card_bundle_reply(content: str, previous: str) -> str | None:
     return None
 
 
+_POUCH_EXCLUDED = re.compile(
+    r"\b(?:bez|nie mam|nie używaj) (?:woreczk\w*|work\w*|materiał\w*)\b",
+    re.I,
+)
+
+
 def _markable_case(text: str) -> str | None:
     if not (
         _IDENTIFICATION.search(text)
@@ -1107,9 +1113,10 @@ def _mark_case_outside(case: str) -> str:
 
 
 def _case_marking_reply(content: str, previous: str) -> str | None:
-    exclusions = _MARK_MATERIAL_EXCLUDED.findall(
-        f"{previous} {content}" if _markable_case(previous) else content
-    )
+    scope = f"{previous} {content}" if _markable_case(previous) else content
+    if _POUCH_EXCLUDED.search(scope):
+        return None
+    exclusions = _MARK_MATERIAL_EXCLUDED.findall(scope)
     if exclusions:
         if (
             requested_count(content) == CountRequirement("exact", 2)
@@ -1244,12 +1251,22 @@ _LENGTH_MEASURE = re.compile(r"\b(?:miark\w*|taśm\w* miernicz\w*)\b", re.I)
 _LENGTH_TEMPLATE = re.compile(r"\b(?:sznur\w*|link\w*)\b", re.I)
 _MEASURING_DECLARATION = re.compile(r"\b(?:mam|dysponuję) ([^.!?;]+)", re.I)
 _MEASURING_COMMAND = re.compile(r",? (?:podaj|wypisz|zaproponuj)\b", re.I)
+_MEASURING_TOOLS_EXCLUDED = re.compile(
+    r"\b(?:bez(?: używania)?|nie (?:używaj|mam|korzystaj z|mogę użyć)) "
+    r"(?:miark\w*|taśm\w* miernicz\w*|sznur\w*|link\w*)\b",
+    re.I,
+)
 _PARTIAL_MEASUREMENT = re.compile(r"\b(?:pomiar\w*|zmierz\w*)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
 _AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|nagrał[ao]?|plik głosowy)\b", re.I)
 _HEADPHONE = re.compile(r"\bsłuchawk\w*\b", re.I)
 _AUDIO_ONLY_QUIET = re.compile(
     r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
+)
+_NO_AUDIO_PLAYBACK = re.compile(
+    r"\b(?:bez odtwarzania|nie odtwarzaj|nie (?:mogę|wolno) odtwarzać)\b"
+    r"(?! (?:na głos|(?:przez|z) głośnik\w*)\b)",
+    re.I,
 )
 _WIPING = re.compile(r"\b(?:kurz|pył)\b", re.I)
 _DRY_WIPE = re.compile(
@@ -1301,7 +1318,11 @@ def _length_fit_reply(visible: str, prior: str) -> str | None:
                 "nie ustalisz, czy przedmiot sięgnie do celu."
             )
         return None
-    if _CHANGED_RESOURCES.search(visible) or _PRACTICAL_CHANGE.search(visible):
+    if (
+        _CHANGED_RESOURCES.search(visible)
+        or _PRACTICAL_CHANGE.search(visible)
+        or _MEASURING_TOOLS_EXCLUDED.search(f"{prior} {visible}")
+    ):
         return None
     if _CABLE_FIT.search(visible):
         return (
@@ -1328,8 +1349,37 @@ _READABLE_FEATURE = re.compile(
 )
 
 
+def _recording_check_reply(visible: str, prior: str) -> str | None:
+    recording = _AUDIO_CHECK.search(visible)
+    previous_recording = _AUDIO_CHECK.search(prior)
+    silent_check = (recording and _NO_AUDIO_PLAYBACK.search(visible)) or (
+        previous_recording
+        and _HEADPHONE.search(visible)
+        and _PRACTICAL_CHANGE.search(visible)
+        and _AUDIO_ONLY_QUIET.search(f"{prior} {visible}")
+    )
+    if silent_check:
+        return (
+            "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
+            "czy ścieżka zawiera sygnał. Sama fala nie potwierdza, czy mowę da się zrozumieć."
+        )
+    if (
+        recording
+        and _AUDIO_ONLY_QUIET.search(visible)
+        and re.search(r"\bmam (?:przewodowe )?słuchawki\b", visible, re.I)
+        and not (previous_recording and _NO_AUDIO_PLAYBACK.search(prior))
+        and not re.search(
+            r"\b(?:zepsut|niesprawn|nie dział|nie (?:wolno|mogę) uży)", visible, re.I
+        )
+    ):
+        return (
+            "Odtwórz krótki fragment nagrania w słuchawkach i sprawdź, "
+            "czy słychać głos, bez włączania głośnika."
+        )
+    return None
+
+
 def _practical_followup(visible: str, prior: str) -> str | None:
-    combined = f"{prior} {visible}"
     if (
         _VIEWING_CONTRAST.search(visible)
         and _VIEWING_MOVE.search(visible)
@@ -1339,25 +1389,8 @@ def _practical_followup(visible: str, prior: str) -> str | None:
             "Spójrz na ten sam napis od przodu i z boku przy niezmienionym świetle; "
             "jeśli czytelność się zmieni, kąt ma znaczenie."
         )
-    if (
-        _AUDIO_CHECK.search(prior)
-        and _HEADPHONE.search(visible)
-        and _PRACTICAL_CHANGE.search(visible)
-        and _AUDIO_ONLY_QUIET.search(combined)
-    ):
-        return (
-            "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
-            "czy ścieżka zawiera sygnał. Sama fala nie potwierdza, czy mowę da się zrozumieć."
-        )
-    if (
-        _AUDIO_CHECK.search(visible)
-        and _AUDIO_ONLY_QUIET.search(visible)
-        and re.search(r"\bmam (?:przewodowe )?słuchawki\b", visible, re.I)
-        and not re.search(
-            r"\b(?:zepsut|niesprawn|nie dział|nie (?:wolno|mogę) uży)", visible, re.I
-        )
-    ):
-        return "Odtwórz krótki fragment nagrania w słuchawkach i sprawdź, czy słychać głos, bez włączania głośnika."
+    if recording := _recording_check_reply(visible, prior):
+        return recording
     if (
         _STABILITY_CHECK.search(prior)
         and _OBSCURED.search(visible)
@@ -1388,6 +1421,7 @@ def _removable_distinction(visible: str, prior: str) -> str | None:
         and _DISTINGUISH.search(visible)
         and _NO_GLUE.search(visible)
         and not _MARK_MATERIAL_EXCLUDED.search(visible)
+        and not _POUCH_EXCLUDED.search(visible)
         and requested_count(visible) == CountRequirement("exact", 2)
     ):
         return (
@@ -1400,11 +1434,7 @@ def _removable_distinction(visible: str, prior: str) -> str | None:
         and _NO_GLUE.search(prior)
         and _TOUCH_ONLY.search(visible)
         and _SINGLE_MARK.search(visible)
-        and not re.search(
-            r"\b(?:bez|nie mam|nie używaj) (?:woreczk\w*|work\w*|materiał\w*)\b",
-            visible,
-            re.I,
-        )
+        and not _POUCH_EXCLUDED.search(f"{prior} {visible}")
     ):
         return (
             "Włóż jeden przedmiot do luźnego woreczka o wyraźnej fakturze, "

@@ -5503,3 +5503,159 @@ def test_measuring_tools_end_before_the_requested_method():
     assert answer
     assert "porównaj odległość z długością" in answer
     assert everyday_help_reply(prompt.replace("i sznur,", "bez sznura,"), []) is None
+
+
+@pytest.mark.parametrize("verb", ["Upiecz", "Usmaż"])
+def test_cooking_steps_accept_regular_polish_imperatives(verb):
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    assert has_preparation_steps(
+        f"1. {verb} ziemniaki w piekarniku.\n2. Podaj je z jogurtem.", 2
+    )
+    assert not has_preparation_steps("1. Ziemniaki i jogurt.\n2. Sól oraz pieprz.", 2)
+
+
+def test_step_references_are_not_new_list_items():
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        has_preparation_steps,
+    )
+
+    steps = "1. Zmierz odległość od 1. do 2. znacznika.\n2. Zapisz wynik."
+    assert has_preparation_steps(steps, 2, require_action=False)
+    assert not has_preparation_steps(
+        "1. 1. Zmierz odległość.\n2. Zapisz wynik.", 2, require_action=False
+    )
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        "Mam miarkę i sznurek. Czy przewód wystarczy? Podaj dwa sposoby.",
+        "Czy pręt dosięgnie do kotwy? Mam taśmę mierniczą i sznur. Podaj dwie metody.",
+    ],
+)
+def test_measuring_methods_respect_the_previous_tool_restriction(details):
+    assert everyday_help_reply(details, [])
+    history = [
+        HistoryMessage(
+            role="user", content="Nie używaj sznurka w żadnej z metod pomiaru."
+        )
+    ]
+    assert everyday_help_reply(details, history) is None
+
+
+def test_silent_recording_check_respects_no_playback():
+    request = "Chcę sprawdzić nagranie bez odtwarzania. Mam słuchawki."
+    answer = everyday_help_reply(request, [])
+    assert answer
+    assert "podglądem fali" in answer
+    assert "Odtwórz krótki fragment" not in answer
+    permitted = everyday_help_reply(
+        request.replace("bez odtwarzania", "bez odtwarzania na głos"), []
+    )
+    assert permitted
+    assert "w słuchawkach" in permitted
+
+
+def test_tactile_marker_honors_the_previous_bag_exclusion():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="Chcę rozróżnić dwa jednakowe pudełka bez kleju i bez woreczków.",
+        )
+    ]
+    followup = "Podaj jeden sposób po dotyku."
+    assert everyday_help_reply(followup, history) is None
+    allowed = [
+        history[0].model_copy(
+            update={"content": "Chcę rozróżnić dwa jednakowe pudełka bez kleju."}
+        )
+    ]
+    answer = everyday_help_reply(followup, allowed)
+    assert answer
+    assert "woreczka" in answer
+
+
+def test_a_co_can_start_a_separate_evidence_question():
+    evidence = (
+        "W harmonogramie jest polecenie „przejrzeć kartki”. "
+        "Rubryka daty wykonania jest pusta, a co wiadomo?"
+    )
+    answer = clause_evidence_status(evidence, [])
+    assert answer
+    assert "Brak potwierdzenia wykonania i daty" in answer
+
+
+def test_quantity_revision_does_not_override_a_request_for_only_the_count():
+    previous = (
+        "Iga mówi, że oddała dwie kartki. Protokół potwierdza pomiar trzeciej kartki, "
+        "rubryka odbioru jest pusta. Wypisz, co stanowi relację, a co wpis."
+    )
+    facts = (
+        "Iga prostuje liczbę: oddała jedną kartkę. Pomiar w protokole się nie zmienił."
+    )
+    assert clause_evidence_status(facts + " Jaki jest teraz stan?", [previous])
+    assert (
+        clause_evidence_status(facts + " Podaj tylko nową liczbę kartek.", [previous])
+        is None
+    )
+
+
+def test_conditional_grant_does_not_override_a_request_for_a_question():
+    facts = (
+        "Julia wyraziła zgodę na przeniesienie ramy, o ile kierownik to potwierdzi. "
+        "Kierownik jeszcze nie odpowiedział. W protokole odnotowano pomiar ramy."
+    )
+    question = " Podaj jedno pytanie do kierownika o potwierdzenie."
+    assert clause_evidence_status(facts + question, []) is None
+    assert (
+        clause_evidence_status(
+            "Julia cofnęła zgodę. Kierownik nadal milczy." + question,
+            [facts + " Co jest udokumentowane?"],
+        )
+        is None
+    )
+
+
+def test_invitation_replaces_the_entire_compound_place():
+    request = (
+        "Ułóż jednozdaniowe zaproszenie, w którym proponuję spotkanie "
+        "w sali przy recepcji o 18:20."
+    )
+    draft = studio_revision(request, [])
+    assert draft == "Proponuję spotkanie w sali przy recepcji o 18:20."
+    history = [
+        HistoryMessage(role="user", content=request),
+        HistoryMessage(role="assistant", content=draft),
+    ]
+    assert (
+        studio_revision("Zmień tylko miejsce na balkon. Godzina bez zmian.", history)
+        == "Na spotkanie o 18:20 proponuję balkon."
+    )
+
+
+def test_unrelated_ordered_steps_do_not_inherit_raw_poultry(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    history = (
+        {"role": "user", "content": "Mam surowego kurczaka."},
+        {"role": "assistant", "content": "Przechowuj go w lodówce."},
+    )
+    draft = "1. Zbierz luźne kartki do teczki.\n2. Odłóż długopisy do szuflady."
+    replies.append(native(draft))
+    assert (
+        chat(
+            "Teraz chcę uporządkować biurko. Podaj dwa kroki w kolejności.",
+            history,
+            stream=False,
+        )
+        == draft
+    )
+    assert len(sent) == 1
+    assert "drobiu" not in sent[0]["payload"]["messages"][0]["content"]

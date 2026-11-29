@@ -209,6 +209,122 @@ def test_studio_item_bill_in_normal_http(studio_chat, monkeypatch):
     source_read.assert_not_awaited()
 
 
+def test_studio_bill_keeps_full_item_names_across_edits(studio_chat, monkeypatch):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert (
+        chat(
+            "Kupuję 3 papierowe wkłady po 4 zł i 2 filcowe wkłady po 7 zł. Oblicz koszt.",
+            session=session,
+        )
+        == "papierowe wkłady: 3 × 4 zł\nfilcowe wkłady: 2 × 7 zł\nRazem: 26 zł"
+    )
+    assert (
+        chat("Korekta liczby papierowych wkładów: biorę 4.", session=session)
+        == "papierowe wkłady: 4 × 4 zł\nfilcowe wkłady: 2 × 7 zł\nRazem: 30 zł"
+    )
+    assert (
+        chat(
+            "Popraw tylko cenę jednostkową filcowych wkładów na 8 zł.", session=session
+        )
+        == "papierowe wkłady: 4 × 4 zł\nfilcowe wkłady: 2 × 8 zł\nRazem: 32 zł"
+    )
+    assert (
+        chat("Papierowe wkłady opłacono osobno. Podaj sumę.", session=session)
+        == "filcowe wkłady: 2 × 8 zł\nRazem: 16 zł"
+    )
+    assert not sent
+
+
+def test_studio_bill_keeps_subtotal_until_multiword_item_price(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert chat(
+        "Kupuję 3 ramki po 9 zł i 2 papierowe wkłady po 4 zł. Oblicz pełny koszt.",
+        session=session,
+    ).endswith("Razem: 35 zł")
+    assert chat(
+        "Dochodzi jeszcze pięć matowych zawieszek o nieznanej cenie. Co wiadomo o koszcie?",
+        session=session,
+    ).endswith(
+        "Suma znanych pozycji: 35 zł.\nPełna kwota jest nieznana. "
+        "Podaj cenę za sztukę w zł dla pozycji „matowych zawieszek”."
+    )
+    assert chat("Matowe zawieszki kosztują po 2,50 zł.", session=session) == (
+        "ramki: 3 × 9 zł\npapierowe wkłady: 2 × 4 zł\n"
+        "matowych zawieszek: 5 × 2,50 zł\nRazem: 47,5 zł"
+    )
+    assert not sent
+
+
+def test_studio_bill_binds_spelled_quantities_and_keeps_unknown_addition(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+
+    assert chat(
+        "Trzy lampki kosztują po 12 zł, a dwie papierowe osłony po 8,50 zł. Ile płacę za te rzeczy?",
+        session=session,
+    ).endswith("Razem: 53 zł")
+    subtotal = chat(
+        "Do koszyka dodano trzy uchwyty. Nie znam ich ceny. "
+        "Co mogę teraz powiedzieć o koszcie i na jaką informację czekam?",
+        session=session,
+    )
+    assert "Suma znanych pozycji: 53 zł." in subtotal
+    assert "Podaj cenę za sztukę w zł dla pozycji „uchwyty”" in subtotal
+    assert chat("Uchwyty kosztują po 2 zł.", session=session).endswith("Razem: 59 zł")
+    assert not sent
+
+
+def test_studio_calculator_price_basis_and_percentage_display(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert (
+        chat(
+            "Cena bazowa zestawu to 180 zł. Ile kosztuje po obniżce 5% od tej ceny?",
+            session=session,
+        )
+        == "171 zł"
+    )
+    assert (
+        chat(
+            "Obniżkę wycofano. Zamiast niej dolicza się 10% od 180 zł. Podaj nową kwotę.",
+            session=session,
+        )
+        == "198 zł"
+    )
+    assert chat("Kalkulator: 100*7/28 %", session=session) == "25%"
+    assert not sent
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -221,6 +337,7 @@ def test_studio_item_bill_in_normal_http(studio_chat, monkeypatch):
         ("Rachunek: 3 mapy, 7 zł i 2 bloki po 3 zł.", "pełny rachunek"),
         ("Rachunek: 2 mapy po ٣ zł.", "pełny rachunek"),
         ("Rachunek: 2 mapy po 0 zł.", "Razem: 0 zł"),
+        ("Rachunek: Dwie mapy kosztują 30 zł.", "pełny rachunek"),
         ("Ile kosztują 3 rowery po 8 zł i 2 mapy po 4 zł?", "Razem: 32 zł"),
         ("Kalkulator: 2 lampy po 7 zł.", "Razem: 14 zł"),
         ("Rachunek: 2 mapy po 3 zł…", "pełny rachunek"),
@@ -228,6 +345,25 @@ def test_studio_item_bill_in_normal_http(studio_chat, monkeypatch):
         ("Rachunek: Cena mapy to 12 zł.", "ilość"),
         ("Rachunek: 2 mapy i 3 lupy po 8 zł.", "cenę"),
         ("Rachunek: 3 mapy po 4 zł i 1 gratisowy bilet.", "pełny rachunek"),
+        (
+            "Rachunek: 2 cienkie wkłady po 3 zł i 1 gruby wkład po 7 zł. "
+            "Zmień cenę wkładu z 3 zł na 6 zł.",
+            "Do której pozycji",
+        ),
+        (
+            "Rachunek: 2 zielone pojemniki po 4 zł i 3 zielonych pojemników po 5 zł.",
+            "kilka razy",
+        ),
+        (
+            "Rachunek: 3 cienkie stalowe linki po 4 zł i 2 grube stalowe linki po 6 zł. "
+            "Zmień cenę cienkich stalowych linek z 4 zł na 8 zł.",
+            "Razem: 36 zł",
+        ),
+        (
+            "Rachunek: 2 matowe etykiety po 3 zł i 1 szeroka taśma po 5 zł. "
+            "Zmień ilość szerokiej taśmy z 1 na 2.",
+            "Razem: 16 zł",
+        ),
         ("Rachunek: 2 mapy po 3 zł i 3 mapy po 8 zł.", "kilka razy"),
         ("Rachunek: 2 mapy po 3 zł. Cena mapy to 9 zł.", "Czy zmieniasz"),
         ("Rachunek: 2 mapy po 3 zł. Cena lupy jednak 4 zł.", "Do której"),
@@ -296,6 +432,12 @@ def test_studio_bill_uses_contiguous_completed_turns():
         )
     assert studio_bill_reply("Napisz o słowie „rachunek”.", prior) is None
     assert studio_bill_reply("Ile lat ma Kraków?", prior) is None
+    assert (
+        studio_bill_reply(
+            "Dwie lampki kosztują po 12 zł. Napisz krótki komunikat o promocji.", []
+        )
+        is None
+    )
     failed = pair("Rachunek: 2 lampy po 3 zł.", "", status="FAILED")
     assert "pełną listę" in studio_bill_reply("Ile razem?", failed)
 

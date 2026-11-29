@@ -28,6 +28,7 @@ _UNIT_CLAUSE = re.compile(
 _UNITS = {
     "zł": "zł",
     "pln": "PLN",
+    "%": "%",
     "l": "l",
     "litry": "l",
     "litrach": "l",
@@ -50,7 +51,7 @@ _UNITS = {
 }
 _ARITHMETIC = re.compile(r"[0-9.,()+*/ \t×÷−-]+")
 _NUMERIC_START = re.compile(r"[0-9.,(+−-]")
-_UNIT_SUFFIX = re.compile(r"[A-Za-złŁ²³]+\.?\Z")
+_UNIT_SUFFIX = re.compile(r"(?:[A-Za-złŁ²³]+\.?|%)\Z")
 _REPEAT = re.compile(
     r"powtórz(?: tylko)? (?:wynik|ostatni wynik)(?: obliczenia)?[.!]?", re.IGNORECASE
 )
@@ -147,7 +148,8 @@ def execute_calculator(
     if value is not None:
         text = value.replace(".", ",")
         if plan.unit:
-            text += f" {plan.unit}"
+            space = "" if plan.unit == "%" else " "
+            text += f"{space}{plan.unit}"
     elif receipt["status"] == "missing_expression":
         text = "Jakie wyrażenie mam obliczyć? Możesz też podać jednostkę."
     else:

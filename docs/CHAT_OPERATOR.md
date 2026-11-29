@@ -548,3 +548,7 @@ The full-agent contract lives in:
 - PL operator manual: [PL/OPERATOR_MANUAL.md](PL/OPERATOR_MANUAL.md)
 - EN chat internals: [THE_CHAT.md](THE_CHAT.md), [CHAT_SESSION.md](CHAT_SESSION.md)
 - PL chat internals: [PL/THE_CHAT.md](PL/THE_CHAT.md), [PL/CHAT_SESSION.md](PL/CHAT_SESSION.md)
+
+### Bills and percentages in Studio Normal
+
+Use `Rachunek:` for named items with quantities and unit prices in PLN. Unprefixed requests with an explicit total question can also match when the opening item has a quantity and a clear unit price, including quantities written in words. Other wording continues through normal Studio routing. When a verified bill has an item with an unknown price, ask for the known subtotal to see the verified amount and the missing field. Use `Kalkulator: 100*18/72 %` for an explicit percentage result.

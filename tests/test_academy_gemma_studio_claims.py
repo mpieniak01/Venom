@@ -502,26 +502,42 @@ def test_studio_photo_title_keeps_scene_after_direct_tone_change(
 
 
 @pytest.mark.parametrize(
-    ("source", "update", "expected"),
+    ("source", "update", "verb", "expected"),
     [
         (
             "Napisz do Nel jedno zdanie: oddam zeszyt przed 11 i poczekam przy wejściu.",
             "Jeśli Nel nie będzie, mogę zostawić zeszyt u strażnika.",
+            "Dołącz",
             "Oddam zeszyt przed 11 i poczekam przy wejściu, a jeśli Cię nie będzie, "
             "mogę zostawić zeszyt u strażnika.",
         ),
         (
             "Napisz do Niny jedno zdanie: oddam szkic przed 14 i zaczekam przy recepcji.",
             "Jeżeli Niny nie będzie, mogę przekazać szkic dyżurnej.",
+            "Dołącz",
             "Oddam szkic przed 14 i zaczekam przy recepcji, a jeśli Cię nie będzie, "
             "mogę przekazać szkic dyżurnej.",
+        ),
+        (
+            "Napisz do Pawła jedno zdanie: przyniosę grafik przed 12 i poczekam w holu.",
+            "Jeżeli Pawła nie będzie, mogę zostawić grafik w recepcji.",
+            "Dopisz",
+            "Przyniosę grafik przed 12 i poczekam w holu, a jeśli Cię nie będzie, "
+            "mogę zostawić grafik w recepcji.",
+        ),
+        (
+            "Napisz do Igi jedno zdanie: przekażę formularz przed 10 i zaczekam pod salą.",
+            "Gdy Igi nie będzie, mogę odłożyć formularz w sekretariacie.",
+            "Dopisz",
+            "Przekażę formularz przed 10 i zaczekam pod salą, a jeśli Cię nie będzie, "
+            "mogę odłożyć formularz w sekretariacie.",
         ),
     ],
 )
 def test_studio_joins_optional_action_after_address_before_message(
-    source, update, expected
+    source, update, verb, expected
 ):
-    revision = f"{update} Dołącz tę możliwość do wiadomości w jednym zdaniu."
+    revision = f"{update} {verb} tę możliwość do wiadomości w jednym zdaniu."
     assert studio_revision_facts(revision, _history(source)) == expected
     assert (
         studio_revision_facts(revision.replace("mogę", "muszę"), _history(source))
@@ -588,6 +604,14 @@ def test_studio_opening_hours_do_not_include_verb_in_venue_name():
             "warsztatów",
             "Wycofuję odłożenie, terminu wciąż nie wybrano. Zadaj tylko jedno pytanie",
         ),
+        (
+            "szkolenia",
+            "Wycofuję odłożenie. Nie ustaliliśmy jeszcze terminu. Napisz tylko jedno pytanie",
+        ),
+        (
+            "spotkania",
+            "Cofam odroczenie. Terminu jeszcze nie wybrano. Zadaj wyłącznie jedno pytanie",
+        ),
     ],
 )
 def test_studio_asks_which_date_to_choose_after_postponement_is_withdrawn(topic, edit):
@@ -609,3 +633,37 @@ def test_studio_asks_which_date_to_choose_after_postponement_is_withdrawn(topic,
         studio_revision_facts(question.replace(topic, "odbioru"), _history(original))
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "remove", "subject", "deadline"),
+    [
+        (
+            "Przygotuj gotową prośbę o uwagi do nowego szyldu do poniedziałku. "
+            "Nie proszę o zatwierdzenie wzoru.",
+            "termin",
+            "nowego szyldu",
+            "poniedziałku",
+        ),
+        (
+            "Napisz gotową prośbę o uwagi do projektu etykiety do środy. "
+            "Nie proszę o akceptację projektu.",
+            "datę",
+            "projektu etykiety",
+            "środy",
+        ),
+    ],
+)
+def test_studio_feedback_request_removes_only_deadline_without_adding_prohibition(
+    source, remove, subject, deadline
+):
+    edit = f"Usuń tylko {remove}. Podaj jedno zdanie do wysłania."
+    assert studio_revision_facts(source, ()) == (
+        f"Proszę o uwagi do {subject} do {deadline}."
+    )
+    assert studio_revision_facts(edit, _history(source)) == (
+        f"Proszę o uwagi do {subject}."
+    )
+    assert studio_revision_facts(edit, _history("Napisz do Patrycji.")) is None
+    explicit_prohibition = source.replace("Nie proszę o", "Nie wolno prosić o")
+    assert studio_revision_facts(explicit_prohibition, ()) is None

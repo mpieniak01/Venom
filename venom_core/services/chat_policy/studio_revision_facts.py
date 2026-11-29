@@ -224,10 +224,10 @@ _ADDRESSED_DELIVERY = re.compile(
 )
 _CONDITIONAL_PERMISSION = re.compile(
     rf"(?:jeśli|jeżeli|gdy) (?P<recipient>{_WORD}) nie będzie, (?:wolno mi|mogę) "
-    r"(?P<action>(?:zostawić|odłożyć|przekazać) [^.!?,]{2,100})[.!] "
+    r"(?P<action>(?:zostawić|odłożyć|przekazać|oddać) [^.!?,]{2,100})[.!] "
     r"(?:dodaj to do (?:tej samej wiadomości|tego samego zdania)|"
     r"połącz to z poprzednią wiadomością|dopisz warunek do gotowej wiadomości|"
-    r"dołącz tę możliwość do wiadomości) "
+    r"(?:dołącz|dopisz) tę możliwość do wiadomości) "
     r"w jednym zdaniu[.!]?",
     re.I,
 )
@@ -430,9 +430,10 @@ _POSTPONED_DATE_CHOICE = re.compile(
     re.I,
 )
 _RESTORED_DATE_CHOICE = re.compile(
-    r"(?:cofam|wycofuję) (?:wcześniejsze )?(?:odłożenie|odroczenie), "
-    r"(?:terminu (?:nadal|wciąż) nie wybrano|termin (?:nadal|wciąż) nie został wybrany)[.!] "
-    rf"(?:podaj|zadaj) (?:wyłącznie|tylko) jedno pytanie o wybór terminu (?P<topic>{_UNCHOSEN_DATE_TOPIC})[.!]?",
+    r"(?:cofam|wycofuję) (?:wcześniejsze )?(?:odłożenie|odroczenie)[,.!] "
+    r"(?:terminu (?:nadal|wciąż|jeszcze) nie wybrano|termin (?:nadal|wciąż) nie został wybrany|"
+    r"nie ustaliliśmy jeszcze terminu)[.!] "
+    rf"(?:podaj|zadaj|napisz) (?:wyłącznie|tylko) jedno pytanie o wybór terminu (?P<topic>{_UNCHOSEN_DATE_TOPIC})[.!]?",
     re.I,
 )
 
@@ -448,6 +449,31 @@ def _date_choice_question(text: str, previous: str) -> str | None:
     ):
         return f"Jaki termin {choice['topic']} wybieramy?"
     return None
+
+
+_FEEDBACK_DEADLINE = (
+    "poniedziałku|wtorku|środy|czwartku|piątku|soboty|niedzieli|jutra|pojutrza"
+)
+_FEEDBACK_ONLY_REQUEST = re.compile(
+    rf"(?:przygotuj|napisz|ułóż) gotową prośbę o uwagi do (?P<subject>{_WORD}(?: {_WORD}){{0,4}}) "
+    rf"do (?P<deadline>{_FEEDBACK_DEADLINE})[.!] "
+    r"nie proszę o (?:zatwierdzenie|akceptację) (?:wzoru|projektu|wersji)[.!]?",
+    re.I,
+)
+_REMOVE_FEEDBACK_DEADLINE = re.compile(
+    r"(?:usuń|wykreśl|pomiń) (?:tylko|wyłącznie) (?:termin|datę)[.!] "
+    r"(?:podaj|napisz|zostaw) jedno zdanie do wysłania[.!]?",
+    re.I,
+)
+
+
+def _feedback_only_reply(text: str, previous: str) -> str | None:
+    remove_deadline = _REMOVE_FEEDBACK_DEADLINE.fullmatch(text) is not None
+    request = _FEEDBACK_ONLY_REQUEST.fullmatch(previous if remove_deadline else text)
+    if not request or _UNCERTAIN.search(request["subject"]):
+        return None
+    deadline = "" if remove_deadline else f" do {request['deadline']}"
+    return f"Proszę o uwagi do {request['subject']}{deadline}."
 
 
 def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str | None:
@@ -466,4 +492,5 @@ def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str |
         or _scene_color_reply(current, previous)
         or _frame_color_reply(current, previous)
         or _date_choice_question(current, previous)
+        or _feedback_only_reply(current, previous)
     )

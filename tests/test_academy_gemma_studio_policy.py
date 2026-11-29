@@ -4360,3 +4360,146 @@ def test_attendance_evidence_rejects_new_scope_and_checks_clock_time():
         )
         is None
     )
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "initial_facts", "updated_facts"),
+    [
+        pytest.param(
+            "Magazyn zaplanował przewóz po zwolnieniu rampy. W dzienniku nie ma jeszcze ani zwolnienia rampy, ani przewozu. Co wiadomo?",
+            "Zapisano już zwolnienie rampy. Czy wiadomo teraz, że odbył się przewóz?",
+            (
+                "zaplanował przewóz po zwolnieniu rampy",
+                "ani zwolnienia rampy, ani przewozu",
+            ),
+            ("Zapisano już zwolnienie rampy", "Brak potwierdzenia przewozu"),
+            id="mq13",
+        ),
+        pytest.param(
+            "Koordynator napisał, że do odbioru przygotowano brązowy stojak. Protokołu odbioru jeszcze nie pokazano. Jak opisać stan?",
+            "Koordynator prostuje: chodziło o czarny stojak. Osobno odnotowano kontrolę kół. Podaj zakres każdej informacji.",
+            (
+                "Koordynator napisał",
+                "brązowy stojak",
+                "Protokołu odbioru jeszcze nie pokazano",
+            ),
+            (
+                "Koordynator prostuje relację",
+                "czarny stojak",
+                "kontrolę kół",
+                "Brak protokołu potwierdzającego odbiór",
+            ),
+            id="mq15",
+        ),
+        pytest.param(
+            "Ewa zgodziła się na wydanie klucza we wtorek tylko w obecności kierowniczki. Wtorkowej obecności nie potwierdzono. Jaki jest stan zgody?",
+            "Potwierdzono, że kierowniczka była obecna w środę. Czy warunek wtorkowy jest już spełniony i czy wydano klucz?",
+            ("Ewa zgodziła się", "Wtorkowej obecności nie potwierdzono"),
+            (
+                "obecna w środę",
+                "Brak potwierdzenia obecności kierowniczki we wtorek",
+                "Brak potwierdzenia, że zdarzenie się odbyło",
+            ),
+            id="mq16",
+        ),
+        pytest.param(
+            "Jan zgodził się zastąpić szatniarza od 07:40, jeśli osoba wspierająca będzie na miejscu o 07:40. Dotąd brak potwierdzenia. Co wiadomo?",
+            "Osoba wspierająca zgłosiła przyjście o 07:45. Co możemy teraz potwierdzić o warunku na 07:40 i wykonaniu dyżuru?",
+            (
+                "Jan zgodził się",
+                "Brak potwierdzenia obecności o 07:40",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            (
+                "zgłosiła przyjście o 07:45",
+                "Brak potwierdzenia obecności wymaganej osoby o 07:40",
+                "Brak potwierdzenia, że doszło do zastępstwa",
+            ),
+            id="mq17",
+        ),
+        pytest.param(
+            "Beata zgodziła się wydać paczkę o 11:15, jeśli będzie przy tym opiekunka. Jeszcze nie potwierdzono jej obecności ani wydania paczki. Jaki jest status?",
+            "Odnotowano obecność opiekunki o 11:15. Czy to wystarcza do potwierdzenia warunku i wydania paczki?",
+            (
+                "Beata zgodziła się",
+                "Brak potwierdzenia obecności o 11:15",
+                "Brak potwierdzenia wydania paczki",
+            ),
+            (
+                "Tak.",
+                "Odnotowano obecność opiekunki o 11:15",
+                "Brak potwierdzenia wydania paczki",
+            ),
+            id="mq18",
+        ),
+    ],
+)
+def test_studio_verifies_condition_and_execution_separately_with_new_queries(
+    studio_chat,
+    monkeypatch,
+    optional_helpers,
+    origin,
+    followup,
+    initial_facts,
+    updated_facts,
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    assert all(fact in first for fact in initial_facts)
+    last = chat(followup, session=session, verify_history=True)
+    assert all(fact in last for fact in updated_facts)
+    assert "warunek nie jest spełniony" not in last.casefold()
+    assert not sent
+
+
+def test_attendance_keeps_opposite_proof_and_clarifies_unbound_updates():
+    origin = (
+        "Alicja zgodziła się przekazać saszetkę o 12:10, o ile będzie przy tym opiekunka. "
+        "Nie potwierdzono obecności opiekunki ani przekazania saszetki. Co ustalono?"
+    )
+    query = "Co wiadomo o warunku i wykonaniu?"
+    negative = "Zapisano, że opiekunka nie była obecna o 12:10."
+    result = clause_evidence_status(
+        f"{negative} W rejestrze jeszcze coś dopisano. {query}", [origin]
+    )
+    assert result
+    assert negative in result
+    assert "potwierdza niespełnienie warunku" in result
+    assert "Czy ten zapis dotyczy wykonania?" in result
+    assert "Brak potwierdzenia przekazania" not in result
+
+    positive = "Odnotowano obecność opiekunki o 12:10."
+    missed = "W protokole stwierdzono niewykonanie przekazania saszetki."
+    result = clause_evidence_status(f"{positive} {missed} {query}", [origin])
+    assert result
+    assert positive in result
+    assert missed in result
+    assert "Warunek obecności jest spełniony." in result
+    assert not result.startswith("Tak.")
+
+    result = clause_evidence_status(f"{positive} {negative} {query}", [origin])
+    assert result and "Zapisy są sprzeczne" in result
+    assert "Warunek obecności jest spełniony." not in result
+    assert (
+        clause_evidence_status(
+            f"{positive} Czy można potwierdzić warunek na 12:20?", [origin]
+        )
+        is None
+    )
+    assert (
+        clause_evidence_status(
+            f"{positive} Czy mamy dowód odbioru kubka i czy warunek jest spełniony?",
+            [origin],
+        )
+        is None
+    )

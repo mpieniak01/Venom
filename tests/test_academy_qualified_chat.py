@@ -4074,8 +4074,60 @@ def test_studio_household_protection_avoids_unavailable_material(
             ("1. Przewiąż", "2. Przypnij", "gładkim klipsem"),
             ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
         ),
+        (
+            "Dyskusja trwa dłużej. Następny punkt możemy omówić w piątek. Zaproponuj dwie uprzejme wersje prośby o zamknięcie obecnego wątku.",
+            "Wybierz jedną krótką wersję do całego zespołu. Bez wskazywania, kto przedłużył rozmowę.",
+            (
+                "1. Czy możemy już zamknąć ten wątek?",
+                "2. Proponuję zakończyć ten wątek",
+            ),
+            ("Czy możemy już zamknąć ten wątek?",),
+        ),
+        (
+            "Przeciąg porusza wydrukiem harmonogramu. Daj dwa sposoby, by przytrzymać kartkę bez taśmy i bez robienia otworów.",
+            "Z dostępnych rzeczy mam tylko notes. Jak go użyć, żeby dalej dało się odczytać tabelę?",
+            ("1. Dociśnij", "2. Przytrzymaj"),
+            ("Dociśnij notesem", "narożnik kartki", "zapisaną część odsłoniętą"),
+        ),
+        (
+            "Zawilgotniała plastikowa okładka segregatora. Podaj dwie metody osuszenia bez podgrzewania przed schowaniem do szuflady.",
+            "Została mi wyłącznie sucha ściereczka. Podaj jeden sposób wysuszenia okładki przed włożeniem jej do szuflady.",
+            (
+                "1. Zbierz wilgoć",
+                "2. Zostaw okładkę odsłoniętą",
+                "w temperaturze pokojowej",
+            ),
+            ("suchą ściereczką", "w przewiewnym miejscu", "zanim ją schowasz"),
+        ),
+        (
+            "Przy wejściu do magazynu stoją puste skrzynki. Najpierw przesunąć wózek czy usunąć skrzynki z drogi? Podaj kolejność i krótko wyjaśnij.",
+            "Do wąskiego przejścia weszła dostawczyni i nie damy rady się minąć. Jaka teraz kolejność?",
+            ("Najpierw usuń skrzynki", "miejsce na bezpieczny manewr"),
+            (
+                "Najpierw poczekaj",
+                "przejście będzie wolne",
+                "Potem usuń skrzynki",
+                "na końcu przestaw wózek",
+            ),
+        ),
+        (
+            "Mam dwa jednakowe twarde futerały na okulary. Chcę je rozróżnić i nie zostawić śladu. Podaj dwa sposoby.",
+            "Bez naklejek. Wewnątrz niczego nie zmieszczę. Wybierz jeden sposób i podaj miejsce na znacznik.",
+            ("1. Przewiąż", "2. Noś jeden futerał w osobnym kolorowym woreczku"),
+            ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
+        ),
     ],
-    ids=["teczki", "prośba", "doniczka", "futerały"],
+    ids=[
+        "teczki",
+        "prośba",
+        "doniczka",
+        "futerały",
+        "wątek",
+        "wydruk",
+        "okładka",
+        "przejście",
+        "etui",
+    ],
 )
 def test_studio_keeps_object_and_practical_limit_after_correction(
     studio_chat, monkeypatch, first, followup, first_contains, final_contains

@@ -186,19 +186,81 @@ _PLACEMENT_CHOICE = re.compile(
     r"\b(?:dlaczego|powodu|czemu)\b",
     re.I,
 )
-_LOWER_CONVERSATION = re.compile(
-    r"\bprośby,? (?:o (?:ściszenie|przyciszenie) rozmowy|"
-    r"by (?:mówili|rozmawiali) ciszej|o (?:nieco )?cichszą rozmowę)\b",
-    re.I,
+_TEAM_WORDINGS = (
+    (
+        re.compile(
+            r"\bprośby,? (?:o (?:ściszenie|przyciszenie) rozmowy|"
+            r"by (?:mówili|rozmawiali) ciszej|o (?:nieco )?cichszą rozmowę)\b",
+            re.I,
+        ),
+        "Czy możecie rozmawiać trochę ciszej?",
+        "Proszę, mówcie odrobinę ciszej.",
+    ),
+    (
+        re.compile(
+            r"\bprośby o (?:zakończenie|zamknięcie|domknięcie) "
+            r"(?:(?:tego|obecnego|bieżącego) )?(?:wątku|punktu|tematu)\b",
+            re.I,
+        ),
+        "Czy możemy już zamknąć ten wątek?",
+        "Proponuję zakończyć ten wątek w tym miejscu.",
+    ),
 )
 _GROUP_ADDRESS = re.compile(
-    r"\b(?:do (?:całej grupy|wszystkich(?: naraz)?)|do was wszystkich)\b",
+    r"\b(?:do (?:całej grupy|całego zespołu|wszystkich(?: naraz)?)|do was wszystkich)\b",
     re.I,
 )
-_ONE_UNBLAMING_SENTENCE = re.compile(
-    r"\b(?:zostaw|podaj|napisz) (?:tylko )?jedno (?:krótkie )?zdanie\b"
-    r"[^.!?]{0,95}\bbez (?:wskazywania|sugerowania|obwiniania)\b",
+_ONE_WORDING = re.compile(
+    r"\b(?:zostaw|wybierz|podaj|napisz) (?:tylko )?"
+    r"(?:jedno (?:krótkie )?zdanie|jedną (?:krótką )?wersję)\b",
     re.I,
+)
+_NO_BLAME = re.compile(r"\bbez (?:wskazywania|sugerowania|obwiniania)\b", re.I)
+_PAPER_IN_WIND = re.compile(r"\b(?:wiatr|przeciąg)\b", re.I)
+_PAPER_SHEET = re.compile(r"\b(?:kartk\w*|wydruk\w*|arkusz\w*)\b", re.I)
+_PAPER_ANCHOR = re.compile(
+    r"\b(?:przytrzym\w*|docis\w*|dociś\w*|unieruchom\w*)\b", re.I
+)
+_PAPER_READABLE = re.compile(
+    r"\b(?:widział\w*|odczytać|przeczytać|czytać|widzieć)\b", re.I
+)
+_BOOK_WEIGHTS = {"książkę": "książką", "notes": "notesem", "zeszyt": "zeszytem"}
+_ONLY_BOOK_WEIGHT = re.compile(
+    rf"\bmam (?:przy sobie )?(?:tylko|wyłącznie) (?P<weight>{'|'.join(_BOOK_WEIGHTS)})\b",
+    re.I,
+)
+_WET_PLASTIC_COVER = re.compile(r"\b(?:plastikow\w*|laminowan\w*) okładk\w*\b", re.I)
+_SURFACE_MOISTURE = re.compile(r"\b(?:wilgotn\w*|zawilgotnia\w*|zamok\w*)\b", re.I)
+_NO_HEAT_DRYING = re.compile(
+    r"\b(?:osusz\w*|wysusz\w*) bez (?:ciepła|podgrzewania|ogrzewania|suszarki)\b",
+    re.I,
+)
+_DRY_CLOTH = re.compile(
+    r"\b(?:mam|został[ao](?: mi)?) (?:(?:tylko|wyłącznie) )?"
+    r"such[ąa] (?P<cloth>szmatk|ściereczk)[ęa]\b",
+    re.I,
+)
+_DRY_REQUEST = re.compile(
+    r"\b(?:osuszyć|wysuszyć|osuszenia|wysuszenia) okładk\w*\b", re.I
+)
+_STORE_DRY = re.compile(r"\b(?:przed schowaniem|przed włożeniem|zanim trafi)\b", re.I)
+_PASSAGE_MOVE = re.compile(
+    r"\b(?:przestawić|przesunąć|przepchnąć) (?P<object>wózek|fotel|krzesło)\b",
+    re.I,
+)
+_PASSAGE_OBSTACLE = re.compile(
+    r"\b(?:zdjąć|usunąć|zabrać|wynieść) (?P<obstacles>kartony|skrzynki|pudła|"
+    r"pakunki) (?:z drogi|z przejścia)\b".replace("wyn ieść", "wynieść"),
+    re.I,
+)
+_MOVE_ORDER_CHOICE = re.compile(r"\bnajpierw\b[^?]{1,125}\bczy\b", re.I)
+_NO_PASSING = re.compile(
+    r"\b(?:nie ma miejsca,? (?:żeby|by)|nie (?:damy rady|możemy|da się)) "
+    r"(?:bezpiecznie )?się minąć\b",
+    re.I,
+)
+_ORDER_FOLLOWUP = re.compile(
+    r"\b(?:co|jaka) (?:teraz )?(?:z kolejnością|kolejność)\b", re.I
 )
 _FURNITURE = re.compile(
     r"\b(?:położyć|postawić) (?P<item>[^,.!?]{2,52}?) na "
@@ -225,25 +287,39 @@ _NO_FIXING = re.compile(
 _CLOTH_EXCLUDED = re.compile(
     r"\b(?:bez|nie mam|nie używaj) (?:ręcznika|ściereczki|tkaniny)\b", re.I
 )
-_SOFT_CASES = re.compile(
-    r"\bdwa (?:jednakowe|identyczne) (?:miękkie|materiałowe|płócienne) "
-    r"(?:pokrowce|futerały|etui|worki)\b",
+_CASE_SINGULAR = {
+    "etui": "jedno etui",
+    "pokrowce": "jeden pokrowiec",
+    "futerały": "jeden futerał",
+    "worki": "jeden worek",
+}
+_HARD_CASE = re.compile(r"\btwarde (?:etui|futerały|pokrowce)\b", re.I)
+_CASE_NOUNS = "|".join(_CASE_SINGULAR)
+_IDENTICAL_CASES = re.compile(
+    rf"\bdwa (?:(?:jednakowe|identyczne) (?:[^.!?, ]+ ){{0,2}}(?P<first>{_CASE_NOUNS})|"
+    rf"(?:[^.!?, ]+ ){{0,2}}(?P<last>{_CASE_NOUNS})\b[^.!?]{{0,45}}(?:są jednakowe|są identyczne))\b",
     re.I,
 )
+_IDENTIFICATION = re.compile(
+    r"\b(?:odróżni\w*|rozróżni\w*|oznacz\w*|rozpozna\w*)\b", re.I
+)
 _NONDESTRUCTIVE_MARKS = re.compile(
-    r"\bbez pisania (?:po nich|na nich) i (?:bez )?"
-    r"(?:przebijania(?: materiału)?|robienia dziur)\b",
+    r"\b(?:bez pisania (?:po nich|na nich) i (?:bez )?"
+    r"(?:przebijania(?: materiału)?|robienia dziur)|bez śladów|"
+    r"nie zostawić ślad(?:u|ów)|bez zostawiania ślad(?:u|ów))\b",
     re.I,
 )
 _SKIP_CASE_INTERIOR = re.compile(
-    r"\b(?:do środka nie mogę (?:już )?nic wkładać|"
-    r"nie mogę nic wkładać do środka|bez wkładania (?:czegokolwiek|przedmiotów) do środka)\b",
+    r"\b(?:do środka nie mogę (?:już )?nic wkładać|nie mogę nic wkładać do środka|"
+    r"bez wkładania (?:czegokolwiek|przedmiotów) do środka|w środku nie ma miejsca|"
+    r"wewnątrz niczego nie zmieszczę)\b",
     re.I,
 )
 _MARK_LOCATION = re.compile(
-    r"\b(?:zostaw|wybierz|podaj) jeden (?:odwracalny|zdejmowany) (?:pomysł|sposób|wariant)"
+    r"\b(?:zostaw|wybierz|podaj) jeden (?:(?:odwracalny|zdejmowany) )?(?:pomysł|sposób|wariant)"
     r" i (?:opisz|napisz|pokaż|wyjaśnij),? gdzie "
-    r"(?:umieścić|zamocować|założyć) (?:oznaczenie|znacznik)\b",
+    r"(?:umieścić|zamocować|założyć) (?:oznaczenie|znacznik)\b|"
+    r"\b(?:zostaw|wybierz|podaj) jeden (?:pomysł|sposób|wariant) i podaj miejsce na (?:znacznik|oznaczenie)\b",
     re.I,
 )
 _NOTICE_STATUS = re.compile(
@@ -473,18 +549,112 @@ def _folder_storage_reply(content: str, previous: str) -> str | None:
     return None
 
 
-def _lower_conversation_reply(content: str, previous: str) -> str | None:
-    first = "Czy możecie rozmawiać trochę ciszej?"
-    if _LOWER_CONVERSATION.search(content) and requested_count(
-        content
-    ) == CountRequirement("exact", 2):
-        return f"1. {first}\n2. Proszę, mówcie odrobinę ciszej."
+def _team_wordings(text: str) -> tuple[str, str] | None:
+    matched = [
+        (first, second)
+        for intent, first, second in _TEAM_WORDINGS
+        if intent.search(text)
+    ]
+    return matched[0] if len(matched) == 1 else None
+
+
+def _team_request_reply(content: str, previous: str) -> str | None:
+    if requested_count(content) == CountRequirement("exact", 2) and (
+        wordings := _team_wordings(content)
+    ):
+        return f"1. {wordings[0]}\n2. {wordings[1]}"
     if (
         _GROUP_ADDRESS.search(content)
-        and _ONE_UNBLAMING_SENTENCE.search(content)
-        and _LOWER_CONVERSATION.search(previous)
+        and _ONE_WORDING.search(content)
+        and _NO_BLAME.search(content)
+        and (wordings := _team_wordings(previous))
     ):
-        return first
+        return wordings[0]
+    return None
+
+
+def _paper_support_needed(text: str) -> bool:
+    return bool(
+        _PAPER_IN_WIND.search(text)
+        and _PAPER_SHEET.search(text)
+        and _PAPER_ANCHOR.search(text)
+    )
+
+
+def _paper_support_reply(content: str, previous: str) -> str | None:
+    if _paper_support_needed(content) and requested_count(content) == CountRequirement(
+        "exact", 2
+    ):
+        return (
+            "1. Dociśnij pusty margines kartki płaskim ciężarkiem.\n"
+            "2. Przytrzymaj dłonią pusty narożnik kartki."
+        )
+    if (
+        (weight := _ONLY_BOOK_WEIGHT.search(content))
+        and _PAPER_READABLE.search(content)
+        and _paper_support_needed(previous)
+    ):
+        support = _BOOK_WEIGHTS[weight["weight"].casefold()]
+        return f"Dociśnij {support} pusty narożnik kartki, zostawiając całą zapisaną część odsłoniętą."
+    return None
+
+
+def _cover_needs_drying(text: str) -> bool:
+    return bool(
+        _WET_PLASTIC_COVER.search(text)
+        and _SURFACE_MOISTURE.search(text)
+        and _NO_HEAT_DRYING.search(text)
+    )
+
+
+def _cover_drying_reply(content: str, previous: str) -> str | None:
+    if _cover_needs_drying(content) and requested_count(content) == CountRequirement(
+        "exact", 2
+    ):
+        return (
+            "1. Zbierz wilgoć z obu stron okładki suchą chłonną szmatką i schowaj ją dopiero, gdy wyschnie.\n"
+            "2. Zostaw okładkę odsłoniętą w przewiewnym miejscu, aż wyschnie w temperaturze pokojowej."
+        )
+    if (
+        (cloth := _DRY_CLOTH.search(content))
+        and _DRY_REQUEST.search(content)
+        and _STORE_DRY.search(content)
+        and _cover_needs_drying(previous)
+    ):
+        return (
+            f"Osusz okładkę suchą {cloth['cloth'].casefold()}ą i zostaw ją odsłoniętą w przewiewnym miejscu do wyschnięcia, "
+            "zanim ją schowasz."
+        )
+    return None
+
+
+def _passage_plan(text: str) -> tuple[str, str] | None:
+    if (
+        _MOVE_ORDER_CHOICE.search(text)
+        and (move := _PASSAGE_MOVE.search(text))
+        and (clear := _PASSAGE_OBSTACLE.search(text))
+    ):
+        return clear["obstacles"].casefold(), move["object"].casefold()
+    return None
+
+
+def _passage_reply(content: str, previous: str) -> str | None:
+    if plan := _passage_plan(content):
+        obstacles, moving = plan
+        return (
+            f"Najpierw usuń {obstacles} z drogi, potem przestaw {moving}. "
+            "Po usunięciu przeszkód będziesz mieć miejsce na bezpieczny manewr."
+        )
+    if (
+        _NO_PASSING.search(content)
+        and _ORDER_FOLLOWUP.search(content)
+        and (plan := _passage_plan(previous))
+    ):
+        obstacles, moving = plan
+        return (
+            "Najpierw poczekaj, aż druga osoba przejdzie i przejście będzie wolne. "
+            f"Potem usuń {obstacles} z drogi, a na końcu przestaw {moving}."
+        )
     return None
 
 
@@ -514,26 +684,37 @@ def _surface_reply(content: str, previous: str) -> str | None:
     return None
 
 
-def _soft_case_marking_reply(content: str, previous: str) -> str | None:
-    outside = (
-        "Przewiąż jeden futerał kolorową tasiemką od zewnątrz, wokół środkowej części."
-    )
-    if (
-        _SOFT_CASES.search(content)
-        and _NONDESTRUCTIVE_MARKS.search(content)
-        and requested_count(content) == CountRequirement("exact", 2)
+def _markable_case(text: str) -> str | None:
+    if not (
+        _IDENTIFICATION.search(text)
+        and _NONDESTRUCTIVE_MARKS.search(text)
+        and (cases := _IDENTICAL_CASES.search(text))
     ):
-        return (
-            f"1. {outside}\n"
-            "2. Przypnij papierową etykietkę gładkim klipsem do zewnętrznego brzegu jednego pokrowca."
+        return None
+    return (cases["first"] or cases["last"]).casefold()
+
+
+def _mark_case_outside(case: str) -> str:
+    item = _CASE_SINGULAR[case]
+    return f"Przewiąż {item} kolorową tasiemką od zewnątrz, wokół środkowej części."
+
+
+def _case_marking_reply(content: str, previous: str) -> str | None:
+    if requested_count(content) == CountRequirement("exact", 2) and (
+        case := _markable_case(content)
+    ):
+        alternate = (
+            f"Noś {_CASE_SINGULAR[case]} w osobnym kolorowym woreczku, który łatwo zdjąć."
+            if case == "etui" or _HARD_CASE.search(content)
+            else "Przypnij papierową etykietkę gładkim klipsem do zewnętrznego brzegu jednej osłony."
         )
+        return f"1. {_mark_case_outside(case)}\n2. {alternate}"
     if (
         _SKIP_CASE_INTERIOR.search(content)
         and _MARK_LOCATION.search(content)
-        and _SOFT_CASES.search(previous)
-        and _NONDESTRUCTIVE_MARKS.search(previous)
+        and (case := _markable_case(previous))
     ):
-        return outside
+        return _mark_case_outside(case)
     return None
 
 
@@ -593,9 +774,12 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _marking_reply(visible, prior)
         or _paper_reply(visible, prior)
         or _folder_storage_reply(visible, prior)
-        or _lower_conversation_reply(visible, prior)
+        or _team_request_reply(visible, prior)
+        or _paper_support_reply(visible, prior)
+        or _cover_drying_reply(visible, prior)
+        or _passage_reply(visible, prior)
         or _surface_reply(visible, prior)
-        or _soft_case_marking_reply(visible, prior)
+        or _case_marking_reply(visible, prior)
     )
 
 

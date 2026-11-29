@@ -105,7 +105,8 @@ _TICKET_PRICES = re.compile(
 )
 _TICKET_TRANSFER = re.compile(
     r"jedna osoba (?:zamiast (?P<from>normalnego|ulgowego) (?:bierze|wybiera) "
-    r"(?P<to>normalny|ulgowy)|z (?P<source>normalnego|ulgowego) przechodzi na "
+    r"(?P<to>normalny|ulgowy)|z (?:biletu )?(?P<source>normalnego|ulgowego|normalnym|ulgowym) "
+    r"(?:biletem )?przechodzi na "
     r"(?P<target>normalny|ulgowy))[.!] "
     r"(?:jaki jest (?:nowy )?łączny koszt|ile (?:razem|zapłacimy|dla wszystkich))[.?!]?",
     re.I,
@@ -123,9 +124,10 @@ def _ticket_plan(turns: Sequence[str]) -> StudioCalculation | None:
     if transfer:
         before = (transfer["from"] or transfer["source"]).casefold()
         after = (transfer["to"] or transfer["target"]).casefold()
-        if (before == "normalnego") == (after == "normalny"):
+        normal_before = before.startswith("normaln")
+        if normal_before == (after == "normalny"):
             return None
-        change = -1 if before == "normalnego" else 1
+        change = -1 if normal_before else 1
         normal, discount = normal + change, discount - change
         if min(normal, discount) < 0:
             return None

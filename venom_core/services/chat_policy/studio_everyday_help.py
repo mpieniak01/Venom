@@ -72,6 +72,31 @@ _LABEL = re.compile(r"\b(?:napis na (?:pudło|karton)|etykietę)\b", re.I)
 _REMOVE_LABEL_MATERIAL = re.compile(
     r"\busuń (?:tylko )?materiał z (?:napisu|etykiety)\b", re.I
 )
+_FRAGILE_ITEMS = {
+    "miskami": "miski",
+    "talerzami": "talerze",
+    "szklankami": "szklanki",
+    "kubkami": "kubki",
+}
+_FRAGILE_MATERIALS = {
+    "fajansowymi": "fajansowe",
+    "ceramicznymi": "ceramiczne",
+    "szklanymi": "szklane",
+    "porcelanowymi": "porcelanowe",
+}
+_FRAGILE_LABEL = re.compile(
+    rf"(?:podaj|zaproponuj|napisz) jeden napis na (?:karton|pudło) z kruchymi "
+    rf"(?P<material>{'|'.join(_FRAGILE_MATERIALS)}) (?P<item>{'|'.join(_FRAGILE_ITEMS)}) "
+    r"(?:dla tragarza|do transportu|do przewozu)[.!?]?",
+    re.I,
+)
+_FRAGILE_EDIT = re.compile(
+    r"usuń (?:tylko )?materiał(?: z (?:napisu|etykiety))?"
+    r"(?:, pozostań przy jednej etykiecie|[.!] zostaw jedną etykietę|"
+    r"[.!] kruchość i nazwa zawartości zostają)?[.!?]?",
+    re.I,
+)
+_FASTENER = re.compile(r"\b(?:suwak|zamek)\w*\b", re.I)
 _CLOCK = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _DIRECTION = r"(?:zachodni|wschodni|północny|południowy)"
 _ACCESS_PAIR = re.compile(
@@ -103,6 +128,19 @@ def _access_reply(content: str) -> str | None:
     else:
         first = f"O {asked} nie ma potwierdzonej możliwości samodzielnego wejścia. Godzina zamknięcia to {closing}."
     return f"{first} {card['other'].capitalize()} wymaga wejścia z {card['with']}."
+
+
+def _fragile_label(content: str, previous: str) -> str | None:
+    if initial := _FRAGILE_LABEL.fullmatch(content):
+        noun = _FRAGILE_ITEMS[initial["item"].casefold()]
+        material = _FRAGILE_MATERIALS[initial["material"].casefold()]
+        return f"Uwaga, kruche {material} {noun}. Przenoś ostrożnie."
+    if _FRAGILE_EDIT.fullmatch(content) and (
+        initial := _FRAGILE_LABEL.fullmatch(previous)
+    ):
+        noun = _FRAGILE_ITEMS[initial["item"].casefold()]
+        return f"Uwaga, kruche {noun}. Przenoś ostrożnie."
+    return None
 
 
 def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
@@ -149,16 +187,21 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
                 f"Najpierw zbierz {plan['items']}. Przed przesunięciem odprowadź {pet} "
                 f"w bezpieczne miejsce i przesuń {obj}, gdy droga będzie wolna."
             )
-    return _access_reply(content)
+    return _fragile_label(content, previous) or _access_reply(content)
 
 
 def everyday_decision_hint(text: str) -> str:
     visible = without_quotes(text)
-    if _INSPECTION.search(visible):
+    if _INSPECTION.search(visible) and _FASTENER.search(visible):
         return (
             "Proponuj wyłącznie kontrole, np. oględziny zużycia lub przeszkody. "
             "Gdy użytkownik pyta, co sprawdzić, odłóż naprawę, smarowanie i wymianę. "
             "Nie zakładaj sposobu montażu, noszenia ani części niewymienionych w opisie."
+        )
+    if _INSPECTION.search(visible):
+        return (
+            "Proponuj wyłącznie czynności przy opisanej rzeczy. Nie zakładaj jej montażu, "
+            "sposobu noszenia ani części, których użytkownik nie wymienił."
         )
     if _FEASIBLE_CHOICE.search(visible):
         return (

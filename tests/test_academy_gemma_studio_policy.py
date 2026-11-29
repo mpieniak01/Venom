@@ -3700,3 +3700,53 @@ def test_studio_single_recipe_revision_uses_prose(studio_chat, monkeypatch):
         == recipe
     )
     assert "format" not in sent[0]["payload"]
+
+
+def test_studio_ticket_revision_accepts_instrumental_without_guessing(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Bilet normalny 18 zł, ulgowy 11 zł. Policz 3 normalne i 2 ulgowe.",
+        },
+        {"role": "assistant", "content": "Wyszło 67 zł."},
+    ]
+    assert (
+        chat(
+            "Jedna osoba z normalnym przechodzi na ulgowy. Ile dla wszystkich?",
+            history,
+            verify_history=True,
+        )
+        == "69 zł"
+    )
+    assert not sent
+
+
+def test_studio_fragile_label_changes_only_the_material(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {
+            "role": "user",
+            "content": "Podaj jeden napis na pudło z kruchymi ceramicznymi talerzami do transportu.",
+        },
+        {"role": "assistant", "content": "Kruche naczynia ceramiczne."},
+    ]
+    assert (
+        chat(
+            "Usuń materiał z napisu. Zostaw jedną etykietę.",
+            history,
+            verify_history=True,
+        )
+        == "Uwaga, kruche talerze. Przenoś ostrożnie."
+    )
+    assert not sent

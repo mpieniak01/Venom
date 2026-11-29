@@ -5152,3 +5152,103 @@ def test_studio_ordered_steps_do_not_use_the_alternative_options_schema(
     assert "format" not in payload
     assert "Liczba kroków przygotowania: 2" in payload["messages"][0]["content"]
     assert "samodzielną opcję" not in payload["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup", "required", "forbidden"),
+    [
+        (
+            "Sprawdzam nagranie w ciszy i korzystam ze słuchawek.",
+            "Słuchawki już nie działają. Jak sprawdzić sam sygnał?",
+            "bez odtwarzania",
+            "głośnik",
+        ),
+        (
+            "Chcę sprawdzić długość trasy przewodu.",
+            "Szafka zasłania koniec. Jaki jeden pomiar wykonać?",
+            "nadal jest nieznana",
+            "oszacuj",
+        ),
+        (
+            "Pulpit się chwieje. Jak sprawdzić stabilność?",
+            "Osłona zasłania podstawę. Podaj jeden krok bez demontażu.",
+            "dostępna część podłoża",
+            "zdejmij",
+        ),
+        (
+            "Zbieram kurz dwiema ściereczkami: wilgotną i suchą.",
+            "Została sucha. Podaj jeden krótki krok.",
+            "suchą ściereczką",
+            "wilgot",
+        ),
+        (
+            "Chcę rozróżnić dwa jednakowe pudełka bez kleju. Podaj dwa sposoby.",
+            "Nie mam gumek. Podaj jeden sposób po dotyku.",
+            "wyraźnej fakturze",
+            "gum",
+        ),
+    ],
+)
+def test_practical_followup_obeys_available_resources(
+    initial, followup, required, forbidden
+):
+    answer = everyday_help_reply(
+        followup, [HistoryMessage(role="user", content=initial)]
+    )
+    assert answer
+    assert required in answer
+    assert forbidden not in answer
+
+
+@pytest.mark.parametrize(
+    ("prompt", "first", "second"),
+    [
+        (
+            "Mam miarkę i sznurek. Czy przewód wystarczy? Podaj dwa sposoby.",
+            "porównaj sumę z długością przewodu",
+            "niepodłączony przewód",
+        ),
+        (
+            "Jak rozróżnić dwie identyczne tuby bez kleju? Podaj dwa sposoby.",
+            "wyczuwalnym węzłem",
+            "luźnego woreczka",
+        ),
+        (
+            "Pakuję miskę do pudełka. Mam papier do owinięcia i taśmę do zamknięcia pudełka. "
+            "Podaj dwa kroki w kolejności.",
+            "ułóż go w pudełku",
+            "Zamknij pudełko taśmą",
+        ),
+    ],
+)
+def test_practical_choices_and_sequential_steps_preserve_the_requested_form(
+    prompt, first, second
+):
+    answer = everyday_help_reply(prompt, [])
+    assert answer
+    first_line, second_line = answer.splitlines()
+    assert first in first_line
+    assert second in second_line
+
+
+@pytest.mark.parametrize(
+    ("prompt", "previous", "expected"),
+    [
+        (
+            "Gdzie odłożyć mokrą szmatkę?",
+            "Papierowe kartki zamykam w pudełku.",
+            "może wyschnąć",
+        ),
+        ("Rozróżnij opakowania bez kleju.", "", "odwracalne oznaczenia"),
+        ("Łącznik zasłania osłona.", "Chcę sprawdzić mebel.", "dostępnej części"),
+        ("Z etykiety usuń wzmiankę o właścicielu.", "", "zachowaj liczbę"),
+    ],
+)
+def test_practical_hint_carries_forward_only_the_relevant_context(
+    prompt, previous, expected
+):
+    from venom_core.services.chat_policy.studio_everyday_help import (
+        everyday_decision_hint,
+    )
+
+    assert expected in everyday_decision_hint(prompt, previous)

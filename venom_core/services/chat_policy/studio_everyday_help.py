@@ -1216,7 +1216,7 @@ _DISTINGUISH = re.compile(r"\b(?:rozróżni\w*|odróżni\w*)\b", re.I)
 _NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
 
 
-_CABLE_FIT = re.compile(r"\b(?:przewód|kab(?:el|la))\b", re.I)
+_CABLE_FIT = re.compile(r"\b(?:przew(?:ód|odu|odem)|kab(?:el|la|lem))\b", re.I)
 _LENGTH_FIT = re.compile(r"\b(?:zasięg\w*|długoś\w*|wystarczy|sięgnie)\b", re.I)
 _OBSCURED = re.compile(r"\b(?:zasłan\w*|zasłonięt\w*)\b", re.I)
 _AUDIO_CHECK = re.compile(r"\b(?:nagran\w*|plik głosowy)\b", re.I)
@@ -1225,7 +1225,9 @@ _AUDIO_ONLY_QUIET = re.compile(
     r"\b(?:cicho|cisz\w*|bez dźwięku|bez odtwarzania|bez głośnik\w*|nie wolno)\b", re.I
 )
 _WIPING = re.compile(r"\b(?:kurz|pył)\b", re.I)
-_DRY_WIPE = re.compile(r"\b(?:such[ąa]|suchej) ściereczk\w*\b", re.I)
+_DRY_WIPE = re.compile(
+    r"\b(?:(?:such[ąa]|suchej) ściereczk\w*|została (?:tylko )?sucha)\b", re.I
+)
 _STABILITY_CHECK = re.compile(r"\b(?:chwiej\w*|kiwa|przechyla|chwieje)\b", re.I)
 _PACK_AND_CLOSE = re.compile(
     r"\b(?:pakuję|zapakuj\w*)\b[^.!?]{0,80}\bdo pudełk\w*\b[^.!?]*[.!] "
@@ -1245,6 +1247,18 @@ def _practical_followup(visible: str, prior: str) -> str | None:
         return (
             "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
             "czy ścieżka zawiera sygnał."
+        )
+    if (
+        _CABLE_FIT.search(visible)
+        and _LENGTH_FIT.search(visible)
+        and re.search(
+            r"\b(?:miarkę i sznurek|sznur, miarkę|sznurek i miarkę)\b", visible, re.I
+        )
+        and requested_count(visible) == CountRequirement("exact", 2)
+    ):
+        return (
+            "1. Zmierz odcinki trasy miarką, dodaj zapas na zakręty i porównaj sumę z długością przewodu.\n"
+            "2. Ułóż sznur wzdłuż całej trasy z zakrętami, potem przymierz do niego niepodłączony przewód."
         )
     if (
         _OBSCURED.search(visible)

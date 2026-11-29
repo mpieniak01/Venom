@@ -4978,3 +4978,33 @@ def test_delivery_keeps_both_recipients_across_three_turns():
     assert answer is not None
     assert "Ada: Potwierdziła otrzymanie szkicu" in answer
     assert "Leon: Potwierdził przeczytanie szkicu" in answer
+
+
+def test_delivery_history_does_not_capture_unrelated_task_question():
+    initial = "Wysłano szkic do Ady i Leona. Nikt nie potwierdził otrzymania ani odczytu. Co wiadomo?"
+    answer = clause_evidence_status(
+        "W harmonogramie jest polecenie „przejrzeć szkic”. "
+        "Rubryka daty wykonania jest pusta. Co wiadomo o każdym zadaniu?",
+        [initial, "Ada potwierdziła otrzymanie szkicu."],
+    )
+    assert answer is None or "Ada:" not in answer
+
+
+def test_case_marking_uses_available_options_without_ribbon():
+    answer = everyday_help_reply(
+        "Mam dwa jednakowe twarde futerały na okulary. Chcę je rozróżnić "
+        "bez zostawiania śladów. Podaj dwa sposoby. Bez tasiemki.",
+        [],
+    )
+    assert answer is not None
+    assert "woreczka" in answer and "pudełku" in answer
+    assert "tasiem" not in answer
+
+
+def test_poultry_must_be_cooked_before_use_within_same_clause():
+    from venom_core.services.chat_policy.studio_everyday_help import has_cooked_poultry
+
+    assert not has_cooked_poultry(
+        "Wymieszaj surowego kurczaka z sałatą, następnie ugotuj kurczaka."
+    )
+    assert has_cooked_poultry("Ugotuj kurczaka, następnie wymieszaj kurczaka z sałatą.")

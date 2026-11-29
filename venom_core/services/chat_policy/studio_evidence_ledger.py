@@ -1596,6 +1596,19 @@ def _plan_event_key(expression: str) -> str:
     return f"{noun} {scope}".rstrip()
 
 
+def _plan_status_question(request: str, condition: str, event: str) -> bool:
+    if not _CONDITION_STATUS.search(request):
+        return False
+    if _CONDITIONAL_STATUS_QUERY.fullmatch(request):
+        return True
+    words = re.findall(r"[^\W\d_]+", request)
+    return any(
+        _plan_event_key(" ".join(words[index : index + len(key.split())])) == key
+        for key in (condition, event)
+        for index in range(len(words))
+    )
+
+
 def _plan_after_condition(current: _Turn, previous: _Turn) -> str | None:
     slots = {"plan": _PLAN_AFTER_CONDITION, "pending": _PLAN_AFTER_PENDING}
     initial = current.bind(**slots)
@@ -1615,15 +1628,7 @@ def _plan_after_condition(current: _Turn, previous: _Turn) -> str | None:
             if _CONDITIONAL_STATUS_QUERY.fullmatch(current.request)
             else None
         )
-    request = current.request
-    if not _CONDITION_STATUS.search(request):
-        return None
-    words = re.findall(r"[^\W\d_]+", request)
-    if not _CONDITIONAL_STATUS_QUERY.fullmatch(request) and not any(
-        _plan_event_key(" ".join(words[index : index + len(key.split())])) == key
-        for key in (condition, event)
-        for index in range(len(words))
-    ):
+    if not _plan_status_question(current.request, condition, event):
         return None
     confirmed: set[str] = set()
     recorded: list[str] = []

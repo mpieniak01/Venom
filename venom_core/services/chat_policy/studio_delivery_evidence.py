@@ -245,9 +245,7 @@ def _delivery_updates(clauses: tuple[str, ...], item: str) -> list[_Evidence]:
             if update := _UPDATE.fullmatch(fragment.removeprefix("a ")):
                 person, body = update["person"], update["body"]
             stages = _stages(body, item)
-            if re.match(
-                r"(?:nie )?(?:otwarto|zamknięto|[^ ]+(?:ano|ono|ęto))\b", body, re.I
-            ):
+            if re.match(r"(?:nie )?(?:otwarto|[^ ]+(?:ano|ono|ęto))\b", body, re.I):
                 stages = None
             entry = (
                 _Evidence(person, body, stages)
@@ -343,6 +341,17 @@ def _bind_delivery_updates(
     return bound, unbound, ambiguous
 
 
+def _initial_delivery_status(initial: _Dispatch) -> str:
+    report = [_sentence(initial.sentence), _sentence(initial.gap)]
+    if initial.fact == "sent":
+        report.append("Sama wysyłka nie potwierdza otrzymania.")
+    elif initial.fact == "delivered":
+        report.append(
+            "Dostarczenie to osobny fakt. Brak w nim indywidualnego potwierdzenia otrzymania."
+        )
+    return " ".join(report)
+
+
 def delivery_evidence_status(
     clauses: tuple[str, ...],
     request: str,
@@ -351,14 +360,7 @@ def delivery_evidence_status(
 ) -> str | None:
     """Link evidence to unique recipients without promoting one stage into another."""
     if _INITIAL_QUESTION.fullmatch(request) and (initial := _dispatch(clauses)):
-        report = [_sentence(initial.sentence), _sentence(initial.gap)]
-        if initial.fact == "sent":
-            report.append("Sama wysyłka nie potwierdza otrzymania.")
-        elif initial.fact == "delivered":
-            report.append(
-                "Dostarczenie to osobny fakt. Brak w nim indywidualnego potwierdzenia otrzymania."
-            )
-        return " ".join(report)
+        return _initial_delivery_status(initial)
     if not _UPDATE_QUESTION.search(request):
         return None
     dispatch = _dispatch(previous_clauses)
@@ -373,15 +375,17 @@ def delivery_evidence_status(
         ):
             return None
     updates = _delivery_updates(clauses, dispatch.item)
-    bound, unbound, ambiguous = _bind_delivery_updates(
-        dispatch, earlier_updates + updates
-    )
+    bound, unbound, ambiguous = _bind_delivery_updates(dispatch, updates)
     if not (
         any(bound.values())
         or ambiguous
         or re.search(r"adresat|wysyłk|dostaw|odbior|dla każdej osoby", request, re.I)
     ):
         return None
+    if earlier_updates:
+        bound, unbound, ambiguous = _bind_delivery_updates(
+            dispatch, earlier_updates + updates
+        )
     statuses = [
         _recipient_summary(
             entries[0].person if entries else f"„{name}”",

@@ -1094,9 +1094,19 @@ def _mark_case_outside(case: str) -> str:
 
 
 def _case_marking_reply(content: str, previous: str) -> str | None:
-    if _MARK_MATERIAL_EXCLUDED.search(content) or (
-        _markable_case(previous) and _MARK_MATERIAL_EXCLUDED.search(previous)
-    ):
+    exclusions = _MARK_MATERIAL_EXCLUDED.findall(
+        f"{previous} {content}" if _markable_case(previous) else content
+    )
+    if exclusions:
+        if (
+            requested_count(content) == CountRequirement("exact", 2)
+            and (case := _markable_case(content))
+            and all("tasiem" in exclusion.casefold() for exclusion in exclusions)
+        ):
+            return (
+                f"1. Schowaj {_CASE_SINGULAR[case]} do luźnego kolorowego woreczka.\n"
+                "2. Przechowuj je w osobnym podpisanym pudełku."
+            )
         return None
     if requested_count(content) == CountRequirement("exact", 2) and (
         case := _markable_case(content)

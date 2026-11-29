@@ -12,6 +12,7 @@ from venom_core.services.chat_policy.qualified_chat_quote import (
     is_text_transformation,
     without_quotes,
 )
+from venom_core.services.chat_policy.studio_arithmetic import plan_studio_arithmetic
 from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 from venom_core.services.chat_policy.studio_quantity_series import (
     plan_numeric_series,
@@ -1798,7 +1799,8 @@ def plan_studio_calculation(
     if not active:
         return None
     return (
-        _length_calculation(active)
+        plan_studio_arithmetic(active)
+        or _length_calculation(active)
         or _rate_calculation(active)
         or _relative_rate_calculation(active)
         or _accessory_fee_calculation(active)

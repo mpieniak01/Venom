@@ -3402,3 +3402,36 @@ def test_short_exercise_preserves_valid_option_and_repairs_full_alphabet(
     assert result == f"1. {valid}\n2. {replacement}"
     assert len(sent) == 2
     assert valid in sent[1]["payload"]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("origin", "revision", "first", "next_value"),
+    [
+        (
+            "Oblicz cenę 250 zł po rabacie 12%.",
+            "Zamiast rabatu dolicz narzut 12% do ceny wyjściowej. Ile zapłacę?",
+            "220 zł",
+            "280 zł",
+        ),
+        (
+            "Mam 1,8 m sznurka i odcinam 45 cm. Ile cm zostaje?",
+            "Odcięto jednak 55 cm. Podaj sam wynik w cm.",
+            "135 cm",
+            "125 cm",
+        ),
+    ],
+)
+def test_studio_calculator_rebuilds_original_price_or_length_after_correction(
+    studio_chat, monkeypatch, origin, revision, first, next_value
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    assert chat(origin, verify_history=True) == first
+    history = [
+        {"role": "user", "content": origin},
+        {"role": "assistant", "content": "W poprzednim wyliczeniu wyszło 631."},
+    ]
+    assert chat(revision, history, verify_history=True) == next_value
+    assert not sent

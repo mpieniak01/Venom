@@ -33,6 +33,8 @@ COUNT_WORDS = {
     "dziewięć": "9",
     "dziesięć": "10",
 }
+QUANTITY = rf"(?:[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)})"
+ROW_COUNT = rf"(?P<quantity>{QUANTITY})"
 PRICE = r"(?P<price>(?:0|[1-9]\d{0,6})(?:[.,]\d{1,2})?) (?:zł|pln)"
 UNIT = r"(?: za sztukę)?"
 BARE_PRICE = re.compile(PRICE + UNIT, re.I)
@@ -43,7 +45,7 @@ SHORT_VALUE = re.compile(
 PREFIX = re.compile(r"^(?:nowy )?rachunek\s*:\s*", re.I)
 CALCULATOR = re.compile(r"^kalkulator\s*:\s*", re.I)
 COST_QUESTION = re.compile(
-    r"^(?:ile zapłacę za|ile kosztuj[ąe]|jaki jest koszt) (?=\d)", re.I
+    rf"^(?:ile zapłacę za|ile kosztuj[ąe]|jaki jest koszt) (?={QUANTITY} )", re.I
 )
 OPENING = re.compile(
     r"^(?:kupuję|kupił[ea]m|zamawiam|potrzebuję|w koszyku|wypożyczył[ea]m|zestaw obejmuje|"
@@ -54,7 +56,7 @@ PRICE_SIGNAL = re.compile(r"\b(?:zł|pln|euro|eur|groszy)\b", re.I)
 FOLLOW = re.compile(
     r"^(?:zmień (?:cenę|ilość|liczbę)|zmieniam (?:cenę|ilość|liczbę)|korekta\b|cena\b|wycofaj\b|pomiń\b|dolicz\b|dodaj\b|zamiast\b|"
     r"popraw (?:tylko )?cenę\b|dochodz(?:i|ą)\b|"
-    r"ile (?:razem|za|zapłacę|płacę|zostało)|podaj sumę\b|interesują mnie (?:wyłącznie|tylko)\b|(?:policz )?tylko\b|"
+    r"do koszyka dodano\b|ile (?:razem|za|zapłacę|płacę|zostało)|podaj sumę\b|interesują mnie (?:wyłącznie|tylko)\b|(?:policz )?tylko\b|"
     r"[\w-]+ (?:opłacono|kosztuj\w*|po \d))",
     re.I,
 )
@@ -64,7 +66,8 @@ INTRO = re.compile(
     r"chcę policzyć koszt|za wydruk:|notatka wspomina także|dodaj|dolicz) "
 )
 ROW = re.compile(
-    rf"(?:za )?{COUNT} {NAME}(?: (?:zapłacę po|sklep nalicza po|po|w cenie) {PRICE}{UNIT})?"
+    rf"(?:za )?{ROW_COUNT} {NAME}(?: (?:zapłacę po|sklep nalicza po|"
+    rf"kosztuj[ąe] po|po|w cenie) {PRICE}{UNIT})?"
 )
 UNIT_OFFER = re.compile(rf"za 1 {NAME} liczą {PRICE}")
 ORDER_COUNT = re.compile(rf"potrzebuję {COUNT} sztuk(?:i)?")
@@ -74,13 +77,22 @@ REVISE_UNIT_PRICE = re.compile(
     rf"popraw (?:tylko )?cenę(?: jednostkową)? {NAME} na {PRICE}{UNIT}"
 )
 ADD_WITHOUT_PRICE = re.compile(
-    rf"dochodz(?:i|ą) (?:jeszcze )?(?P<quantity>[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)}) {NAME}"
+    rf"(?:dochodz(?:i|ą) (?:jeszcze )?|do koszyka dodano ){ROW_COUNT} {NAME}"
     r" (?:o nieznanej cenie|bez podanej ceny)"
 )
 FREE_PICKUP = re.compile(
     r"odbiór (?:własny|osobisty) (?:jest )?(?:darmo|bezpłatny|bez opłat)"
 )
-KNOWN_SUBTOTAL = re.compile(r"co wiadomo o (?:kwocie|koszcie|rachunku)")
+KNOWN_SUBTOTAL = re.compile(
+    r"co (?:wiadomo|mogę (?:teraz )?powiedzieć) o (?:kwocie|koszcie|rachunku)"
+)
+_MISSING_PRICE_CONTEXT = re.compile(
+    rf"(?P<new>do koszyka dodano {ROW_COUNT} {NAME})"
+    r"[.!] (?:ich ceny nie (?:mam|znam)|nie znam ich ceny)(?=[.!]|$)"
+)
+_SUBTOTAL_DETAILS = re.compile(
+    rf"({KNOWN_SUBTOTAL.pattern}) i na jaką informację czekam(?=[.?!]|$)"
+)
 ITEM_PRICE = re.compile(rf"{NAME} (?:kosztuje|kosztują po|po) {PRICE}{UNIT}")
 UNKNOWN_COUNT = re.compile(rf"nie wiadomo ile {NAME} dokupię")
 CHANGE_FROM = re.compile(
@@ -95,14 +107,16 @@ SUBSET = re.compile(
     rf"(?:policz )?tylko|jaki jest koszt samych|ile zapłacę za same|ile zostało do zapłaty za) {NAME}"
 )
 TOTAL = re.compile(
-    r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))|"
+    r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))(?: za te rzeczy)?|"
     r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj sumę(?: zamówienia)?|"
     r"(?:oblicz|policz|wylicz) (?:(?:pełn[ąy]|łączn[ąy]|cał[ąy]) )?(?:kwotę|koszt|sumę)|"
     rf"{KNOWN_SUBTOTAL.pattern})"
 )
 FILLER = "cena jednostkowa obu pozycji bez zmian"
 # Protect decimal separators, including in the middle of a sentence.
-SEPARATOR = re.compile(r"[;\n!?]|(?<!\d)[.,]|[.,](?!\d)| (?:i|oraz|plus) ")
+SEPARATOR = re.compile(
+    rf", a (?={QUANTITY} )|[;\n!?]|(?<!\d)[.,]|[.,](?!\d)| (?:i|oraz|plus) "
+)
 GENERIC = (
     "Podaj pełny rachunek: dla każdej pozycji wpisz ilość, nazwę i cenę za sztukę w zł."
 )
@@ -239,7 +253,8 @@ class Bill:
         if _bare_value(clause):
             raise BillQuestion(GENERIC)
         if match := ROW.fullmatch(INTRO.sub("", clause, count=1)):
-            self.add(match["name"], match["count"], match["price"])
+            amount = match["quantity"]
+            self.add(match["name"], COUNT_WORDS.get(amount, amount), match["price"])
         elif not (self._revise(clause) or self._scope(clause) or clause == FILLER):
             raise BillQuestion(GENERIC)
 
@@ -410,6 +425,8 @@ def _clauses(text: str) -> list[str]:
     text = re.sub(r"\(po (" + PRICE + r")\)", r" po \1", text)
     text = re.sub(r",\s*każd[aye] (?:po|kosztuje) ", " po ", text)
     text = re.sub(r"\bnie wiadomo,\s*ile ", "nie wiadomo ile ", text)
+    text = _MISSING_PRICE_CONTEXT.sub(r"\g<new> bez podanej ceny", text)
+    text = _SUBTOTAL_DETAILS.sub(r"\1", text)
     return [" ".join(part.split()) for part in SEPARATOR.split(text) if part.strip()]
 
 
@@ -441,11 +458,22 @@ def _starts(text: str) -> bool:
         return True
     if CALCULATOR.match(text) and not re.search(r"\bpo\s+\d", text, re.I):
         return False
+    explicit_question = COST_QUESTION.match(text) is not None
     text = _description(text)
     monetary = PRICE_SIGNAL.search(text) or re.search(
         r"\b(?:koszt|zapłacę|do zapłaty)\b", text, re.I
     )
-    return bool(OPENING.match(text) and re.search(r"\d", text) and monetary)
+    if not monetary:
+        return False
+    if OPENING.match(text) and re.search(r"\d", text):
+        return True
+    clauses = _clauses(text.lower())
+    if not clauses or not (
+        explicit_question or any(TOTAL.fullmatch(clause) for clause in clauses[1:])
+    ):
+        return False
+    row = ROW.fullmatch(INTRO.sub("", clauses[0], count=1))
+    return bool(row and row["price"])
 
 
 def _previous_prompts(records: list[dict[str, object]]) -> list[str] | None:

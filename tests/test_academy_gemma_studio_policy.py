@@ -3834,3 +3834,71 @@ def test_studio_one_action_keeps_the_requested_known_fragment(studio_chat, monke
         == "Przećwicz powoli krótki fragment, który już znasz."
     )
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("initial", "revision", "before", "after"),
+    [
+        (
+            "Bilet normalny 21 zł, ulgowy 12 zł. Ile zapłacę za 1 normalny i 5 ulgowych?",
+            "Jedna osoba z ulgowego przechodzi na normalny. Ile dla wszystkich?",
+            "81 zł",
+            "90 zł",
+        ),
+        (
+            "Jazda 31 minut, dojście 4 minuty, czekanie 6 minut. Ile to łącznie trwa?",
+            "Oczekiwania nie będzie, a dojście trwa o 2 minuty dłużej. Podaj łączny czas w minutach.",
+            "41 min",
+            "37 min",
+        ),
+    ],
+)
+def test_studio_recalculates_scoped_operands(
+    studio_chat, monkeypatch, initial, revision, before, after
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert chat(initial, session=session) == before
+    assert chat(revision, session=session) == after
+    assert not sent
+
+
+def test_studio_bill_keeps_verified_subtotal_after_a_new_item(studio_chat):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    chat(
+        "Kupuję 2 butelki po 3 zł i 4 kubki po 5 zł. Oblicz cały koszt.",
+        session=session,
+    )
+    answer = chat(
+        "Dochodzą jeszcze sześć serwetek o nieznanej cenie. Co wiadomo o koszcie?",
+        session=session,
+    )
+    assert "Suma znanych pozycji: 26 zł." in answer
+    assert "Pełna kwota jest nieznana" in answer
+    assert "serwetek" in answer
+    assert not sent
+
+
+def test_studio_archived_original_keeps_its_signature(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    chat(
+        "W protokole są pola podpisów opiekunki i kuriera. "
+        "Wypełniono jedynie pole podpisu opiekunki. Jaki jest stan podpisów?",
+        session=session,
+    )
+    answer = chat(
+        "Oryginał zarchiwizowano, a do nowej kopii przepisano tylko datę. "
+        "Co nadal wiadomo o podpisach?",
+        session=session,
+    )
+    assert "W oryginale wypełniono pole podpisu opiekunki" in answer
+    assert "Podpisów do niego nie przeniesiono" in answer
+    assert not sent

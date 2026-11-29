@@ -1,4 +1,4 @@
-"""Resolve an explicit price or length revision from the preceding user facts."""
+"""Bind explicit arithmetic and corrections to the preceding user facts."""
 
 from __future__ import annotations
 
@@ -99,8 +99,8 @@ def _length_plan(turns: Sequence[str]) -> StudioCalculation | None:
 _TICKET_PRICES = re.compile(
     rf"(?:karta opłat: )?(?:bilet )?normalny (?P<normal>{_MONEY}) zł, "
     rf"(?:bilet )?ulgowy (?P<discount>{_MONEY}) zł[.!] "
-    r"(?:ile (?:zapłacę|zapłacimy) za|policz) (?P<a>[0-9]{1,5}) normalne "
-    r"(?:i|oraz) (?P<b>[0-9]{1,5}) ulgowe[.?!]?",
+    r"(?:ile (?:zapłacę|zapłacimy) za|policz) (?P<a>[0-9]{1,5}) (?:bilet(?:y|ów)? )?"
+    r"normaln(?:y|e|ych) (?:i|oraz) (?P<b>[0-9]{1,5}) (?:bilet(?:y|ów)? )?ulgow(?:y|e|ych)[.?!]?",
     re.I,
 )
 _TICKET_TRANSFER = re.compile(
@@ -135,6 +135,41 @@ def _ticket_plan(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(f"{normal}*{rates[0]}+{discount}*{rates[1]}", "zł", _money)
 
 
+_MINUTES = r"[0-9]{1,4} minut(?:ę|y)?"
+_JOURNEY_TIME = re.compile(
+    rf"(?:jadę|jazda) (?P<travel>{_MINUTES}), dojście (?:zajmuje )?(?P<walk>{_MINUTES}), "
+    rf"(?:oczekiwanie|czekanie) (?P<wait>{_MINUTES})[.!] "
+    r"ile (?:czasu (?:razem|łącznie)|to (?:razem|łącznie) trwa)[.?!]?",
+    re.I,
+)
+_NO_WAIT = r"(?:nie czekam|(?:czekania|oczekiwania) (?:już )?nie będzie|pomijam (?:czekanie|oczekiwanie))"
+_LONGER_WALK = rf"dojście (?:trwa o (?P<more>{_MINUTES}) dłużej|wydłuża się o (?P<extra>{_MINUTES}))"
+_JOURNEY_CHANGE = re.compile(
+    rf"{_NO_WAIT},? (?:ale |a |i )?{_LONGER_WALK}[.!] "
+    r"(?:ile (?:minut|czasu|łącznie) (?:teraz|po zmianie)|podaj (?:cały|łączny) czas w minutach)[.?!]?",
+    re.I,
+)
+
+
+def _journey_plan(turns: Sequence[str]) -> StudioCalculation | None:
+    start = _JOURNEY_TIME.fullmatch(turns[-1])
+    change = _JOURNEY_CHANGE.fullmatch(turns[-1]) if start is None else None
+    if change and len(turns) >= 2:
+        start = _JOURNEY_TIME.fullmatch(turns[-2])
+    if not start:
+        return None
+    travel, walk, wait = (start[key].split()[0] for key in ("travel", "walk", "wait"))
+    if change:
+        added_walk = (change["more"] or change["extra"]).split()[0]
+        return StudioCalculation(f"{travel}+{walk}+{added_walk}", "min", str)
+    return StudioCalculation(f"{travel}+{walk}+{wait}", "min", str)
+
+
 def plan_studio_arithmetic(turns: Sequence[str]) -> StudioCalculation | None:
     """Send bounded arithmetic to the same executor used by Studio."""
-    return _price_plan(turns) or _length_plan(turns) or _ticket_plan(turns)
+    return (
+        _price_plan(turns)
+        or _length_plan(turns)
+        or _ticket_plan(turns)
+        or _journey_plan(turns)
+    )

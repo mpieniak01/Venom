@@ -666,11 +666,10 @@ _SIGNATURE_FIELDS = (
     rf"w (?:formularzu|dokumencie|protokole) (?:jest|są|przewidziano) "
     rf"(?:pole podpisu|pola podpisów) (?P<first>{_NAME}) (?:i|oraz) (?P<second>{_NAME})"
 )
-_FIELD_FILLED = (
-    rf"(?:wypełniono|uzupełniono) (?:tylko )?pole(?: podpisu)? (?P<role>{_NAME})"
-)
+_FIELD_FILLED = rf"(?:wypełniono|uzupełniono) (?:(?:tylko|jedynie|wyłącznie) )?pole(?: podpisu)? (?P<role>{_NAME})"
 _COPY_WITHOUT_FIELDS = (
-    r"(?:formularz|dokument|protokół) (?:się uszkodził|uległ uszkodzeniu|został zniszczony)"
+    r"(?:(?:formularz|dokument|protokół) (?:się uszkodził|uległ uszkodzeniu|został zniszczony)|"
+    r"oryginał (?:odłożono|zarchiwizowano|wycofano))"
     r",? (?:a )?do (?:nowego|nowej kopii) przepisano tylko (?P<field>adres|datę|numer)"
 )
 _SIGNATURE_QUERY = re.compile(
@@ -709,11 +708,13 @@ def _signature_copy(current: _Turn, previous: _Turn) -> str | None:
     return None
 
 
-_PLANNED_MARKING = r"(?:próbki|pudełka|paczk[ai]|pojemniki) miały otrzymać etykiety (?:rano|po południu|wieczorem)"
+_PLANNED_MARKING = (
+    rf"{_NAME} miały otrzymać etykiety (?:rano|przed południem|po południu|wieczorem)"
+)
 _ASSIGNEE_ONLY = r"w (?:kartach|dzienniku|rejestrze) (?:zapisano|wpisano|wskazano) tylko osobę odpowiedzialną"
 _MARKING_PROOF = rf"(?:sygnowany rejestr|podpisany (?:wpis|protokół)) (?:odnotował|potwierdza) naklejenie (?:etykiet )?dla serii (?P<batch>{_NAME})"
 _PLAN_STATUS_QUERY = re.compile(
-    r"(?:jaki status wpisać|co wpis(?:ać|ujemy) w statusie)", re.I
+    r"(?:jaki (?:status|stan) wpisać|co wpis(?:ać|ujemy) w statusie)", re.I
 )
 
 
@@ -881,9 +882,14 @@ _ATTENDANCE_QUERY = re.compile(
 
 
 def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
+    roles = {"plan": _ATTENDANCE_PLAN, "checker": _CHECK_AVAILABILITY}
+    if re.fullmatch(r"co wiadomo o planie", current.request, re.I) and (
+        first := current.bind(**roles)
+    ):
+        return f"{_sentence(first['plan'][0])} {_sentence(first['checker'][0])}"
     if not _ATTENDANCE_QUERY.fullmatch(current.request):
         return None
-    first = previous.bind(plan=_ATTENDANCE_PLAN, checker=_CHECK_AVAILABILITY)
+    first = previous.bind(**roles)
     updated = current.bind(check=_ATTENDANCE_UPDATE)
     if (
         first is None
@@ -930,7 +936,7 @@ def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
 
 
 _CONSENT_GIVEN = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<scope>{_TOPIC})"
-_NOT_AGREED = rf"(?P<scope>{_TOPIC}) nie został[ao]? uzgodnion[yae]"
+_NOT_AGREED = rf"(?P<scope>{_TOPIC}) nie został[aoy]? uzgodnion[yae]"
 _CONSENT_WITHDRAWAL = rf"(?P<actor>{_NAME}) (?:właśnie )?(?:cofnął|cofnęła|wycofał[ao]?) zgodę na (?P<scope>{_TOPIC})"
 _CONSENT_QUESTIONS = re.compile(
     r"jaki jest (?:aktualny )?stan(?: (?:zgód|uzgodnień))?|"

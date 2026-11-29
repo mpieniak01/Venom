@@ -20,6 +20,12 @@ COUNT_WORDS = {
     "dwie": "2",
     "trzy": "3",
     "cztery": "4",
+    "pięć": "5",
+    "sześć": "6",
+    "siedem": "7",
+    "osiem": "8",
+    "dziewięć": "9",
+    "dziesięć": "10",
 }
 PRICE = r"(?P<price>(?:0|[1-9]\d{0,6})(?:[.,]\d{1,2})?) (?:zł|pln)"
 UNIT = r"(?: za sztukę)?"
@@ -62,13 +68,13 @@ REVISE_UNIT_PRICE = re.compile(
     rf"popraw (?:tylko )?cenę(?: jednostkową)? {NAME} na {PRICE}{UNIT}"
 )
 ADD_WITHOUT_PRICE = re.compile(
-    rf"dochodz(?:i|ą) (?P<quantity>[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)}) {NAME}"
+    rf"dochodz(?:i|ą) (?:jeszcze )?(?P<quantity>[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)}) {NAME}"
     r" (?:o nieznanej cenie|bez podanej ceny)"
 )
 FREE_PICKUP = re.compile(
     r"odbiór (?:własny|osobisty) (?:jest )?(?:darmo|bezpłatny|bez opłat)"
 )
-KNOWN_SUBTOTAL = "co wiadomo o kwocie"
+KNOWN_SUBTOTAL = re.compile(r"co wiadomo o (?:kwocie|koszcie|rachunku)")
 ITEM_PRICE = re.compile(rf"{NAME} (?:kosztuje|kosztują po|po) {PRICE}{UNIT}")
 UNKNOWN_COUNT = re.compile(rf"nie wiadomo ile {NAME} dokupię")
 CHANGE_FROM = re.compile(
@@ -86,7 +92,7 @@ TOTAL = re.compile(
     r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))|"
     r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj sumę(?: zamówienia)?|"
     r"(?:oblicz|policz|wylicz) (?:(?:pełn[ąy]|łączn[ąy]|cał[ąy]) )?(?:kwotę|koszt|sumę)|"
-    rf"{KNOWN_SUBTOTAL})"
+    rf"{KNOWN_SUBTOTAL.pattern})"
 )
 FILLER = "cena jednostkowa obu pozycji bez zmian"
 # Protect decimal separators, including in the middle of a sentence.
@@ -491,7 +497,9 @@ def _replay(turns: list[str]) -> str:
         else:
             bill, question = proposed, ""
     return question or bill.result(
-        include_subtotal=KNOWN_SUBTOTAL in _clauses(turns[-1].lower())
+        include_subtotal=any(
+            KNOWN_SUBTOTAL.fullmatch(clause) for clause in _clauses(turns[-1].lower())
+        )
     )
 
 

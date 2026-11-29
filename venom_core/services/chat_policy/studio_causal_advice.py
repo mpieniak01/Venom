@@ -184,7 +184,8 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     if visible != without_quotes(visible):
         return None
     choose_container = bool(_CONTAINER_CHOICE.fullmatch(visible))
-    if choose_container or _RESTATE.fullmatch(visible):
+    restate = bool(_RESTATE.fullmatch(visible))
+    if choose_container or restate:
         previous = next(
             (turn.content for turn in reversed(history) if turn.role == "user"), ""
         )
@@ -200,6 +201,11 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         if answer != _CONTAINER_TRANSITION:
             return None
         answer = answer[0], _USE_DRY_CONTAINER
+    if restate and answer == _CONTAINER_TRANSITION:
+        answer = (
+            "Powietrze obok zimnego naczynia ochładza się, a woda z powietrza zostaje na naczyniu w postaci kropli.",
+            answer[1],
+        )
     reply = " ".join(answer)
     if omitted:
         word = next(word for word in omitted.groups() if word is not None)

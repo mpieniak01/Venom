@@ -580,7 +580,7 @@ def _collection_reply(users: list[str], current: tuple[str, ...]) -> str | None:
                 if proof["negative"]
                 else "Odbiór potwierdzono."
             )
-    return f"Dla {query['who']} odłóż {color} komplet {allocations['item']}. {outcome}"
+    return f"Dla {query['who']} przeznaczono {color} komplet {allocations['item']}. {outcome}"
 
 
 def verified_state_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:

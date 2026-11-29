@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from venom_core.services.chat_policy.qualified_chat_quote import (
     single_quoted_operand,
@@ -424,8 +425,12 @@ class CaptionContract:
             "Wpleć wszystkie trzy dosłowne elementy sceny użytkownika, "
             f"z zachowaniem ich cech: „{self.subject}”, „{self.location}”, „{self.time}”. "
             "Możesz odmienić słowa. Zachowaj miejsce, porę oraz cechę "
-            "przy tym samym przedmiocie. Zmień tylko to, czego dotyczy polecenie."
-            + link
+            "przy tym samym przedmiocie. "
+            + (
+                "Zmień tylko to, czego dotyczy polecenie." + link
+                if link
+                else "W korekcie zmień tylko ton."
+            )
         )
 
     def accepts(self, draft: str) -> bool:
@@ -531,12 +536,16 @@ def caption_contract(
     return None
 
 
-def concrete_dialogue_hint(text: str, previous: str) -> str:
+def short_dialogue_kind(text: str) -> Literal["action", "question"] | None:
     visible = without_quotes(text)
     if _SHORT_QUESTION.search(visible):
-        return "Podaj jedno gotowe pytanie do rozmówcy. Zakończ po znaku zapytania."
+        return "question"
     if _ONE_ACTION.search(visible):
-        return "Podaj jedną konkretną czynność do zrobienia teraz. Zakończ po niej."
+        return "action"
+    return None
+
+
+def concrete_dialogue_hint(text: str, previous: str) -> str:
     if _CAPTION.search(without_quotes(text)) or (
         _CAPTION.search(without_quotes(previous))
         and re.search(r"\b(?:podpis\w*|brzmieć|ton)\b", text, re.I)

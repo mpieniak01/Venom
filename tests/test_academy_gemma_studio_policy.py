@@ -3270,3 +3270,32 @@ def test_caption_correction_binds_the_location_to_the_primary_subject():
     assert not contract.accepts(
         "Wieczorem pomarańczowy kask niczego nie wypatruje obok drewnianej ławki."
     )
+
+
+@pytest.mark.parametrize(
+    ("request_text", "draft", "answer"),
+    [
+        (
+            "Mam ochotę tylko na jedną rzecz. Od czego zacząć?",
+            "Zacznij od czytania lub ułożenia puzzli.",
+            "Przeczytaj jedną stronę książki.",
+        ),
+        (
+            "W bibliotece o co krótko zapytać?",
+            "Zapytaj o dostępność pojedynczego tomu.",
+            "Czy mogę wypożyczyć jeden krótki komiks?",
+        ),
+    ],
+)
+def test_short_studio_turn_checks_the_requested_form(
+    studio_chat, monkeypatch, request_text, draft, answer
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.extend([native(draft), native(answer)])
+    assert chat(request_text, verify_history=True) == answer
+    assert len(sent) == 2

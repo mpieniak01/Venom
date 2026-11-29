@@ -62,6 +62,7 @@ from venom_core.services.chat_policy.qualified_chat_options import (
     has_exercise_alternatives,
     requested_count,
     requests_exercise_options,
+    split_options,
 )
 from venom_core.services.chat_policy.qualified_chat_quote import (
     english_translation_hint,
@@ -80,6 +81,7 @@ from venom_core.services.chat_policy.qualified_chat_writing import (
     draft_sentence_count,
     exact_sentence_request,
     ordinary_reply_hint,
+    short_dialogue_kind,
     writing_hint,
 )
 from venom_core.services.chat_policy.review_draft import (
@@ -1199,6 +1201,10 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
+    if reply.short_dialogue == "question" and not draft.strip().endswith("?"):
+        return "Nie udało się przygotować jednego gotowego pytania."
+    if reply.short_dialogue == "action" and len(split_options(draft)) != 1:
+        return "Nie udało się przygotować jednej konkretnej czynności."
     if reply.exercise_followup and has_exercise_alternatives(draft):
         return (
             "Nie udało się przygotować jednej wersji ćwiczenia zgodnej z ograniczeniem."
@@ -1768,6 +1774,26 @@ def _with_studio_ordinary_contract(
         return reply
     if exercise and reply.restrictions:
         exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
+    if short_dialogue := short_dialogue_kind(request.content):
+        instructions = {
+            "question": (
+                "Napisz tylko jedno gotowe pytanie do wypowiedzenia przez użytkownika. "
+                "Użyj pytania wprost do rozmówcy i znaku zapytania. "
+                "Z poprzedniej tury weź konkretny cel użytkownika, np. jednorazową próbę. "
+                "Pomiń wstęp «zapytaj, czy» oraz wszystkie dodatkowe pytania."
+            ),
+            "action": (
+                "Podaj w jednym zdaniu jedną konkretną czynność do wykonania od razu. "
+                "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
+                "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
+            ),
+        }
+        return replace(
+            reply,
+            hint=instructions[short_dialogue],
+            exact_sentences=1,
+            short_dialogue=short_dialogue,
+        )
     caption = caption_contract(request.content, previous, earlier=users[:-1])
     hint = (
         caption.hint

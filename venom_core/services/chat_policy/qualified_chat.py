@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.services.chat_policy.qualified_chat_constraints import (
@@ -402,6 +402,7 @@ class QualifiedReply:
     exercise_options: bool = False
     exercise_followup: bool = False
     exact_sentences: int | None = None
+    short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None
 
     @property

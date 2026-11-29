@@ -103,6 +103,7 @@ from venom_core.services.chat_policy.studio_dialog_compare import studio_compari
 from venom_core.services.chat_policy.studio_everyday_help import (
     everyday_decision_hint,
     everyday_help_reply,
+    wants_preparation_steps,
 )
 from venom_core.services.chat_policy.studio_followup import (
     studio_concise_hint,
@@ -1714,7 +1715,13 @@ def _prepare_qualified_reply(
         prose_with_advice=(
             exact_sentences is not None
             or caption is not None
-            or bool(ordinary_repair and short_dialogue_kind(request.content))
+            or bool(
+                ordinary_repair
+                and (
+                    short_dialogue_kind(request.content)
+                    or wants_preparation_steps(request.content)
+                )
+            )
         ),
         studio_exercise_revision=ordinary_repair,
     )

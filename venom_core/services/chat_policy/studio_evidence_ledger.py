@@ -43,7 +43,7 @@ _END = re.compile(
     re.I,
 )
 _QUESTION = re.compile(
-    r"(?:co|czego|czy|jak|jaki(?:e|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
+    r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
     r"zaktualizuj|podsumuj|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
@@ -847,6 +847,88 @@ def _retained_collection(current: _Turn, previous: _Turn) -> str | None:
     )
 
 
+_HOURS = rf"{_TIME}\s*[-–—]\s*{_TIME}"
+_POSTED_HOURS = rf"(?:na wejściu {_TOPIC}? ma podane|na tablicy (?:podano|widnieją)) (?P<hours>{_HOURS})"
+_DRAFT_HOURS = rf"(?:edytowalny )?szkic (?:pokazuje|podaje|ma) (?P<hours>{_HOURS})"
+_REVIEW_APPROVAL = r"szkic (?:zatwierdzono|zaakceptowano) (?:jedynie|tylko|wyłącznie) do (?:przeglądu|wglądu)"
+
+
+def _posted_schedule(current: _Turn, previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"jakie godziny podać (?:odwiedzającym|gościom|klientom)", current.request, re.I
+    ):
+        return None
+    original = previous.bind(posted=_POSTED_HOURS, draft=_DRAFT_HOURS)
+    update = current.bind(review=_REVIEW_APPROVAL)
+    if original is None or update is None:
+        return None
+    return (
+        f"Podaj opublikowane godziny {original['posted']['hours']}. "
+        f"{_sentence(update['review'][0])} Brak potwierdzenia publikacji szkicu."
+    )
+
+
+_ATTENDANCE_PLAN = (
+    rf"(?P<event>spotkanie|wizytę|pokaz|próbę) zaplanowano na (?P<time>{_TIME}),? "
+    rf"pod warunkiem obecności (?P<role>{_NAME})"
+)
+_CHECK_AVAILABILITY = rf"(?P<actor>{_NAME}) miał[ao]? sprawdzić dostępność"
+_ATTENDANCE_UPDATE = rf"(?P<actor>{_NAME}) potwierdził[ao]? (?P<fact>dostępność|obecność) (?P<role>{_NAME})"
+_ATTENDANCE_QUERY = re.compile(
+    r"jaki jest (?:aktualny )?status (?:wizyty|spotkania|pokazu|próby)|zaktualizuj status",
+    re.I,
+)
+
+
+def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
+    if not _ATTENDANCE_QUERY.fullmatch(current.request):
+        return None
+    first = previous.bind(plan=_ATTENDANCE_PLAN, checker=_CHECK_AVAILABILITY)
+    updated = current.bind(check=_ATTENDANCE_UPDATE)
+    if (
+        first is None
+        or updated is None
+        or not _same_groups(first["checker"], updated["check"], "actor")
+        or not _same_groups(first["plan"], updated["check"], "role")
+    ):
+        return None
+    check = updated["check"]
+    if check["fact"].casefold() == "dostępność":
+        status = "Potwierdzono dostępność. Brak potwierdzenia obecności."
+    else:
+        status = "Potwierdzono obecność. Brak potwierdzenia wykonania planu."
+    return f"{_sentence(first['plan'][0])} {status}"
+
+
+_CONDITIONAL_DAY = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<event>{_TOPIC}?) (?P<day>{_DAY}) tylko przy obecności (?P<role>{_NAME})"
+_ATTENDANCE_DAYS = {
+    "w poniedziałek": "poniedziałkowej",
+    "we wtorek": "wtorkowej",
+    "w środę": "środowej",
+    "w czwartek": "czwartkowej",
+    "w piątek": "piątkowej",
+    "w sobotę": "sobotniej",
+    "w niedzielę": "niedzielnej",
+}
+_ATTENDANCE_PENDING = (
+    rf"(?P<day>{'|'.join(_ATTENDANCE_DAYS.values())}) obecności nie potwierdzono"
+)
+
+
+def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
+    if not re.fullmatch(
+        r"co (?:już )?ustalono|jaki jest status", current.request, re.I
+    ):
+        return None
+    parts = current.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING)
+    if parts is None:
+        return None
+    day = parts["approval"]["day"].casefold()
+    if _ATTENDANCE_DAYS.get(day) != parts["pending"]["day"].casefold():
+        return None
+    return f"{_sentence(parts['approval'][0])} {_sentence(parts['pending'][0])}"
+
+
 def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     """Answer complete evidence slices, binding follow-ups only to prior user facts."""
     current = _Turn.parse(text)
@@ -871,6 +953,9 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
         _readiness_status,
         _released_component,
         _retained_collection,
+        _posted_schedule,
+        _attendance_status,
+        _conditional_day_approval,
     ):
         if answer := interpret(current, previous):
             return answer

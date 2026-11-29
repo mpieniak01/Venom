@@ -61,6 +61,50 @@ _COMPARE_RULES = re.compile(
 )
 
 
+_PICK_AND_PREPARE = re.compile(
+    r"\bwybierz (?:jeden wariant|jedną (?:wersję|propozycję)) i (?:napisz|podaj|opisz),? jak (?:go |ją )?przygotować\b",
+    re.I,
+)
+_NOTICE_STATUS = re.compile(
+    r"\bkomunikat na drzwi\b[^.!?]{0,140}\bnieczynn[yae]\b", re.I
+)
+_LABEL = re.compile(r"\b(?:napis na (?:pudło|karton)|etykietę)\b", re.I)
+_REMOVE_LABEL_MATERIAL = re.compile(
+    r"\busuń (?:tylko )?materiał z (?:napisu|etykiety)\b", re.I
+)
+_CLOCK = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
+_DIRECTION = r"(?:zachodni|wschodni|północny|południowy)"
+_ACCESS_PAIR = re.compile(
+    rf"karta (?:pawilonów|rezerwatu|szlaków): (?P<open>{_DIRECTION}) "
+    rf"(?:szlak |pawilon )?(?:czynny )?do (?P<close>{_CLOCK}), (?P<other>{_DIRECTION}) "
+    r"(?:szlak |pawilon )?(?:wyłącznie|tylko) z (?P<with>opiekunem|przewodnikiem)[.!] "
+    rf"który samodzielnie o (?P<asked>{_CLOCK})[.?!]?",
+    re.I,
+)
+
+
+def wants_preparation_steps(text: str) -> bool:
+    return bool(_PICK_AND_PREPARE.search(without_quotes(text)))
+
+
+def _clock_key(time: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in time.split(":"))
+
+
+def _access_reply(content: str) -> str | None:
+    if (card := _ACCESS_PAIR.fullmatch(content)) is None:
+        return None
+    if card["open"].casefold() == card["other"].casefold():
+        return None
+    closing, asked = card["close"], card["asked"]
+    if _clock_key(asked) < _clock_key(closing):
+        direction = card["open"].capitalize()
+        first = f"{direction} jest dostępny samodzielnie o {asked}, przed zamknięciem o {closing}."
+    else:
+        first = f"O {asked} nie ma potwierdzonej możliwości samodzielnego wejścia. Godzina zamknięcia to {closing}."
+    return f"{first} {card['other'].capitalize()} wymaga wejścia z {card['with']}."
+
+
 def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     content = " ".join(text.split())
     previous = next(
@@ -105,21 +149,33 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
                 f"Najpierw zbierz {plan['items']}. Przed przesunięciem odprowadź {pet} "
                 f"w bezpieczne miejsce i przesuń {obj}, gdy droga będzie wolna."
             )
-    return None
+    return _access_reply(content)
 
 
 def everyday_decision_hint(text: str) -> str:
     visible = without_quotes(text)
     if _INSPECTION.search(visible):
         return (
-            "Proponuj wyłącznie czynności przy opisanej rzeczy. Nie zakładaj jej montażu, "
-            "sposobu noszenia ani części, których użytkownik nie wymienił."
+            "Proponuj wyłącznie kontrole, np. oględziny zużycia lub przeszkody. "
+            "Gdy użytkownik pyta, co sprawdzić, odłóż naprawę, smarowanie i wymianę. "
+            "Nie zakładaj sposobu montażu, noszenia ani części niewymienionych w opisie."
         )
     if _FEASIBLE_CHOICE.search(visible):
         return (
             "Wybierz wykonalną czynność z poprzedniej odpowiedzi. "
             "Brak zapasowej części wyklucza wymianę, lecz pozwala sprawdzić istniejący element."
         )
+    if wants_preparation_steps(text):
+        return (
+            "Wybierz jeden dotychczasowy wariant i dostosuj skład do najnowszego warunku. "
+            "Podaj krótki sposób przygotowania wprost. Lista składników sama nie wystarcza."
+        )
+    if _NOTICE_STATUS.search(visible):
+        return "Zachowaj dosłownie podane określenie stanu urządzenia, nazwę i godziny. Oddaj sam komunikat."
+    if _LABEL.search(visible):
+        return "W gotowej etykiecie nazwij zawartość i podane cechy, zamiast słowa «przedmioty»."
+    if _REMOVE_LABEL_MATERIAL.search(visible):
+        return "Usuń wyłącznie materiał. W etykiecie zachowaj konkretną nazwę zawartości i ostrzeżenie."
     if _STATED_RULE.match(visible) and _COMPARE_RULES.search(visible):
         return "Podaj wybór i krótko wskaż warunek dla każdej z możliwości zapisanych w treści."
     return ""

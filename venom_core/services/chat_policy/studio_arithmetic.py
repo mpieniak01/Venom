@@ -96,6 +96,43 @@ def _length_plan(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(expression, output, _remaining_length)
 
 
+_TICKET_PRICES = re.compile(
+    rf"(?:karta opłat: )?(?:bilet )?normalny (?P<normal>{_MONEY}) zł, "
+    rf"(?:bilet )?ulgowy (?P<discount>{_MONEY}) zł[.!] "
+    r"(?:ile (?:zapłacę|zapłacimy) za|policz) (?P<a>[0-9]{1,5}) normalne "
+    r"(?:i|oraz) (?P<b>[0-9]{1,5}) ulgowe[.?!]?",
+    re.I,
+)
+_TICKET_TRANSFER = re.compile(
+    r"jedna osoba (?:zamiast (?P<from>normalnego|ulgowego) (?:bierze|wybiera) "
+    r"(?P<to>normalny|ulgowy)|z (?P<source>normalnego|ulgowego) przechodzi na "
+    r"(?P<target>normalny|ulgowy))[.!] "
+    r"(?:jaki jest (?:nowy )?łączny koszt|ile (?:razem|zapłacimy|dla wszystkich))[.?!]?",
+    re.I,
+)
+
+
+def _ticket_plan(turns: Sequence[str]) -> StudioCalculation | None:
+    original = _TICKET_PRICES.fullmatch(turns[-1])
+    transfer = _TICKET_TRANSFER.fullmatch(turns[-1]) if original is None else None
+    if transfer and len(turns) >= 2:
+        original = _TICKET_PRICES.fullmatch(turns[-2])
+    if original is None:
+        return None
+    normal, discount = int(original["a"]), int(original["b"])
+    if transfer:
+        before = (transfer["from"] or transfer["source"]).casefold()
+        after = (transfer["to"] or transfer["target"]).casefold()
+        if (before == "normalnego") == (after == "normalny"):
+            return None
+        change = -1 if before == "normalnego" else 1
+        normal, discount = normal + change, discount - change
+        if min(normal, discount) < 0:
+            return None
+    rates = _number(original["normal"]), _number(original["discount"])
+    return StudioCalculation(f"{normal}*{rates[0]}+{discount}*{rates[1]}", "zł", _money)
+
+
 def plan_studio_arithmetic(turns: Sequence[str]) -> StudioCalculation | None:
     """Send bounded arithmetic to the same executor used by Studio."""
-    return _price_plan(turns) or _length_plan(turns)
+    return _price_plan(turns) or _length_plan(turns) or _ticket_plan(turns)

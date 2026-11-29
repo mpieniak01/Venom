@@ -85,7 +85,7 @@ SUBSET = re.compile(
 TOTAL = re.compile(
     r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))|"
     r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj sumę(?: zamówienia)?|"
-    r"(?:oblicz|policz|wylicz) (?:(?:pełną|łączną|całą) )?(?:kwotę|koszt|sumę)|"
+    r"(?:oblicz|policz|wylicz) (?:(?:pełn[ąy]|łączn[ąy]|cał[ąy]) )?(?:kwotę|koszt|sumę)|"
     rf"{KNOWN_SUBTOTAL})"
 )
 FILLER = "cena jednostkowa obu pozycji bez zmian"

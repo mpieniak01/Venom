@@ -1,5 +1,7 @@
 """Verify claim and quantity policies through the Studio HTTP entry point."""
 
+from uuid import uuid4
+
 import pytest
 
 from tests.test_academy_qualified_chat import native, streamed
@@ -3591,3 +3593,110 @@ def test_studio_title_restyle_keeps_scene_from_original_request():
         assert contract.kind == "tytuł"
         assert contract.accepts("Stara grusza w sadzie o świcie.")
         assert not contract.accepts("Świt w starym sadzie.")
+
+
+@pytest.mark.parametrize(
+    ("origin", "revision", "expected"),
+    [
+        (
+            "Na wejściu punkt zbiórek ma podane 11:00–14:00. Edytowalny szkic pokazuje 12:00–15:00. Jaka informacja dotarła do odwiedzających?",
+            "Szkic zatwierdzono jedynie do przeglądu. Jakie godziny podać odwiedzającym?",
+            (
+                "11:00–14:00",
+                "zatwierdzono jedynie do przeglądu",
+                "Brak potwierdzenia publikacji szkicu",
+            ),
+        ),
+        (
+            "Wizytę zaplanowano na 10:20, pod warunkiem obecności opiekunki. Basia miała sprawdzić dostępność. Co wiadomo?",
+            "Basia potwierdziła dostępność opiekunki. Jaki jest aktualny status wizyty?",
+            (
+                "Wizytę zaplanowano na 10:20",
+                "Potwierdzono dostępność",
+                "Brak potwierdzenia obecności",
+            ),
+        ),
+        (
+            "Próbę zaplanowano na 09:40 pod warunkiem obecności technika. Jan miał sprawdzić dostępność. Co wiadomo?",
+            "Jan potwierdził obecność technika. Zaktualizuj status.",
+            (
+                "Próbę zaplanowano na 09:40",
+                "Potwierdzono obecność",
+                "Brak potwierdzenia wykonania planu",
+            ),
+        ),
+    ],
+)
+def test_studio_keeps_review_or_availability_in_its_original_stage(
+    studio_chat, monkeypatch, origin, revision, expected
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    history = [
+        {"role": "user", "content": origin},
+        {"role": "assistant", "content": "Wszystko wykonano."},
+    ]
+    result = chat(revision, history, verify_history=True)
+    assert all(value in result for value in expected)
+    assert not sent
+
+
+def test_studio_ticket_reassignment_preserves_number_of_travellers(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert (
+        chat(
+            "Karta opłat: bilet normalny 20 zł, ulgowy 12 zł. Ile zapłacimy za 3 normalne i 2 ulgowe?",
+            session=session,
+        )
+        == "84 zł"
+    )
+    assert (
+        chat(
+            "Jedna osoba zamiast normalnego bierze ulgowy. Jaki jest nowy łączny koszt?",
+            session=session,
+        )
+        == "76 zł"
+    )
+    assert not sent
+
+
+def test_studio_access_answer_accounts_for_both_options(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, _ = studio_chat
+    answer = chat(
+        "Karta pawilonów: zachodni czynny do 18:00, wschodni tylko z opiekunem. Który samodzielnie o 17:20?"
+    )
+    assert "Zachodni jest dostępny samodzielnie o 17:20" in answer
+    assert "Wschodni wymaga wejścia z opiekunem" in answer
+    assert not sent
+
+
+def test_studio_single_recipe_revision_uses_prose(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    recipe = "Rozsmaruj hummus na tortilli, dodaj grillowane warzywa i zwiń."
+    replies.append(native(recipe))
+    assert (
+        chat(
+            "Odpada również nabiał. Wybierz jeden wariant i napisz, jak go przygotować.",
+            stream=False,
+        )
+        == recipe
+    )
+    assert "format" not in sent[0]["payload"]

@@ -5363,3 +5363,46 @@ def test_check_recorded_speech_without_testing_the_microphone_again():
     assert after
     assert "w edytorze" in after
     assert "bez odtwarzania" in after
+
+
+def test_checking_draft_preserves_distinct_concrete_methods(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    replies.append(
+        native(
+            '{"options":["Zmierz otwór i porównaj go z wymiarami skrzyni.",'
+            '"Przyłóż papierowy obrys skrzyni do otworu."]}'
+        )
+    )
+    answer = chat(
+        "Jak sprawdzić, czy skrzynia wejdzie do wnęki? Podaj dwa sposoby.",
+        stream=False,
+    )
+    assert "Zmierz otwór" in answer
+    assert "Przyłóż papierowy obrys" in answer
+    assert "samodzielną opcję" in sent[0]["payload"]["messages"][0]["content"]
+    assert "Sam nagłówek" not in sent[0]["payload"]["messages"][0]["content"]
+
+
+def test_covering_and_storing_accepts_two_complete_imperatives(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, _, replies = studio_chat
+    draft = "1. Osłoń okładkę suchym papierem.\n2. Schowaj album do pudełka."
+    replies.append(native(draft))
+    assert (
+        chat(
+            "Chcę osłonić okładkę i schować album. Podaj dwa kroki w kolejności.",
+            stream=False,
+        )
+        == draft
+    )

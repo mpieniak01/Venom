@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|owiń|umieść|wlej|przetrzyj|osusz|sprawdź|zmierz|wysusz|rozwieś|osłoń)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -1247,7 +1247,7 @@ def _practical_followup(visible: str, prior: str) -> str | None:
     ):
         return (
             "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "
-            "czy ścieżka zawiera sygnał."
+            "czy ścieżka zawiera sygnał. Sama fala nie potwierdza, czy mowę da się zrozumieć."
         )
     if (
         _AUDIO_CHECK.search(visible)

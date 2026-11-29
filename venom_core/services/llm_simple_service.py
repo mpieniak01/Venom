@@ -1857,6 +1857,15 @@ def _with_studio_ordinary_contract(
     ):
         exercise = requests_exercise_options(request.content)
         brief = exercise and requests_brief_exercises(request.content)
+        option_hint = (
+            "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
+            "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
+            "lub powtórzenie ograniczenia to za mało."
+        )
+        if re.match(r"\s*jak sprawdzić\b", request.content, re.I) and not exercise:
+            # The user's explicit task already specifies that each option verifies a result.
+            # Keep the original request while checking the returned options.
+            option_hint = ""
         return replace(
             reply,
             concrete_options=True,
@@ -1867,9 +1876,7 @@ def _with_studio_ordinary_contract(
                     None,
                     (
                         reply.hint,
-                        "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
-                        "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
-                        "lub powtórzenie ograniczenia to za mało.",
+                        option_hint,
                         EXERCISE_OPTION_HINT if exercise else "",
                         "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
                         "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."

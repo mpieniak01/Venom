@@ -674,7 +674,8 @@ _COPY_WITHOUT_FIELDS = (
 )
 _SIGNATURE_QUERY = re.compile(
     r"co (?:jest|pozostaje) udokumentowane(?: o obu dokumentach)?|"
-    r"co (?:nadal )?wiadomo o podpisach|jaki jest stan podpisów",
+    r"co (?:nadal )?wiadomo o (?:podpisach|podpisie w oryginale i o kopii)|"
+    r"jaki jest stan podpisów",
     re.I,
 )
 
@@ -790,11 +791,15 @@ def _marking_status(
 
 _READY_REPORT = rf"(?P<source>{_NAME}) (?:podał[ao]?|zgłosił[ao]?), że (?P<item>{_TOPIC}?) przygotowano"
 _HANDOVER_KEY = (
-    r"(?:magazyn|skład|portiernia) (?:odnotował[ao]?|potwierdził[ao]?) wydanie klucza"
+    r"(?:magazyn|skład|portiernia) "
+    r"(?:(?P<issued>odnotował[ao]?|potwierdził[ao]?) wydanie|"
+    r"nie (?:odnotował[ao]?|potwierdził[ao]?) wydania) klucza"
 )
 _READY_UPDATE = rf"(?P<source>{_NAME}) prostuje: (?:miał[ao]? na myśli|chodziło o) (?P<item>{_TOPIC})"
 _READY_QUERY = re.compile(
-    r"co (?:teraz )?wiadomo(?: teraz)?(?: o (?:gotowości|przygotowaniu))?", re.I
+    r"co (?:teraz )?wiadomo(?: teraz)?"
+    r"(?: o (?:gotowości|przygotowaniu)(?: i o kluczu)?)?",
+    re.I,
 )
 
 
@@ -813,9 +818,16 @@ def _readiness_status(current: _Turn, previous: _Turn) -> str | None:
         if not update or not _same_groups(report, update["correction"], "source"):
             return None
         item = update["correction"]["item"]
+    key = original["key"]
+    separation = (
+        " Wydanie klucza nie potwierdza przygotowania." if key["issued"] else ""
+    )
+    confirmation = (
+        " Brak niezależnego potwierdzenia przygotowania." if initial is None else ""
+    )
     return (
         f"{report['source'].capitalize()} podaje, że {item} przygotowano. "
-        f"{_sentence(original['key'][0])} Wydanie klucza nie potwierdza przygotowania."
+        f"{_sentence(key[0])}{separation}{confirmation}"
     )
 
 
@@ -972,31 +984,64 @@ def _attendance_status(current: _Turn, previous: _Turn) -> str | None:
 
 _CONDITIONAL_DAY = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<event>{_TOPIC}?) (?P<day>{_DAY}) tylko przy obecności (?P<role>{_NAME})"
 _ATTENDANCE_DAYS = {
-    "w poniedziałek": "poniedziałkowej",
-    "we wtorek": "wtorkowej",
-    "w środę": "środowej",
-    "w czwartek": "czwartkowej",
-    "w piątek": "piątkowej",
-    "w sobotę": "sobotniej",
-    "w niedzielę": "niedzielnej",
+    "w poniedziałek": ("poniedziałkowej", "poniedziałkowy"),
+    "we wtorek": ("wtorkowej", "wtorkowy"),
+    "w środę": ("środowej", "środowy"),
+    "w czwartek": ("czwartkowej", "czwartkowy"),
+    "w piątek": ("piątkowej", "piątkowy"),
+    "w sobotę": ("sobotniej", "sobotni"),
+    "w niedzielę": ("niedzielnej", "niedzielny"),
 }
-_ATTENDANCE_PENDING = (
-    rf"(?P<day>{'|'.join(_ATTENDANCE_DAYS.values())}) obecności nie potwierdzono"
+_ATTENDANCE_PENDING = rf"(?P<day>{'|'.join(forms[0] for forms in _ATTENDANCE_DAYS.values())}) obecności nie potwierdzono"
+_CONDITIONAL_ATTENDANCE_CONFIRMED = (
+    rf"potwierdzono obecność (?P<role>{_NAME}) (?P<day>{_DAY})"
+)
+_CONDITIONAL_STATUS_QUERY = re.compile(
+    rf"co (?:już )?ustalono(?: w sprawie (?P<event>{_TOPIC}))?|jaki jest status",
+    re.I,
+)
+_CONDITIONAL_DAY_QUERY = re.compile(
+    rf"czy (?:dzięki temu )?(?P<day>{'|'.join(forms[1] for forms in _ATTENDANCE_DAYS.values())}) "
+    r"warunek jest (?:już )?spełniony",
+    re.I,
 )
 
 
-def _conditional_day_approval(current: _Turn, _previous: _Turn) -> str | None:
-    if not re.fullmatch(
-        r"co (?:już )?ustalono|jaki jest status", current.request, re.I
-    ):
-        return None
-    parts = current.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING)
+def _conditional_day_approval(current: _Turn, previous: _Turn) -> str | None:
+    query = _CONDITIONAL_DAY_QUERY.fullmatch(current.request)
+    origin = previous if query else current
+    parts = origin.bind(approval=_CONDITIONAL_DAY, pending=_ATTENDANCE_PENDING)
     if parts is None:
         return None
-    day = parts["approval"]["day"].casefold()
-    if _ATTENDANCE_DAYS.get(day) != parts["pending"]["day"].casefold():
+    approval, pending = parts["approval"], parts["pending"]
+    day = approval["day"].casefold()
+    pending_day, condition_day = _ATTENDANCE_DAYS[day]
+    if pending_day != pending["day"].casefold():
         return None
-    return f"{_sentence(parts['approval'][0])} {_sentence(parts['pending'][0])}"
+    if query is None:
+        status_query = _CONDITIONAL_STATUS_QUERY.fullmatch(current.request)
+        if status_query is None:
+            return None
+        event = approval["event"].casefold()
+        event_in_query = status_query["event"]
+        inflected = (
+            "odbioru" if event == "odbiór" else _ATTENDANCE_EVENT_FORMS.get(event)
+        )
+        if event_in_query and event_in_query.casefold() not in (event, inflected):
+            return None
+        return f"{_sentence(approval[0])} {_sentence(pending[0])}"
+    update = current.bind(presence=_CONDITIONAL_ATTENDANCE_CONFIRMED)
+    if update is None or query["day"].casefold() != condition_day:
+        return None
+    proof = update["presence"]
+    if _same_groups(approval, proof, "role", "day"):
+        return (
+            f"Tak. {_sentence(proof[0])} Brak potwierdzenia, że zdarzenie się odbyło."
+        )
+    return (
+        f"{_sentence(proof[0])} Brak potwierdzenia obecności {approval['role']} {day}, "
+        "więc zgoda pozostaje warunkowa."
+    )
 
 
 _CONSENT_GIVEN = rf"(?P<actor>{_NAME}) zgodził[ao]? się na (?P<scope>{_TOPIC})"

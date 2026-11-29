@@ -4137,3 +4137,89 @@ def test_order_material_change_requires_matching_item_and_pending_start():
         "Nie potwierdzono rozpoczęcia prac", "Potwierdzono rozpoczęcie prac"
     )
     assert clause_evidence_status(revision, [started]) is None
+
+
+@pytest.mark.parametrize(
+    ("origin", "followup", "first", "last"),
+    [
+        pytest.param(
+            "Konserwatorka podała, że żółty kufer przygotowano. Magazyn potwierdził wydanie klucza. Co wiadomo?",
+            "Konserwatorka prostuje: miała na myśli biały kufer. Co wiadomo teraz o gotowości i o kluczu?",
+            "Konserwatorka podaje, że żółty kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania.",
+            "Konserwatorka podaje, że biały kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania. Brak niezależnego potwierdzenia przygotowania.",
+            id="mr18",
+        ),
+        pytest.param(
+            "Kustoszka podała, że niebieski kufer przygotowano. Magazyn potwierdził wydanie klucza. Co wiadomo?",
+            "Kustoszka prostuje: miała na myśli zielony kufer. Co wiadomo teraz o przygotowaniu i o kluczu?",
+            "Kustoszka podaje, że niebieski kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania.",
+            "Kustoszka podaje, że zielony kufer przygotowano. Magazyn potwierdził wydanie klucza. Wydanie klucza nie potwierdza przygotowania. Brak niezależnego potwierdzenia przygotowania.",
+            id="readiness-key-issued",
+        ),
+        pytest.param(
+            "Opiekunka podała, że brązową skrzynię przygotowano. Magazyn nie potwierdził wydania klucza. Co wiadomo o przygotowaniu?",
+            "Opiekunka prostuje: miała na myśli szarą skrzynię. Co wiadomo teraz o gotowości i o kluczu?",
+            "Opiekunka podaje, że brązową skrzynię przygotowano. Magazyn nie potwierdził wydania klucza.",
+            "Opiekunka podaje, że szarą skrzynię przygotowano. Magazyn nie potwierdził wydania klucza. Brak niezależnego potwierdzenia przygotowania.",
+            id="readiness-key-pending",
+        ),
+        pytest.param(
+            "Daria zgodziła się na pokaz w niedzielę tylko przy obecności instruktorki. Niedzielnej obecności nie potwierdzono. Co ustalono w sprawie pokazu?",
+            "Potwierdzono obecność instruktorki w sobotę. Czy dzięki temu niedzielny warunek jest spełniony?",
+            "Daria zgodziła się na pokaz w niedzielę tylko przy obecności instruktorki. Niedzielnej obecności nie potwierdzono.",
+            "Potwierdzono obecność instruktorki w sobotę. Brak potwierdzenia obecności instruktorki w niedzielę, więc zgoda pozostaje warunkowa.",
+            id="mr19",
+        ),
+        pytest.param(
+            "Lena zgodziła się na próbę w sobotę tylko przy obecności opiekunki. Sobotniej obecności nie potwierdzono. Co ustalono w sprawie próby?",
+            "Potwierdzono obecność opiekunki w piątek. Czy dzięki temu sobotni warunek jest spełniony?",
+            "Lena zgodziła się na próbę w sobotę tylko przy obecności opiekunki. Sobotniej obecności nie potwierdzono.",
+            "Potwierdzono obecność opiekunki w piątek. Brak potwierdzenia obecności opiekunki w sobotę, więc zgoda pozostaje warunkowa.",
+            id="attendance-wrong-day",
+        ),
+        pytest.param(
+            "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. Piątkowej obecności nie potwierdzono. Co ustalono w sprawie odbioru?",
+            "Potwierdzono obecność instruktorki w piątek. Czy dzięki temu piątkowy warunek jest spełniony?",
+            "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. Piątkowej obecności nie potwierdzono.",
+            "Tak. Potwierdzono obecność instruktorki w piątek. Brak potwierdzenia, że zdarzenie się odbyło.",
+            id="attendance-same-day-and-role",
+        ),
+        pytest.param(
+            "W dokumencie są pola podpisów opiekunki i organizatora. Uzupełniono wyłącznie pole podpisu opiekunki. Jaki jest stan podpisów?",
+            "Oryginał odłożono, do nowego przepisano tylko adres. Co nadal wiadomo o podpisie w oryginale i o kopii?",
+            "W oryginale wypełniono pole podpisu opiekunki. Brak potwierdzenia wypełnienia pola podpisu organizatora.",
+            "W oryginale wypełniono pole podpisu opiekunki. Brak potwierdzenia wypełnienia pola podpisu organizatora. Do nowego dokumentu przepisano tylko adres. Podpisów do niego nie przeniesiono.",
+            id="mr13",
+        ),
+    ],
+)
+def test_studio_state_keeps_readiness_signature_and_attendance_evidence(
+    studio_chat, monkeypatch, origin, followup, first, last
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, replies = studio_chat
+    session = str(uuid4())
+    assert chat(origin, session=session) == first
+    assert chat(followup, session=session) == last
+    assert not sent and not replies
+
+
+def test_studio_state_attendance_requires_the_requested_event_and_role():
+    approval = (
+        "Rita zgodziła się na odbiór w piątek tylko przy obecności instruktorki. "
+        "Piątkowej obecności nie potwierdzono. Co ustalono w sprawie odbioru?"
+    )
+    wrong_event = approval.replace("w sprawie odbioru", "w sprawie próby")
+    assert clause_evidence_status(wrong_event, []) is None
+    wrong_role = (
+        "Potwierdzono obecność opiekunki w piątek. Czy piątkowy warunek jest spełniony?"
+    )
+    answer = clause_evidence_status(wrong_role, [approval])
+    assert answer == (
+        "Potwierdzono obecność opiekunki w piątek. "
+        "Brak potwierdzenia obecności instruktorki w piątek, więc zgoda pozostaje warunkowa."
+    )
+    wrong_day_question = wrong_role.replace("piątkowy warunek", "sobotni warunek")
+    assert clause_evidence_status(wrong_day_question, [approval]) is None

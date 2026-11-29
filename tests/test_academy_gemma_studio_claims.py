@@ -406,3 +406,64 @@ def test_studio_color_edit_keeps_location_attached_to_original_object():
         studio_revision_facts(update.replace("Lampa", "Ławka"), _history(source))
         is None
     )
+
+
+def test_studio_solar_time_in_title_with_only_title_revision():
+    source = "Podaj jeden tytuł do zdjęcia niebieskiego roweru przy pustej altanie o zachodzie."
+    update = "Zmień ton tytułu na neutralny. Podaj sam tytuł."
+    initial = caption_contract(source, "")
+    revised = caption_contract(update, source)
+    assert initial is not None and revised is not None
+    for contract in (initial, revised):
+        assert contract.accepts(
+            "Niebieski rower przy pustej altanie o zachodzie słońca"
+        )
+        assert not contract.accepts("Błękitna cisza o zachodzie słońca")
+
+
+def test_studio_opening_hours_separate_weekday_exception_from_regular_schedule():
+    source = (
+        "Zapisz w jednym zdaniu: biblioteka czynna 8:30–16:00, we wtorki od 10:30, "
+        "płatność tylko kartą."
+    )
+    update = "Biblioteka będzie nieczynna przez cały wtorek. Zachowaj resztę w jednym zdaniu."
+    assert studio_revision_facts(source, ()) == (
+        "Biblioteka jest czynna w godzinach 8:30–16:00, we wtorki otwiera się o 10:30, "
+        "a płatność jest możliwa wyłącznie kartą."
+    )
+    assert studio_revision_facts(update, _history(source)) == (
+        "Biblioteka jest czynna w pozostałe dni w godzinach 8:30–16:00, "
+        "we wtorek jest nieczynna, a płatność jest możliwa wyłącznie kartą."
+    )
+    assert (
+        studio_revision_facts(update.replace("wtorek", "piątek"), _history(source))
+        is None
+    )
+    assert studio_revision_facts(source.replace("10:30", "19:30"), ()) is None
+
+
+def test_studio_delivery_keeps_waiting_and_optional_action_in_same_message():
+    source = "Napisz jedno zdanie do Oli: przyniosę kopertę przed 15 i poczekam przy wejściu."
+    update = (
+        "Jeśli Oli nie będzie, mogę zostawić kopertę w sekretariacie. "
+        "Dopisz warunek do gotowej wiadomości w jednym zdaniu."
+    )
+    assert studio_revision_facts(update, _history(source)) == (
+        "Przyniosę kopertę przed 15 i poczekam przy wejściu, a jeśli Cię nie będzie, "
+        "mogę zostawić kopertę w sekretariacie."
+    )
+
+
+def test_studio_masculine_scene_edit_preserves_anchor_and_color_agreement():
+    source = "Ułóż neutralne zdanie o wysokim brązowym płocie z niebieskim plakatem obok furtki."
+    update = "Plakat jest żółty. Poza jego barwą zachowaj treść zdania."
+    assert studio_revision_facts(source, ()) == (
+        "Na wysokim brązowym płocie znajduje się niebieski plakat obok furtki."
+    )
+    assert studio_revision_facts(update, _history(source)) == (
+        "Na wysokim brązowym płocie znajduje się żółty plakat obok furtki."
+    )
+    assert (
+        studio_revision_facts(update.replace("żółty", "żółta"), _history(source))
+        is None
+    )

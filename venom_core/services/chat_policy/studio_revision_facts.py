@@ -217,14 +217,15 @@ def _message_reply(text: str, previous: str) -> str | None:
 
 _ADDRESSED_DELIVERY = re.compile(
     rf"(?:ułóż|napisz|przygotuj) (?:jedno zdanie|wiadomość w jednym zdaniu) do (?P<recipient>{_WORD}): "
-    r"(?P<body>(?:dostarczę|przyniosę|podrzucę) [^.!?,]{2,115} i będę [^.!?,]{2,60})[.!]?",
+    r"(?P<body>(?:dostarczę|przyniosę|podrzucę) [^.!?,]{2,115} i (?:będę|poczekam|zaczekam) [^.!?,]{2,60})[.!]?",
     re.I,
 )
 _CONDITIONAL_PERMISSION = re.compile(
     rf"(?:jeśli|jeżeli|gdy) (?P<recipient>{_WORD}) nie będzie, (?:wolno mi|mogę) "
     r"(?P<action>(?:zostawić|odłożyć|przekazać) [^.!?,]{2,100})[.!] "
     r"(?:dodaj to do (?:tej samej wiadomości|tego samego zdania)|"
-    r"połącz to z poprzednią wiadomością) w jednym zdaniu[.!]?",
+    r"połącz to z poprzednią wiadomością|dopisz warunek do gotowej wiadomości) "
+    r"w jednym zdaniu[.!]?",
     re.I,
 )
 
@@ -240,6 +241,66 @@ def _delivery_permission(text: str, previous: str) -> str | None:
     return f"{body[0].upper()}{body[1:]}, a jeśli Cię nie będzie, mogę {condition['action']}."
 
 
+_WEEKDAYS = {
+    "poniedziałki": "poniedziałek",
+    "wtorki": "wtorek",
+    "środy": "środę",
+    "czwartki": "czwartek",
+    "piątki": "piątek",
+    "soboty": "sobotę",
+    "niedziele": "niedzielę",
+}
+_OPENING_HOUR = r"(?:[01]?[0-9]|2[0-3])(?::[0-5][0-9])?"
+_OPENING_HOURS = re.compile(
+    rf"(?:napisz|zapisz|podaj) (?:krótko )?w jednym zdaniu: "
+    rf"(?P<place>{_WORD}(?: {_WORD}){{0,2}}) (?:jest )?(?P<open>czynn[ay]) "
+    rf"(?:w godzinach )?(?P<opening>{_OPENING_HOUR})\s*[–—-]\s*(?P<closing>{_OPENING_HOUR}), "
+    rf"(?P<weekday>w(?:e)? (?:{'|'.join(_WEEKDAYS)})) od (?:godziny )?(?P<later>{_OPENING_HOUR}), "
+    r"(?:tylko płatność|płatność tylko) (?P<payment>gotówką|kartą)[.!]?",
+    re.I,
+)
+_FULL_DAY_CLOSURE = re.compile(
+    rf"(?P<place>{_WORD}(?: {_WORD}){{0,2}}) (?:ma być|będzie|jest) (?P<closed>nieczynn[ay]) "
+    rf"przez (?:cały|całą) (?P<day>{'|'.join(_WEEKDAYS.values())})[.!] "
+    r"(?:reszta bez zmian i nadal jedno zdanie|zachowaj resztę w jednym zdaniu)[.!]?",
+    re.I,
+)
+
+
+def _minutes_since_midnight(hour: str) -> int:
+    hours, _, minutes = hour.partition(":")
+    return int(hours) * 60 + int(minutes or "0")
+
+
+def _opening_hours_reply(text: str, previous: str) -> str | None:
+    closure = _FULL_DAY_CLOSURE.fullmatch(text)
+    schedule = _OPENING_HOURS.fullmatch(previous if closure else text)
+    if not schedule:
+        return None
+    opening, later, closing = (
+        _minutes_since_midnight(schedule[field])
+        for field in ("opening", "later", "closing")
+    )
+    if not opening < later < closing:
+        return None
+    weekday = schedule["weekday"].casefold()
+    day = _WEEKDAYS[weekday.split()[1]]
+    if closure and (
+        schedule["place"].casefold() != closure["place"].casefold()
+        or day != closure["day"].casefold()
+        or "nie" + schedule["open"].casefold() != closure["closed"].casefold()
+    ):
+        return None
+    hours = f"{schedule['opening']}–{schedule['closing']}"
+    payment = f"płatność jest możliwa wyłącznie {schedule['payment'].casefold()}"
+    place = schedule["place"]
+    status = f"{place[0].upper()}{place[1:]} jest {schedule['open'].casefold()}"
+    if closure:
+        preposition = "we" if day == "wtorek" else "w"
+        return f"{status} w pozostałe dni w godzinach {hours}, {preposition} {day} jest {closure['closed'].casefold()}, a {payment}."
+    return f"{status} w godzinach {hours}, {weekday} otwiera się o {schedule['later']}, a {payment}."
+
+
 _SCENE_SETTINGS = {
     "werandzie": "na",
     "tarasie": "na",
@@ -249,25 +310,36 @@ _SCENE_SETTINGS = {
     "pokoju": "w",
     "przedsionku": "w",
     "świetlicy": "w",
+    "murze": "na",
+    "płocie": "na",
 }
-_SCENE_OBJECTS = {
+_FEMININE_SCENE_OBJECTS = {
     "lampą": "lampa",
     "latarką": "latarka",
     "donicą": "donica",
     "skrzynką": "skrzynka",
     "ławką": "ławka",
 }
+_SCENE_OBJECTS = {
+    **_FEMININE_SCENE_OBJECTS,
+    "szyldem": "szyld",
+    "plakatem": "plakat",
+    "napisem": "napis",
+    "znakiem": "znak",
+}
 _COLOR_STEM = r"(?:biał|czarn|szar|czerwon|zielon|niebiesk|żółt|brązow|fioletow|granatow|pomarańczow|różow|beżow)"
 _COLOR_SCENE = re.compile(
     rf"(?:ułóż|napisz|daj|podaj) (?:jedno )?neutralne zdanie o "
     rf"(?P<setting>(?:{_WORD} ){{0,2}}(?P<place>{'|'.join(_SCENE_SETTINGS)})) "
-    rf"z (?P<color>{_COLOR_STEM})ą (?P<object>{'|'.join(_SCENE_OBJECTS)}) (?P<anchor>{_LOCATION})[.!]?",
+    rf"z (?P<color>{_COLOR_STEM})(?P<ending>ą|im|ym) (?P<object>{'|'.join(_SCENE_OBJECTS)}) "
+    rf"(?P<anchor>{_LOCATION})[.!]?",
     re.I,
 )
 _COLOR_ONLY_EDIT = re.compile(
-    rf"(?P<object>{'|'.join(_SCENE_OBJECTS.values())}) jest (?P<color>{_COLOR_STEM})a[.!] "
-    r"(?:zmień|popraw) (?:w tym zdaniu )?(?:wyłącznie|tylko) "
-    r"(?:jej )?(?:kolor|barwę)(?: w tym zdaniu)?[.!]?",
+    rf"(?P<object>{'|'.join(_SCENE_OBJECTS.values())}) jest (?P<color>{_COLOR_STEM})(?P<ending>a|i|y)[.!] "
+    r"(?:(?:zmień|popraw) (?:w tym zdaniu )?(?:wyłącznie|tylko) "
+    r"(?:(?:jej|jego) )?(?:kolor|barwę)(?: w tym zdaniu)?|"
+    r"poza (?:jej|jego) (?:barwą|kolorem) (?:zostaw|zachowaj) treść zdania)[.!]?",
     re.I,
 )
 
@@ -277,13 +349,27 @@ def _scene_color_reply(text: str, previous: str) -> str | None:
     scene = _COLOR_SCENE.fullmatch(previous if update else text)
     if not scene or _UNCERTAIN.search(scene["setting"] + " " + scene["anchor"]):
         return None
-    subject = _SCENE_OBJECTS[scene["object"].casefold()]
-    if update and update["object"].casefold() != subject:
+    object_form = scene["object"].casefold()
+    subject = _SCENE_OBJECTS[object_form]
+    feminine = object_form in _FEMININE_SCENE_OBJECTS
+    original_color = scene["color"].casefold()
+    original_ending = (
+        "ą" if feminine else ("im" if original_color.endswith("k") else "ym")
+    )
+    if scene["ending"].casefold() != original_ending:
         return None
-    color = (update or scene)["color"].casefold() + "a"
+    color = (update or scene)["color"].casefold()
+    ending = "a" if feminine else ("i" if color.endswith("k") else "y")
+    if update and (
+        update["object"].casefold() != subject or update["ending"].casefold() != ending
+    ):
+        return None
     preposition = _SCENE_SETTINGS[scene["place"].casefold()].capitalize()
     return (
-        f"{preposition} {scene['setting']} {color} {subject} "
+        f"{preposition} {scene['setting']} znajduje się "
+        f"{color}{ending} {subject} {scene['anchor']}."
+        if not feminine
+        else f"{preposition} {scene['setting']} {color}{ending} {subject} "
         f"znajduje się {scene['anchor']}."
     )
 
@@ -300,5 +386,6 @@ def studio_revision_facts(text: str, history: Sequence[HistoryMessage]) -> str |
         or _cessation_reply(current, users)
         or _message_reply(current, previous)
         or _delivery_permission(current, previous)
+        or _opening_hours_reply(current, previous)
         or _scene_color_reply(current, previous)
     )

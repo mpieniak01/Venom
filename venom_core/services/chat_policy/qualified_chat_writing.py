@@ -213,7 +213,7 @@ _CAPTION = re.compile(r"\b(?:podpis|tytuł)\w* do zdjęcia\b", re.I)
 _CAPTION_WORD = r"[^\W\d_]{2,24}"
 _CAPTION_GROUP = rf"{_CAPTION_WORD}(?: {_CAPTION_WORD}){{0,2}}"
 _CAPTION_TIME = (
-    r"o (?:świcie|zmierzchu|zmroku|północy|południu|wschodzie słońca|zachodzie słońca)"
+    r"o (?:świcie|zmierzchu|zmroku|północy|południu|(?:wschodzie|zachodzie)(?: słońca)?)"
     r"|(?:tuż )?(?:przed|po) (?:świtem|zmierzchem|północą|północy|południem|południu)"
     rf"|w (?:{_CAPTION_WORD} )?(?:poranek|wieczór)|rano|rankiem|o poranku|nocą|wieczorem"
 )
@@ -247,7 +247,7 @@ _CAPTION_TONE_CHANGE = re.compile(
 _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
-    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?(?:podpis|tytuł)"
+    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko |sam )?(?:jeden )?(?:gotowy )?(?:podpis|tytuł)"
     r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
     r"(?:jeden (?:podpis|tytuł)|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"

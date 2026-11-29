@@ -36,6 +36,20 @@ _PRICE_CORRECTION = re.compile(
     r"(?:[.!] (?:ile (?:zapłacę|to będzie)|podaj (?:cenę|kwotę)))?[.?!]?",
     re.I,
 )
+_PRICE_OFFER = re.compile(
+    rf"cena (?:katalogowa|wyjściowa|bazowa)(?: [^\W\d_]+){{0,6}} to (?P<base>{_MONEY}) zł[.!] "
+    rf"ile kosztuje po (?P<operation>obniżce|rabacie|podwyżce|narzucie) {_RATE} od "
+    r"(?:tej|podanej) ceny[.?!]?",
+    re.I,
+)
+_PRICE_RESET = re.compile(
+    r"(?P<previous>obniżk[aę]|rabat|podwyżk[aę]|narzut) "
+    r"(?:zostaje wycofan[ay]|wycofano)[.!] zamiast (?:niej|niego) "
+    rf"(?P<operation>dolicza|odejmuje) się {_RATE} od (?P<base>{_MONEY}) zł[.!] "
+    r"(?:podaj (?:nową kwotę|nowy koszt)|ile (?:to kosztuje|zapłacę))[.?!]?",
+    re.I,
+)
+_DISCOUNTS = {"obniżce", "rabacie", "obniżka", "obniżkę", "rabat"}
 _LENGTH = rf"(?P<cut>{_NUMBER}) ?(?P<cut_unit>mm|cm|m)"
 _ORIGINAL_CUT = re.compile(
     rf"(?:mam|mamy) (?P<base>{_NUMBER}) ?(?P<unit>mm|cm|m) "
@@ -63,11 +77,11 @@ def _money(result: str) -> str:
 
 
 def _given_price(text: str) -> tuple[str, str, bool] | None:
-    if direct := _PRICE.fullmatch(text):
+    if direct := _PRICE.fullmatch(text) or _PRICE_OFFER.fullmatch(text):
         return (
             direct["base"],
             direct["rate"],
-            direct["operation"].casefold() == "rabacie",
+            direct["operation"].casefold() in _DISCOUNTS,
         )
     facts = _PRICE_FACTS.fullmatch(text)
     if facts is None:
@@ -91,6 +105,16 @@ def _revised_price(turns: Sequence[str]) -> tuple[str, str, bool] | None:
         if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
             return None
         return original[0], update["rate"], discount
+
+    if reset := _PRICE_RESET.fullmatch(turns[-1]):
+        original = _given_price(turns[-2])
+        if (
+            original is None
+            or original[2] != (reset["previous"].casefold() in _DISCOUNTS)
+            or Decimal(_number(original[0])) != Decimal(_number(reset["base"]))
+        ):
+            return None
+        return original[0], reset["rate"], reset["operation"].casefold() == "odejmuje"
 
     replacement = _PRICE_REPLACEMENT.fullmatch(turns[-1])
     if replacement is None or (original := _given_price(turns[-2])) is None:

@@ -273,6 +273,49 @@ def test_studio_bill_keeps_subtotal_until_multiword_item_price(
     assert not sent
 
 
+def test_studio_bill_binds_spelled_quantities_and_keeps_unknown_addition(studio_chat):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+
+    assert chat(
+        "Trzy lampki kosztują po 12 zł, a dwie papierowe osłony po 8,50 zł. Ile płacę za te rzeczy?",
+        session=session,
+    ).endswith("Razem: 53 zł")
+    subtotal = chat(
+        "Do koszyka dodano trzy uchwyty. Nie znam ich ceny. "
+        "Co mogę teraz powiedzieć o koszcie i na jaką informację czekam?",
+        session=session,
+    )
+    assert "Suma znanych pozycji: 53 zł." in subtotal
+    assert "Podaj cenę za sztukę w zł dla pozycji „uchwyty”" in subtotal
+    assert chat("Uchwyty kosztują po 2 zł.", session=session).endswith("Razem: 59 zł")
+    assert not sent
+
+
+def test_studio_calculator_price_basis_and_percentage_display(studio_chat, monkeypatch):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert (
+        chat(
+            "Cena bazowa zestawu to 180 zł. Ile kosztuje po obniżce 5% od tej ceny?",
+            session=session,
+        )
+        == "171 zł"
+    )
+    assert (
+        chat(
+            "Obniżkę wycofano. Zamiast niej dolicza się 10% od 180 zł. Podaj nową kwotę.",
+            session=session,
+        )
+        == "198 zł"
+    )
+    assert chat("Kalkulator: 100*7/28 %", session=session) == "25%"
+    assert not sent
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -285,6 +328,7 @@ def test_studio_bill_keeps_subtotal_until_multiword_item_price(
         ("Rachunek: 3 mapy, 7 zł i 2 bloki po 3 zł.", "pełny rachunek"),
         ("Rachunek: 2 mapy po ٣ zł.", "pełny rachunek"),
         ("Rachunek: 2 mapy po 0 zł.", "Razem: 0 zł"),
+        ("Rachunek: Dwie mapy kosztują 30 zł.", "pełny rachunek"),
         ("Ile kosztują 3 rowery po 8 zł i 2 mapy po 4 zł?", "Razem: 32 zł"),
         ("Kalkulator: 2 lampy po 7 zł.", "Razem: 14 zł"),
         ("Rachunek: 2 mapy po 3 zł…", "pełny rachunek"),
@@ -379,6 +423,12 @@ def test_studio_bill_uses_contiguous_completed_turns():
         )
     assert studio_bill_reply("Napisz o słowie „rachunek”.", prior) is None
     assert studio_bill_reply("Ile lat ma Kraków?", prior) is None
+    assert (
+        studio_bill_reply(
+            "Dwie lampki kosztują po 12 zł. Napisz krótki komunikat o promocji.", []
+        )
+        is None
+    )
     failed = pair("Rachunek: 2 lampy po 3 zł.", "", status="FAILED")
     assert "pełną listę" in studio_bill_reply("Ile razem?", failed)
 

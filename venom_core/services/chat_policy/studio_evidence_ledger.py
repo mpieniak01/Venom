@@ -1255,9 +1255,8 @@ def _feminine_object_genitive(subject: str) -> str:
         if not word.endswith("ę"):
             break
         stem = word[:-1]
-        ending = (
-            "" if stem.endswith("i") else "i" if stem.endswith(("g", "j", "k")) else "y"
-        )
+        regular_ending = "i" if stem.endswith(("g", "j", "k")) else "y"
+        ending = "" if stem.endswith("i") else regular_ending
         agreement = [
             adjective[:-1] + ("iej" if adjective.endswith(("gą", "ką")) else "ej")
             for adjective in words[:index]
@@ -1347,6 +1346,10 @@ def _initial_conditional_consent(turn: _Turn) -> _ConditionalConsent | None:
             f"obecności {consent['role']} {day}",
         )
 
+    return _initial_timed_consent(turn)
+
+
+def _initial_timed_consent(turn: _Turn) -> _ConditionalConsent | None:
     if parts := turn.bind(approval=_CONDITIONAL_TIME, pending=_TIME_PENDING):
         consent, pending = parts["approval"], parts["pending"]
         raw_time = consent["time"] or consent["event_time"]
@@ -1415,19 +1418,9 @@ def _matched_attendance_evidence(
     )
 
 
-def _conditional_attendance_update(
+def _collect_attendance(
     current: _Turn, condition: _ConditionalConsent
-) -> str | None:
-    request = current.request
-    if not (_CONDITION_QUESTION.search(request) and _CONDITION_STATUS.search(request)):
-        return None
-    period = _requested_attendance_period(request)
-    scope = _PROOF_REQUESTED.search(request)
-    if period and period != {_attendance_when(condition.when)}:
-        return None
-    if scope and not _conditional_event_matches(condition.event, scope["proof"]):
-        return None
-
+) -> tuple[list[str], set[bool], set[bool], bool, list[str]]:
     evidence: list[str] = []
     attendance: set[bool] = set()
     execution: set[bool] = set()
@@ -1443,20 +1436,28 @@ def _conditional_attendance_update(
                 attendance.add(not bool(proof["absence"]))
         elif re.fullmatch(_ARRIVAL_ACCOUNT, clause, re.I):
             evidence.append(_sentence(clause))
-        elif record := re.fullmatch(_RECORDED_EVENT, clause, re.I):
-            if _conditional_event_matches(condition.event, record["event"]) or (
-                record["event"].casefold() in condition.event_evidence
-            ):
-                evidence.append(_sentence(clause))
-                if record["unconfirmed"]:
-                    execution_gap_recorded = True
-                else:
-                    execution.add(not bool(record["absence"]))
+        elif (record := re.fullmatch(_RECORDED_EVENT, clause, re.I)) and (
+            _conditional_event_matches(condition.event, record["event"])
+            or record["event"].casefold() in condition.event_evidence
+        ):
+            evidence.append(_sentence(clause))
+            if record["unconfirmed"]:
+                execution_gap_recorded = True
             else:
-                unresolved.append(clause)
+                execution.add(not bool(record["absence"]))
         else:
             unresolved.append(clause)
 
+    return evidence, attendance, execution, execution_gap_recorded, unresolved
+
+
+def _render_attendance(
+    evidence: list[str],
+    attendance: set[bool],
+    execution: set[bool],
+    unresolved: list[str],
+    condition: _ConditionalConsent,
+) -> None:
     if attendance == {True}:
         if False in execution or unresolved:
             evidence.append("Warunek obecności jest spełniony.")
@@ -1470,6 +1471,25 @@ def _conditional_attendance_update(
         evidence.append(
             f"Brak potwierdzenia {condition.missing}, więc zgoda pozostaje warunkowa."
         )
+
+
+def _conditional_attendance_update(
+    current: _Turn, condition: _ConditionalConsent
+) -> str | None:
+    request = current.request
+    if not (_CONDITION_QUESTION.search(request) and _CONDITION_STATUS.search(request)):
+        return None
+    period = _requested_attendance_period(request)
+    scope = _PROOF_REQUESTED.search(request)
+    if period and period != {_attendance_when(condition.when)}:
+        return None
+    if scope and not _conditional_event_matches(condition.event, scope["proof"]):
+        return None
+
+    evidence, attendance, execution, execution_gap_recorded, unresolved = (
+        _collect_attendance(current, condition)
+    )
+    _render_attendance(evidence, attendance, execution, unresolved, condition)
     if len(execution) > 1:
         evidence.append("Zapisy o wykonaniu są sprzeczne.")
     if unresolved:

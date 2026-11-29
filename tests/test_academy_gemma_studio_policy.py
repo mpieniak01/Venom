@@ -4203,7 +4203,8 @@ def test_studio_state_keeps_readiness_signature_and_attendance_evidence(
     session = str(uuid4())
     assert chat(origin, session=session) == first
     assert chat(followup, session=session) == last
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_studio_state_attendance_requires_the_requested_event_and_role():
@@ -4341,7 +4342,8 @@ def test_attendance_evidence_rejects_new_scope_and_checks_clock_time():
     query = "Co to mówi o warunku na 08:15 i o samym zastępstwie?"
     proof = "Potwierdzono obecność dodatkowej osoby o 08:15."
     answer = clause_evidence_status(f"{proof} {query}", [original])
-    assert answer and answer.startswith("Tak.")
+    assert answer
+    assert answer.startswith("Tak.")
     assert "Brak potwierdzenia, że doszło do zastępstwa" in answer
     for update in (
         "Potwierdzono obecność techniczki o 8:15.",
@@ -4349,7 +4351,8 @@ def test_attendance_evidence_rejects_new_scope_and_checks_clock_time():
         "Dodatkowa osoba potwierdziła przyjście o 8:15.",
     ):
         answer = clause_evidence_status(f"{update} {query}", [original])
-        assert answer and "zgoda pozostaje warunkowa" in answer
+        assert answer
+        assert "zgoda pozostaje warunkowa" in answer
     assert (
         clause_evidence_status(f"{proof} {query.replace('08:15', '08:20')}", [original])
         is None
@@ -4488,7 +4491,8 @@ def test_attendance_keeps_opposite_proof_and_clarifies_unbound_updates():
     assert not result.startswith("Tak.")
 
     result = clause_evidence_status(f"{positive} {negative} {query}", [origin])
-    assert result and "Zapisy są sprzeczne" in result
+    assert result
+    assert "Zapisy są sprzeczne" in result
     assert "Warunek obecności jest spełniony." not in result
     assert (
         clause_evidence_status(
@@ -4614,7 +4618,8 @@ def test_recipient_evidence_does_not_infer_negation_or_assign_similar_names():
 def test_delivery_requires_matching_item_and_keeps_opposite_evidence():
     origin = "Doręczono zielony szkic do Ady i Leona. Brak potwierdzenia odczytu. Jaki jest stan?"
     first = clause_evidence_status(origin, [])
-    assert first and first.startswith("Doręczono zielony szkic do Ady i Leona.")
+    assert first
+    assert first.startswith("Doręczono zielony szkic do Ady i Leona.")
     assert "Brak w nim indywidualnego potwierdzenia otrzymania." in first
 
     followup = (
@@ -4787,7 +4792,8 @@ def test_pickup_evidence_matches_regular_genitive_without_reassigning_object(
         f"Olek prostuje: chodziło o {corrected}. Podpisany protokół potwierdza odbiór"
     )
     reply = clause_evidence_status(f"{update} {proof}. {query}", [original])
-    assert reply and f"protokół potwierdza odbiór {proof}" in reply
+    assert reply
+    assert f"protokół potwierdza odbiór {proof}" in reply
     assert (
         clause_evidence_status(f"{update} {wrong_proof}. {query}", [original]) is None
     )
@@ -4887,14 +4893,17 @@ def test_studio_passage_waits_only_while_occupied():
         "a przechodzi pracownik. Od czego zacząć?"
     )
     waiting = everyday_help_reply(prompt, [])
-    assert waiting and "poczekaj" in waiting
+    assert waiting
+    assert "poczekaj" in waiting
     empty = everyday_help_reply(prompt.replace("a przechodzi", "a nie przechodzi"), [])
-    assert empty and empty.startswith("Najpierw usuń dwie torby")
+    assert empty
+    assert empty.startswith("Najpierw usuń dwie torby")
     history = [HistoryMessage(role="user", content=prompt)]
     released = everyday_help_reply(
         "Pracownik już wyszedł, ale torby nadal tam stoją. Co robię teraz?", history
     )
-    assert released and released.startswith("Najpierw usuń dwie torby")
+    assert released
+    assert released.startswith("Najpierw usuń dwie torby")
     assert everyday_help_reply("Podaj zmienioną kolejność.", history) is None
 
 

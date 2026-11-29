@@ -224,7 +224,7 @@ _WATER = re.compile(
     re.I,
 )
 _POSTER = re.compile(r"\b(?:plakat|afisz)\b", re.I)
-_RIGID_FOLDER = re.compile(r"\bsztywn(?:ą|a) (?P<cover>teczk|okładk)[ęa]\b", re.I)
+_RIGID_FOLDER = re.compile(r"\bsztywn[ąa] (?P<cover>teczk|okładk)[ęa]\b", re.I)
 _SEALED_COVERS = {
     "torba": "szczelnej torby",
     "torbę": "szczelnej torby",
@@ -272,9 +272,7 @@ _HOUSEHOLD_MATERIALS = re.compile(
     re.I,
 )
 _FOLDERS = re.compile(r"\b(?P<folders>teczki|segregatory|skoroszyty)\b", re.I)
-_SHELF = re.compile(
-    r"\bwoln(?:ą|a) półk(?:ę|a)\b|\bmam wolne [^.!?]{1,25} i półkę\b", re.I
-)
+_SHELF = re.compile(r"\bwoln[ąa] półk[ęa]\b|\bmam wolne [^.!?]{1,25} i półkę\b", re.I)
 _BOX = re.compile(r"\b(?:pudełk[oa]|karton)\b", re.I)
 _BOX_ONLY_ON_FLOOR = re.compile(
     r"\b(?P<box>pudełko|karton) (?:mogę postawić|zmieści się|może stać) "
@@ -477,7 +475,7 @@ _CARD_BUNDLES = re.compile(
     r"\b(?:dwa komplety|dwie talie)(?: [^.!?, ]+){0,3} kart\b", re.I
 )
 _CARD_MARKING = re.compile(
-    r"\b(?:odróżni\w*|odróżnienia|rozróżni\w*)\b[^?!]{0,60}\bbez pisania (?:po|na) (?:kartach|nich)\b",
+    r"\b(?:odróżni\w*|rozróżni\w*)\b[^?!]{0,60}\bbez pisania (?:po|na) (?:kartach|nich)\b",
     re.I,
 )
 _COLOR_UNAVAILABLE = re.compile(

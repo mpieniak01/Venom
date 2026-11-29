@@ -413,7 +413,8 @@ def test_studio_solar_time_in_title_with_only_title_revision():
     update = "Zmień ton tytułu na neutralny. Podaj sam tytuł."
     initial = caption_contract(source, "")
     revised = caption_contract(update, source)
-    assert initial is not None and revised is not None
+    assert initial is not None
+    assert revised is not None
     for contract in (initial, revised):
         assert contract.accepts(
             "Niebieski rower przy pustej altanie o zachodzie słońca"

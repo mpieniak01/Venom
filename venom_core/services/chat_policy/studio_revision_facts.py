@@ -362,13 +362,13 @@ def _scene_color_reply(text: str, previous: str) -> str | None:
     subject = _SCENE_OBJECTS[object_form]
     feminine = object_form in _FEMININE_SCENE_OBJECTS
     original_color = scene["color"].casefold()
-    original_ending = (
-        "ą" if feminine else ("im" if original_color.endswith("k") else "ym")
-    )
+    masculine_ending = "im" if original_color.endswith("k") else "ym"
+    original_ending = "ą" if feminine else masculine_ending
     if scene["ending"].casefold() != original_ending:
         return None
     color = (update or scene)["color"].casefold()
-    ending = "a" if feminine else ("i" if color.endswith("k") else "y")
+    masculine_color_ending = "i" if color.endswith("k") else "y"
+    ending = "a" if feminine else masculine_color_ending
     if update and (
         update["object"].casefold() != subject or update["ending"].casefold() != ending
     ):

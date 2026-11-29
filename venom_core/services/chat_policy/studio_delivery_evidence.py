@@ -129,7 +129,8 @@ def _dative_forms(name: str) -> set[str]:
         ending = _DATIVE_ENDINGS.get(final)
         if ending:
             return forms | {stem[:-1] + ending}
-        suffix = "ie" if final in "bmnpwfsz" else "i" if final in "ijl" else "y"
+        regular_suffix = "i" if final in "ijl" else "y"
+        suffix = "ie" if final in "bmnpwfsz" else regular_suffix
         return forms | {stem + suffix}
     if name.endswith(("ek", "eł")):
         forms.add(name[:-2] + name[-1] + "owi")
@@ -204,6 +205,13 @@ def _same_item(dispatched: str, item: str | None, stage: str) -> bool:
     )
 
 
+def _delivery_stage(verb: str) -> str | None:
+    word = verb.casefold()
+    return next(
+        (stage for stage, roots in _STAGE_WORDS.items() if word.startswith(roots)), None
+    )
+
+
 def _stages(body: str, item: str) -> tuple[tuple[str, bool | None], ...] | None:
     if _NO_REPLY.fullmatch(body):
         return ()
@@ -214,18 +222,11 @@ def _stages(body: str, item: str) -> tuple[tuple[str, bool | None], ...] | None:
         parts = _STEP.fullmatch(step)
         if parts is None:
             return None
-        word = parts["verb"].casefold()
-        for stage, roots in _STAGE_WORDS.items():
-            if word.startswith(roots):
-                if not _same_item(item, parts["item"], stage):
-                    return None
-                state = (
-                    None if report and report["uncertain"] else not parts["negative"]
-                )
-                stages.append((stage, state))
-                break
-        else:
+        stage = _delivery_stage(parts["verb"])
+        if stage is None or not _same_item(item, parts["item"], stage):
             return None
+        state = None if report and report["uncertain"] else not parts["negative"]
+        stages.append((stage, state))
     return tuple(stages)
 
 
@@ -289,26 +290,9 @@ def _recipient_summary(
     return f"{name}: {' '.join(text)}"
 
 
-def delivery_evidence_status(
-    clauses: tuple[str, ...], request: str, previous_clauses: tuple[str, ...]
-) -> str | None:
-    """Link evidence to unique recipients without promoting one stage into another."""
-    if _INITIAL_QUESTION.fullmatch(request) and (initial := _dispatch(clauses)):
-        report = [_sentence(initial.sentence), _sentence(initial.gap)]
-        if initial.fact == "sent":
-            report.append("Sama wysyłka nie potwierdza otrzymania.")
-        elif initial.fact == "delivered":
-            report.append(
-                "Dostarczenie to osobny fakt. Brak w nim indywidualnego potwierdzenia otrzymania."
-            )
-        return " ".join(report)
-    if not _UPDATE_QUESTION.search(request) or not (
-        dispatch := _dispatch(previous_clauses)
-    ):
-        return None
-    updates = _delivery_updates(clauses, dispatch.item)
-    if updates is None:
-        return None
+def _bind_delivery_updates(
+    dispatch: _Dispatch, updates: list[_Evidence]
+) -> tuple[dict[str, list[_Evidence]], list[str], set[str]]:
     bound: dict[str, list[_Evidence]] = {name: [] for name in dispatch.recipients}
     unbound = []
     ambiguous: set[str] = set()
@@ -342,6 +326,30 @@ def delivery_evidence_status(
             unbound.append(
                 f"Nie przypisano do adresatów zapisu „{update.person} {update.report}”."
             )
+    return bound, unbound, ambiguous
+
+
+def delivery_evidence_status(
+    clauses: tuple[str, ...], request: str, previous_clauses: tuple[str, ...]
+) -> str | None:
+    """Link evidence to unique recipients without promoting one stage into another."""
+    if _INITIAL_QUESTION.fullmatch(request) and (initial := _dispatch(clauses)):
+        report = [_sentence(initial.sentence), _sentence(initial.gap)]
+        if initial.fact == "sent":
+            report.append("Sama wysyłka nie potwierdza otrzymania.")
+        elif initial.fact == "delivered":
+            report.append(
+                "Dostarczenie to osobny fakt. Brak w nim indywidualnego potwierdzenia otrzymania."
+            )
+        return " ".join(report)
+    if not _UPDATE_QUESTION.search(request) or not (
+        dispatch := _dispatch(previous_clauses)
+    ):
+        return None
+    updates = _delivery_updates(clauses, dispatch.item)
+    if updates is None:
+        return None
+    bound, unbound, ambiguous = _bind_delivery_updates(dispatch, updates)
     statuses = [
         _recipient_summary(
             entries[0].person if entries else f"„{name}”",

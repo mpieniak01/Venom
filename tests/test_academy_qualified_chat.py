@@ -4351,7 +4351,8 @@ def test_studio_checks_cooking_is_bound_to_poultry_and_precedes_serving(
     assert len(sent) == 2
     prompt = sent[0]["payload"]["messages"][0]["content"]
     if declared_raw:
-        assert "surowego drobiu" in prompt and "ostudź je przed złożeniem" in prompt
+        assert "surowego drobiu" in prompt
+        assert "ostudź je przed złożeniem" in prompt
     else:
         assert "pełną obróbkę mięsa" in prompt
 

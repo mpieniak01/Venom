@@ -101,9 +101,13 @@ from venom_core.services.chat_policy.studio_claims import (
 from venom_core.services.chat_policy.studio_dialog import studio_dialog
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
 from venom_core.services.chat_policy.studio_everyday_help import (
+    POULTRY_PREPARATION_HINT,
     everyday_decision_hint,
     everyday_help_reply,
+    has_cooked_poultry,
     has_preparation_steps,
+    has_raw_poultry,
+    mentions_poultry,
     preparation_step_count,
     requests_practical_prose,
     requests_single_step,
@@ -1216,6 +1220,10 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         draft, reply.preparation_steps
     ):
         return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
+    if reply.preparation_steps is not None and not has_cooked_poultry(
+        draft, cooking_required=reply.cook_poultry_from_raw
+    ):
+        return "Nie udało się potwierdzić właściwego przygotowania drobiu w przepisie."
     if reply.short_dialogue == "question" and (
         draft.count("?") != 1 or not draft.strip().endswith("?")
     ):
@@ -1238,7 +1246,8 @@ async def _retry_studio_prose(
     if reply.preparation_steps is not None:
         shape += (
             f" Napisz instrukcję w {reply.preparation_steps} ponumerowanych wierszach, "
-            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym."
+            "bez wstępu. W każdym kroku napisz wprost, co zrobić i z czym. "
+            f"{POULTRY_PREPARATION_HINT}"
         )
     if reply.short_dialogue == "action":
         shape += (
@@ -1801,14 +1810,30 @@ def _with_studio_ordinary_contract(
     if hint := everyday_decision_hint(request.content):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
     if steps := preparation_step_count(request.content):
+        cook_from_raw = has_raw_poultry(request.content) or bool(
+            users and has_raw_poultry(users[-1])
+        )
+        if cook_from_raw:
+            poultry_hint = (
+                " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
+                "a przy przekąsce na zimno ostudź je przed złożeniem."
+            )
+        elif mentions_poultry(request.content) or any(
+            mentions_poultry(turn.content) for turn in request.history[-2:]
+        ):
+            poultry_hint = f" {POULTRY_PREPARATION_HINT}"
+        else:
+            poultry_hint = ""
         return replace(
             reply,
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
                 "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
                 "W każdym kroku użyj polecenia opisującego konkretną czynność z wybraną potrawą."
+                f"{poultry_hint}"
             ).strip(),
             preparation_steps=steps,
+            cook_poultry_from_raw=cook_from_raw,
         )
     if (
         reply.count

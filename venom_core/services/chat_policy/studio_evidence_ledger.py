@@ -6,6 +6,10 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from venom_core.services.chat_policy.studio_delivery_evidence import (
+    delivery_evidence_status,
+)
+
 _NAME = r"[^\W\d_]+(?:-[^\W\d_]+)?"
 _TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _DAY = r"(?:w poniedziałek|we wtorek|w środę|w czwartek|w piątek|w sobotę|w niedzielę)"
@@ -44,7 +48,7 @@ _END = re.compile(
 )
 _QUESTION = re.compile(
     r"(?:co|czego|czy|jak(?:i|ie|a)?|któr[aeąy]|podaj|zapisz|oddziel|"
-    r"zaktualizuj|podsumuj|stan proszę)\b[^.!?]{2,120}",
+    r"zaktualizuj|podsumuj|rozpisz|stan proszę)\b[^.!?]{2,120}",
     re.I,
 )
 
@@ -1505,6 +1509,10 @@ def clause_evidence_status(text: str, earlier: Sequence[str]) -> str | None:
     if not current.clauses:
         return None
     previous = _Turn.parse(earlier[-1]) if earlier else _Turn((), "")
+    if delivery := delivery_evidence_status(
+        current.clauses, current.request, previous.clauses
+    ):
+        return delivery
     if marking := _marking_status(current, previous, earlier):
         return marking
     for interpret in (

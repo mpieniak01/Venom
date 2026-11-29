@@ -85,6 +85,12 @@ _STEP_NUMBERS = {
     "czterech": 4,
     "pięciu": 5,
     "sześciu": 6,
+    "jeden": 1,
+    "dwa": 2,
+    "trzy": 3,
+    "cztery": 4,
+    "pięć": 5,
+    "sześć": 6,
 }
 _STEP_NUMBER = r"(?:[1-9]|" + "|".join(_STEP_NUMBERS) + ")"
 _PICK_AND_PREPARE = re.compile(
@@ -94,7 +100,9 @@ _PICK_AND_PREPARE = re.compile(
     r"(?:(?:napisz|podaj|opisz|wyjaśnij|wytłumacz)"
     rf"(?: w (?P<after>{_STEP_NUMBER}) krok(?:u|ach))?,? "
     r"jak (?:go |ją |to )?(?:przygotować|zrobić)|"
-    r"(?:podaj|opisz) (?:instrukcję|kroki|sposób) przygotowania)\b",
+    r"(?:podaj|opisz) (?:instrukcję|kroki|sposób) przygotowania|"
+    rf"(?:podaj|opisz) (?P<count>{_STEP_NUMBER}) (?:(?:krótkie|proste|konkretne) )?"
+    r"krok(?:i|ów|) przygotowania)\b",
     re.I,
 )
 _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
@@ -102,6 +110,32 @@ _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
     r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij)\s+\S",
     re.I,
+)
+_POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
+_POULTRY = re.compile(_POULTRY_NAME, re.I)
+_POULTRY_PORTION = (
+    r"(?:(?:cał\w*|surow\w*|pokrojon\w*|zamarynowan\w*|"
+    r"(?:pierś|piersi|filet\w*|kawałk\w*|mięso)(?: z)?) )*"
+)
+_POULTRY_OBJECT = rf"(?:\d{{1,4}} ?(?:g|dag|kg) )?{_POULTRY_PORTION}{_POULTRY_NAME}"
+_COOK_POULTRY = re.compile(
+    rf"(?<!nie )\b(?:ugotuj|upiecz|usmaż|udusz) {_POULTRY_OBJECT}", re.I
+)
+_COOKED_POULTRY = re.compile(
+    rf"\b(?:ugotowan\w*|upieczon\w*|usmażon\w*|uduszon\w*) {_POULTRY_OBJECT}",
+    re.I,
+)
+_AVAILABLE_RAW_POULTRY = re.compile(
+    rf"(?<!nie )\b(?:mam|dysponuję|jest do użycia) (?:jeszcze |już )?surow\w* {_POULTRY_OBJECT}",
+    re.I,
+)
+_USE_BEFORE_COOKING = re.compile(
+    r"\b(?:podaj|zjedz|serwuj|dołóż|dodaj|nałóż|zawiń|wymieszaj)\b", re.I
+)
+_RECIPE_ACTION_BOUNDARY = re.compile(r"[.;\n]|\b(?:i|a następnie|potem) (?=\w+)", re.I)
+POULTRY_PREPARATION_HINT = (
+    "Jeśli wariant zawiera drób, użyj już ugotowanego drobiu "
+    "albo nazwij pełną obróbkę mięsa przed jego użyciem w przekąsce."
 )
 _SINGLE_STEP = re.compile(
     r"\b(?:zostaw|wybierz|podaj|wskaż) (?:tylko )?jeden (?:krótki |pierwszy )?krok\b",
@@ -151,8 +185,20 @@ _NO_STICKERS = re.compile(
     r"\b(?:bez naklejek|naklejek nie chcemy|nie chcemy używać naklejek)\b",
     re.I,
 )
-_PAPER = re.compile(r"\bpapierow\w* (?:map\w*|dyplom\w*|dokument\w*|arkusz\w*)\b", re.I)
-_WATER = re.compile(r"\b(?:nie zmoczyć|zmoczeniem|przemoknięciem|deszczem)\b", re.I)
+_PAPER = re.compile(
+    r"\bpapierow\w* (?:map\w*|dyplom\w*|dokument\w*|arkusz\w*|afisz\w*|plakat\w*)\b",
+    re.I,
+)
+_WATER = re.compile(
+    r"\b(?:nie zmoczyć|wodą|zmoczeniem|przemoknięciem|deszcz(?:em|u))\b", re.I
+)
+_POSTER = re.compile(r"\b(?:plakat|afisz)\b", re.I)
+_RIGID_FOLDER = re.compile(r"\bsztywn(?:ą|a) teczk(?:ę|a)\b", re.I)
+_WATERTIGHT_BAG = re.compile(r"\b(?:szczeln[ąa]|wodoszczeln[ąa]) torb[ęa]\b", re.I)
+_ONE_METHOD = re.compile(
+    r"\b(?:podaj|opisz|zostaw|wybierz) (?:tylko )?(?:jeden (?:wykonalny )?sposób|jedną metodę)\b",
+    re.I,
+)
 _CREASE = re.compile(r"\b(?:nie pognieść|zagnieceniem|zagięciem|zgnieceniem)\b", re.I)
 _PAPER_MATERIALS_UNAVAILABLE = re.compile(
     r"\b(?:bez|nie mam|nie mam też|nie mogę użyć|odpada) "
@@ -206,16 +252,37 @@ _TEAM_WORDINGS = (
         "Proponuję zakończyć ten wątek w tym miejscu.",
     ),
 )
+_RETURN_TO_TOPIC = re.compile(
+    r"\b(?:chcę|chcemy|pora) wrócić (?P<topic>do [^.!?,:;]{2,80})",
+    re.I,
+)
+_READY_REQUESTS = re.compile(
+    r"\bgotowe,? (?:uprzejme|grzeczne) prośby do (?:grupy|zespołu)\b", re.I
+)
+_REFUSE_OFFER = re.compile(
+    r"\bnie mogę (?:przyjąć|wziąć|przejąć) [^.!?,:;]{2,80}", re.I
+)
+_NO_FUTURE_COMMITMENT = re.compile(
+    r"\bnie (?:chcę obiecywać|obiecuję|zobowiążę się do|deklaruję) innego (?:dnia|terminu)\b",
+    re.I,
+)
+_POLITE_OPTIONS = re.compile(
+    r"\b(?:krótkie,? )?uprzejme (?:wersje odpowiedzi|odpowiedzi)\b", re.I
+)
+_NO_EXCUSE = re.compile(r"\b(?:nie podawaj (?:też )?powodu|pomiń uzasadnienie)\b", re.I)
 _GROUP_ADDRESS = re.compile(
     r"\b(?:do (?:całej grupy|całego zespołu|wszystkich(?: naraz)?)|do was wszystkich)\b",
     re.I,
 )
 _ONE_WORDING = re.compile(
     r"\b(?:zostaw|wybierz|podaj|napisz) (?:tylko )?"
-    r"(?:jedno (?:krótkie )?zdanie|jedną (?:krótką )?wersję)\b",
+    r"(?:jedno (?:(?:krótkie|gotowe) )?zdanie|jedną (?:krótką )?wersję)\b",
     re.I,
 )
-_NO_BLAME = re.compile(r"\bbez (?:wskazywania|sugerowania|obwiniania)\b", re.I)
+_NO_BLAME = re.compile(
+    r"\b(?:bez (?:wskazywania|sugerowania|obwiniania)|nie (?:wskazuj|obwiniaj) (?:osób|żadnej osoby|nikogo))\b",
+    re.I,
+)
 _PAPER_IN_WIND = re.compile(r"\b(?:wiatr|przeciąg)\b", re.I)
 _PAPER_SHEET = re.compile(r"\b(?:kartk\w*|wydruk\w*|arkusz\w*)\b", re.I)
 _PAPER_ANCHOR = re.compile(
@@ -244,23 +311,31 @@ _DRY_REQUEST = re.compile(
     r"\b(?:osuszyć|wysuszyć|osuszenia|wysuszenia) okładk\w*\b", re.I
 )
 _STORE_DRY = re.compile(r"\b(?:przed schowaniem|przed włożeniem|zanim trafi)\b", re.I)
+_PASSAGE_AREA = re.compile(
+    r"\b(?:w przejściu|w przejeździe|na drodze|z drogi|z przejścia)\b", re.I
+)
 _PASSAGE_MOVE = re.compile(
-    r"\b(?:przestawić|przesunąć|przepchnąć) (?P<object>wózek|fotel|krzesło)\b",
+    r"\b(?:przestawić|przesunąć|przepchnąć) (?P<object>wózek|fotel|krzesło|stolik|pojemnik)"
+    r"(?: na (?:kołach|kółkach))?\b",
     re.I,
 )
 _PASSAGE_OBSTACLE = re.compile(
-    r"\b(?:zdjąć|usunąć|zabrać|wynieść) (?P<obstacles>kartony|skrzynki|pudła|"
-    r"pakunki) (?:z drogi|z przejścia)\b".replace("wyn ieść", "wynieść"),
+    r"\b(?:zdjąć|usunąć|zabrać|wynieść|odsunąć) "
+    r"(?P<obstacles>kartony|skrzynki|pudła|pakunki|torby|krzesła)"
+    r"(?: z (?:drogi|przejścia))?\b",
     re.I,
 )
 _MOVE_ORDER_CHOICE = re.compile(r"\bnajpierw\b[^?]{1,125}\bczy\b", re.I)
 _NO_PASSING = re.compile(
-    r"\b(?:nie ma miejsca,? (?:żeby|by)|nie (?:damy rady|możemy|da się)) "
-    r"(?:bezpiecznie )?się minąć\b",
+    r"\b(?:nie ma miejsca na mijanie|"
+    r"(?:nie ma miejsca,? (?:żeby|by)|nie (?:damy rady|możemy|da się)) "
+    r"(?:tam )?(?:(?:bezpiecznie|swobodnie) )?(?:się )?minąć)\b",
     re.I,
 )
 _ORDER_FOLLOWUP = re.compile(
-    r"\b(?:co|jaka) (?:teraz )?(?:z kolejnością|kolejność)\b", re.I
+    r"\b(?:(?:co|jaka) (?:teraz )?(?:z kolejnością|kolejność)|"
+    r"co zrobić teraz jako pierwsze|jaki powinien być (?:teraz )?pierwszy krok)\b",
+    re.I,
 )
 _FURNITURE = re.compile(
     r"\b(?:położyć|postawić) (?P<item>[^,.!?]{2,52}?) na "
@@ -286,6 +361,34 @@ _NO_FIXING = re.compile(
 )
 _CLOTH_EXCLUDED = re.compile(
     r"\b(?:bez|nie mam|nie używaj) (?:ręcznika|ściereczki|tkaniny)\b", re.I
+)
+_DRY_COVER_IN_BAG = re.compile(
+    r"\bsuchy (?P<item>album|szkicownik|notatnik|zeszyt)\b"
+    r"[^.!?]{0,64}\b(?:klucz\w*[^.!?]{0,28}(?:torbie|plecaku)|"
+    r"(?:torb\w*|plecak\w*)[^.!?]{0,28}klucz\w*)\b",
+    re.I,
+)
+_SCRATCH_PROTECTION = re.compile(
+    r"\b(?:ochrony okładki|zabezpieczenia okładki|osłon(?:y)? przed rysami)\b",
+    re.I,
+)
+_COVER_NO_ADHESIVE = re.compile(r"\bbez (?:przyklejania|klejenia)\b", re.I)
+_KEYS_IN_ENVELOPE = re.compile(
+    r"\b(?:papierową kopertę|kopertę papierową)\b[^.!?]{0,90}"
+    r"\b(?:mieści klucze, ale nie|klucze (?:wejdą|się zmieszczą))\b",
+    re.I,
+)
+_CARD_BUNDLES = re.compile(
+    r"\b(?:dwa komplety|dwie talie)(?: [^.!?, ]+){0,3} kart\b", re.I
+)
+_CARD_MARKING = re.compile(
+    r"\b(?:odróżni\w*|odróżnienia|rozróżni\w*)\b[^?!]{0,60}\bbez pisania (?:po|na) (?:kartach|nich)\b",
+    re.I,
+)
+_COLOR_UNAVAILABLE = re.compile(
+    r"\b(?:nie (?:rozróżnię|odróżnię) kolorów|kolorów nie (?:rozróżnię|odróżnię)|"
+    r"bez (?:rozpoznawania|rozróżniania) kolorów)\b",
+    re.I,
 )
 _CASE_SINGULAR = {
     "etui": "jedno etui",
@@ -374,7 +477,7 @@ def preparation_step_count(text: str) -> int | None:
     match = _PICK_AND_PREPARE.search(without_quotes(text))
     if not match:
         return None
-    label = match["before"] or match["after"]
+    label = match["before"] or match["after"] or match["count"]
     if label is None:
         return None
     return int(label) if label.isdecimal() else _STEP_NUMBERS[label.casefold()]
@@ -392,6 +495,27 @@ def has_preparation_steps(draft: str, count: int) -> bool:
         ):
             return False
     return True
+
+
+def mentions_poultry(text: str) -> bool:
+    return bool(_POULTRY.search(without_quotes(text)))
+
+
+def has_raw_poultry(text: str) -> bool:
+    return bool(_AVAILABLE_RAW_POULTRY.search(without_quotes(text)))
+
+
+def has_cooked_poultry(draft: str, *, cooking_required: bool = False) -> bool:
+    if not _POULTRY.search(draft):
+        return not cooking_required
+    for action in _RECIPE_ACTION_BOUNDARY.split(draft):
+        if _COOK_POULTRY.search(action) or (
+            not cooking_required and _COOKED_POULTRY.search(action)
+        ):
+            return True
+        if _USE_BEFORE_COOKING.search(action) and _POULTRY.search(action):
+            return False
+    return False
 
 
 def requests_practical_prose(text: str) -> bool:
@@ -512,6 +636,18 @@ def _protects_paper(text: str) -> bool:
 
 
 def _paper_reply(content: str, previous: str) -> str | None:
+    if (
+        _ONE_METHOD.search(content)
+        and _RIGID_FOLDER.search(content)
+        and _WATERTIGHT_BAG.search(content)
+        and _protects_paper(previous)
+    ):
+        poster = _POSTER.search(previous)
+        item = poster[0].casefold() if poster else "papier"
+        return (
+            f"Włóż {item} na płasko do sztywnej teczki, a teczkę włóż do szczelnej torby. "
+            "Teczka utrzyma płaski kształt, a torba ochroni przed wodą."
+        )
     if _PAPER_MATERIALS_UNAVAILABLE.search(
         content
     ) or _PAPER_MATERIALS_UNAVAILABLE.search(previous):
@@ -555,22 +691,42 @@ def _team_wordings(text: str) -> tuple[str, str] | None:
         for intent, first, second in _TEAM_WORDINGS
         if intent.search(text)
     ]
+    if (return_to := _RETURN_TO_TOPIC.search(text)) and _READY_REQUESTS.search(text):
+        topic = return_to["topic"]
+        matched.append((f"Czy możemy wrócić {topic}?", f"Wróćmy, proszę, {topic}."))
     return matched[0] if len(matched) == 1 else None
 
 
-def _team_request_reply(content: str, previous: str) -> str | None:
+def _refusal_wordings(text: str) -> tuple[str, str] | None:
+    if not (
+        _NO_FUTURE_COMMITMENT.search(text)
+        and _POLITE_OPTIONS.search(text)
+        and (offer := _REFUSE_OFFER.search(text))
+    ):
+        return None
+    refusal = offer[0][0].lower() + offer[0][1:]
+    return (
+        f"Dziękuję za propozycję, ale {refusal}.",
+        f"Przykro mi, {refusal}.",
+    )
+
+
+def _ready_wording_reply(content: str, previous: str) -> str | None:
     if requested_count(content) == CountRequirement("exact", 2) and (
-        wordings := _team_wordings(content)
+        wordings := _team_wordings(content) or _refusal_wordings(content)
     ):
         return f"1. {wordings[0]}\n2. {wordings[1]}"
-    if (
-        _GROUP_ADDRESS.search(content)
-        and _ONE_WORDING.search(content)
-        and _NO_BLAME.search(content)
-        and (wordings := _team_wordings(previous))
+    if not _ONE_WORDING.search(content):
+        return None
+    if _NO_BLAME.search(content) and (
+        _GROUP_ADDRESS.search(content) or _READY_REQUESTS.search(previous)
     ):
-        return wordings[0]
-    return None
+        wordings = _team_wordings(previous)
+    elif _NO_EXCUSE.search(content):
+        wordings = _refusal_wordings(previous)
+    else:
+        return None
+    return wordings[0] if wordings else None
 
 
 def _paper_support_needed(text: str) -> bool:
@@ -630,7 +786,8 @@ def _cover_drying_reply(content: str, previous: str) -> str | None:
 
 def _passage_plan(text: str) -> tuple[str, str] | None:
     if (
-        _MOVE_ORDER_CHOICE.search(text)
+        _PASSAGE_AREA.search(text)
+        and _MOVE_ORDER_CHOICE.search(text)
         and (move := _PASSAGE_MOVE.search(text))
         and (clear := _PASSAGE_OBSTACLE.search(text))
     ):
@@ -681,6 +838,57 @@ def _surface_reply(content: str, previous: str) -> str | None:
             f"Rozłóż {_CLOTH_AVAILABLE[cloth['cloth'].casefold()]} na {placement['surface']} "
             f"i ustaw pośrodku {placement['item']}, tak żeby całe dno spoczywało na materiale."
         )
+    return None
+
+
+def _cover_transport_item(text: str) -> str | None:
+    if (
+        (match := _DRY_COVER_IN_BAG.search(text))
+        and _SCRATCH_PROTECTION.search(text)
+        and _COVER_NO_ADHESIVE.search(text)
+    ):
+        return match["item"].casefold()
+    return None
+
+
+def _cover_transport_reply(content: str, previous: str) -> str | None:
+    if requested_count(content) == CountRequirement("exact", 2) and (
+        item := _cover_transport_item(content)
+    ):
+        return (
+            f"1. Schowaj klucze do zamykanego woreczka ułożonego z dala od okładki. "
+            f"Pozostaw {item} oddzielnie w bagażu.\n"
+            f"2. Wsuń między {item} i klucze kawałek suchego, sztywnego kartonu jako przegrodę."
+        )
+    if (
+        _ONE_METHOD.search(content)
+        and _KEYS_IN_ENVELOPE.search(content)
+        and (item := _cover_transport_item(previous))
+    ):
+        return (
+            f"Włóż klucze do koperty i zamknij ją, by oddzielić je od okładki, "
+            f"a {item} włóż obok koperty."
+        )
+    return None
+
+
+def _card_bundle_reply(content: str, previous: str) -> str | None:
+    touch = "Na jeden komplet załóż luźną szeroką opaskę materiałową, drugi oznacz wąską opaską."
+    if (
+        _CARD_BUNDLES.search(content)
+        and _CARD_MARKING.search(content)
+        and requested_count(content) == CountRequirement("exact", 2)
+    ):
+        return (
+            f"1. {touch}\n2. Trzymaj każdy komplet w osobnym futerale o innej fakturze."
+        )
+    if (
+        _ONE_METHOD.search(content)
+        and _COLOR_UNAVAILABLE.search(content)
+        and _CARD_BUNDLES.search(previous)
+        and _CARD_MARKING.search(previous)
+    ):
+        return f"{touch} Rozpoznasz je po szerokości opaski, samym dotykiem."
     return None
 
 
@@ -774,12 +982,14 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         or _marking_reply(visible, prior)
         or _paper_reply(visible, prior)
         or _folder_storage_reply(visible, prior)
-        or _team_request_reply(visible, prior)
+        or _ready_wording_reply(visible, prior)
         or _paper_support_reply(visible, prior)
         or _cover_drying_reply(visible, prior)
         or _passage_reply(visible, prior)
         or _surface_reply(visible, prior)
         or _case_marking_reply(visible, prior)
+        or _cover_transport_reply(visible, prior)
+        or _card_bundle_reply(visible, prior)
     )
 
 

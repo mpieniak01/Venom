@@ -4526,3 +4526,106 @@ def test_conditional_state_interprets_named_records_as_separate_evidence():
     assert "Warunek obecności jest spełniony." in answer
     assert "Protokół odnotowuje niewykonanie przekazania kasetki." in answer
     assert "Brak potwierdzenia" not in answer
+
+
+@pytest.mark.parametrize("optional_helpers", [False, True], ids=["off", "on"])
+@pytest.mark.parametrize(
+    ("origin", "followup", "addresses", "updated_facts"),
+    [
+        pytest.param(
+            "Wysłano tabelę Adzie, Jankowi i Ali. Żadne z nich nie potwierdziło, że ją otworzyło ani przeczytało. Jaki jest status?",
+            "Ada potwierdziła tylko otwarcie, Janek potwierdził przeczytanie, Ala nie odpowiada. Podaj stan dla każdej osoby.",
+            "Wysłano tabelę Adzie, Jankowi i Ali.",
+            (
+                "Ada: Potwierdziła tylko otwarcie.",
+                "Janek: Potwierdził przeczytanie.",
+                "Ala: Nie odpowiada. Brak potwierdzenia otrzymania, otwarcia i przeczytania.",
+            ),
+            id="ms22",
+        ),
+        pytest.param(
+            "Wysłano instrukcję w pliku Pawłowi i Róży. Nikt nie potwierdził przeczytania. Co wiadomo zamykając wysyłkę?",
+            "Paweł potwierdził, że zapoznał się z całą instrukcją. Róża dotąd nic nie napisała. Co możemy powiedzieć o każdym?",
+            "Wysłano instrukcję w pliku Pawłowi i Róży.",
+            (
+                "Paweł: Potwierdził, że zapoznał się z całą instrukcją.",
+                "Róża: Dotąd nic nie napisała. Brak potwierdzenia otrzymania, otwarcia i przeczytania.",
+            ),
+            id="mq23",
+        ),
+        pytest.param(
+            "Magda i Wiktor dostali adres instrukcji. Nikt nie potwierdził zapoznania się z treścią. Co wiadomo o przesłaniu i odczycie?",
+            "Magda potwierdziła otwarcie adresu, ale nie napisała, że przeczytała instrukcję. Wiktor się nie odezwał. Rozpisz krótko stan dla obojga.",
+            "Magda i Wiktor dostali adres instrukcji.",
+            (
+                "Magda: Potwierdziła otwarcie adresu. Nie napisała, że przeczytała instrukcję.",
+                "Wiktor: Nie odezwał się. Brak potwierdzenia otwarcia i przeczytania.",
+            ),
+            id="mp21",
+        ),
+    ],
+)
+def test_studio_binds_delivery_opening_and_reading_to_each_recipient(
+    studio_chat,
+    monkeypatch,
+    optional_helpers,
+    origin,
+    followup,
+    addresses,
+    updated_facts,
+):
+    for setting in (
+        "ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED",
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+    ):
+        monkeypatch.setattr(llm_simple_service.SETTINGS, setting, optional_helpers)
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = chat(origin, session=session, verify_history=True)
+    assert first.startswith(addresses)
+    if not addresses.startswith("Magda"):
+        assert "Sama wysyłka nie potwierdza otrzymania." in first
+    last = chat(followup, session=session, verify_history=True)
+    assert all(fact in last for fact in updated_facts)
+    assert not sent
+
+
+def test_recipient_evidence_does_not_infer_negation_or_assign_similar_names():
+    origin = "Wysłano szkic do Oli Dąb i Oli Lis. Brak potwierdzenia odczytu. Jaki jest stan?"
+    followup = (
+        "Ola potwierdziła odbiór szkicu. Olek nie potwierdził otrzymania. "
+        "Co wiadomo dla każdej z nich?"
+    )
+    result = clause_evidence_status(followup, [origin])
+    assert result
+    assert "„Oli Dąb” i „Oli Lis”." in result
+    assert result.count("Brak przypisanego potwierdzenia otrzymania") == 2
+    assert (
+        "Nie przypisano do adresatów zapisu „Olek nie potwierdził otrzymania”."
+        in result
+    )
+    assert "Olek nie otrzymał" not in result
+    assert not any(line.startswith(("Ola:", "Olek:")) for line in result.splitlines())
+
+
+def test_delivery_requires_matching_item_and_keeps_opposite_evidence():
+    origin = "Doręczono zielony szkic do Ady i Leona. Brak potwierdzenia odczytu. Jaki jest stan?"
+    first = clause_evidence_status(origin, [])
+    assert first and first.startswith("Doręczono zielony szkic do Ady i Leona.")
+    assert "Brak w nim indywidualnego potwierdzenia otrzymania." in first
+
+    followup = (
+        "Ada potwierdziła odbiór innego szkicu. Leon potwierdził otwarcie zielonego szkicu. "
+        "Leon napisał, że nie przeczytał zielonego szkicu. Podaj stan dla każdej osoby."
+    )
+    result = clause_evidence_status(followup, [origin])
+    assert result
+    assert "„Ady”: Brak potwierdzenia otrzymania, otwarcia i przeczytania." in result
+    assert "Podano „Ada potwierdziła odbiór innego szkicu”." in result
+    assert (
+        "Leon: Potwierdził otwarcie zielonego szkicu. Napisał, że nie przeczytał zielonego szkicu."
+        in result
+    )

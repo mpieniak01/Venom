@@ -4116,6 +4116,59 @@ def test_studio_household_protection_avoids_unavailable_material(
             ("1. Przewiąż", "2. Noś jeden futerał w osobnym kolorowym woreczku"),
             ("jeden futerał", "kolorową tasiemką", "od zewnątrz", "środkowej części"),
         ),
+        (
+            "Na odprawie zeszliśmy na inne sprawy. Chcę wrócić do harmonogramu warsztatów. Zaproponuj dwie gotowe grzeczne prośby do zespołu.",
+            "Zostaw jedną krótką wersję. Nie obwiniaj żadnej osoby i nie podawaj powodu zmiany tematu.",
+            ("1. Czy możemy wrócić do harmonogramu warsztatów?", "2. Wróćmy, proszę"),
+            ("Czy możemy wrócić do harmonogramu warsztatów?",),
+        ),
+        (
+            "Muszę włożyć suchy szkicownik do plecaka razem z metalowymi kluczami. Podaj dwie zdejmowane osłony przed rysami, bez klejenia na okładce.",
+            "Mam jedynie kopertę papierową: klucze wejdą, szkicownik się nie zmieści. Zostaw jeden sposób.",
+            (
+                "1. Schowaj klucze do zamykanego woreczka",
+                "2. Wsuń między szkicownik i klucze",
+            ),
+            (
+                "Włóż klucze do koperty",
+                "oddzielić je od okładki",
+                "szkicownik włóż obok",
+            ),
+        ),
+        (
+            "W przejeździe leżą składane krzesła. Najpierw przesunąć stolik na kółkach czy usunąć krzesła z drogi? Uzasadnij kolejność.",
+            "Do przejazdu wszedł ktoś z dużą paczką i nie da się tam swobodnie minąć. Jaki powinien być teraz pierwszy krok, a co potem?",
+            ("Najpierw usuń krzesła", "potem przestaw stolik"),
+            (
+                "Najpierw poczekaj",
+                "przejście będzie wolne",
+                "Potem usuń krzesła",
+                "na końcu przestaw stolik",
+            ),
+        ),
+        (
+            "Mam dwie talie takich samych kart treningowych. Podaj dwa sposoby odróżnienia bez pisania po nich.",
+            "Światło będzie zgaszone i kolorów nie odróżnię. Wybierz jedną metodę, która zadziała dotykiem i nie uszkodzi kart.",
+            ("1. Na jeden komplet", "2. Trzymaj każdy komplet"),
+            ("szeroką opaskę", "wąską opaską", "samym dotykiem"),
+        ),
+        (
+            "Nie mogę przyjąć dodatkowej zmiany. Nie zobowiążę się do innego terminu. Zaproponuj dwie krótkie, uprzejme odpowiedzi.",
+            "Pomiń uzasadnienie. Zostaw jedno gotowe zdanie do wysłania.",
+            ("1. Dziękuję", "2. Przykro mi", "nie mogę przyjąć dodatkowej zmiany"),
+            ("Dziękuję za propozycję, ale nie mogę przyjąć dodatkowej zmiany.",),
+        ),
+        (
+            "Niosę papierowy plakat na zewnątrz w deszczu. Jak go osłonić przed przemoknięciem i zagięciem?",
+            "Dostępne są tylko wodoszczelna torba i sztywna teczka. Podaj jeden sposób, który chroni przed obydwoma problemami.",
+            ("na płasko między dwa kawałki kartonu", "szczelnym worku"),
+            (
+                "plakat na płasko",
+                "do sztywnej teczki",
+                "do szczelnej torby",
+                "ochroni przed wodą",
+            ),
+        ),
     ],
     ids=[
         "teczki",
@@ -4127,6 +4180,12 @@ def test_studio_household_protection_avoids_unavailable_material(
         "okładka",
         "przejście",
         "etui",
+        "powrót-do-tematu",
+        "koperta-na-klucze",
+        "przejazd",
+        "dotyk",
+        "odmowa",
+        "plakat-w-deszczu",
     ],
 )
 def test_studio_keeps_object_and_practical_limit_after_correction(
@@ -4180,3 +4239,59 @@ def test_studio_preparation_retries_incomplete_procedure(
     assert first in str(first_payload["messages"])
     assert "Liczba kroków przygotowania: 2." in first_payload["messages"][0]["content"]
     assert "2 ponumerowanych wierszach" in retry_payload["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "declared_raw,bad_recipe",
+    [
+        (
+            False,
+            "1. Ugotuj makaron i pokrój kurczaka oraz warzywa.\n2. Wymieszaj składniki z oliwą i ziołami.",
+        ),
+        (
+            True,
+            "1. Wymieszaj surowego kurczaka z sałatą.\n2. Ugotuj kurczaka.",
+        ),
+        (
+            True,
+            "1. Pokrój ugotowaną pierś z kurczaka.\n2. Zawiń mięso i warzywa w tortillę.",
+        ),
+    ],
+)
+def test_studio_checks_cooking_is_bound_to_poultry_and_precedes_serving(
+    studio_chat, monkeypatch, declared_raw, bad_recipe
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, scripted = studio_chat
+    raw = "Mam surową pierś z kurczaka. " if declared_raw else ""
+    history = [
+        turn(f"{raw}Podaj dwie przekąski do jedzenia na zimno z kurczakiem, bez soi."),
+        turn(
+            "1. Roladki z kurczakiem i sałatą.\n2. Sałatka z kurczakiem i ryżem.",
+            "assistant",
+        ),
+    ]
+    reply = (
+        "1. Ugotuj pierś z kurczaka i odstaw ją do wystudzenia.\n"
+        "2. Pokrój mięso i zawiń je z sałatą w placek tortilli bez dodatku soi i mleka."
+    )
+    scripted.extend([native(bad_recipe), native(reply)])
+    assert (
+        chat(
+            "Nie mam też nabiału. Wybierz jedną z tych opcji i podaj dwa proste kroki przygotowania.",
+            history,
+            stream=False,
+            verify_history=True,
+        )
+        == reply
+    )
+    assert len(sent) == 2
+    prompt = sent[0]["payload"]["messages"][0]["content"]
+    if declared_raw:
+        assert "surowego drobiu" in prompt and "ostudź je przed złożeniem" in prompt
+    else:
+        assert "pełną obróbkę mięsa" in prompt

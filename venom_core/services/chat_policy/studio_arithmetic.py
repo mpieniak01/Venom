@@ -240,6 +240,59 @@ def _journey_plan(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(f"{travel}+{walk}+{wait}", "min", str)
 
 
+_GROUP_SHARE = re.compile(
+    r"z (?P<total>[1-9][0-9]{0,5}) (?P<group>[^\W\d_]+) "
+    r"(?P<action>ponumerowano|oznaczono|sprawdzono|zarejestrowano) (?P<part>[0-9]{1,6})[.!] "
+    r"(?:jaki procent (?:wszystkich )?(?P=group) (?:ma numer|ma oznaczenie|sprawdzono|zarejestrowano)|"
+    r"jaki jest ich udział procentowy)[.?!]?",
+    re.I,
+)
+_GROUP_SHARE_GROWTH = re.compile(
+    r"(?:[^\W\d_]+ )?(?:doliczono|doliczył[ao]?|dodano) (?P<added>[1-9][0-9]{0,5}) "
+    r"(?:jeszcze )?(?P<untouched>nieponumerowanych|nieoznaczonych|niesprawdzonych|niezarejestrowanych) "
+    r"(?P<group>[^\W\d_]+)[.!] "
+    r"jaki jest teraz udział procentowy (?P<selected>ponumerowanych|oznaczonych|sprawdzonych|zarejestrowanych)[.?!]?",
+    re.I,
+)
+_SHARE_ACTIONS = {
+    "ponumerowano": ("ponumerowanych", "ma numer"),
+    "oznaczono": ("oznaczonych", "ma oznaczenie"),
+    "sprawdzono": ("sprawdzonych", "sprawdzono"),
+    "zarejestrowano": ("zarejestrowanych", "zarejestrowano"),
+}
+
+
+def _group_share_plan(turns: Sequence[str]) -> StudioCalculation | None:
+    change = _GROUP_SHARE_GROWTH.fullmatch(turns[-1])
+    if change and len(turns) < 2:
+        return None
+    start = _GROUP_SHARE.fullmatch(turns[-2] if change else turns[-1])
+    if not start:
+        return None
+    selected, question = _SHARE_ACTIONS[start["action"].casefold()]
+    if (
+        not start[0]
+        .casefold()
+        .rstrip(".?!")
+        .endswith((question, "ich udział procentowy"))
+    ):
+        return None
+    part, total = int(start["part"]), int(start["total"])
+    if part > total:
+        return None
+    if change:
+        if (
+            change["group"].casefold() != start["group"].casefold()
+            or change["selected"].casefold() != selected
+            or change["untouched"].casefold() != "nie" + selected
+        ):
+            return None
+        total += int(change["added"])
+    return StudioCalculation(
+        f"100*{part}/{total}", "%", lambda result: f"{part} z {total}, czyli {result}."
+    )
+
+
 def plan_studio_arithmetic(turns: Sequence[str]) -> StudioCalculation | None:
     """Send bounded arithmetic to the same executor used by Studio."""
     return (
@@ -247,4 +300,5 @@ def plan_studio_arithmetic(turns: Sequence[str]) -> StudioCalculation | None:
         or _length_plan(turns)
         or _ticket_plan(turns)
         or _journey_plan(turns)
+        or _group_share_plan(turns)
     )

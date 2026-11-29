@@ -1197,6 +1197,16 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     )
 
 
+_ORDERED_ACTIONS = re.compile(
+    r"\b(?:podaj|opisz|zapisz) (?:dwa|trzy|[23]) (?:krótkie )?kroki w kolejności\b",
+    re.I,
+)
+_LABEL_OWNER_REMOVAL = re.compile(
+    r"\bz etykiety usuń (?:informację o|wzmiankę o) właścicielu\b",
+    re.I,
+)
+
+
 def everyday_decision_hint(text: str) -> str:
     visible = without_quotes(text)
     if _INSPECTION.search(visible) and _FASTENER.search(visible):
@@ -1222,6 +1232,16 @@ def everyday_decision_hint(text: str) -> str:
         )
     if _NOTICE_STATUS.search(visible):
         return "Zachowaj dosłownie podane określenie stanu urządzenia, nazwę i godziny. Oddaj sam komunikat."
+    if _ORDERED_ACTIONS.search(visible):
+        return (
+            "Podaj kolejne etapy jednej czynności. Każdy krok ma korzystać z właściwego "
+            "materiału z opisu. Przy czyszczeniu wilgotna ściereczka zbiera kurz, a sucha osusza."
+        )
+    if _LABEL_OWNER_REMOVAL.search(visible):
+        return (
+            "Oddaj samą etykietę. Usuń właściciela i zachowaj liczbę, nazwę oraz wszystkie "
+            "pozostałe cechy zawartości podane przez użytkownika."
+        )
     if _LABEL.search(visible):
         return "W gotowej etykiecie nazwij zawartość i podane cechy, zamiast słowa «przedmioty»."
     if _REMOVE_LABEL_MATERIAL.search(visible):

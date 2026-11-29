@@ -5106,3 +5106,25 @@ def test_shift_of_proposed_invitation_keeps_proposal_and_time():
     update = "Zmień tylko miejsce na balkon. Miejsce nadal jest propozycją, godzina bez zmian."
     assert studio_revision(update, history) == "Na próbę o 18:20 proponuję balkon."
     assert studio_revision(update.replace("bez zmian", "19:20"), history) is None
+
+
+def test_percent_share_updates_denominator_only_for_matching_unselected_group():
+    initial = "Z 30 prób ponumerowano 12. Jaki procent wszystkich prób ma numer?"
+    first = plan_studio_calculation(initial, [])
+    assert first
+    assert first.publish()["text"] == "12 z 30, czyli 40%."
+    history = [HistoryMessage(role="user", content=initial)]
+    update = "Dodano 10 nieponumerowanych prób. Jaki jest teraz udział procentowy ponumerowanych?"
+    second = plan_studio_calculation(update, history)
+    assert second
+    assert second.publish()["text"] == "12 z 40, czyli 30%."
+    assert plan_studio_calculation(update.replace("prób.", "kartek."), history) is None
+    assert (
+        plan_studio_calculation(
+            update.replace("nieponumerowanych", "oznaczonych"), history
+        )
+        is None
+    )
+    assert (
+        plan_studio_calculation(initial.replace("ma numer", "sprawdzono"), []) is None
+    )

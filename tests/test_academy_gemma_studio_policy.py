@@ -3578,3 +3578,16 @@ def test_studio_scene_contract_covers_photo_title_as_well_as_caption(
     )
     assert result == "Stara grusza w sadzie o świcie"
     assert len(sent) == 2
+
+
+def test_studio_title_restyle_keeps_scene_from_original_request():
+    original = "Stwórz jeden tytuł do zdjęcia starej gruszy w sadzie o świcie."
+    for restyle in (
+        "Ma być spokojniejszy, nadal wskazując porę i miejsce.",
+        "Zmień ton tytułu na spokojny. Podaj jeden tytuł bez wyjaśnień.",
+    ):
+        contract = caption_contract(restyle, original)
+        assert contract is not None
+        assert contract.kind == "tytuł"
+        assert contract.accepts("Stara grusza w sadzie o świcie.")
+        assert not contract.accepts("Świt w starym sadzie.")

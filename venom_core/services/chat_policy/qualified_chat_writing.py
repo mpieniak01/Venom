@@ -233,22 +233,23 @@ _CAPTION_TONE = (
 )
 _CAPTION_INTENSITY = r"(?:(?:lekko|nieco|bardziej|mniej|odrobinę) )?"
 _CAPTION_TONE_CHANGE = re.compile(
-    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu)? na "
+    rf"(?:zmień (?:tylko |sam |wyłącznie )?ton(?: podpisu| tytułu)? na "
     rf"{_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     rf"nadaj (?:temu )?podpisowi {_CAPTION_INTENSITY}{_CAPTION_TONE} ton|"
     rf"(?:teraz )?ma brzmieć {_CAPTION_INTENSITY}{_CAPTION_TONE}"
     r"(?:,? ale nadal jako jeden gotowy podpis)?|"
-    rf"niech (?:podpis |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE})"
+    rf"niech (?:podpis |tytuł |on )?(?:brzmi|będzie) {_CAPTION_INTENSITY}{_CAPTION_TONE}|"
+    rf"ma być {_CAPTION_INTENSITY}{_CAPTION_TONE})"
     r"(?:,? zachowując (?:kolor|miejsce|porę|szczegóły)(?:, (?:kolor|miejsce|porę))?"
-    r"(?: i (?:kolor|miejsce|porę))?)?",
+    r"(?: i (?:kolor|miejsce|porę))?)?(?:,? nadal wskazując (?:porę i miejsce|miejsce i porę))?",
     re.I,
 )
 _CAPTION_TAIL = re.compile(
     rf"(?:(?:ma być (?:jeden i )?|ton |niech brzmi ){_CAPTION_INTENSITY}{_CAPTION_TONE}|"
     r"reszta bez zmian(?:, oddaj jedną wersję)?|"
-    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?podpis"
+    r"ma być jeden|(?:daj|podaj|zostaw|oddaj) (?:mi )?(?:tylko )?(?:jeden )?(?:gotowy )?(?:podpis|tytuł)"
     r"(?:,? (?:zachowując (?:wszystkie )?(?:szczegóły|fakty|elementy sceny)|bez wyjaśnień))?|"
-    r"(?:jeden podpis|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
+    r"(?:jeden (?:podpis|tytuł)|jedna wersja)(?:,? bez (?:objaśnienia|wyjaśnień|komentarza))?|"
     r"zachowaj (?:wszystkie )?(?:fakty|szczegóły|elementy sceny)|"
     r"popraw (?:tylko|wyłącznie) (?:miejsce|to ustawienie(?: w podpisie)?))",
     re.I,

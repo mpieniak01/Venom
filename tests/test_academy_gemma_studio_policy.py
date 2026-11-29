@@ -5128,3 +5128,27 @@ def test_percent_share_updates_denominator_only_for_matching_unselected_group():
     assert (
         plan_studio_calculation(initial.replace("ma numer", "sprawdzono"), []) is None
     )
+
+
+def test_studio_ordered_steps_do_not_use_the_alternative_options_schema(
+    studio_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    valid = "1. Przetrzyj blat wilgotną ściereczką.\n2. Osusz blat suchą ściereczką."
+    replies.append(native(valid))
+    assert (
+        chat(
+            "Jak zebrać kurz z blatu? Mam dwie ściereczki. Podaj dwa kroki w kolejności.",
+            stream=False,
+        )
+        == valid
+    )
+    payload = sent[0]["payload"]
+    assert "format" not in payload
+    assert "Liczba kroków przygotowania: 2" in payload["messages"][0]["content"]
+    assert "samodzielną opcję" not in payload["messages"][0]["content"]

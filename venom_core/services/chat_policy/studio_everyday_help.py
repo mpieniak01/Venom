@@ -121,7 +121,7 @@ _NUMBERED_STEP = re.compile(r"^([1-9])[.)]\s+(\S.*)$")
 _PREPARATION_LABEL = re.compile(r"(?:wybieram: )?[^\W\d_][^.!?:]{2,95}\.?", re.I)
 _PREPARATION_ACTION = re.compile(
     r"\b(?:[^\W\d_]{2,}(?:aj|ej|uj|nij)|umyj|pokrój|przekrój|rozłóż|"
-    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|wlej)\s+\S",
+    r"ułóż|nałóż|przełóż|posyp|odcedź|włóż|złóż|potnij|zwiń|wlej|przetrzyj|osusz|sprawdź|zmierz)\s+\S",
     re.I,
 )
 _POULTRY_NAME = r"\b(?:kurczak\w*|indyk\w*|drób|drobiu|drobiem)\b"
@@ -153,7 +153,8 @@ POULTRY_PREPARATION_HINT = (
     "albo nazwij pełną obróbkę mięsa przed jego użyciem w przekąsce."
 )
 _SINGLE_STEP = re.compile(
-    r"\b(?:zostaw|wybierz|podaj|wskaż) (?:tylko )?jeden (?:krótki |pierwszy )?krok\b",
+    r"\b(?:(?:zostaw|wybierz|podaj|wskaż) (?:tylko )?jeden (?:krótki |pierwszy )?krok|"
+    r"jaki jeden (?:krok|pomiar|test)|podaj jedną (?:czynność|rzecz, którą sprawdzę))\b",
     re.I,
 )
 _SINGLE_WITH_INSTRUCTIONS = re.compile(
@@ -632,6 +633,7 @@ def requests_practical_prose(text: str) -> bool:
         _PICK_AND_PREPARE.search(visible)
         or _SINGLE_STEP.search(visible)
         or _SINGLE_WITH_INSTRUCTIONS.search(visible)
+        or _ORDERED_ACTIONS.search(visible)
     )
 
 
@@ -1198,17 +1200,63 @@ def everyday_help_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
 
 
 _ORDERED_ACTIONS = re.compile(
-    r"\b(?:podaj|opisz|zapisz) (?:dwa|trzy|[23]) (?:krótkie )?kroki w kolejności\b",
+    r"\b(?:podaj|opisz|zapisz) (?P<count>dwa|trzy|[23]) (?:krótkie )?kroki w kolejności\b",
     re.I,
 )
+_PRACTICAL_CHANGE = re.compile(
+    r"\b(?:zasłania|zasłonięt\w*|nie działa\w*|został[aoe]? tylko|"
+    r"nie wolno|już nie działają|przestał[aoey]? działać)\b",
+    re.I,
+)
+_DRY_STORAGE = re.compile(r"\b(?:wilgotn\w*|mokr\w*)\b", re.I)
+_DRY_GOODS = re.compile(r"\b(?:papierow\w*|naklejk\w*|suchego papieru)\b", re.I)
+_DISTINGUISH = re.compile(r"\b(?:rozróżni\w*|odróżni\w*)\b", re.I)
+_NO_GLUE = re.compile(r"\bbez (?:kleju|klejenia)\b", re.I)
+
+
+def ordered_step_count(text: str) -> int | None:
+    match = _ORDERED_ACTIONS.search(without_quotes(text))
+    if match is None:
+        return None
+    return 2 if match["count"].casefold() in {"dwa", "2"} else 3
+
+
+def _practical_context_hint(visible: str, prior: str) -> str:
+    exchange = f"{prior} {visible}"
+    if (
+        _DRY_STORAGE.search(exchange)
+        and _DRY_GOODS.search(exchange)
+        and re.search(r"\b(?:pudł\w*|pudełk\w*)\b", exchange, re.I)
+    ):
+        return (
+            "Suchą zawartość zabezpiecz w pudełku, a wilgotny przedmiot odłóż poza nim, "
+            "w miejscu, gdzie może wyschnąć. Nie zakładaj dostępności dodatkowych opakowań."
+        )
+    if _DISTINGUISH.search(exchange) and _NO_GLUE.search(exchange):
+        return (
+            "Daj fizycznie odwracalne oznaczenia bez kleju i uszkadzania powierzchni. "
+            "Przy rozpoznaniu dotykiem wykorzystaj wyczuwalny luźny znacznik lub osłonę "
+            "na jednym przedmiocie. Pomiń materiały wykluczone w rozmowie."
+        )
+    if prior and _PRACTICAL_CHANGE.search(visible):
+        return (
+            "Zachowaj cel z poprzedniego pytania. Zaproponuj wyłącznie wykonalny krok "
+            "na dostępnej części lub przy sprawnym wyposażeniu. Jeżeli krok stwierdza "
+            "tylko część wyniku, nazwij nieweryfikowalny odcinek lub cechę. "
+            "Nie naprawiaj ani nie sprawdzaj wykluczonego sprzętu zamiast właściwego zadania."
+        )
+    return ""
+
+
 _LABEL_OWNER_REMOVAL = re.compile(
     r"\bz etykiety usuń (?:informację o|wzmiankę o) właścicielu\b",
     re.I,
 )
 
 
-def everyday_decision_hint(text: str) -> str:
+def everyday_decision_hint(text: str, previous: str = "") -> str:
     visible = without_quotes(text)
+    context_hint = _practical_context_hint(visible, without_quotes(previous))
     if _INSPECTION.search(visible) and _FASTENER.search(visible):
         return (
             "Proponuj wyłącznie kontrole, np. oględziny zużycia lub przeszkody. "
@@ -1232,10 +1280,10 @@ def everyday_decision_hint(text: str) -> str:
         )
     if _NOTICE_STATUS.search(visible):
         return "Zachowaj dosłownie podane określenie stanu urządzenia, nazwę i godziny. Oddaj sam komunikat."
-    if _ORDERED_ACTIONS.search(visible):
+    if ordered_step_count(visible):
         return (
-            "Podaj kolejne etapy jednej czynności. Każdy krok ma korzystać z właściwego "
-            "materiału z opisu. Przy czyszczeniu wilgotna ściereczka zbiera kurz, a sucha osusza."
+            "Podaj kolejne etapy jednej czynności, każdy dokładnie raz. "
+            "Przy zbieraniu kurzu wilgotna ściereczka zbiera kurz, a sucha osusza."
         )
     if _LABEL_OWNER_REMOVAL.search(visible):
         return (
@@ -1248,4 +1296,4 @@ def everyday_decision_hint(text: str) -> str:
         return "Usuń wyłącznie materiał. W etykiecie zachowaj konkretną nazwę zawartości i ostrzeżenie."
     if _STATED_RULE.match(visible) and _COMPARE_RULES.search(visible):
         return "Podaj wybór i krótko wskaż warunek dla każdej z możliwości zapisanych w treści."
-    return ""
+    return context_hint

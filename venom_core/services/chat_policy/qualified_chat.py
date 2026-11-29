@@ -636,9 +636,10 @@ def _proposal_constraints(
     time_bound: bool,
     hint: str,
     prose_with_advice: bool,
+    ordered_steps: bool,
 ) -> tuple[CountRequirement | None, str]:
     count = requested_count(text)
-    if prose_with_advice and count is not None and count.count == 1:
+    if ordered_steps or (prose_with_advice and count is not None and count.count == 1):
         count = None
     if (
         count is not None
@@ -731,6 +732,7 @@ def prepare_reply(
     history: Sequence[HistoryMessage],
     *,
     prose_with_advice: bool = False,
+    ordered_steps: bool = False,
     studio_exercise_revision: bool = False,
 ) -> QualifiedReply:
     users = [turn.content for turn in history if turn.role == "user"]
@@ -761,7 +763,7 @@ def prepare_reply(
             "Pomiń liczbę powtórzeń i wymóg ukończenia całości."
         )
     count, hint = _proposal_constraints(
-        text, users, restrictions, time_bound, hint, prose_with_advice
+        text, users, restrictions, time_bound, hint, prose_with_advice, ordered_steps
     )
     return QualifiedReply(
         restrictions=restrictions,

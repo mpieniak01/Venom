@@ -110,6 +110,7 @@ from venom_core.services.chat_policy.studio_everyday_help import (
     has_preparation_steps,
     has_raw_poultry,
     mentions_poultry,
+    ordered_step_count,
     preparation_step_count,
     requests_practical_prose,
     requests_single_step,
@@ -1756,6 +1757,8 @@ def _prepare_qualified_reply(
                 )
             )
         ),
+        ordered_steps=ordinary_repair
+        and ordered_step_count(request.content) is not None,
         studio_exercise_revision=ordinary_repair,
     )
     if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
@@ -1809,9 +1812,12 @@ def _with_studio_ordinary_contract(
     users: list[str],
     caption: CaptionContract | None,
 ) -> QualifiedReply:
-    if hint := everyday_decision_hint(request.content):
+    previous = users[-1] if users else ""
+    if hint := everyday_decision_hint(request.content, previous):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
-    if steps := preparation_step_count(request.content):
+    if steps := preparation_step_count(request.content) or ordered_step_count(
+        request.content
+    ):
         cook_from_raw = has_raw_poultry(request.content) or bool(
             users and has_raw_poultry(users[-1])
         )
@@ -1837,7 +1843,7 @@ def _with_studio_ordinary_contract(
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
                 "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
-                "W każdym kroku użyj polecenia opisującego konkretną czynność z wybraną potrawą."
+                "W każdym kroku użyj polecenia opisującego konkretną czynność i jej przedmiot."
                 f"{poultry_hint}"
             ).strip(),
             preparation_steps=steps,
@@ -1873,7 +1879,6 @@ def _with_studio_ordinary_contract(
                 )
             ),
         )
-    previous = users[-1] if users else ""
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
     if short_dialogue is None and requests_single_step(request.content):

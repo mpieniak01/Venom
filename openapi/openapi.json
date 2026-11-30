@@ -23748,6 +23748,11 @@
             "title": "Studio Normal",
             "default": false
           },
+          "polish_voice": {
+            "type": "boolean",
+            "title": "Polish Voice",
+            "default": false
+          },
           "use_notes": {
             "type": "boolean",
             "title": "Use Notes",

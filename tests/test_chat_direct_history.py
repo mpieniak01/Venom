@@ -33,7 +33,7 @@ from venom_core.services import (
 )
 from venom_core.services.chat_history import persist_direct_response
 from venom_core.services.chat_materials import MaterialStore
-from venom_core.services.chat_policy import direct_text
+from venom_core.services.chat_policy import direct_text, voice_facts
 from venom_core.services.session_store import SessionStore
 
 configured = openrouter_fixtures.configured
@@ -873,6 +873,176 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
     assert metadata["provenance_source"] == "chat_note"
 
 
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [
+        (
+            "Czy odbiór był potwierdzony? Tak, Lena go potwierdziła, tylko data potwierdzenia gdzieś przepadła.",
+            "Lena potwierdziła odbiór. Data potwierdzenia jest nieznana.",
+        ),
+        (
+            "Datę wysłania znam, to 23 maja. Daty odebrania nie zapisano. Jaką datę mam podać jako odbiór?",
+            "Data odbioru nie została podana. Wskazana data (23 maja) dotyczy wysłania. Jaka jest data odbioru?",
+        ),
+        (
+            "W notatce mam 42, ale nie wiem, czy milimetr, czy centymetry, podasz wymiar?",
+            "W jakiej jednostce mam podać tę wartość?",
+        ),
+        (
+            "Odbiorcą jest chyba Era Konarska albo Ewa Komarska, nie pamiętam kogo mam wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "Potwierdzenia odbioru nie odnotowano. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Kamil jeszcze nie odebrał przesyłki. Czy ją odebrał?",
+            "Nie odebrano.",
+        ),
+        (
+            "Wysłała notatkę, ale Kamil jej nie odebrał. Czy ją odebrał?",
+            "Wysłanie nastąpiło, ale nie odebrano.",
+        ),
+        (
+            "Wysłałam dokument w czwartek, ale Tomek go nie odebrał. Czy Tomek odebrał dokument?",
+            "Wysłanie nastąpiło, ale nie odebrano.",
+        ),
+        (
+            "Kamil ją odebrał, ale nie przeczytał. Czy odczyt potwierdzono?",
+            "Odbiór nastąpił, ale nie przeczytano.",
+        ),
+        (
+            "Nie wysłano dokumentu. Patryk go nie odebrał. Czy dokument odebrał?",
+            "Nie odebrano.",
+        ),
+        (
+            "Ala nie potwierdziła odbioru. Czy odbiór potwierdzono?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Jeśli Lena potwierdziła odbiór bez daty, omówimy to jutro. Czy odbiór jest potwierdzony?",
+            None,
+        ),
+        (
+            "Egzamin skończył się w sobotę. Ania go potwierdziła, tylko daty nie zapisano. "
+            "Czy odbiór przesyłki jest potwierdzony?",
+            None,
+        ),
+        (
+            "Daty wysłania nie znam, 7 maja to tylko przypuszczenie. Daty odbioru brakuje. "
+            "Jaką datę wpisać dla odbioru?",
+            "Data odbioru nie została podana. Jaka jest data odbioru?",
+        ),
+        (
+            "Potwierdzono wysłanie. Daty wysłania nie podano. Czy wysłanie jest potwierdzone?",
+            "Potwierdzono wysłanie. Data wysłania jest nieznana.",
+        ),
+        (
+            "Nie wiadomo, czy to Patryk Nowak czy Patryk Nowicki. Ile jest dni w lutym?",
+            None,
+        ),
+        (
+            "Kasia potwierdziła odbiór. Daty odbioru nie zapisano. Poprawka: odbiór był 15 maja. "
+            "Jaka jest data odbioru?",
+            None,
+        ),
+        (
+            "Czechid wynosi 14 cm, a nie 40. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 14 cm. W opisie błędnie podano 40.",
+        ),
+        (
+            "Kasia potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Datę wysłania wpisano jako 7 listopada. Daty odbioru nie odnotowano, "
+            "jaką datę wpisać przy odbiorze?",
+            "Data odbioru nie została podana. Wskazana data (7 listopada) dotyczy wysłania. Jaka jest data odbioru?",
+        ),
+        (
+            "W protokole jest NinaWilk albo NinaLis, nie pamiętam kogo powinnam wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "W protokole jest nina-wilk albo nina-lis, nie pamiętam. Co go powinnam wpisać?",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "Kod to warsztat-północ albo warsztat-południe, nie pamiętam. Co go mam wpisać?",
+            None,
+        ),
+        (
+            "Mam wymiar 51, ale nie wiem czy milimetry czy centymetry. Podaż wymiar.",
+            "W jakiej jednostce mam podać tę wartość?",
+        ),
+        (
+            "Mam wymiar 7. Nie wiem czy użyć skrótu mm, czy słowa milimetry. Podaj wymiar.",
+            None,
+        ),
+        (
+            "Plaudia potwierdziła odbiór. Odpowie z Tylko Taka albo Eniye. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Klaudia potwierdziła odbiór. Opowiedz tylko Taka albo Ania. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Marta potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. Czy Lena potwierdziła odbiór?",
+            None,
+        ),
+        (
+            "Nie ma potwierdzenia odbioru. Opowiedz tylko Taka albo Ania. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Zuza potwierdziła odczyt. Powiedz tylko tak albo nie. Czy potwierdzono odbiór?",
+            None,
+        ),
+    ],
+)
+def test_spoken_facts_preserve_evidence_and_targeted_questions(transcript, expected):
+    assert voice_facts.spoken_fact_reply(transcript) == expected
+
+
+def test_polish_voice_fact_uses_same_wire_and_history(monkeypatch, tmp_path):
+    runtime = SimpleNamespace(
+        runtime_id="ollama-test",
+        provider="ollama",
+        model_name=llm_simple_service.QUALIFIED_MODEL,
+        endpoint="http://127.0.0.1:11434/v1",
+        service_type="local",
+        host_local=True,
+    )
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_resolve_non_openrouter_runtime",
+        AsyncMock(return_value=(runtime, "ollama", runtime.model_name)),
+    )
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: None)
+    provider = AsyncMock(
+        side_effect=AssertionError("An explicit spoken fact must be published locally")
+    )
+    monkeypatch.setattr(llm_simple_service, "_non_openrouter_messages", provider)
+    store = SessionStore(str(tmp_path / "voice-turn.json"))
+    client = TestClient(application(store))
+    content = "Lena potwierdziła odbiór. Daty odbioru nie podano. Czy odbiór jest potwierdzony?"
+    response = client.post(
+        "/api/v1/llm/simple/stream",
+        json={"content": content, "polish_voice": True, "session_id": "spoken"},
+    )
+    assert response.status_code == 200
+    assert "polish_voice_facts" in response.text
+    history = store.get_history("spoken")
+    assert [turn["role"] for turn in history] == ["user", "assistant"]
+    assert history[0]["content"] == content
+    assert (
+        history[1]["content"] == "Lena potwierdziła odbiór. Data odbioru jest nieznana."
+    )
+    provider.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_direct_voice_uses_text_service_and_preserves_history(monkeypatch):
     from venom_core.api.schemas.llm_simple import HistoryMessage
@@ -903,6 +1073,7 @@ async def test_direct_voice_uses_text_service_and_preserves_history(monkeypatch)
     assert request.history == history
     assert request.session_id == "own-voice"
     assert request.stream is False
+    assert request.polish_voice is True
     assert request.studio_normal is False
     assert request.tools is None
     assert request.model is None  # Resolve the active selection in the shared service.
@@ -1790,3 +1961,37 @@ async def test_closing_a_local_direct_stream_releases_runtime_admission(monkeypa
     assert admission.snapshot()["status"] == "available"
     assert admission.snapshot()["active_operations"] == 0
     admission.assert_host_available()
+
+
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [
+        (
+            "Lena potwierdziła odbiór. Poprawka: nie potwierdzono odbioru ani wysłania. "
+            "Odpowiedz tylko TAK albo NIE. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Kasia potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. "
+            "Czy brakuje potwierdzenia odbioru?",
+            None,
+        ),
+        ("Lena nie odebrała paczki. Czy Marek odebrał paczkę?", None),
+        (
+            "Być może prześwit wynosi 14 cm, a nie 40. Powiedz, jaki jest prawidłowy wymiar.",
+            None,
+        ),
+        (
+            "wynosi 2.5 m, a nie 25 cm. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 2.5 m. W opisie błędnie podano 25 cm.",
+        ),
+        (
+            "wynosi 10 m, a nie 10 mm. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 10 m. W opisie błędnie podano 10 mm.",
+        ),
+    ],
+)
+def test_coderabbit_spoken_fact_contrasts(transcript, expected):
+    from venom_core.services.chat_policy.voice_facts import spoken_fact_reply
+
+    assert spoken_fact_reply(transcript) == expected

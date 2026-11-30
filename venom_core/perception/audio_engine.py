@@ -2,6 +2,7 @@
 
 import asyncio
 import queue
+import re
 import subprocess
 import threading
 import wave
@@ -14,6 +15,41 @@ from venom_core.services.model_resources import model_operation, register_model_
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+_POLISH_LENGTH_UNITS = {
+    "mm": ("milimetr", "milimetry", "milimetrów", "milimetra"),
+    "cm": ("centymetr", "centymetry", "centymetrów", "centymetra"),
+    "m": ("metr", "metry", "metrów", "metra"),
+    "km": ("kilometr", "kilometry", "kilometrów", "kilometra"),
+}
+_POLISH_LENGTH = re.compile(
+    r"(?<![\w.,/])(?P<sign>[+−-]?)"
+    r"(?P<whole>(?:[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+))"
+    r"(?P<fraction>[.,][0-9]+)?[ \t\u00a0\u202f]*(?P<unit>mm|cm|km|m)"
+    r"(?![\w^]|\.[0-9A-Za-z]|[ \t]*/)"
+)
+
+
+def _expand_polish_lengths(text: str) -> str:
+    """Read simple SI lengths aloud while preserving their signed numeric value."""
+
+    def replace(match: re.Match[str]) -> str:
+        sign, whole, fraction, unit = match.groups()
+        singular, few, many, decimal = _POLISH_LENGTH_UNITS[unit]
+        if fraction:
+            label = decimal
+        elif re.sub(r"\D", "", whole).lstrip("0") == "1":
+            label = singular
+        elif re.sub(r"\D", "", whole)[-1] in "234" and re.sub(r"\D", "", whole)[
+            -2:
+        ] not in {"12", "13", "14"}:
+            label = few
+        else:
+            label = many
+        return f"{sign}{whole}{fraction or ''} {label}"
+
+    return _POLISH_LENGTH.sub(replace, text)
 
 
 class WhisperSkill:
@@ -405,6 +441,9 @@ class VoiceSkill:
                 logger.warning("TTS w trybie mock (fallback) - zwracam ciszę")
                 return np.zeros(16000, dtype=np.int16)  # 1 sekunda ciszy
 
+            config = getattr(voice, "config", None)
+            if getattr(config, "espeak_voice", "") == "pl":
+                text = _expand_polish_lengths(text)
             audio_stream = await asyncio.to_thread(self._synthesize_with_piper, text)
 
             if isinstance(audio_stream, (bytes, bytearray, memoryview)):
@@ -460,8 +499,6 @@ class VoiceSkill:
         Returns:
             Oczyszczony tekst gotowy do TTS
         """
-        import re
-
         # Usuń bloki kodu
         text = re.sub(r"```[\s\S]*?```", "", text)
         text = re.sub(r"`[^`]+`", "", text)

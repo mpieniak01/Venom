@@ -304,6 +304,7 @@ function assertCompletedRemoteStream(
 
 type SimpleTaskSendParams = {
     studioNormal?: boolean;
+    polishVoice?: boolean;
     useNotes?: boolean;
     onAccepted?: () => void;
     isCancelled?: () => boolean;
@@ -391,6 +392,7 @@ function buildSimpleTaskPayload(params: SimpleTaskSendParams) {
             expectedRuntimeId: activeServerInfo?.runtime_id,
             expectedConfigHash: activeServerInfo?.config_hash,
         } : {}),
+        ...(params.polishVoice ? { polishVoice: true } : {}),
         ...(params.expectedQuoteHash ? { expectedQuoteHash: params.expectedQuoteHash } : {}),
     };
 }

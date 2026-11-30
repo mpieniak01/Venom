@@ -246,6 +246,8 @@ In Direct, give an event a name in quotes when recording its room and time. Subs
 
 In Studio voice conversation and Full Direct Voice, the Omni response-mode picker offers experimental **Native text and speech** and **Native speech** when local Ollama uses LFM3-Omni-2B and a pinned snapshot with regular files is configured through `OMNI_NATIVE_SNAPSHOT` on a Linux CUDA host. Either mode accepts a Polish recording of up to 30 seconds, with an optional image. To return to the standard voice path after a native error, select **Existing voice pipeline**. Venom keeps the selected mode when a turn fails.
 
+When a direct voice request sets `polish_voice`, the active model is the qualified local Omni runtime, the request is plain text without notes, and no custom system prompt or context applies, Venom may answer a bounded set of explicit Polish facts locally. Such replies report `response_source: polish_voice_facts`. If the request does not meet every condition or the fact resolver cannot safely answer it, the request follows the regular model prompt and response path.
+
 ### Chat tools and runtime config
 
 - `venom_core/memory/memory_skill.py`

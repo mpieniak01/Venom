@@ -1,5 +1,8 @@
 """Testy jednostkowe dla modułu audio_engine."""
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 
@@ -99,6 +102,32 @@ class TestVoiceSkill:
         cleaned = skill._clean_text_for_speech(text_with_links)
         assert "https://" not in cleaned
         assert "link" in cleaned
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "voice_language, source, expected",
+        [
+            ("pl", "**14 cm**", "14 centymetrów"),
+            ("pl", "1 mm, 22 mm i 12 mm", "1 milimetr, 22 milimetry i 12 milimetrów"),
+            ("pl", "−2,5 km i 0 m", "−2,5 kilometra i 0 metrów"),
+            ("pl", "2 cm/s, 4 m², 5 cm^2, 6 mPa", "2 cm/s, 4 m², 5 cm^2, 6 mPa"),
+            ("en-us", "14 cm", "14 cm"),
+        ],
+    )
+    async def test_speak_expands_lengths_only_for_a_polish_voice(
+        self, monkeypatch, tmp_path, voice_language, source, expected
+    ):
+        model = tmp_path / "model.onnx"
+        model.touch()
+        skill = VoiceSkill(model_path=str(model))
+        skill.voice = SimpleNamespace(
+            config=SimpleNamespace(espeak_voice=voice_language)
+        )
+        synth = Mock(return_value=np.ones(32, dtype=np.int16))
+        monkeypatch.setattr(skill, "_synthesize_with_piper", synth)
+
+        assert (await skill.speak(source)).size == 32
+        synth.assert_called_once_with(expected)
 
     @pytest.mark.asyncio
     async def test_speak_mock_mode(self):
@@ -365,3 +394,10 @@ def test_cuda_tts_does_not_mislabel_model_failures_as_missing_cuda(
     skill._load_model()
     assert skill.load_error_code == "tts_model_load_failed"
     assert skill.voice is None
+
+
+def test_polish_voice_expands_grouped_thousand_as_plural_length():
+    from venom_core.perception.audio_engine import _expand_polish_lengths
+
+    assert _expand_polish_lengths("1 001 m") == "1 001 metrów"
+    assert _expand_polish_lengths("1 m") == "1 metr"

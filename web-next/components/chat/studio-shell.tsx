@@ -172,11 +172,11 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, na
   }, [setters, cancelKnownTasks]);
   useEffect(() => { if (pendingStop.current && activeTaskIds.length) void cancelKnownTasks(); }, [taskKey, cancelKnownTasks, activeTaskIds.length]);
   useEffect(() => { if (!active) sendLock.current = false; }, [active]);
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, polishVoice = false) => {
     if (sendLock.current || active || blocked || materials.uploading || !text.trim()) return false;
     sendLock.current = true; pendingStop.current = false; stoppedTasks.current.clear();
     try {
-      const accepted = await conversation.chatUi.handleSend(text, notesSelected);
+      const accepted = await conversation.chatUi.handleSend(text, notesSelected, polishVoice);
       if (accepted) { setUseNotes(false); setDraft(current => current === text ? "" : current); setSelectedJson(current => current === selectedJson ? "[]" : current); textarea.current?.focus(); }
       else sendLock.current = false;
       return accepted;

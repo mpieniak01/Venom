@@ -358,7 +358,7 @@ export function useChatSend(params: ChatSendParams) {
     return () => { mounted.current = false; cancelSimpleChatStream(); };
   }, [sessionId]);
 
-  return useCallback(async (payload: string, useNotes = false) => {
+  return useCallback(async (payload: string, useNotes = false, polishVoice = false) => {
     if (inFlight.current) return false;
     inFlight.current = true;
     const revision = getSimpleChatCancellationRevision();
@@ -454,6 +454,7 @@ export function useChatSend(params: ChatSendParams) {
       uiTimingsRef,
       setSimpleRequestDetails,
       studioNormal,
+      polishVoice,
       useNotes: manualChatNotes && chatMode === "normal" ? useNotes : undefined,
       ingestMemoryEntry,
       setLastResponseDurationMs,

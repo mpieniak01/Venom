@@ -435,6 +435,7 @@ export default async function chat2Acceptance(page, baseURL) {
     state = await fixture();
     check(state.simplePosts === beforeVoice.simplePosts + 1, "voice submits exactly one request through the shared text chat");
     check(state.lastAcceptedWire.session_id === originalSession && state.lastAcceptedWire.content === "Fixture spoken turn", "voice and text share session and conversation transport");
+    check(state.lastAcceptedWire.polish_voice === true, "Polish voice sets the shared request marker");
     await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
     await page.locator(".studio-voice").waitFor({ state: "hidden" });
     state = await fixture();

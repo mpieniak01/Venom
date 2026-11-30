@@ -443,40 +443,113 @@ async def answer(
 ) -> PilotAnswer:
     """Resolve a Polish media turn with the pilot documentation or a runtime read."""
     screen = previous_screen(history) if image is None else None
-    samples = np.frombuffer(pcm, dtype="<i2")
-    if not samples.size or np.max(np.abs(samples.astype(np.int32))) < 64:
+    if _is_silent(pcm):
         return PilotAnswer(NO_SPEECH, screen=screen, no_speech=True)
-    if image is None and not any(row.get("mode") == "omni_pilot" for row in history):
+    if image is None and screen is None:
         return PilotAnswer("Dołącz obraz komunikatu i zadaj pytanie jeszcze raz.")
-
     docs = json.loads(DOCUMENTATION.read_text(encoding="utf-8"))
     endpoint = OllamaClient(runtime.endpoint or "").endpoint
     model = runtime.model_name
-    show = await require_local_capability(endpoint, model, "audio")
-    if "vision" not in show.get("capabilities", ()):
-        raise RuntimeError("omni_pilot_capability_unavailable")
+    await _require_audio_vision(endpoint, model)
     question = await transcribe_pcm_audio(endpoint, model, pcm, rate, "pl")
     if not question:
         return PilotAnswer(NO_SPEECH, screen=screen, no_speech=True)
     async with TrafficControlledHttpClient(provider="ollama", timeout=90.0) as http:
-        if image is not None:
-            screen = await _read_screen(http, endpoint, model, image)
-        referenced, code = resolve_reference(question, screen, docs)
-        if referenced:
-            return await _answer_from_document(
-                http, runtime, question, code, docs, screen, history
+        screen = await _screen_for_question(http, endpoint, model, image, screen)
+        referenced_without_screen, _ = resolve_reference(question, screen, docs)
+        runtime_question = bool(
+            _RUNTIME_SUBJECT.search(question) and _RUNTIME_STATUS.search(question)
+        )
+        if (
+            image is not None
+            and screen is None
+            and referenced_without_screen
+            and not runtime_question
+        ):
+            return PilotAnswer(
+                "Nie udało się odczytać wszystkich pól karty. Prześlij wyraźny obraz.",
+                question=question,
             )
-        if _RUNTIME_SUBJECT.search(question) and _RUNTIME_STATUS.search(question):
-            return await _answer_runtime_status(http, endpoint, model, question, screen)
-        if image is None:
-            code = await _select_followup_source(
-                http, endpoint, model, question, history, docs
-            )
-        elif screen is not None and screen["layout"] == "single":
-            code = screen["cards"][0]["code"]
+        return await _resolve_question(
+            http, runtime, question, image, screen, history, docs, endpoint, model
+        )
+
+
+def _is_silent(pcm: bytes) -> bool:
+    samples = np.frombuffer(pcm, dtype="<i2")
+    return not samples.size or np.max(np.abs(samples.astype(np.int32))) < 64
+
+
+async def _require_audio_vision(endpoint: str, model: str) -> None:
+    show = await require_local_capability(endpoint, model, "audio")
+    if "vision" not in show.get("capabilities", ()):
+        raise RuntimeError("omni_pilot_capability_unavailable")
+
+
+async def _screen_for_question(
+    http: TrafficControlledHttpClient,
+    endpoint: str,
+    model: str,
+    image: bytes | None,
+    screen: PilotScreen | None,
+) -> PilotScreen | None:
+    if image is None:
+        return screen
+    return await _read_screen(http, endpoint, model, image)
+
+
+async def _resolve_question(
+    http: TrafficControlledHttpClient,
+    runtime: LLMRuntimeInfo,
+    question: str,
+    image: bytes | None,
+    screen: PilotScreen | None,
+    history: list[dict[str, object]],
+    docs: dict[str, dict[str, str]],
+    endpoint: str,
+    model: str,
+) -> PilotAnswer:
+    referenced, code = resolve_reference(question, screen, docs)
+    if referenced:
+        code = _visible_reference_code(image, screen, code)
         return await _answer_from_document(
             http, runtime, question, code, docs, screen, history
         )
+    if _RUNTIME_SUBJECT.search(question) and _RUNTIME_STATUS.search(question):
+        return await _answer_runtime_status(http, endpoint, model, question, screen)
+    code = await _select_question_code(
+        http, endpoint, model, question, image, screen, history, docs
+    )
+    return await _answer_from_document(
+        http, runtime, question, code, docs, screen, history
+    )
+
+
+def _visible_reference_code(
+    image: bytes | None, screen: PilotScreen | None, code: str | None
+) -> str | None:
+    if image is None or screen is None:
+        return code
+    return code if any(card["code"] == code for card in screen["cards"]) else None
+
+
+async def _select_question_code(
+    http: TrafficControlledHttpClient,
+    endpoint: str,
+    model: str,
+    question: str,
+    image: bytes | None,
+    screen: PilotScreen | None,
+    history: list[dict[str, object]],
+    docs: dict[str, dict[str, str]],
+) -> str | None:
+    if image is None:
+        return await _select_followup_source(
+            http, endpoint, model, question, history, docs
+        )
+    if screen is not None and screen["layout"] == "single":
+        return screen["cards"][0]["code"]
+    return None
 
 
 def conversation_pair(

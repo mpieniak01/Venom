@@ -5570,9 +5570,47 @@ def test_recording_check_recognizes_a_question_about_successful_recording():
 
 
 @pytest.mark.parametrize(
+    "turn",
+    [
+        "Słuchawki przestały działać. Co potwierdzi podgląd sygnału bez odtwarzania i czego z niego nie ustalę?",
+        "Słuchawki przestały działać. Co widać na wykresie fali bez odtwarzania?",
+        "Słuchawki przestały działać, co widać na wykresie fali bez odtwarzania?",
+        "Słuchawki przestały działać. Czy z przebiegu sygnału dowiem się, czy słowa są wyraźne?",
+    ],
+)
+def test_recording_check_answers_waveform_evidence_questions_after_failure(turn):
+    history = [
+        HistoryMessage(
+            role="user", content="Chcę sprawdzić nagranie w ciszy. Mam słuchawki."
+        )
+    ]
+    answer = everyday_help_reply(turn, history)
+    assert answer
+    assert "ścieżka zawiera sygnał" in answer
+    assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer
+
+
+def test_waveform_question_can_use_recording_from_history():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="Chcę sprawdzić nagranie w ciszy. Słuchawki przestały działać.",
+        )
+    ]
+    question = "Co widać na wykresie fali bez odtwarzania?"
+    answer = everyday_help_reply(question, history)
+    assert answer
+    assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer
+    assert everyday_help_reply(question, []) is None
+
+
+@pytest.mark.parametrize(
     "action",
     [
         "Usuń nagranie bez odtwarzania.",
+        "Usuń nagranie bez odtwarzania. Wykres sygnału pokazuje szum.",
+        "Czy usunąć nagranie z podglądu fali bez odtwarzania?",
+        "Czy usunąć nagranie, którego podgląd fali pokazuje ciszę? Nie odtwarzaj.",
         "Przenieś nagranie do innego folderu w ciszy. Mam słuchawki.",
         "Nie sprawdzaj nagrania bez odtwarzania. Zmień nazwę pliku.",
     ],
@@ -5591,6 +5629,10 @@ def test_recording_check_does_not_override_other_actions(action):
         (
             "Chcę sprawdzić nagranie bez głośnika. Mam słuchawki.",
             "Przy sprawdzaniu tego nagrania nie korzystaj ze słuchawek.",
+        ),
+        (
+            "Mam nagranie. Co pokazuje wykres sygnału bez odtwarzania?",
+            "Przy sprawdzaniu tego nagrania nie używaj słuchawek.",
         ),
     ],
 )

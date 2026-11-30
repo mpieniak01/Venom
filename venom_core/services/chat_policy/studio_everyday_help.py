@@ -1264,6 +1264,13 @@ _AUDIO_VERIFICATION = re.compile(
     r"|\bczy [^.!?;]{0,100}\bnagrał[ao]?\b",
     re.I,
 )
+_AUDIO_WAVEFORM_QUESTION = re.compile(
+    r"(?:^|[,.!?]\s+)\b(?:co|czego|czy (?:z|na)|jakie wnioski)\b"
+    r"(?=[^.!?;]{0,120}\b(?:potwierdz\w*|pokaz\w*|widać|wynika\w*|ustal\w*|dowiem)\b)"
+    r"[^.!?;]{0,120}\b(?:wykres\w*|podgląd\w*|przebieg\w*) (?:sygnał\w*|fal\w*)\b"
+    r"[^.!?;]{0,120}\?",
+    re.I,
+)
 _HEADPHONE_NAME = r"słucha(?:wk\w*|wek)"
 _HEADPHONE = re.compile(rf"\b{_HEADPHONE_NAME}\b", re.I)
 _HEADPHONE_EXCLUDED = re.compile(
@@ -1361,7 +1368,8 @@ _READABLE_FEATURE = re.compile(
 
 
 def _recording_check_reply(visible: str, prior: str) -> str | None:
-    if not _AUDIO_VERIFICATION.search(visible):
+    waveform_question = _AUDIO_WAVEFORM_QUESTION.search(visible)
+    if not (waveform_question or _AUDIO_VERIFICATION.search(visible)):
         return None
     recording = _AUDIO_RECORDING.search(visible)
     previous_recording = _AUDIO_RECORDING.search(prior)
@@ -1370,12 +1378,16 @@ def _recording_check_reply(visible: str, prior: str) -> str | None:
         and _HEADPHONE.search(visible)
         and _PRACTICAL_CHANGE.search(visible)
     )
-    if not (recording or changed_headphones):
+    if not (
+        recording or changed_headphones or (waveform_question and previous_recording)
+    ):
         return None
     scope = f"{prior} {visible}" if previous_recording else visible
     quiet = _AUDIO_ONLY_QUIET.search(scope)
-    if _NO_AUDIO_PLAYBACK.search(scope) or (
-        quiet and (changed_headphones or _HEADPHONE_EXCLUDED.search(scope))
+    if (
+        waveform_question
+        or _NO_AUDIO_PLAYBACK.search(scope)
+        or (quiet and (changed_headphones or _HEADPHONE_EXCLUDED.search(scope)))
     ):
         return (
             "Otwórz nagranie w edytorze z podglądem fali i sprawdź bez odtwarzania, "

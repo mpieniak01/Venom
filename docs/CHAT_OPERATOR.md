@@ -185,6 +185,10 @@ follow the ordinary model path. Some requests get additional guidance about
 constraints and formats. A request for one action retains the user's explicit
 sentence count.
 
+For recognized questions about a recording's waveform, Studio can explain how
+to check for a signal without playback. The waveform alone cannot establish
+whether speech is intelligible. Studio respects a stated ban on headphones.
+
 ### Academy campaigns
 
 In the local Full Venom chat, type `/academy` to see campaign commands. Enable Academy to use this route. The commands execute locally with the selected model left idle. `start` requires the ID and hash of a saved plan. `start` and `resume` wait while the task queue is paused or at its configured capacity. `stop` is available during a pause. [Academy campaign commands](PL/ACADEMY_EKSPERYMENTY.md#sterowanie-kampanią-z-czatu-venom)

@@ -993,6 +993,18 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "W rejestrze widnieje Hania Kozik.",
         ),
         (
+            "W rejestrze jest Hania Kozik. Kogo powinienem wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo powinnam wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Co go wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
             "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo.",
             "List wysłano w środę. Odbiorca go nie odebrał.",
         ),

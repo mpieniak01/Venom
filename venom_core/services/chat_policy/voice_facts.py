@@ -100,7 +100,9 @@ _AFFIRMATIVE_FORMAT = re.compile(
     r"[^\W\d_]{2,8}[.!]?",
     re.I,
 )
-_PERSON_ENTRY = r"(?:kogo|co\s+go) (?:(?:mam|mamy|powinn(?:am|em|iśmy|a|y)) )?wpisać"
+_PERSON_ENTRY = (
+    r"(?:kogo|co\s+go) (?:(?:mam|mamy|powinienem|powinn(?:am|em|iśmy|a|y)) )?wpisać"
+)
 _NUMBER_ENTRY = r"którą liczbę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
 _NUMBER_QUESTION = re.compile(_NUMBER_ENTRY, re.I)
 _SUMMARY_REQUEST = r"(?:podaj|powiedz),? co wiadomo"
@@ -229,7 +231,7 @@ def _identity_question(facts: str, question: str) -> str | None:
     ):
         return "Jak brzmi poprawne imię i nazwisko tej osoby?"
     recorded = _RECORDED_PERSON.fullmatch(facts.rstrip(" .!?"))
-    if asks_person and recorded and _PERSON_QUESTION.fullmatch(question.rstrip(" .!?")):
+    if recorded and _PERSON_QUESTION.fullmatch(question.rstrip(" .!?")):
         return f"W rejestrze widnieje {recorded['person']}."
     return None
 

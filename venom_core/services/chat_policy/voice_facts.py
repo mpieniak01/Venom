@@ -117,8 +117,8 @@ _JOINED_NAMES = re.compile(
 _SPLIT_KOGO = re.compile(r"^co\s+go\b", re.I)
 _NON_PERSON_FIELD = re.compile(r"\b(?:kod|numer|identyfikator|symbol)\w*\b", re.I)
 _DIMENSION = re.compile(
-    r"\bwynosi (?P<value>[0-9]+(?:[.,][0-9]+)?\s*(?:mm|cm|km|m))"
-    r",? a nie (?P<old>[0-9]+(?:[.,][0-9]+)?(?:\s*(?:mm|cm|km|m))?)"
+    r"\bwynosi (?P<value>\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m))"
+    r",? a nie (?P<old>\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|km|m))?)"
     r"(?=[.!?]|$)",
     re.I,
 )

@@ -961,6 +961,30 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "Data odbioru nie została podana. Wskazana data (7 listopada) dotyczy wysłania. Jaka jest data odbioru?",
         ),
         (
+            "Nie wiem, czy chodzi o 30 tysięcy, czy o 40 tysięcy, którą liczbę wpisać?",
+            "Która liczba jest właściwa?",
+        ),
+        (
+            "Nie mam pewności, czy o 24 500 albo o 26,5 tysiąca. Którą liczbę podać?",
+            "Która liczba jest właściwa?",
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 tysięcy czy o 30000. Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 czy o 40. Ustalono 40. Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 czy o 40. Ile wynosi różnica tych liczb?",
+            None,
+        ),
+        (
+            "W rejestrze jest Hania Kozik albo Hania Kosik. Nie wiem, kogo wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
             "W protokole jest NinaWilk albo NinaLis, nie pamiętam kogo powinnam wpisać.",
             "Jak brzmi poprawne imię i nazwisko tej osoby?",
         ),

@@ -100,9 +100,19 @@ _AFFIRMATIVE_FORMAT = re.compile(
     r"[^\W\d_]{2,8}[.!]?",
     re.I,
 )
-_PERSON_ENTRY = r"(?:kogo|co\s+go) (?:mam|mamy|powinn(?:am|em|iśmy|a|y)) wpisać"
+_PERSON_ENTRY = r"(?:kogo|co\s+go) (?:(?:mam|mamy|powinn(?:am|em|iśmy|a|y)) )?wpisać"
+_NUMBER_ENTRY = r"którą liczbę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
+_NUMBER_QUESTION = re.compile(_NUMBER_ENTRY, re.I)
+_COUNT = r"\d{1,12}(?: \d{3}){0,3}(?:[.,]\d{1,4})?"
+_SCALE = r"tysiąc|tysiąca|tysiące|tysięcy|tys|milion|miliony|milionów"
+_UNCERTAIN_COUNT = re.compile(
+    rf"(?:nie wiem|nie mamy pewności|nie mam pewności),? czy (?:chodzi )?(?:o )?"
+    rf"(?P<left>{_COUNT})(?: (?P<left_scale>{_SCALE}))?,? "
+    rf"(?:czy|albo|lub) (?:o )?(?P<right>{_COUNT})(?: (?P<right_scale>{_SCALE}))?",
+    re.I,
+)
 _POSTED_QUERY = re.compile(
-    rf"\b(?:{_PERSON_ENTRY}|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
+    rf"\b(?:{_PERSON_ENTRY}|{_NUMBER_ENTRY}|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
     r"|(?:podasz|podaj|podaż) (?:wymiar|jednostkę)|powiedz,? jaki jest|co podam|co podasz)\b",
     re.I,
 )
@@ -201,6 +211,26 @@ def _unit_question(facts: str, question: str) -> str | None:
     ):
         return "W jakiej jednostce mam podać tę wartość?"
     return None
+
+
+def _count_value(raw: str, scale: str | None) -> Decimal:
+    number = Decimal(raw.replace(" ", "").replace(",", "."))
+    if scale:
+        number *= 1_000_000 if scale.casefold().startswith("milion") else 1000
+    return number
+
+
+def _count_question(facts: str, question: str) -> str | None:
+    if not _NUMBER_QUESTION.fullmatch(question.rstrip(" .!?")):
+        return None
+    alternatives = _UNCERTAIN_COUNT.fullmatch(" ".join(facts.rstrip(" .!?").split()))
+    if alternatives is None:
+        return None
+    left = _count_value(alternatives["left"], alternatives["left_scale"])
+    right = _count_value(alternatives["right"], alternatives["right_scale"])
+    if left == right:
+        return None
+    return "Która liczba jest właściwa?"
 
 
 def _resolve_event(statements: list[str], target: Event) -> EventFacts:
@@ -420,8 +450,10 @@ def _reply_from_statements(
     facts = " ".join(statements)
     if not _actor_matches(facts, question):
         return None
-    clarification = _identity_question(facts, question) or _unit_question(
-        facts, question
+    clarification = (
+        _identity_question(facts, question)
+        or _unit_question(facts, question)
+        or _count_question(facts, question)
     )
     if clarification is not None:
         return clarification

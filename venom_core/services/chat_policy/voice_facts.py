@@ -429,13 +429,21 @@ def _reply_from_statements(
         if _missing_month_question(facts, question):
             return "Którego miesiąca dotyczy termin?"
         return _render_event(evidence, question, statements)
-    if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I):
-        dimension = _DIMENSION.search(facts)
-        if dimension and _different_dimensions(dimension["value"], dimension["old"]):
-            if _HYPOTHETICAL.search(facts):
-                return None
-            return f"Prawidłowy wymiar to {dimension['value']}. W opisie błędnie podano {dimension['old']}."
-    return None
+    return _dimension_response(facts, question)
+
+
+def _dimension_response(facts: str, question: str) -> str | None:
+    if not re.search(r"\b(?:wymiar|prześwit)\b", question, re.I):
+        return None
+    dimension = _DIMENSION.search(facts)
+    if not dimension or not _different_dimensions(dimension["value"], dimension["old"]):
+        return None
+    if _HYPOTHETICAL.search(facts):
+        return None
+    return (
+        f"Prawidłowy wymiar to {dimension['value']}. "
+        f"W opisie błędnie podano {dimension['old']}."
+    )
 
 
 def _actor_matches(facts: str, question: str) -> bool:
@@ -468,10 +476,24 @@ def _different_dimensions(value: str, old: str) -> bool:
 
 
 def _parse_dimension(text: str) -> tuple[Decimal, str | None] | None:
-    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|km|m)?\s*", text, re.I)
-    if not match:
+    value = text.strip().casefold()
+    unit = next(
+        (
+            candidate
+            for candidate in ("mm", "cm", "km", "m")
+            if value.endswith(candidate)
+        ),
+        None,
+    )
+    number = value[: -len(unit)] if unit else value
+    number = number.strip()
+    if not number or number.count(",") + number.count(".") > 1:
         return None
-    return Decimal(match[1].replace(",", ".")), match[2].lower() if match[2] else None
+    try:
+        parsed = Decimal(number.replace(",", "."))
+    except ArithmeticError:
+        return None
+    return parsed, unit
 
 
 def _missing_month_question(facts: str, question: str) -> bool:

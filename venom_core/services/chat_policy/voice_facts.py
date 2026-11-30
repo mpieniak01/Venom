@@ -1,0 +1,203 @@
+"""Ground bounded Polish spoken turns in the facts present in the transcript."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+Event = Literal["wysłanie", "odbiór", "odczyt"]
+Status = Literal["confirmed", "unconfirmed", "did_not_happen"]
+_EVENT_WORDS = {
+    "wysłanie": re.compile(r"\b(?:wysła\w*|nadani\w*|nadan[oaey])\b", re.I),
+    "odbiór": re.compile(r"\b(?:odbiór\w*|odbior\w*|odebra\w*|otrzyma\w*)\b", re.I),
+    "odczyt": re.compile(r"\b(?:odczyt\w*|przeczyta\w*)\b", re.I),
+}
+_EVENT_NAMES = {"wysłanie": "wysłania", "odbiór": "odbioru", "odczyt": "odczytu"}
+_DATE = re.compile(
+    r"\b(?:[1-9]|[12][0-9]|3[01]) (?:stycznia|lutego|marca|kwietnia|maja|czerwca|"
+    r"lipca|sierpnia|września|października|listopada|grudnia)\b"
+    r"|\b(?:poniedziałek|wtorek|środę|czwartek|piątek|sobotę|niedzielę)\b",
+    re.I,
+)
+_DATE_WORDS = re.compile(r"\b(?:dat[ayę]|dni[aeu]|kiedy|godzin\w*|termin\w*)\b", re.I)
+_MISSING = re.compile(
+    r"\b(?:brak\w*|nie\s+(?:ma|mam|mamy|podan\w*|zapisan\w*|zapisal\w*|"
+    r"odnotowan\w*|wiem\w*|wiadomo|znam\w*|pamięta\w*|zaznaczy\w*|udokumentowan\w*)|"
+    r"nikt nie|nieznan\w*|przepad\w*|zginę\w*|znikn\w*|pust\w*)\b",
+    re.I,
+)
+_CONFIRMATION = re.compile(r"\b(?:potwierdz\w*|dowod\w*|dowód)\b", re.I)
+_NEGATIVE_ACTION = re.compile(
+    r"\bnie\s+(?:wysła\w*|nadan\w*|odebra\w*|otrzyma\w*|odczyta\w*|przeczyta\w*)\b",
+    re.I,
+)
+_CONFIRMED = re.compile(
+    r"\bpotwierdzi(?:ł[ao]?|li|ły|ono)\b|\b(?:mam|otrzyma\w*) potwierdzenie\b", re.I
+)
+_NAMED_CONFIRMATION = re.compile(
+    r"\b(?P<person>[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+) (?:go |ją |je )?"
+    r"(?P<verb>potwierdził[ao]?)\b"
+)
+_UNCERTAIN = re.compile(
+    r"\b(?:nie (?:wiem|wiadomo|pamiętam|rozróżniam|słychać|jestem pewn\w*)|"
+    r"chyba|sprzeczn\w*|nieczyteln\w*)\b",
+    re.I,
+)
+_IDENTITY = re.compile(r"\b(?:nazwisk\w*|odbiorc\w*|kogo|któreg[oa])\b", re.I)
+_UNIT = re.compile(
+    r"\b(?:mm|cm|km|m|milimetr\w*|centymetr\w*|kilometr\w*|metr\w*)\b", re.I
+)
+_UNIT_CHOICE = re.compile(r"\b(?:czy|albo|lub)\b", re.I)
+_ASK_ENTRY = re.compile(r"\b(?:wpis\w*|poda\w*|zapis\w*|ustal\w*)\b", re.I)
+_ONLY_POLARITY = re.compile(
+    r"\btylko (?:tak (?:albo|lub) nie|nie (?:albo|lub) tak)\b", re.I
+)
+_DIMENSION = re.compile(
+    r"\bwynosi (?P<value>[0-9]+(?:[.,][0-9]+)?\s*(?:mm|cm|km|m))"
+    r",? a nie (?P<old>[0-9]+(?:[.,][0-9]+)?(?:\s*(?:mm|cm|km|m))?)"
+    r"(?=[.!?]|$)",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class EventFacts:
+    event: Event
+    status: Status | None = None
+    date_missing: bool = False
+    witness: str | None = None
+
+
+def _event(text: str) -> Event | None:
+    found = [event for event, pattern in _EVENT_WORDS.items() if pattern.search(text)]
+    return found[0] if len(found) == 1 else None
+
+
+def _statements(text: str) -> tuple[list[str], str]:
+    statements: list[str] = []
+    question = ""
+    for part in re.findall(r"[^.!?]+[.!?]*", text):
+        part = part.strip()
+        if part.endswith("?"):
+            question = part
+        elif part:
+            statements.append(part)
+    return statements, question
+
+
+def _identity_question(facts: str, question: str) -> str | None:
+    if _UNCERTAIN.search(facts) and _IDENTITY.search(question):
+        if _IDENTITY.search(facts) or _UNIT_CHOICE.search(facts):
+            return "Jak brzmi poprawne imię i nazwisko tej osoby?"
+    return None
+
+
+def _unit_question(facts: str, question: str) -> str | None:
+    units = {match.group().casefold() for match in _UNIT.finditer(facts)}
+    if (
+        _UNCERTAIN.search(facts)
+        and _ASK_ENTRY.search(question)
+        and (len(units) >= 2 or "jednostk" in facts.casefold())
+        and re.search(r"\b(?:wymiar\w*|wartoś\w*|jednostk\w*|[0-9]+)\b", facts, re.I)
+    ):
+        return "W jakiej jednostce mam podać tę wartość?"
+    return None
+
+
+def _resolve_event(statements: list[str], target: Event) -> EventFacts:
+    status: Status | None = None
+    date_missing = False
+    witness = None
+    for statement in statements:
+        # A qualifier following a confirmed statement may refer back to that event.
+        for clause in re.split(r"[,;]|\b(?:ale|lecz)\b", statement, flags=re.I):
+            scope = _event(clause)
+            if scope is not None and scope != target:
+                continue
+            unavailable = bool(_MISSING.search(clause))
+            if _DATE_WORDS.search(clause):
+                if unavailable and (scope == target or status == "confirmed"):
+                    date_missing = True
+                continue
+            if _CONFIRMATION.search(clause) and unavailable:
+                if scope == target:
+                    status = "unconfirmed"
+                    witness = None
+                continue
+            if _CONFIRMED.search(clause) and (
+                scope == target
+                or (scope is None and re.search(r"\b(?:go|ją|je) potwierdzi", clause))
+            ):
+                status = "confirmed"
+                if named := _NAMED_CONFIRMATION.search(clause):
+                    witness = f"{named['person']} {named['verb']}"
+                continue
+            if scope == target and _NEGATIVE_ACTION.search(clause):
+                status = "did_not_happen"
+                witness = None
+    return EventFacts(target, status, date_missing, witness)
+
+
+def _render_event(
+    facts: EventFacts, question: str, statements: list[str]
+) -> str | None:
+    noun = _EVENT_NAMES[facts.event]
+    if _DATE_WORDS.search(question):
+        if not facts.date_missing:
+            return None
+        answer = f"Data {noun} nie została podana."
+        for statement in statements:
+            other = _event(statement)
+            if (
+                other is not None
+                and other != facts.event
+                and (date := _DATE.search(statement))
+            ):
+                answer += (
+                    f" Wskazana data ({date.group()}) dotyczy {_EVENT_NAMES[other]}."
+                )
+                break
+        if _ASK_ENTRY.search(question):
+            answer += f" Jaka jest data {noun}?"
+        return answer
+    if facts.status == "unconfirmed":
+        return f"Brak potwierdzenia {noun}."
+    if facts.status == "did_not_happen":
+        return {
+            "wysłanie": "Nie wysłano.",
+            "odbiór": "Nie odebrano.",
+            "odczyt": "Nie przeczytano.",
+        }[facts.event]
+    if facts.status == "confirmed" and facts.date_missing:
+        confirmed = (
+            f"{facts.witness} {facts.event}."
+            if facts.witness
+            else f"{facts.event.capitalize()} został potwierdzony."
+        )
+        return f"{confirmed} Data potwierdzenia jest nieznana."
+    return None
+
+
+def spoken_fact_reply(text: str) -> str | None:
+    """Return a brief, supported answer for explicit facts and unresolved fields."""
+    if len(text) > 2000:
+        return None
+    statements, question = _statements(text)
+    if not question or not statements or _ONLY_POLARITY.search(text):
+        return None
+    facts = " ".join(statements)
+    clarification = _identity_question(facts, question) or _unit_question(
+        facts, question
+    )
+    if clarification is not None:
+        return clarification
+    event = _event(question)
+    if event is not None:
+        return _render_event(_resolve_event(statements, event), question, statements)
+    if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I) and (
+        dimension := _DIMENSION.search(facts)
+    ):
+        if dimension["value"].split()[0] != dimension["old"].split()[0]:
+            return f"Prawidłowy wymiar to {dimension['value']}. W opisie błędnie podano {dimension['old']}."
+    return None

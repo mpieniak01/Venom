@@ -7,32 +7,45 @@ from dataclasses import dataclass
 from typing import Literal
 
 Event = Literal["wysłanie", "odbiór", "odczyt"]
+SEND: Event = "wysłanie"
+RECEIVE: Event = "odbiór"
+READ: Event = "odczyt"
 Status = Literal["confirmed", "unconfirmed", "did_not_happen"]
 _EVENT_WORDS: dict[Event, re.Pattern[str]] = {
-    "wysłanie": re.compile(r"\b(?:wysła\w*|nadani\w*|nadan[oaey])\b", re.I),
-    "odbiór": re.compile(r"\b(?:odbiór\w*|odbior\w*|odebra\w*|otrzyma\w*)\b", re.I),
-    "odczyt": re.compile(r"\b(?:odczyt\w*|przeczyta\w*)\b", re.I),
+    SEND: re.compile(r"\b(?:wysła\w*|nadani\w*|nadan[oaey])\b", re.I),
+    RECEIVE: re.compile(r"\b(?:odbiór\w*|odbior\w*|odebra\w*|otrzyma\w*)\b", re.I),
+    READ: re.compile(r"\b(?:odczyt\w*|przeczyta\w*)\b", re.I),
 }
-_EARLIER_STAGE: dict[Event, tuple[Event, re.Pattern[str], str]] = {
-    "odbiór": (
-        "wysłanie",
-        re.compile(
-            r"\b(?:wysła(?:ł(?:[ao]|[ae][mś])?|li(?:śmy|ście)?|ły(?:śmy|ście)?|no)|nadano)\b",
-            re.I,
+_EARLIER_STAGE: dict[Event, tuple[Event, tuple[re.Pattern[str], ...], str]] = {
+    RECEIVE: (
+        SEND,
+        tuple(
+            re.compile(pattern, re.I)
+            for pattern in (
+                r"\bwysłał(?:a|o|am|em|eś|yśmy|yście)?\b",
+                r"\bwysłały?(?:śmy|ście)?\b",
+                r"\bwysłano\b",
+                r"\bnadano\b",
+            )
         ),
         "Wysłanie nastąpiło",
     ),
-    "odczyt": (
-        "odbiór",
-        re.compile(
-            r"\b(?:odebra(?:ł(?:[ao]|[ae][mś])?|li(?:śmy|ście)?|ły(?:śmy|ście)?|no)|otrzymał(?:[ao]|[ae][mś])?)\b",
-            re.I,
+    READ: (
+        RECEIVE,
+        tuple(
+            re.compile(pattern, re.I)
+            for pattern in (
+                r"\bodebrał(?:a|o|am|em|eś|yśmy|yście)?\b",
+                r"\bodebrały?(?:śmy|ście)?\b",
+                r"\bodebrano\b",
+                r"\botrzymał(?:a|o|am|em|eś|yśmy|yście)?\b",
+            )
         ),
         "Odbiór nastąpił",
     ),
 }
 _SPLIT_CLAUSES = re.compile(r";|,(?=\s*(?:a\b|tylko\b))|\b(?:ale|lecz)\b", re.I)
-_EVENT_NAMES = {"wysłanie": "wysłania", "odbiór": "odbioru", "odczyt": "odczytu"}
+_EVENT_NAMES = {SEND: "wysłania", RECEIVE: "odbioru", READ: "odczytu"}
 _DATE = re.compile(
     r"\b(?:[1-9]|[12][0-9]|3[01]) (?:stycznia|lutego|marca|kwietnia|maja|czerwca|"
     r"lipca|sierpnia|września|października|listopada|grudnia)\b"
@@ -120,6 +133,15 @@ class EventFacts:
     witness: str | None = None
 
 
+@dataclass
+class _EventState:
+    status: Status | None = None
+    date_missing: bool = False
+    confirmation_date_missing: bool = False
+    witness: str | None = None
+    latest_scope: Event | None = None
+
+
 def _event(text: str) -> Event | None:
     found = [event for event, pattern in _EVENT_WORDS.items() if pattern.search(text)]
     return found[0] if len(found) == 1 else None
@@ -165,70 +187,105 @@ def _unit_question(facts: str, question: str) -> str | None:
         _UNCERTAIN.search(facts)
         and _ASK_ENTRY.search(question)
         and (len(units) >= 2 or "jednostk" in facts.casefold())
-        and re.search(r"\b(?:wymiar\w*|wartoś\w*|jednostk\w*|[0-9]+)\b", facts, re.I)
+        and re.search(r"\b(?:wymiar\w*|wartoś\w*|jednostk\w*|\d+)\b", facts, re.I)
     ):
         return "W jakiej jednostce mam podać tę wartość?"
     return None
 
 
 def _resolve_event(statements: list[str], target: Event) -> EventFacts:
-    status: Status | None = None
-    date_missing = False
-    confirmation_date_missing = False
-    witness = None
-    latest_scope: Event | None = None
+    state = _EventState()
     for statement in statements:
-        if _HYPOTHETICAL.search(statement):
-            continue
-        # A qualifier following a confirmed statement may refer back to that event.
-        for clause in _SPLIT_CLAUSES.split(statement):
-            scope = _event(clause)
-            if scope is not None:
-                latest_scope = scope
-                if scope != target:
-                    continue
-            unavailable = bool(_MISSING.search(clause))
-            confirmation_date = bool(_CONFIRMATION.search(clause)) or scope is None
-            if scope == target and not unavailable and _DATE.search(clause):
-                if confirmation_date:
-                    confirmation_date_missing = False
-                else:
-                    date_missing = False
-            if _DATE_WORDS.search(clause):
-                if unavailable and (
-                    scope == target
-                    or (latest_scope == target and status == "confirmed")
-                ):
-                    if confirmation_date:
-                        confirmation_date_missing = True
-                    else:
-                        date_missing = True
-                continue
-            if _CONFIRMATION.search(clause) and (
-                unavailable or _NEGATIVE_CONFIRMATION.search(clause)
-            ):
-                if scope == target:
-                    status = "unconfirmed"
-                    witness = None
-                continue
-            if _CONFIRMED.search(clause) and (
-                scope == target
-                or (
-                    scope is None
-                    and latest_scope in (None, target)
-                    and re.match(r"\s*tak\b", clause, re.I)
-                    and re.search(r"\b(?:go|ją|je) potwierdzi", clause)
-                )
-            ):
-                status = "confirmed"
-                latest_scope = target
-                named = _NAMED_CONFIRMATION.search(clause)
-                witness = f"{named['person']} {named['verb']}" if named else None
-                continue
-            if scope == target and _NEGATIVE_ACTION.search(clause):
-                status = "did_not_happen"
-                witness = None
-    return EventFacts(target, status, date_missing, confirmation_date_missing, witness)
+        if not _HYPOTHETICAL.search(statement):
+            for clause in _SPLIT_CLAUSES.split(statement):
+                _apply_event_clause(state, clause, target)
+    return EventFacts(
+        target,
+        state.status,
+        state.date_missing,
+        state.confirmation_date_missing,
+        state.witness,
+    )
+
+
+def _apply_event_clause(state: _EventState, clause: str, target: Event) -> None:
+    scope = _event(clause)
+    if scope is not None:
+        state.latest_scope = scope
+        if scope != target:
+            return
+    unavailable = bool(_MISSING.search(clause))
+    confirmation_date = bool(_CONFIRMATION.search(clause)) or scope is None
+    if scope == target and not unavailable and _DATE.search(clause):
+        _clear_missing_date(state, confirmation_date)
+    if _DATE_WORDS.search(clause):
+        _mark_missing_date(state, scope, target, unavailable, confirmation_date)
+        return
+    if _clear_unconfirmed(state, clause, scope, target, unavailable):
+        return
+    if _mark_confirmed(state, clause, scope, target):
+        return
+    if scope == target and _NEGATIVE_ACTION.search(clause):
+        state.status = "did_not_happen"
+        state.witness = None
+
+
+def _clear_missing_date(state: _EventState, confirmation_date: bool) -> None:
+    if confirmation_date:
+        state.confirmation_date_missing = False
+    else:
+        state.date_missing = False
+
+
+def _mark_missing_date(
+    state: _EventState,
+    scope: Event | None,
+    target: Event,
+    unavailable: bool,
+    confirmation_date: bool,
+) -> None:
+    follows_confirmation = state.latest_scope == target and state.status == "confirmed"
+    if not unavailable or not (scope == target or follows_confirmation):
+        return
+    if confirmation_date:
+        state.confirmation_date_missing = True
+    else:
+        state.date_missing = True
+
+
+def _clear_unconfirmed(
+    state: _EventState,
+    clause: str,
+    scope: Event | None,
+    target: Event,
+    unavailable: bool,
+) -> bool:
+    is_missing_confirmation = unavailable or _NEGATIVE_CONFIRMATION.search(clause)
+    if not _CONFIRMATION.search(clause) or not is_missing_confirmation:
+        return False
+    if scope == target:
+        state.status = "unconfirmed"
+        state.witness = None
+    return True
+
+
+def _mark_confirmed(
+    state: _EventState, clause: str, scope: Event | None, target: Event
+) -> bool:
+    scoped = scope == target
+    short_answer = (
+        scope is None
+        and state.latest_scope in (None, target)
+        and re.match(r"\s*tak\b", clause, re.I)
+        and re.search(r"\b(?:go|ją|je) potwierdzi", clause)
+    )
+    if not _CONFIRMED.search(clause) or not (scoped or short_answer):
+        return False
+    state.status = "confirmed"
+    state.latest_scope = target
+    named = _NAMED_CONFIRMATION.search(clause)
+    state.witness = f"{named['person']} {named['verb']}" if named else None
+    return True
 
 
 def _earlier_action(event: Event, statements: list[str]) -> str | None:
@@ -239,7 +296,9 @@ def _earlier_action(event: Event, statements: list[str]) -> str | None:
         if _HYPOTHETICAL.search(statement):
             continue
         for clause in reversed(_SPLIT_CLAUSES.split(statement)):
-            if _event(clause) == scope and action.search(clause):
+            if _event(clause) == scope and any(
+                pattern.search(clause) for pattern in action
+            ):
                 if _NEGATIVE_ACTION.search(clause) or _MISSING.search(clause):
                     return None
                 return text
@@ -251,34 +310,14 @@ def _render_event(
 ) -> str | None:
     noun = _EVENT_NAMES[facts.event]
     if _DATE_WORDS.search(question):
-        confirmation = bool(_CONFIRMATION.search(question))
-        if not (
-            facts.confirmation_date_missing if confirmation else facts.date_missing
-        ):
-            return None
-        date_label = f"potwierdzenia {noun}" if confirmation else noun
-        answer = f"Data {date_label} nie została podana."
-        for statement in statements:
-            other = _event(statement)
-            if (
-                other is not None
-                and other != facts.event
-                and not _MISSING.search(statement)
-                and not _HYPOTHETICAL.search(statement)
-                and len(dates := _DATE.findall(statement)) == 1
-            ):
-                answer += f" Wskazana data ({dates[0]}) dotyczy {_EVENT_NAMES[other]}."
-                break
-        if _ASK_ENTRY.search(question):
-            answer += f" Jaka jest data {date_label}?"
-        return answer
+        return _render_date_question(facts, question, statements, noun)
     if facts.status == "unconfirmed":
         return f"Brak potwierdzenia {noun}."
     if facts.status == "did_not_happen":
         negative = {
-            "wysłanie": "nie wysłano",
-            "odbiór": "nie odebrano",
-            "odczyt": "nie przeczytano",
+            SEND: "nie wysłano",
+            RECEIVE: "nie odebrano",
+            READ: "nie przeczytano",
         }[facts.event]
         before = _earlier_action(facts.event, statements)
         if before:
@@ -299,6 +338,30 @@ def _render_event(
             dates.append("Data potwierdzenia jest nieznana.")
         return " ".join((confirmed, *dates))
     return None
+
+
+def _render_date_question(
+    facts: EventFacts, question: str, statements: list[str], noun: str
+) -> str | None:
+    confirmation = bool(_CONFIRMATION.search(question))
+    missing = facts.confirmation_date_missing if confirmation else facts.date_missing
+    if not missing:
+        return None
+    date_label = f"potwierdzenia {noun}" if confirmation else noun
+    answer = f"Data {date_label} nie została podana."
+    for statement in statements:
+        other = _event(statement)
+        if other is None or other == facts.event:
+            continue
+        if _MISSING.search(statement) or _HYPOTHETICAL.search(statement):
+            continue
+        dates = _DATE.findall(statement)
+        if len(dates) == 1:
+            answer += f" Wskazana data ({dates[0]}) dotyczy {_EVENT_NAMES[other]}."
+            break
+    if _ASK_ENTRY.search(question):
+        answer += f" Jaka jest data {date_label}?"
+    return answer
 
 
 def _binary_confirmation(
@@ -328,9 +391,16 @@ def spoken_fact_reply(text: str) -> str | None:
     statements, question = _statements(text)
     if not question or not statements:
         return None
+    return _reply_from_statements(statements, question, text)
+
+
+def _reply_from_statements(
+    statements: list[str], question: str, text: str
+) -> str | None:
     event = _event(question)
-    evidence = _resolve_event(statements, event) if event is not None else None
-    if evidence and (binary := _binary_confirmation(evidence, question, statements)):
+    evidence = _resolve_event(statements, event) if event else None
+    binary = _binary_confirmation(evidence, question, statements) if evidence else None
+    if binary:
         return binary
     if _ONLY_POLARITY.search(text):
         return None
@@ -341,16 +411,19 @@ def spoken_fact_reply(text: str) -> str | None:
     if clarification is not None:
         return clarification
     if evidence is not None:
-        if (
-            _DATE_WORDS.search(question)
-            and _MISSING.search(facts)
-            and re.search(r"\bmiesiąc\b", facts, re.I)
-        ):
+        if _missing_month_question(facts, question):
             return "Którego miesiąca dotyczy termin?"
         return _render_event(evidence, question, statements)
-    if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I) and (
-        dimension := _DIMENSION.search(facts)
-    ):
-        if dimension["value"].split()[0] != dimension["old"].split()[0]:
+    if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I):
+        dimension = _DIMENSION.search(facts)
+        if dimension and dimension["value"].split()[0] != dimension["old"].split()[0]:
             return f"Prawidłowy wymiar to {dimension['value']}. W opisie błędnie podano {dimension['old']}."
     return None
+
+
+def _missing_month_question(facts: str, question: str) -> bool:
+    return bool(
+        _DATE_WORDS.search(question)
+        and _MISSING.search(facts)
+        and re.search(r"\bmiesiąc\b", facts, re.I)
+    )

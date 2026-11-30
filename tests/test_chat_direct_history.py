@@ -949,6 +949,51 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
         ),
         (
             "Kasia potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Datę wysłania wpisano jako 7 listopada. Daty odbioru nie odnotowano, "
+            "jaką datę wpisać przy odbiorze?",
+            "Data odbioru nie została podana. Wskazana data (7 listopada) dotyczy wysłania. Jaka jest data odbioru?",
+        ),
+        (
+            "W protokole jest NinaWilk albo NinaLis, nie pamiętam kogo powinnam wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "W protokole jest nina-wilk albo nina-lis, nie pamiętam. Co go powinnam wpisać?",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "Kod to warsztat-północ albo warsztat-południe, nie pamiętam. Co go mam wpisać?",
+            None,
+        ),
+        (
+            "Mam wymiar 51, ale nie wiem czy milimetry czy centymetry. Podaż wymiar.",
+            "W jakiej jednostce mam podać tę wartość?",
+        ),
+        (
+            "Mam wymiar 7. Nie wiem czy użyć skrótu mm, czy słowa milimetry. Podaj wymiar.",
+            None,
+        ),
+        (
+            "Plaudia potwierdziła odbiór. Odpowie z Tylko Taka albo Eniye. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Klaudia potwierdziła odbiór. Opowiedz tylko Taka albo Ania. Czy potwierdziła odbiór?",
+            "TAK",
+        ),
+        (
+            "Marta potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. Czy Lena potwierdziła odbiór?",
+            None,
+        ),
+        (
+            "Nie ma potwierdzenia odbioru. Opowiedz tylko Taka albo Ania. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Zuza potwierdziła odczyt. Powiedz tylko tak albo nie. Czy potwierdzono odbiór?",
             None,
         ),
     ],

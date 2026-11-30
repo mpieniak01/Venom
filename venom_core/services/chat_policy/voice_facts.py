@@ -66,21 +66,39 @@ _UNCERTAIN = re.compile(
 )
 _IDENTITY = re.compile(r"\b(?:nazwisk\w*|odbiorc\w*|kogo|któreg[oa])\b", re.I)
 _UNIT = re.compile(
-    r"\b(?:mm|cm|km|m|milimetr\w*|centymetr\w*|kilometr\w*|metr\w*)\b", re.I
+    r"\b(?:(?P<mm>mm|milimetr\w*)|(?P<cm>cm|centymetr\w*)"
+    r"|(?P<km>km|kilometr\w*)|(?P<m>m|metr\w*))\b",
+    re.I,
 )
 _UNIT_CHOICE = re.compile(r"\b(?:czy|albo|lub)\b", re.I)
 _ASK_ENTRY = re.compile(r"\b(?:wpis\w*|poda\w*|zapis\w*|ustal\w*)\b", re.I)
 _ONLY_POLARITY = re.compile(
     r"\btylko (?:tak (?:albo|lub) nie|nie (?:albo|lub) tak)\b", re.I
 )
+# ASR can garble the two labels in a formatting instruction. Recover an affirmative
+# only for a separate, closed confirmation question with explicit positive evidence.
+_AFFIRMATIVE_FORMAT = re.compile(
+    r"(?:odpowiedz|odpowie\s+z|opowiedz|powiedz) tylko tak[ae]? (?:albo|lub) "
+    r"[^\W\d_]{2,8}[.!]?",
+    re.I,
+)
+_PERSON_ENTRY = r"(?:kogo|co\s+go) (?:mam|mamy|powinn(?:am|em|iśmy|a|y)) wpisać"
 _POSTED_QUERY = re.compile(
-    r"\b(?:kogo mam wpisać|podasz wymiar|powiedz,? jaki jest|co podam|co podasz)\b",
+    rf"\b(?:{_PERSON_ENTRY}|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
+    r"|(?:podasz|podaj|podaż) (?:wymiar|jednostkę)|powiedz,? jaki jest|co podam|co podasz)\b",
     re.I,
 )
 _NAME = r"[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+"
 _NAMES_IN_CONFLICT = re.compile(
     rf"\b{_NAME} {_NAME} (?:lub|albo|czy) {_NAME} {_NAME}\b"
 )
+_JOINED_NAMES = re.compile(
+    r"\b(?P<given>[^\W\d_]{2,20})-[^\W\d_]{2,25} (?:albo|lub|czy) "
+    r"(?P=given)-[^\W\d_]{2,25}\b",
+    re.I,
+)
+_SPLIT_KOGO = re.compile(r"^co\s+go\b", re.I)
+_NON_PERSON_FIELD = re.compile(r"\b(?:kod|numer|identyfikator|symbol)\w*\b", re.I)
 _DIMENSION = re.compile(
     r"\bwynosi (?P<value>[0-9]+(?:[.,][0-9]+)?\s*(?:mm|cm|km|m))"
     r",? a nie (?P<old>[0-9]+(?:[.,][0-9]+)?(?:\s*(?:mm|cm|km|m))?)"
@@ -121,16 +139,24 @@ def _statements(text: str) -> tuple[list[str], str]:
 
 
 def _identity_question(facts: str, question: str) -> str | None:
-    if _IDENTITY.search(question) and (
-        _UNCERTAIN.search(facts) or _NAMES_IN_CONFLICT.search(facts)
+    asks_person = _IDENTITY.search(question) or (
+        _SPLIT_KOGO.search(question)
+        and _JOINED_NAMES.search(facts)
+        and not _NON_PERSON_FIELD.search(facts)
+    )
+    if asks_person and (
+        _NAMES_IN_CONFLICT.search(facts)
+        or (
+            _UNCERTAIN.search(facts)
+            and (_IDENTITY.search(facts) or _UNIT_CHOICE.search(facts))
+        )
     ):
-        if _IDENTITY.search(facts) or _UNIT_CHOICE.search(facts):
-            return "Jak brzmi poprawne imię i nazwisko tej osoby?"
+        return "Jak brzmi poprawne imię i nazwisko tej osoby?"
     return None
 
 
 def _unit_question(facts: str, question: str) -> str | None:
-    units = {match.group().casefold() for match in _UNIT.finditer(facts)}
+    units = {match.lastgroup for match in _UNIT.finditer(facts)}
     if (
         _UNCERTAIN.search(facts)
         and _ASK_ENTRY.search(question)
@@ -271,12 +297,38 @@ def _render_event(
     return None
 
 
+def _binary_confirmation(
+    facts: EventFacts, question: str, statements: list[str]
+) -> str | None:
+    if (
+        not re.match(r"czy\b", question, re.I)
+        or not _CONFIRMATION.search(question)
+        or _DATE_WORDS.search(question)
+    ):
+        return None
+    if named := _NAMED_CONFIRMATION.search(question.partition(" ")[2]):
+        if not facts.witness or named["person"] != facts.witness.split()[0]:
+            return None
+    if facts.status == "confirmed" and any(
+        _ONLY_POLARITY.search(statement) or _AFFIRMATIVE_FORMAT.fullmatch(statement)
+        for statement in statements
+    ):
+        return "TAK"
+    return None
+
+
 def spoken_fact_reply(text: str) -> str | None:
     """Return a brief, supported answer for explicit facts and unresolved fields."""
     if len(text) > 2000:
         return None
     statements, question = _statements(text)
-    if not question or not statements or _ONLY_POLARITY.search(text):
+    if not question or not statements:
+        return None
+    event = _event(question)
+    evidence = _resolve_event(statements, event) if event is not None else None
+    if evidence and (binary := _binary_confirmation(evidence, question, statements)):
+        return binary
+    if _ONLY_POLARITY.search(text):
         return None
     facts = " ".join(statements)
     clarification = _identity_question(facts, question) or _unit_question(
@@ -284,15 +336,14 @@ def spoken_fact_reply(text: str) -> str | None:
     )
     if clarification is not None:
         return clarification
-    event = _event(question)
-    if event is not None:
+    if evidence is not None:
         if (
             _DATE_WORDS.search(question)
             and _MISSING.search(facts)
             and re.search(r"\bmiesiąc\b", facts, re.I)
         ):
             return "Którego miesiąca dotyczy termin?"
-        return _render_event(_resolve_event(statements, event), question, statements)
+        return _render_event(evidence, question, statements)
     if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I) and (
         dimension := _DIMENSION.search(facts)
     ):

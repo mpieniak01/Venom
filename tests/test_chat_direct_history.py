@@ -921,6 +921,20 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             None,
         ),
         (
+            "Egzamin skończył się w sobotę. Ania go potwierdziła, tylko daty nie zapisano. "
+            "Czy odbiór przesyłki jest potwierdzony?",
+            None,
+        ),
+        (
+            "Daty wysłania nie znam, 7 maja to tylko przypuszczenie. Daty odbioru brakuje. "
+            "Jaką datę wpisać dla odbioru?",
+            "Data odbioru nie została podana. Jaka jest data odbioru?",
+        ),
+        (
+            "Potwierdzono wysłanie. Daty wysłania nie podano. Czy wysłanie jest potwierdzone?",
+            "Potwierdzono wysłanie. Data wysłania jest nieznana.",
+        ),
+        (
             "Nie wiadomo, czy to Patryk Nowak czy Patryk Nowicki. Ile jest dni w lutym?",
             None,
         ),
@@ -975,8 +989,7 @@ def test_polish_voice_fact_uses_same_wire_and_history(monkeypatch, tmp_path):
     assert [turn["role"] for turn in history] == ["user", "assistant"]
     assert history[0]["content"] == content
     assert (
-        history[1]["content"]
-        == "Lena potwierdziła odbiór. Data potwierdzenia jest nieznana."
+        history[1]["content"] == "Lena potwierdziła odbiór. Data odbioru jest nieznana."
     )
     provider.assert_not_awaited()
 

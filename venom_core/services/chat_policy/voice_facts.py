@@ -52,7 +52,8 @@ _NEGATIVE_ACTION = re.compile(
     re.I,
 )
 _CONFIRMED = re.compile(
-    r"\bpotwierdzi(?:ł[ao]?|li|ły|ono)\b|\b(?:mam|otrzyma\w*) potwierdzenie\b", re.I
+    r"\b(?:potwierdzi(?:ł[ao]?|li|ły)|potwierdzono)\b|\b(?:mam|otrzyma\w*) potwierdzenie\b",
+    re.I,
 )
 _NAMED_CONFIRMATION = re.compile(
     r"\b(?P<person>[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+) (?:go |ją |je )?"
@@ -93,6 +94,7 @@ class EventFacts:
     event: Event
     status: Status | None = None
     date_missing: bool = False
+    confirmation_date_missing: bool = False
     witness: str | None = None
 
 
@@ -142,6 +144,7 @@ def _unit_question(facts: str, question: str) -> str | None:
 def _resolve_event(statements: list[str], target: Event) -> EventFacts:
     status: Status | None = None
     date_missing = False
+    confirmation_date_missing = False
     witness = None
     latest_scope: Event | None = None
     for statement in statements:
@@ -155,14 +158,21 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
                 if scope != target:
                     continue
             unavailable = bool(_MISSING.search(clause))
+            confirmation_date = bool(_CONFIRMATION.search(clause)) or scope is None
             if scope == target and not unavailable and _DATE.search(clause):
-                date_missing = False
+                if confirmation_date:
+                    confirmation_date_missing = False
+                else:
+                    date_missing = False
             if _DATE_WORDS.search(clause):
                 if unavailable and (
                     scope == target
                     or (latest_scope == target and status == "confirmed")
                 ):
-                    date_missing = True
+                    if confirmation_date:
+                        confirmation_date_missing = True
+                    else:
+                        date_missing = True
                 continue
             if _CONFIRMATION.search(clause) and (
                 unavailable or _NEGATIVE_CONFIRMATION.search(clause)
@@ -176,6 +186,7 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
                 or (
                     scope is None
                     and latest_scope in (None, target)
+                    and re.match(r"\s*tak\b", clause, re.I)
                     and re.search(r"\b(?:go|ją|je) potwierdzi", clause)
                 )
             ):
@@ -187,7 +198,7 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
             if scope == target and _NEGATIVE_ACTION.search(clause):
                 status = "did_not_happen"
                 witness = None
-    return EventFacts(target, status, date_missing, witness)
+    return EventFacts(target, status, date_missing, confirmation_date_missing, witness)
 
 
 def _earlier_action(event: Event, statements: list[str]) -> str | None:
@@ -210,22 +221,26 @@ def _render_event(
 ) -> str | None:
     noun = _EVENT_NAMES[facts.event]
     if _DATE_WORDS.search(question):
-        if not facts.date_missing:
+        confirmation = bool(_CONFIRMATION.search(question))
+        if not (
+            facts.confirmation_date_missing if confirmation else facts.date_missing
+        ):
             return None
-        answer = f"Data {noun} nie została podana."
+        date_label = f"potwierdzenia {noun}" if confirmation else noun
+        answer = f"Data {date_label} nie została podana."
         for statement in statements:
             other = _event(statement)
             if (
                 other is not None
                 and other != facts.event
-                and (date := _DATE.search(statement))
+                and not _MISSING.search(statement)
+                and not _HYPOTHETICAL.search(statement)
+                and len(dates := _DATE.findall(statement)) == 1
             ):
-                answer += (
-                    f" Wskazana data ({date.group()}) dotyczy {_EVENT_NAMES[other]}."
-                )
+                answer += f" Wskazana data ({dates[0]}) dotyczy {_EVENT_NAMES[other]}."
                 break
         if _ASK_ENTRY.search(question):
-            answer += f" Jaka jest data {noun}?"
+            answer += f" Jaka jest data {date_label}?"
         return answer
     if facts.status == "unconfirmed":
         return f"Brak potwierdzenia {noun}."
@@ -239,13 +254,20 @@ def _render_event(
         if before:
             return f"{before}, ale {negative}."
         return f"{negative.capitalize()}."
-    if facts.status == "confirmed" and facts.date_missing:
+    if facts.status == "confirmed" and (
+        facts.date_missing or facts.confirmation_date_missing
+    ):
         confirmed = (
             f"{facts.witness} {facts.event}."
             if facts.witness
-            else f"{facts.event.capitalize()} został potwierdzony."
+            else f"Potwierdzono {facts.event}."
         )
-        return f"{confirmed} Data potwierdzenia jest nieznana."
+        dates = []
+        if facts.date_missing:
+            dates.append(f"Data {noun} jest nieznana.")
+        if facts.confirmation_date_missing:
+            dates.append("Data potwierdzenia jest nieznana.")
+        return " ".join((confirmed, *dates))
     return None
 
 

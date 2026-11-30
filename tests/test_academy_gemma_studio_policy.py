@@ -3903,6 +3903,46 @@ def test_studio_bill_keeps_verified_subtotal_after_a_new_item(studio_chat):
     assert not sent
 
 
+@pytest.mark.parametrize(
+    ("revision", "total"),
+    [
+        ("Teczki jednak kosztują po 5 zł za sztukę. Podaj nową sumę.", "43 zł"),
+        ("Okładka kartonowa teraz kosztuje 8 zł. Podaj nową sumę.", "45 zł"),
+    ],
+)
+def test_studio_bill_revises_an_explicit_unit_price_in_turn_three(
+    studio_chat, revision, total
+):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    first = (
+        "Rachunek: Trzy zeszyty kosztują po 7 zł, dwie teczki po 4,50 zł "
+        "i jedna okładka kartonowa po 5 zł. Podaj sumę."
+    )
+    assert chat(first, session=session).endswith("Razem: 35 zł")
+    assert chat(
+        "Zmień liczbę zeszytów z 3 na 4. Podaj sumę.", session=session
+    ).endswith("Razem: 42 zł")
+    answer = chat(revision, session=session)
+    assert answer.endswith(f"Razem: {total}")
+    assert "zeszyty: 4 × 7 zł" in answer
+    assert not sent
+
+
+def test_studio_bill_conflicting_price_without_correction_stays_unresolved(studio_chat):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    chat(
+        "Rachunek: Dwie koperty bąbelkowe po 4 zł i trzy kartki po 2 zł.",
+        session=session,
+    )
+    chat("Zmień liczbę kartek z 3 na 4. Podaj sumę.", session=session)
+    answer = chat("Koperty bąbelkowe kosztują po 6 zł. Podaj sumę.", session=session)
+    assert "Razem:" not in answer
+    assert "cen" in answer.lower()
+    assert not sent
+
+
 def test_studio_archived_original_keeps_its_signature(studio_chat, monkeypatch):
     monkeypatch.setattr(
         llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
@@ -5671,6 +5711,43 @@ def test_a_co_can_start_a_separate_evidence_question():
     answer = clause_evidence_status(evidence, [])
     assert answer
     assert "Brak potwierdzenia wykonania i daty" in answer
+
+
+@pytest.mark.parametrize(
+    ("task", "date"),
+    [
+        ("sprawdzić listę wejść", "Rubryka daty wykonania jest pusta."),
+        ("zweryfikować kartę materiałów", "W polu daty wykonania nie ma wpisu."),
+    ],
+)
+def test_task_report_distinguishes_missing_date_from_verified_completion(task, date):
+    initial = f"W harmonogramie jest polecenie „{task}”. {date}"
+    pending = clause_evidence_status(initial + " Co wiadomo o zadaniu?", [])
+    assert pending and "Brak potwierdzenia wykonania i daty" in pending
+    confirmed = clause_evidence_status(
+        initial + " Podpisany protokół potwierdza wykonanie tego zadania. Co wiadomo?",
+        [],
+    )
+    assert confirmed == (
+        "Podpisany protokół potwierdza wykonanie tego zadania. Brak daty wykonania."
+    )
+
+
+def test_task_report_keeps_action_and_object_bound_to_prior_task():
+    initial = (
+        "W wykazie zapisano polecenie „sprawdzić listę wejść”. "
+        "W rubryce daty wykonania brak wpisu. Co wiadomo?"
+    )
+    report = "Marta podała, że sprawdziła listę wejść o 14:20."
+    suffix = " Czy lista była aktualna, Marta nie sprawdziła. Co wiadomo?"
+    answer = clause_evidence_status(report + suffix, [initial])
+    assert answer and report in answer
+    assert (
+        clause_evidence_status(
+            report.replace("sprawdziła", "przejrzała") + suffix, [initial]
+        )
+        is None
+    )
 
 
 def test_quantity_revision_does_not_override_a_request_for_only_the_count():

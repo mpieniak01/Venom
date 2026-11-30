@@ -34,12 +34,13 @@ ORDINAL = re.compile(
 ORDINALS = ("pierwsz", "drug", "trzeci", "czwart", "piąt", "szóst", "siódm", "ósm")
 
 SCREEN_PROMPT = (
-    "Identify each visible rectangular VEN error card. If all cards are one below "
-    "the other, report vertical. If all cards appear on the same line side by side, "
-    "report horizontal. Report single for one card and unknown for a grid or "
-    "unclear layout. Then transcribe all error codes exactly in reading order "
-    "and name the color of each card's own background. Ignore the page heading "
-    "and all non-card text."
+    "First count the visible rectangular VEN error cards. If there is exactly one "
+    "card, set layout to single regardless of the shape or orientation of that card. "
+    "Use vertical only for two or more cards stacked in one column and horizontal "
+    "only for two or more cards in one row. Use unknown for a grid or unclear layout. "
+    "List every visible card in reading order. For each card transcribe its code "
+    "exactly and report the color of its own background. Ignore headings and other "
+    "non-card text. If there are no visible VEN error cards, return an empty cards array."
 )
 SCREEN_SCHEMA = {
     "type": "object",

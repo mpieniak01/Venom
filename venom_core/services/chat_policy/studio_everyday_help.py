@@ -1265,7 +1265,7 @@ _AUDIO_VERIFICATION = re.compile(
     re.I,
 )
 _AUDIO_WAVEFORM_QUESTION = re.compile(
-    r"(?:^|[.!?]\s+)\b(?:co|czego|czy|jakie wnioski)\b"
+    r"(?:^|[,.!?]\s+)\b(?:co|czego|czy|jakie wnioski)\b"
     r"(?=[^.!?;]{0,120}\b(?:potwierdz\w*|pokaz\w*|widać|wynika\w*|ustal\w*|dowiem)\b)"
     r"[^.!?;]{0,120}\b(?:wykres\w*|podgląd\w*|przebieg\w*) (?:sygnał\w*|fal\w*)\b"
     r"[^.!?;]{0,120}\?",

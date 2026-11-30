@@ -181,6 +181,10 @@ modelu. Niektóre prośby otrzymują dodatkowe wskazówki dotyczące ograniczeń
 i formy odpowiedzi. Kontrola zachowuje jawną liczbę zdań przy prośbie
 o jedną czynność.
 
+Przy rozpoznanym pytaniu o wykres nagrania Studio może wyjaśnić, jak sprawdzić
+obecność sygnału bez odtwarzania. Z samego wykresu nie da się ocenić
+zrozumiałości mowy. Studio uwzględnia jawny zakaz użycia słuchawek.
+
 Weryfikowany zapis do kalendarza zwraca sukces po potwierdzeniu parametrów
 przez Google. Gdy Google zwróci identyfikator, ale parametry pozostaną
 niepotwierdzone, formularz pokaże identyfikator i użyje tego samego klucza

@@ -5570,20 +5570,21 @@ def test_recording_check_recognizes_a_question_about_successful_recording():
 
 
 @pytest.mark.parametrize(
-    "question",
+    "turn",
     [
-        "Co potwierdzi podgląd sygnału bez odtwarzania i czego z niego nie ustalę?",
-        "Co widać na wykresie fali bez odtwarzania?",
-        "Czy z przebiegu sygnału dowiem się, czy słowa są wyraźne?",
+        "Słuchawki przestały działać. Co potwierdzi podgląd sygnału bez odtwarzania i czego z niego nie ustalę?",
+        "Słuchawki przestały działać. Co widać na wykresie fali bez odtwarzania?",
+        "Słuchawki przestały działać, co widać na wykresie fali bez odtwarzania?",
+        "Słuchawki przestały działać. Czy z przebiegu sygnału dowiem się, czy słowa są wyraźne?",
     ],
 )
-def test_recording_check_answers_waveform_evidence_questions_after_failure(question):
+def test_recording_check_answers_waveform_evidence_questions_after_failure(turn):
     history = [
         HistoryMessage(
             role="user", content="Chcę sprawdzić nagranie w ciszy. Mam słuchawki."
         )
     ]
-    answer = everyday_help_reply("Słuchawki przestały działać. " + question, history)
+    answer = everyday_help_reply(turn, history)
     assert answer
     assert "ścieżka zawiera sygnał" in answer
     assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer

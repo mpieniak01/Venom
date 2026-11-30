@@ -989,6 +989,16 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "Ustalona liczba to 30 tysięcy.",
         ),
         (
+            "Ustalono 30 tysięcy, którą liczbę wpisać, skoro ta wartość jest nieaktualna? "
+            "Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Ustalono 30 tysięcy. Którą liczbę wpisać, skoro tę liczbę wycofano? "
+            "Którą liczbę wpisać?",
+            None,
+        ),
+        (
             "W rejestrze jest Hania Kozik. Kogo wpisać?",
             "W rejestrze widnieje Hania Kozik.",
         ),
@@ -1023,6 +1033,11 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "List wysłano w środę. Odbiorca go nie odebrał.",
         ),
         (
+            "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo, ale "
+            "nieodebranie było tylko przypuszczeniem. Podaj, co wiadomo.",
+            None,
+        ),
+        (
             "Paczkę nadano 12 maja. Brak potwierdzenia odbioru. Powiedz, co wiadomo.",
             "Paczkę nadano 12 maja. Brak potwierdzenia odbioru.",
         ),
@@ -1034,6 +1049,11 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
         (
             "Najpierw wpisano 61 cm. Poprawiam 16 mm. Podaj nowy wymiar.",
             "Nowy wymiar to 16 mm.",
+        ),
+        (
+            "Najpierw wpisano 61 cm. Koryguję na 16 mm. Podaj nowy wymiar, "
+            "ale ta korekta jest już nieważna. Podaj nowy wymiar.",
+            None,
         ),
         (
             "Wcześniej zapisano 4 m. Koryguję na 1,6 cm. Podaj aktualny wymiar.",

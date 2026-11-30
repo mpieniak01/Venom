@@ -197,9 +197,9 @@ def _event(text: str) -> Event | None:
     return found[0] if len(found) == 1 else None
 
 
-def _statements(text: str) -> tuple[list[str], str]:
+def _statements(text: str) -> tuple[list[str], list[str]]:
     statements: list[str] = []
-    question = ""
+    questions: list[str] = []
     protected = re.sub(r"(?<=\d)\.(?=\d)", "<DECIMAL>", text)
     for part in re.findall(r"[^.!?]+[.!?]*", protected):
         part = part.replace("<DECIMAL>", ".")
@@ -208,12 +208,12 @@ def _statements(text: str) -> tuple[list[str], str]:
             prefix = part[: match.start()].strip(" ,")
             if prefix:
                 statements.append(prefix)
-            question = part[match.start() :]
+            questions.append(part[match.start() :])
         elif part.endswith("?"):
-            question = part
+            questions.append(part)
         elif part:
             statements.append(part)
-    return statements, question
+    return statements, questions
 
 
 def _identity_question(facts: str, question: str) -> str | None:
@@ -466,8 +466,15 @@ def spoken_fact_reply(text: str) -> str | None:
         return None
     if recorded := _RECORDED_PERSON.fullmatch(text.strip()):
         return f"W rejestrze widnieje {recorded['person']}."
-    statements, question = _statements(text)
-    if not question or not statements:
+    statements, questions = _statements(text)
+    if not questions or not statements:
+        return None
+    question = questions[-1]
+    if len(questions) > 1 and any(
+        pattern.fullmatch(question.rstrip(" .!?"))
+        for pattern in (_NUMBER_QUESTION, _NEW_DIMENSION_QUESTION, _SUMMARY_QUESTION)
+    ):
+        # An earlier question may contain a correction that the readback did not parse.
         return None
     return _reply_from_statements(statements, question, text)
 

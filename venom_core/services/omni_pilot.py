@@ -461,8 +461,16 @@ async def answer(
     async with TrafficControlledHttpClient(provider="ollama", timeout=90.0) as http:
         if image is not None:
             screen = await _read_screen(http, endpoint, model, image)
+            if screen is None:
+                return PilotAnswer(
+                    "Nie udało się odczytać wszystkich pól karty. Prześlij wyraźny obraz.",
+                    question=question,
+                )
         referenced, code = resolve_reference(question, screen, docs)
         if referenced:
+            if image is not None and screen is not None:
+                if not any(card["code"] == code for card in screen["cards"]):
+                    code = None
             return await _answer_from_document(
                 http, runtime, question, code, docs, screen, history
             )

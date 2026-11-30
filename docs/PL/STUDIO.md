@@ -57,6 +57,25 @@ zachowują oddzielne konfiguracje, bazy, logi, storage, namespace cache/kolejek
 i stan dostawców. Preprod nadal działa tylko do odczytu; Studio nie zmniejsza
 tej ochrony. Prod pozostaje nieużywany. Nie kopiuj prywatnych plików ani sekretów.
 
+### Jedna Ollama do Studio i prób modeli
+
+W dev skonfiguruj lokalny `OLLAMA_SYSTEMD_UNIT` i jego zakres, a w tym samym
+`.env.dev` ustaw `VENOM_KEEP_OLLAMA=1`. Zatrzymanie Studio lub Venoma zostawia
+zweryfikowaną usługę Ollamy uruchomioną. Kolejny start może użyć tej samej
+usługi. Inny lokalny silnik wymaga wcześniejszego zatrzymania wspólnej Ollamy.
+
+```bash
+make stop-studio ENVIRONMENT=dev
+make ollama-start ENVIRONMENT=dev
+ollama list
+make start-studio ENVIRONMENT=dev
+```
+
+`make ollama-start` uruchamia samą usługę. W Studio wybierz silnik i model
+w czacie oraz kliknij **Zastosuj model**. Wybór zapisuje aplikacja i odczytuje
+go po restarcie. Polecenia startowe nie powinny nadpisywać wyboru operatora.
+`make ollama-stop` zatrzymuje usługę jawnie.
+
 ## Wspólne kontrakty, osobne artefakty
 
 Studio montuje podzbiór istniejących funkcji endpointów, schematów i zależności.
@@ -85,7 +104,7 @@ Jawny build wykonuj z katalogu repozytorium, gdy to UI jest zatrzymane:
 
 ```bash
 make web-build VENOM_VARIANT=studio PROFILE=full ENVIRONMENT=dev
-LLM_MODEL_NAME=gemma4:e4b make start-studio PROFILE=full ENVIRONMENT=dev START_WEB_MODE=standalone
+make start-studio PROFILE=full ENVIRONMENT=dev START_WEB_MODE=standalone
 ```
 
 Ten wybór jest dostępny dla Studio w dev. Zwykłe `make start-studio` używa

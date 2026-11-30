@@ -17,7 +17,7 @@ import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Mapping
+from typing import TYPE_CHECKING, Iterator, Mapping
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +38,9 @@ PATH_DEFAULTS = {
     "VENOM_TRANSPORT_IDENTITY_FILE": "data/transport",
     "VENOM_RUNTIME_STATE_ROOT": ".venom_runtime",
 }
+if TYPE_CHECKING:
+    from scripts.dev.runtime_teardown import EngineOwner
+
 LEGACY = {
     "privacy": "light",
     "local": "light",
@@ -700,6 +703,33 @@ def check_shared_runtime(root: Path, values: Mapping[str, str]) -> None:
                 )
 
 
+def keeps_system_ollama(values: Mapping[str, str], owner: EngineOwner) -> bool:
+    return (
+        values["ENVIRONMENT"] == "dev"
+        and values.get("VENOM_KEEP_OLLAMA") == "1"
+        and owner.kind == "ollama"
+        and bool(owner.service)
+    )
+
+
+def check_kept_ollama_compatibility(root: Path, values: Mapping[str, str]) -> None:
+    if (
+        values["ENVIRONMENT"] != "dev"
+        or values.get("VENOM_KEEP_OLLAMA") != "1"
+        or values.get("VENOM_STARTED_LOCAL_RUNTIME") in {"none", "ollama"}
+    ):
+        return
+    from scripts.dev.runtime_teardown import engine_owners
+
+    if any(
+        keeps_system_ollama(values, owner)
+        for owner in engine_owners(root, values, frozenset({"ollama"}))
+    ):
+        raise ValueError(
+            "Ollama is running in shared mode; stop it explicitly before starting a different local engine"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Full/Light in dev/preprod (prod reserved)"
@@ -730,6 +760,7 @@ def main() -> None:
             print(json.dumps(public_plan(values), indent=2))
         elif args.action == "runtime-check":
             check_shared_runtime(ROOT, values)
+            check_kept_ollama_compatibility(ROOT, values)
         elif args.action == "launch-api":
             print(json.dumps(spawn_api(ROOT, values)))
         elif args.action == "record-api":
@@ -748,6 +779,7 @@ def main() -> None:
                     ).strip()
                     values["VENOM_STARTED_LOCAL_RUNTIME"] = selected
                     check_shared_runtime(ROOT, values)
+                    check_kept_ollama_compatibility(ROOT, values)
                     component(ROOT, values, args.component_name)
             else:
                 component(ROOT, values, args.component_name or "")
@@ -759,8 +791,17 @@ def main() -> None:
                     check_variant_peers(ROOT, values)
                     engines = engine_owners(ROOT, values)
                     stop(ROOT, values)
-                    stop_engines(engines)
-                    if engine_owners(ROOT, values):
+                    stop_engines(
+                        [
+                            owner
+                            for owner in engines
+                            if not keeps_system_ollama(values, owner)
+                        ]
+                    )
+                    if any(
+                        not keeps_system_ollama(values, owner)
+                        for owner in engine_owners(ROOT, values)
+                    ):
                         raise ValueError(
                             "Owned engines remain; variant stop incomplete"
                         )
@@ -787,7 +828,7 @@ def main() -> None:
                     check_variant_peers(ROOT, values)
                     engines = engine_owners(ROOT, values)
                     if (
-                        engines
+                        any(not keeps_system_ollama(values, owner) for owner in engines)
                         and owned_pid(ROOT, values, "PID_FILE", reuse=True) is None
                     ):
                         raise ValueError(

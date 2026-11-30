@@ -5723,7 +5723,8 @@ def test_a_co_can_start_a_separate_evidence_question():
 def test_task_report_distinguishes_missing_date_from_verified_completion(task, date):
     initial = f"W harmonogramie jest polecenie „{task}”. {date}"
     pending = clause_evidence_status(initial + " Co wiadomo o zadaniu?", [])
-    assert pending and "Brak potwierdzenia wykonania i daty" in pending
+    assert pending
+    assert "Brak potwierdzenia wykonania i daty" in pending
     confirmed = clause_evidence_status(
         initial + " Podpisany protokół potwierdza wykonanie tego zadania. Co wiadomo?",
         [],
@@ -5741,12 +5742,33 @@ def test_task_report_keeps_action_and_object_bound_to_prior_task():
     report = "Marta podała, że sprawdziła listę wejść o 14:20."
     suffix = " Czy lista była aktualna, Marta nie sprawdziła. Co wiadomo?"
     answer = clause_evidence_status(report + suffix, [initial])
-    assert answer and report in answer
+    assert answer
+    assert report in answer
     assert (
         clause_evidence_status(
             report.replace("sprawdziła", "przejrzała") + suffix, [initial]
         )
         is None
+    )
+
+
+def test_task_report_retains_signed_proof_alongside_a_later_observation():
+    previous = (
+        "W wykazie zapisano polecenie „sprawdzić listę wydań”. "
+        "Pole daty wykonania pozostaje puste. "
+        "Podpisany wpis potwierdza wykonanie tego zadania. Co wiadomo?"
+    )
+    followup = (
+        "Iga podała, że sprawdziła listę wydań o 14:20. "
+        "Czy wpisy były aktualne, Iga nie sprawdziła. Co wiadomo?"
+    )
+    answer = clause_evidence_status(followup, [previous])
+    assert answer
+    assert "Podpisany wpis potwierdza wykonanie tego zadania." in answer
+    assert "Brak daty wykonania w rubryce." in answer
+    assert "Iga podała, że sprawdziła listę wydań o 14:20." in answer
+    assert (
+        clause_evidence_status(followup.replace("wydań", "wejść"), [previous]) is None
     )
 
 

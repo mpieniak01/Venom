@@ -143,7 +143,8 @@ def _task_report(text: _Turn, previous: _Turn) -> str | None:
         )
     if confirmed := text.bind(task=_TASK, date=_EMPTY_DATE, proof=_TASK_CONFIRMED):
         return f"{_sentence(confirmed['proof'][0])} Brak daty wykonania."
-    anchor = previous.bind(task=_TASK, date=_EMPTY_DATE)
+    signed = previous.bind(task=_TASK, date=_EMPTY_DATE, proof=_TASK_CONFIRMED)
+    anchor = signed or previous.bind(task=_TASK, date=_EMPTY_DATE)
     report = text.bind(report=_OBSERVATION, gap=_UNCHECKED)
     by_source = text.bind(report=_OBSERVATION_BY, gap=_UNCHECKED)
     if anchor is None or not (report or by_source):
@@ -164,7 +165,10 @@ def _task_report(text: _Turn, previous: _Turn) -> str | None:
     observer = parts["gap"]["observer"]
     if observer and event["actor"].casefold() not in _case_forms(observer):
         return None
-    return f"{_sentence(event[0])} {_sentence(gap)}"
+    observation = f"{_sentence(event[0])} {_sentence(gap)}"
+    if signed:
+        return f"{_sentence(signed['proof'][0])} Brak daty wykonania w rubryce. {observation}"
+    return observation
 
 
 _PAIR_NO_DISPATCH = r"żadn(?:ego z nich|ej oferty) nie wysłano"

@@ -528,6 +528,7 @@ def test_self_learning_ollama_gemma3_adapter_flow_reaches_chat(mock_settings, tm
         endpoint="http://127.0.0.1:11434/v1",
         config_hash="hash-base",
         service_type="local-runtime",
+        host_local=None,
     )
 
     class _ConfigManager:

@@ -322,6 +322,7 @@ async def test_direct_mode_same_status_prompt_reaches_llm_without_templates(
             endpoint="http://fixture/v1",
             config_hash="fixture",
             runtime_id="fixture",
+            host_local=None,
         ),
     )
     monkeypatch.setattr(

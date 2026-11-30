@@ -5590,12 +5590,27 @@ def test_recording_check_answers_waveform_evidence_questions_after_failure(turn)
     assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer
 
 
+def test_waveform_question_can_use_recording_from_history():
+    history = [
+        HistoryMessage(
+            role="user",
+            content="Chcę sprawdzić nagranie w ciszy. Słuchawki przestały działać.",
+        )
+    ]
+    question = "Co widać na wykresie fali bez odtwarzania?"
+    answer = everyday_help_reply(question, history)
+    assert answer
+    assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer
+    assert everyday_help_reply(question, []) is None
+
+
 @pytest.mark.parametrize(
     "action",
     [
         "Usuń nagranie bez odtwarzania.",
         "Usuń nagranie bez odtwarzania. Wykres sygnału pokazuje szum.",
         "Czy usunąć nagranie z podglądu fali bez odtwarzania?",
+        "Czy usunąć nagranie, którego podgląd fali pokazuje ciszę? Nie odtwarzaj.",
         "Przenieś nagranie do innego folderu w ciszy. Mam słuchawki.",
         "Nie sprawdzaj nagrania bez odtwarzania. Zmień nazwę pliku.",
     ],

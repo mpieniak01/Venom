@@ -446,7 +446,7 @@ async def answer(
     samples = np.frombuffer(pcm, dtype="<i2")
     if not samples.size or np.max(np.abs(samples.astype(np.int32))) < 64:
         return PilotAnswer(NO_SPEECH, screen=screen, no_speech=True)
-    if image is None and not any(row.get("mode") == "omni_pilot" for row in history):
+    if image is None and screen is None:
         return PilotAnswer("Dołącz obraz komunikatu i zadaj pytanie jeszcze raz.")
 
     docs = json.loads(DOCUMENTATION.read_text(encoding="utf-8"))

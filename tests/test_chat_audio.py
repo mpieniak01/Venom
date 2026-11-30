@@ -304,6 +304,62 @@ async def test_pilot_runtime_read_preserves_prior_document(
     assert {"role": "user", "content": question} in model.await_args_list[-2].args[3]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "card, expected",
+    [
+        ({"code": "VEN-401"}, "Nie udało się odczytać wszystkich pól"),
+        ({"code": "VEN-413", "color": "blue"}, omni_pilot.CLARIFY),
+        ({"code": "VEN-401", "color": "blue"}, "Otwórz ponownie sesję."),
+    ],
+)
+async def test_visual_lookup_requires_complete_matching_card(
+    rig, monkeypatch, card, expected
+):
+    client, _, _ = rig
+    runtime = SimpleNamespace(
+        endpoint="http://127.0.0.1:11434", model_name="lfm3-omni:2b"
+    )
+    monkeypatch.setattr(omni_pilot, "active_pilot_runtime", lambda: runtime)
+    monkeypatch.setattr(
+        omni_pilot,
+        "require_local_capability",
+        AsyncMock(return_value={"capabilities": ["audio", "vision"]}),
+    )
+    recognize = AsyncMock(return_value="Odczytaj z karty komunikat VEN-401.")
+    monkeypatch.setattr(omni_pilot, "transcribe_pcm_audio", recognize)
+    chat = AsyncMock(
+        side_effect=[
+            {"content": json.dumps({"layout": "single", "cards": [card]})},
+            {"content": "Otwórz ponownie sesję."},
+        ]
+    )
+    monkeypatch.setattr(omni_pilot, "_chat", chat)
+    data = {"session_id": "visual-card", "sample_rate": "16000", "language": "pl"}
+    audio = {"audio": ("voice.pcm", b"\x00\x10" * 100)}
+    url = "/api/v1/chat/audio/multimodal-turn"
+    for _ in range(2):
+        missing = await client.post(
+            url, data={**data, "session_id": "missing"}, files=audio
+        )
+        assert missing.status_code == 200
+        assert missing.json()["text"].startswith("Dołącz obraz")
+        assert missing.json()["sources"] == []
+    recognize.assert_not_awaited()
+    chat.assert_not_awaited()
+
+    result = await client.post(
+        url,
+        data=data,
+        files={**audio, "image": ("camera.png", _pilot_image())},
+    )
+    assert result.status_code == 200
+    assert result.json()["text"].startswith(expected)
+    matched = card == {"code": "VEN-401", "color": "blue"}
+    assert bool(result.json()["sources"]) == matched
+    assert chat.await_count == (2 if matched else 1)
+
+
 @pytest.mark.parametrize(
     "question, expected",
     [

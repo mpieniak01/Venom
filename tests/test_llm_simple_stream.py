@@ -24,6 +24,7 @@ class DummyRuntime:
         self.endpoint = "http://localhost:11434/v1"
         self.config_hash = "dummy-hash"
         self.runtime_id = "dummy-runtime"
+        self.host_local = None
 
 
 class DummyStreamResponse:

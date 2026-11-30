@@ -100,13 +100,38 @@ _AFFIRMATIVE_FORMAT = re.compile(
     r"[^\W\d_]{2,8}[.!]?",
     re.I,
 )
-_PERSON_ENTRY = r"(?:kogo|co\s+go) (?:mam|mamy|powinn(?:am|em|iśmy|a|y)) wpisać"
+_PERSON_ENTRY = (
+    r"(?:kogo|co\s+go) (?:(?:mam|mamy|powinienem|powinn(?:am|em|iśmy|a|y)) )?wpisać"
+)
+_NUMBER_ENTRY = r"którą liczbę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
+_NUMBER_QUESTION = re.compile(_NUMBER_ENTRY, re.I)
+_SUMMARY_REQUEST = r"(?:podaj|powiedz),? co wiadomo"
+_SUMMARY_QUESTION = re.compile(_SUMMARY_REQUEST, re.I)
+_COUNT = r"\d{1,12}(?: \d{3}){0,3}(?:[.,]\d{1,4})?"
+_SCALE = r"tysiąc|tysiąca|tysiące|tysięcy|tys|milion|miliony|milionów"
+_UNCERTAIN_COUNT = re.compile(
+    rf"(?:nie wiem|nie mamy pewności|nie mam pewności),? czy (?:chodzi )?(?:o )?"
+    rf"(?P<left>{_COUNT})(?: (?P<left_scale>{_SCALE}))?,? "
+    rf"(?:czy|albo|lub) (?:o )?(?P<right>{_COUNT})(?: (?P<right_scale>{_SCALE}))?",
+    re.I,
+)
+_SETTLED_COUNT = re.compile(
+    rf"(?:ustalono|zatwierdzono) (?P<count>{_COUNT}(?: (?:{_SCALE}))?)",
+    re.I,
+)
 _POSTED_QUERY = re.compile(
-    rf"\b(?:{_PERSON_ENTRY}|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
-    r"|(?:podasz|podaj|podaż) (?:wymiar|jednostkę)|powiedz,? jaki jest|co podam|co podasz)\b",
+    rf"\b(?:{_PERSON_ENTRY}(?=[.!?]*$)|{_NUMBER_ENTRY}|{_SUMMARY_REQUEST}"
+    r"|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
+    r"|(?:podasz|podaj|podaż) (?:(?:nowy |aktualny )?wymiar|jednostkę)"
+    r"|powiedz,? jaki jest|co podam|co podasz)\b",
     re.I,
 )
 _NAME = r"[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+"
+_RECORDED_PERSON = re.compile(
+    rf"(?:[Ww] rejestrze (?:jest|widnieje)|[Ww]pisano do rejestru:) "
+    rf"(?P<person>{_NAME} {_NAME})(?:[.,]\s*|\s+)"
+    rf"(?i:{_PERSON_ENTRY})[.!?]*"
+)
 _NAMES_IN_CONFLICT = re.compile(
     rf"\b{_NAME} {_NAME} (?:lub|albo|czy) {_NAME} {_NAME}\b"
 )
@@ -124,8 +149,25 @@ _PERSON_ACTION = re.compile(
 _PERSON_IN_QUESTION = re.compile(
     rf"\b(?:[Cc]zy\s+)?(?P<person>{_NAME})\s+(?:nie\s+)?(?:wysła|nada|odebra|otrzyma)"
 )
+_REPORTED_DISPATCH = re.compile(
+    r"(?:(?:list|paczk[ęa]|przesyłk[ęa]|dokument|wiadomość) )?(?:wysłano|nadano)"
+    rf"(?: (?:(?:w|we) )?(?:{_DATE.pattern}))?",
+    re.I,
+)
+_REPORTED_RECEIPT_STATUS = re.compile(
+    r"(?:odbiorc(?:a|zyni) (?:go |jej )?nie odebrał[ao]?|nie odebrano"
+    r"|brak potwierdzenia odbioru|nie ma potwierdzenia odbioru)",
+    re.I,
+)
+_MEASUREMENT = r"\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m)"
+_NEW_DIMENSION_QUESTION = re.compile(r"(?:podaj|podaż) (?:nowy|aktualny) wymiar", re.I)
+_DIMENSION_REPLACEMENT = re.compile(
+    rf"(?:najpierw|wcześniej) (?:wpisano|podano|zapisano) {_MEASUREMENT}"
+    rf"[.;,]\s+(?:poprawiam|koryguję):? (?:na )?(?P<value>{_MEASUREMENT})",
+    re.I,
+)
 _DIMENSION = re.compile(
-    r"\bwynosi (?P<value>\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m))"
+    rf"\bwynosi (?P<value>{_MEASUREMENT})"
     r",? a nie (?P<old>\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|km|m))?)"
     r"(?=[.!?]|$)",
     re.I,
@@ -155,9 +197,9 @@ def _event(text: str) -> Event | None:
     return found[0] if len(found) == 1 else None
 
 
-def _statements(text: str) -> tuple[list[str], str]:
+def _statements(text: str) -> tuple[list[str], list[str]]:
     statements: list[str] = []
-    question = ""
+    questions: list[str] = []
     protected = re.sub(r"(?<=\d)\.(?=\d)", "<DECIMAL>", text)
     for part in re.findall(r"[^.!?]+[.!?]*", protected):
         part = part.replace("<DECIMAL>", ".")
@@ -166,12 +208,12 @@ def _statements(text: str) -> tuple[list[str], str]:
             prefix = part[: match.start()].strip(" ,")
             if prefix:
                 statements.append(prefix)
-            question = part[match.start() :]
+            questions.append(part[match.start() :])
         elif part.endswith("?"):
-            question = part
+            questions.append(part)
         elif part:
             statements.append(part)
-    return statements, question
+    return statements, questions
 
 
 def _identity_question(facts: str, question: str) -> str | None:
@@ -201,6 +243,29 @@ def _unit_question(facts: str, question: str) -> str | None:
     ):
         return "W jakiej jednostce mam podać tę wartość?"
     return None
+
+
+def _count_value(raw: str, scale: str | None) -> Decimal:
+    number = Decimal(raw.replace(" ", "").replace(",", "."))
+    if scale:
+        number *= 1_000_000 if scale.casefold().startswith("milion") else 1000
+    return number
+
+
+def _count_question(facts: str, question: str) -> str | None:
+    if not _NUMBER_QUESTION.fullmatch(question.rstrip(" .!?")):
+        return None
+    statement = " ".join(facts.rstrip(" .!?").split())
+    if settled := _SETTLED_COUNT.fullmatch(statement):
+        return f"Ustalona liczba to {settled['count']}."
+    alternatives = _UNCERTAIN_COUNT.fullmatch(statement)
+    if alternatives is None:
+        return None
+    left = _count_value(alternatives["left"], alternatives["left_scale"])
+    right = _count_value(alternatives["right"], alternatives["right_scale"])
+    if left == right:
+        return None
+    return "Która liczba jest właściwa?"
 
 
 def _resolve_event(statements: list[str], target: Event) -> EventFacts:
@@ -399,15 +464,39 @@ def spoken_fact_reply(text: str) -> str | None:
     """Return a brief, supported answer for explicit facts and unresolved fields."""
     if len(text) > 2000:
         return None
-    statements, question = _statements(text)
-    if not question or not statements:
+    if recorded := _RECORDED_PERSON.fullmatch(text.strip()):
+        return f"W rejestrze widnieje {recorded['person']}."
+    statements, questions = _statements(text)
+    if not statements or len(questions) != 1:
+        return None
+    question = questions[0]
+    request = question.rstrip(" .!?")
+    if any(
+        pattern.match(request) and not pattern.fullmatch(request)
+        for pattern in (_NUMBER_QUESTION, _NEW_DIMENSION_QUESTION, _SUMMARY_QUESTION)
+    ):
+        # Leave unparsed context in the original turn for the model to interpret.
         return None
     return _reply_from_statements(statements, question, text)
+
+
+def _reported_delivery_summary(statements: list[str], question: str) -> str | None:
+    if len(statements) != 2 or not _SUMMARY_QUESTION.fullmatch(question.rstrip(" .!?")):
+        return None
+    dispatch, receipt = (sentence.rstrip(" .!?") for sentence in statements)
+    if not (
+        _REPORTED_DISPATCH.fullmatch(dispatch)
+        and _REPORTED_RECEIPT_STATUS.fullmatch(receipt)
+    ):
+        return None
+    return f"{dispatch}. {receipt[0].upper() + receipt[1:]}."
 
 
 def _reply_from_statements(
     statements: list[str], question: str, text: str
 ) -> str | None:
+    if summary := _reported_delivery_summary(statements, question):
+        return summary
     event = _event(question)
     evidence = _resolve_event(statements, event) if event else None
     binary = _binary_confirmation(evidence, question, statements) if evidence else None
@@ -420,8 +509,10 @@ def _reply_from_statements(
     facts = " ".join(statements)
     if not _actor_matches(facts, question):
         return None
-    clarification = _identity_question(facts, question) or _unit_question(
-        facts, question
+    clarification = (
+        _identity_question(facts, question)
+        or _unit_question(facts, question)
+        or _count_question(facts, question)
     )
     if clarification is not None:
         return clarification
@@ -435,6 +526,10 @@ def _reply_from_statements(
 def _dimension_response(facts: str, question: str) -> str | None:
     if not re.search(r"\b(?:wymiar|prześwit)\b", question, re.I):
         return None
+    if _NEW_DIMENSION_QUESTION.fullmatch(question.rstrip(" .!?")) and (
+        replacement := _DIMENSION_REPLACEMENT.fullmatch(facts.rstrip(" .!?"))
+    ):
+        return f"Nowy wymiar to {replacement['value']}."
     dimension = _DIMENSION.search(facts)
     if not dimension or not _different_dimensions(dimension["value"], dimension["old"]):
         return None

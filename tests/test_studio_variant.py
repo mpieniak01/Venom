@@ -147,8 +147,9 @@ def test_studio_preserves_environment_separation(tmp_path):
 
 @pytest.mark.parametrize("action", ["start", "stop"])
 @pytest.mark.parametrize("source", ["file", "process", "default"])
+@pytest.mark.parametrize("keep_ollama", [False, True])
 def test_effective_variant_always_controls_engine_snapshot(
-    tmp_path, monkeypatch, action, source
+    tmp_path, monkeypatch, action, source, keep_ollama
 ):
     """File-only Studio selection must use the same engine guards as process overrides."""
     import sys
@@ -173,6 +174,9 @@ def test_effective_variant_always_controls_engine_snapshot(
     if source == "process":
         monkeypatch.setenv("VENOM_VARIANT", "venom")
     expected = "studio" if source == "file" else "venom"
+    monkeypatch.setenv("VENOM_KEEP_OLLAMA", "1" if keep_ollama else "0")
+    shared = rt.EngineOwner("ollama", 123, {}, ("systemctl", "stop", "ollama.service"))
+    engines = [shared] if keep_ollama else []
     peers, snapshots, starts, stops = [], [], [], []
     monkeypatch.setattr(
         sp,
@@ -182,7 +186,7 @@ def test_effective_variant_always_controls_engine_snapshot(
     monkeypatch.setattr(
         rt,
         "engine_owners",
-        lambda root, values: snapshots.append(values["VENOM_VARIANT"]) or [],
+        lambda root, values: snapshots.append(values["VENOM_VARIANT"]) or engines,
     )
     monkeypatch.setattr(sp, "stop", lambda *_: stops.append("application"))
     monkeypatch.setattr(rt, "stop_engines", lambda owners: stops.append(owners))
@@ -196,9 +200,7 @@ def test_effective_variant_always_controls_engine_snapshot(
     assert snapshots
     assert set(snapshots) == {expected}
     if action == "start":
-        assert (
-            starts[0][1] == []
-        )  # An empty engine snapshot differs from unmanaged None.
+        assert starts[0][1] == engines  # Rollback must preserve existing Ollama.
         assert starts[0][0].get("API_APP", "venom_core.main:app") == (
             "venom_core.studio_main:app"
             if expected == "studio"
@@ -206,3 +208,24 @@ def test_effective_variant_always_controls_engine_snapshot(
         )
     else:
         assert stops == ["application", []]
+
+
+@pytest.mark.parametrize("runtime", ["ollama", "none", "vllm"])
+def test_shared_ollama_blocks_start_of_a_second_local_engine(
+    tmp_path, monkeypatch, runtime
+):
+    from scripts.dev import runtime_teardown as rt
+    from scripts.dev import stack_profile as sp
+
+    shared = rt.EngineOwner("ollama", 123, {}, ("systemctl", "stop", "ollama.service"))
+    monkeypatch.setattr(rt, "engine_owners", lambda *_: [shared])
+    values = {
+        "ENVIRONMENT": "dev",
+        "VENOM_KEEP_OLLAMA": "1",
+        "VENOM_STARTED_LOCAL_RUNTIME": runtime,
+    }
+    if runtime == "vllm":
+        with pytest.raises(ValueError, match="different local engine"):
+            sp.check_kept_ollama_compatibility(tmp_path, values)
+    else:
+        sp.check_kept_ollama_compatibility(tmp_path, values)

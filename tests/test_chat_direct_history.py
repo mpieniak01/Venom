@@ -956,9 +956,134 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "TAK",
         ),
         (
+            "Kasia potwierdziła odbiór. Podaj, co wiadomo, ale poprawka: nie potwierdzono "
+            "odbioru. Odpowiedz tylko TAK albo NIE. Czy potwierdzono odbiór?",
+            None,
+        ),
+        (
+            "Kasia potwierdziła odbiór. Podaj, co wiadomo, ale to tylko przypuszczenie "
+            "o potwierdzeniu odbioru.",
+            None,
+        ),
+        (
             "Datę wysłania wpisano jako 7 listopada. Daty odbioru nie odnotowano, "
             "jaką datę wpisać przy odbiorze?",
             "Data odbioru nie została podana. Wskazana data (7 listopada) dotyczy wysłania. Jaka jest data odbioru?",
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 tysięcy, czy o 40 tysięcy, którą liczbę wpisać?",
+            "Która liczba jest właściwa?",
+        ),
+        (
+            "Nie mam pewności, czy o 24 500 albo o 26,5 tysiąca. Którą liczbę podać?",
+            "Która liczba jest właściwa?",
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 tysięcy czy o 30000. Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 czy o 40. Ustalono 40. Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Nie wiem, czy chodzi o 30 czy o 40. Ile wynosi różnica tych liczb?",
+            None,
+        ),
+        (
+            "W rejestrze jest Hania Kozik albo Hania Kosik. Nie wiem, kogo wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "Ustalono 30 tysięcy. Którą liczbę wpisać?",
+            "Ustalona liczba to 30 tysięcy.",
+        ),
+        (
+            "Ustalono 30 tysięcy, którą liczbę wpisać, skoro ta wartość jest nieaktualna? "
+            "Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "Ustalono 30 tysięcy. Którą liczbę wpisać, skoro tę liczbę wycofano? "
+            "Którą liczbę wpisać?",
+            None,
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo powinienem wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo powinnam wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Co go wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik, kogo powinienem wpisać.",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik, kogo powinienem wpisać, nie wiem, "
+            "bo wpis jest nieaktualny. Kogo wpisać?",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo wpisać, skoro wpis jest nieaktualny? "
+            "Kogo wpisać?",
+            None,
+        ),
+        (
+            "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo.",
+            "List wysłano w środę. Odbiorca go nie odebrał.",
+        ),
+        (
+            "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo, ale "
+            "nieodebranie było tylko przypuszczeniem. Podaj, co wiadomo.",
+            None,
+        ),
+        (
+            "Paczkę nadano 12 maja. Brak potwierdzenia odbioru. Powiedz, co wiadomo.",
+            "Paczkę nadano 12 maja. Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Jeśli list wysłano w środę, powinniśmy zaczekać. Odbiorca go nie odebrał. "
+            "Podaj, co wiadomo.",
+            None,
+        ),
+        (
+            "Najpierw wpisano 61 cm. Poprawiam 16 mm. Podaj nowy wymiar.",
+            "Nowy wymiar to 16 mm.",
+        ),
+        (
+            "Prześwit wynosi 14 cm, a nie 40. Podaj nowy wymiar, ale ta wartość jest nieaktualna.",
+            None,
+        ),
+        (
+            "Prześwit wynosi 14 cm, a nie 40. Podaj nowy wymiar.",
+            "Prawidłowy wymiar to 14 cm. W opisie błędnie podano 40.",
+        ),
+        (
+            "Najpierw wpisano 61 cm. Koryguję na 16 mm. Podaj nowy wymiar, "
+            "ale ta korekta jest już nieważna. Podaj nowy wymiar.",
+            None,
+        ),
+        (
+            "Wcześniej zapisano 4 m. Koryguję na 1,6 cm. Podaj aktualny wymiar.",
+            "Nowy wymiar to 1,6 cm.",
+        ),
+        (
+            "Najpierw wpisano 61 cm. Koryguję o 16 mm. Podaj nowy wymiar.",
+            None,
+        ),
+        (
+            "Najpierw wpisano 61 cm. Poprawiam 16 mm. Ile odejmujemy?",
+            None,
         ),
         (
             "W protokole jest NinaWilk albo NinaLis, nie pamiętam kogo powinnam wpisać.",

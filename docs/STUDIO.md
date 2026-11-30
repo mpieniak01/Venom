@@ -57,6 +57,25 @@ separate configuration, databases, logs, storage, cache/queue namespaces and
 provider state. Preprod stays read-only; Studio does not relax that policy.
 Prod remains unused. Do not copy private environment files or secrets to switch.
 
+### One Ollama service for Studio and model tests
+
+In dev, configure a local `OLLAMA_SYSTEMD_UNIT` and its scope, then set
+`VENOM_KEEP_OLLAMA=1` in the same `.env.dev`. Stopping Studio or Venom leaves
+the verified Ollama service running. The next application start can reuse it.
+Stop shared Ollama explicitly before starting a different local engine.
+
+```bash
+make stop-studio ENVIRONMENT=dev
+make ollama-start ENVIRONMENT=dev
+ollama list
+make start-studio ENVIRONMENT=dev
+```
+
+`make ollama-start` starts the service on its own. In Studio, use the chat
+picker to select an engine and model, then click **Apply model**. The application
+saves that selection and restores it on restart. Let the launcher read the
+operator's saved selection. Use `make ollama-stop` to stop the service explicitly.
+
 ## Shared contracts, separate artifacts
 
 Studio mounts a subset of the existing route functions, schemas and dependencies.
@@ -86,7 +105,7 @@ When an explicit build is needed, run from the repository while that UI is stopp
 
 ```bash
 make web-build VENOM_VARIANT=studio PROFILE=full ENVIRONMENT=dev
-LLM_MODEL_NAME=gemma4:e4b make start-studio PROFILE=full ENVIRONMENT=dev START_WEB_MODE=standalone
+make start-studio PROFILE=full ENVIRONMENT=dev START_WEB_MODE=standalone
 ```
 
 This option is available for Studio in dev. The regular `make start-studio`

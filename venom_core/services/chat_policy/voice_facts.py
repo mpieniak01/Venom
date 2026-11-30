@@ -120,7 +120,7 @@ _SETTLED_COUNT = re.compile(
     re.I,
 )
 _POSTED_QUERY = re.compile(
-    rf"\b(?:{_PERSON_ENTRY}|{_NUMBER_ENTRY}|{_SUMMARY_REQUEST}"
+    rf"\b(?:{_PERSON_ENTRY}(?=[.!?]*$)|{_NUMBER_ENTRY}|{_SUMMARY_REQUEST}"
     r"|jaką datę (?:mam |mamy |należy )?(?:wpisać|podać|zapisać)"
     r"|(?:podasz|podaj|podaż) (?:(?:nowy |aktualny )?wymiar|jednostkę)"
     r"|powiedz,? jaki jest|co podam|co podasz)\b",
@@ -129,9 +129,9 @@ _POSTED_QUERY = re.compile(
 _NAME = r"[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+"
 _RECORDED_PERSON = re.compile(
     rf"(?:[Ww] rejestrze (?:jest|widnieje)|[Ww]pisano do rejestru:) "
-    rf"(?P<person>{_NAME} {_NAME})"
+    rf"(?P<person>{_NAME} {_NAME})(?:[.,]\s*|\s+)"
+    rf"(?i:{_PERSON_ENTRY})[.!?]*"
 )
-_PERSON_QUESTION = re.compile(_PERSON_ENTRY, re.I)
 _NAMES_IN_CONFLICT = re.compile(
     rf"\b{_NAME} {_NAME} (?:lub|albo|czy) {_NAME} {_NAME}\b"
 )
@@ -230,9 +230,6 @@ def _identity_question(facts: str, question: str) -> str | None:
         )
     ):
         return "Jak brzmi poprawne imię i nazwisko tej osoby?"
-    recorded = _RECORDED_PERSON.fullmatch(facts.rstrip(" .!?"))
-    if recorded and _PERSON_QUESTION.fullmatch(question.rstrip(" .!?")):
-        return f"W rejestrze widnieje {recorded['person']}."
     return None
 
 
@@ -467,6 +464,8 @@ def spoken_fact_reply(text: str) -> str | None:
     """Return a brief, supported answer for explicit facts and unresolved fields."""
     if len(text) > 2000:
         return None
+    if recorded := _RECORDED_PERSON.fullmatch(text.strip()):
+        return f"W rejestrze widnieje {recorded['person']}."
     statements, question = _statements(text)
     if not question or not statements:
         return None

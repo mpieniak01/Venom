@@ -1005,6 +1005,20 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "W rejestrze widnieje Hania Kozik.",
         ),
         (
+            "W rejestrze jest Hania Kozik, kogo powinienem wpisać.",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik, kogo powinienem wpisać, nie wiem, "
+            "bo wpis jest nieaktualny. Kogo wpisać?",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo wpisać, skoro wpis jest nieaktualny? "
+            "Kogo wpisać?",
+            None,
+        ),
+        (
             "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo.",
             "List wysłano w środę. Odbiorca go nie odebrał.",
         ),

@@ -16,13 +16,17 @@ _EVENT_WORDS: dict[Event, re.Pattern[str]] = {
 _EARLIER_STAGE: dict[Event, tuple[Event, re.Pattern[str], str]] = {
     "odbiór": (
         "wysłanie",
-        re.compile(r"\b(?:wysłał[ao]?|wysłali|wysłały|wysłano|nadano)\b", re.I),
+        re.compile(
+            r"\b(?:wysła(?:ł(?:[ao]|[ae][mś])?|li(?:śmy|ście)?|ły(?:śmy|ście)?|no)|nadano)\b",
+            re.I,
+        ),
         "Wysłanie nastąpiło",
     ),
     "odczyt": (
         "odbiór",
         re.compile(
-            r"\b(?:odebrał[ao]?|odebrali|odebrały|odebrano|otrzymał[ao]?)\b", re.I
+            r"\b(?:odebra(?:ł(?:[ao]|[ae][mś])?|li(?:śmy|ście)?|ły(?:śmy|ście)?|no)|otrzymał(?:[ao]|[ae][mś])?)\b",
+            re.I,
         ),
         "Odbiór nastąpił",
     ),

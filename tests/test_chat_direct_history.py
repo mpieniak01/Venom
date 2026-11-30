@@ -905,6 +905,10 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "Wysłanie nastąpiło, ale nie odebrano.",
         ),
         (
+            "Wysłałam dokument w czwartek, ale Tomek go nie odebrał. Czy Tomek odebrał dokument?",
+            "Wysłanie nastąpiło, ale nie odebrano.",
+        ),
+        (
             "Kamil ją odebrał, ale nie przeczytał. Czy odczyt potwierdzono?",
             "Odbiór nastąpił, ale nie przeczytano.",
         ),

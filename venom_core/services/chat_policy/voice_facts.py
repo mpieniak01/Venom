@@ -13,6 +13,21 @@ _EVENT_WORDS: dict[Event, re.Pattern[str]] = {
     "odbiór": re.compile(r"\b(?:odbiór\w*|odbior\w*|odebra\w*|otrzyma\w*)\b", re.I),
     "odczyt": re.compile(r"\b(?:odczyt\w*|przeczyta\w*)\b", re.I),
 }
+_EARLIER_STAGE: dict[Event, tuple[Event, re.Pattern[str], str]] = {
+    "odbiór": (
+        "wysłanie",
+        re.compile(r"\b(?:wysłał[ao]?|wysłali|wysłały|wysłano|nadano)\b", re.I),
+        "Wysłanie nastąpiło",
+    ),
+    "odczyt": (
+        "odbiór",
+        re.compile(
+            r"\b(?:odebrał[ao]?|odebrali|odebrały|odebrano|otrzymał[ao]?)\b", re.I
+        ),
+        "Odbiór nastąpił",
+    ),
+}
+_SPLIT_CLAUSES = re.compile(r";|,(?=\s*(?:a\b|tylko\b))|\b(?:ale|lecz)\b", re.I)
 _EVENT_NAMES = {"wysłanie": "wysłania", "odbiór": "odbioru", "odczyt": "odczytu"}
 _DATE = re.compile(
     r"\b(?:[1-9]|[12][0-9]|3[01]) (?:stycznia|lutego|marca|kwietnia|maja|czerwca|"
@@ -133,9 +148,7 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
         if _HYPOTHETICAL.search(statement):
             continue
         # A qualifier following a confirmed statement may refer back to that event.
-        for clause in re.split(
-            r";|,(?=\s*(?:a\b|tylko\b))|\b(?:ale|lecz)\b", statement, flags=re.I
-        ):
+        for clause in _SPLIT_CLAUSES.split(statement):
             scope = _event(clause)
             if scope is not None:
                 latest_scope = scope
@@ -177,6 +190,21 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
     return EventFacts(target, status, date_missing, witness)
 
 
+def _earlier_action(event: Event, statements: list[str]) -> str | None:
+    if (previous := _EARLIER_STAGE.get(event)) is None:
+        return None
+    scope, action, text = previous
+    for statement in reversed(statements):
+        if _HYPOTHETICAL.search(statement):
+            continue
+        for clause in reversed(_SPLIT_CLAUSES.split(statement)):
+            if _event(clause) == scope and action.search(clause):
+                if _NEGATIVE_ACTION.search(clause) or _MISSING.search(clause):
+                    return None
+                return text
+    return None
+
+
 def _render_event(
     facts: EventFacts, question: str, statements: list[str]
 ) -> str | None:
@@ -202,11 +230,15 @@ def _render_event(
     if facts.status == "unconfirmed":
         return f"Brak potwierdzenia {noun}."
     if facts.status == "did_not_happen":
-        return {
-            "wysłanie": "Nie wysłano.",
-            "odbiór": "Nie odebrano.",
-            "odczyt": "Nie przeczytano.",
+        negative = {
+            "wysłanie": "nie wysłano",
+            "odbiór": "nie odebrano",
+            "odczyt": "nie przeczytano",
         }[facts.event]
+        before = _earlier_action(facts.event, statements)
+        if before:
+            return f"{before}, ale {negative}."
+        return f"{negative.capitalize()}."
     if facts.status == "confirmed" and facts.date_missing:
         confirmed = (
             f"{facts.witness} {facts.event}."

@@ -901,6 +901,18 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "Nie odebrano.",
         ),
         (
+            "Wysłała notatkę, ale Kamil jej nie odebrał. Czy ją odebrał?",
+            "Wysłanie nastąpiło, ale nie odebrano.",
+        ),
+        (
+            "Kamil ją odebrał, ale nie przeczytał. Czy odczyt potwierdzono?",
+            "Odbiór nastąpił, ale nie przeczytano.",
+        ),
+        (
+            "Nie wysłano dokumentu. Patryk go nie odebrał. Czy dokument odebrał?",
+            "Nie odebrano.",
+        ),
+        (
             "Ala nie potwierdziła odbioru. Czy odbiór potwierdzono?",
             "Brak potwierdzenia odbioru.",
         ),

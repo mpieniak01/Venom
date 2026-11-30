@@ -394,3 +394,10 @@ def test_cuda_tts_does_not_mislabel_model_failures_as_missing_cuda(
     skill._load_model()
     assert skill.load_error_code == "tts_model_load_failed"
     assert skill.voice is None
+
+
+def test_polish_voice_expands_grouped_thousand_as_plural_length():
+    from venom_core.perception.audio_engine import _expand_polish_lengths
+
+    assert _expand_polish_lengths("1 001 m") == "1 001 metrów"
+    assert _expand_polish_lengths("1 m") == "1 metr"

@@ -24,7 +24,8 @@ _POLISH_LENGTH_UNITS = {
     "km": ("kilometr", "kilometry", "kilometrów", "kilometra"),
 }
 _POLISH_LENGTH = re.compile(
-    r"(?<![\w.,/])(?P<sign>[+−-]?)(?P<whole>[0-9]+)"
+    r"(?<![\w.,/])(?P<sign>[+−-]?)"
+    r"(?P<whole>(?:[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+))"
     r"(?P<fraction>[.,][0-9]+)?[ \t\u00a0\u202f]*(?P<unit>mm|cm|km|m)"
     r"(?![\w^]|\.[0-9A-Za-z]|[ \t]*/)"
 )
@@ -38,9 +39,11 @@ def _expand_polish_lengths(text: str) -> str:
         singular, few, many, decimal = _POLISH_LENGTH_UNITS[unit]
         if fraction:
             label = decimal
-        elif whole.lstrip("0") == "1":
+        elif re.sub(r"\D", "", whole).lstrip("0") == "1":
             label = singular
-        elif whole[-1] in "234" and whole[-2:] not in {"12", "13", "14"}:
+        elif re.sub(r"\D", "", whole)[-1] in "234" and re.sub(r"\D", "", whole)[
+            -2:
+        ] not in {"12", "13", "14"}:
             label = few
         else:
             label = many

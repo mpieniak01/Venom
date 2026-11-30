@@ -1961,3 +1961,37 @@ async def test_closing_a_local_direct_stream_releases_runtime_admission(monkeypa
     assert admission.snapshot()["status"] == "available"
     assert admission.snapshot()["active_operations"] == 0
     admission.assert_host_available()
+
+
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [
+        (
+            "Lena potwierdziła odbiór. Poprawka: nie potwierdzono odbioru ani wysłania. "
+            "Odpowiedz tylko TAK albo NIE. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Kasia potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. "
+            "Czy brakuje potwierdzenia odbioru?",
+            None,
+        ),
+        ("Lena nie odebrała paczki. Czy Marek odebrał paczkę?", None),
+        (
+            "Być może prześwit wynosi 14 cm, a nie 40. Powiedz, jaki jest prawidłowy wymiar.",
+            None,
+        ),
+        (
+            "wynosi 2.5 m, a nie 25 cm. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 2.5 m. W opisie błędnie podano 25 cm.",
+        ),
+        (
+            "wynosi 10 m, a nie 10 mm. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 10 m. W opisie błędnie podano 10 mm.",
+        ),
+    ],
+)
+def test_coderabbit_spoken_fact_contrasts(transcript, expected):
+    from venom_core.services.chat_policy.voice_facts import spoken_fact_reply
+
+    assert spoken_fact_reply(transcript) == expected

@@ -456,7 +456,16 @@ async def answer(
         return PilotAnswer(NO_SPEECH, screen=screen, no_speech=True)
     async with TrafficControlledHttpClient(provider="ollama", timeout=90.0) as http:
         screen = await _screen_for_question(http, endpoint, model, image, screen)
-        if image is not None and screen is None:
+        referenced_without_screen, _ = resolve_reference(question, screen, docs)
+        runtime_question = bool(
+            _RUNTIME_SUBJECT.search(question) and _RUNTIME_STATUS.search(question)
+        )
+        if (
+            image is not None
+            and screen is None
+            and referenced_without_screen
+            and not runtime_question
+        ):
             return PilotAnswer(
                 "Nie udało się odczytać wszystkich pól karty. Prześlij wyraźny obraz.",
                 question=question,

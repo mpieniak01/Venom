@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal
 
 Event = Literal["wysłanie", "odbiór", "odczyt"]
@@ -116,6 +117,13 @@ _JOINED_NAMES = re.compile(
 )
 _SPLIT_KOGO = re.compile(r"^co\s+go\b", re.I)
 _NON_PERSON_FIELD = re.compile(r"\b(?:kod|numer|identyfikator|symbol)\w*\b", re.I)
+_PERSON_ACTION = re.compile(
+    rf"\b(?P<person>{_NAME})\s+(?:nie\s+)?(?:wysłał\w*|wysłała\w*|wysłali|wysłano|"
+    r"nadał\w*|nadała\w*|odebrał\w*|odebrała\w*|odebrano|otrzymał\w*|otrzymała\w*)"
+)
+_PERSON_IN_QUESTION = re.compile(
+    rf"\b(?:[Cc]zy\s+)?(?P<person>{_NAME})\s+(?:nie\s+)?(?:wysła|nada|odebra|otrzyma)"
+)
 _DIMENSION = re.compile(
     r"\bwynosi (?P<value>\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m))"
     r",? a nie (?P<old>\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|km|m))?)"
@@ -150,7 +158,9 @@ def _event(text: str) -> Event | None:
 def _statements(text: str) -> tuple[list[str], str]:
     statements: list[str] = []
     question = ""
-    for part in re.findall(r"[^.!?]+[.!?]*", text):
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "<DECIMAL>", text)
+    for part in re.findall(r"[^.!?]+[.!?]*", protected):
+        part = part.replace("<DECIMAL>", ".")
         part = part.strip()
         if match := _POSTED_QUERY.search(part):
             prefix = part[: match.start()].strip(" ,")
@@ -263,7 +273,7 @@ def _clear_unconfirmed(
     is_missing_confirmation = unavailable or _NEGATIVE_CONFIRMATION.search(clause)
     if not _CONFIRMATION.search(clause) or not is_missing_confirmation:
         return False
-    if scope == target:
+    if scope == target or _EVENT_WORDS[target].search(clause):
         state.status = "unconfirmed"
         state.witness = None
     return True
@@ -371,6 +381,7 @@ def _binary_confirmation(
         not re.match(r"czy\b", question, re.I)
         or not _CONFIRMATION.search(question)
         or _DATE_WORDS.search(question)
+        or _MISSING.search(question)
     ):
         return None
     if named := _NAMED_CONFIRMATION.search(question.partition(" ")[2]):
@@ -402,9 +413,13 @@ def _reply_from_statements(
     binary = _binary_confirmation(evidence, question, statements) if evidence else None
     if binary:
         return binary
+    if evidence and evidence.status == "unconfirmed":
+        return _render_event(evidence, question, statements)
     if _ONLY_POLARITY.search(text):
         return None
     facts = " ".join(statements)
+    if not _actor_matches(facts, question):
+        return None
     clarification = _identity_question(facts, question) or _unit_question(
         facts, question
     )
@@ -416,9 +431,47 @@ def _reply_from_statements(
         return _render_event(evidence, question, statements)
     if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I):
         dimension = _DIMENSION.search(facts)
-        if dimension and dimension["value"].split()[0] != dimension["old"].split()[0]:
+        if dimension and _different_dimensions(dimension["value"], dimension["old"]):
+            if _HYPOTHETICAL.search(facts):
+                return None
             return f"Prawidłowy wymiar to {dimension['value']}. W opisie błędnie podano {dimension['old']}."
     return None
+
+
+def _actor_matches(facts: str, question: str) -> bool:
+    actor = _PERSON_ACTION.search(facts)
+    normalized_question = re.sub(r"^\s*czy\s+", "", question, flags=re.I)
+    queried = _PERSON_IN_QUESTION.search(normalized_question)
+    return (
+        not actor
+        or not queried
+        or actor["person"].casefold() == queried["person"].casefold()
+    )
+
+
+def _different_dimensions(value: str, old: str) -> bool:
+    parsed_value = _parse_dimension(value)
+    parsed_old = _parse_dimension(old)
+    if parsed_value is None or parsed_old is None:
+        return value.split()[0] != old.split()[0]
+    number_a, unit_a = parsed_value
+    number_b, unit_b = parsed_old
+    if unit_b is None:
+        return number_a != number_b
+    factors = {
+        "mm": Decimal(1),
+        "cm": Decimal(10),
+        "m": Decimal(1000),
+        "km": Decimal(1_000_000),
+    }
+    return number_a * factors[unit_a] != number_b * factors[unit_b]
+
+
+def _parse_dimension(text: str) -> tuple[Decimal, str | None] | None:
+    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|km|m)?\s*", text, re.I)
+    if not match:
+        return None
+    return Decimal(match[1].replace(",", ".")), match[2].lower() if match[2] else None
 
 
 def _missing_month_question(facts: str, question: str) -> bool:

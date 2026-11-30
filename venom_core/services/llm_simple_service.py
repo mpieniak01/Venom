@@ -2293,7 +2293,7 @@ async def _stream_non_openrouter_chat(
         and is_host_ollama(runtime)
         and _plain_text_request(request)
         and not request.use_notes
-        and not system_context
+        and _allows_local_direct_reply(request, system_context)
         and (spoken_reply := spoken_fact_reply(request.content)) is not None
     ):
         return _local_direct_stream(

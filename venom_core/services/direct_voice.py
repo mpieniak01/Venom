@@ -24,6 +24,7 @@ async def complete_direct_turn(
             content=content,
             history=history,
             stream=False,
+            polish_voice=True,
             session_id=session_id,
         )
     )

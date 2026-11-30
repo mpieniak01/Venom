@@ -33,7 +33,7 @@ from venom_core.services import (
 )
 from venom_core.services.chat_history import persist_direct_response
 from venom_core.services.chat_materials import MaterialStore
-from venom_core.services.chat_policy import direct_text
+from venom_core.services.chat_policy import direct_text, voice_facts
 from venom_core.services.session_store import SessionStore
 
 configured = openrouter_fixtures.configured
@@ -873,6 +873,102 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
     assert metadata["provenance_source"] == "chat_note"
 
 
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [
+        (
+            "Czy odbiór był potwierdzony? Tak, Lena go potwierdziła, tylko data potwierdzenia gdzieś przepadła.",
+            "Lena potwierdziła odbiór. Data potwierdzenia jest nieznana.",
+        ),
+        (
+            "Datę wysłania znam, to 23 maja. Daty odebrania nie zapisano. Jaką datę mam podać jako odbiór?",
+            "Data odbioru nie została podana. Wskazana data (23 maja) dotyczy wysłania. Jaka jest data odbioru?",
+        ),
+        (
+            "W notatce mam 42, ale nie wiem, czy milimetr, czy centymetry, podasz wymiar?",
+            "W jakiej jednostce mam podać tę wartość?",
+        ),
+        (
+            "Odbiorcą jest chyba Era Konarska albo Ewa Komarska, nie pamiętam kogo mam wpisać.",
+            "Jak brzmi poprawne imię i nazwisko tej osoby?",
+        ),
+        (
+            "Potwierdzenia odbioru nie odnotowano. Czy potwierdzono odbiór?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Kamil jeszcze nie odebrał przesyłki. Czy ją odebrał?",
+            "Nie odebrano.",
+        ),
+        (
+            "Ala nie potwierdziła odbioru. Czy odbiór potwierdzono?",
+            "Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Jeśli Lena potwierdziła odbiór bez daty, omówimy to jutro. Czy odbiór jest potwierdzony?",
+            None,
+        ),
+        (
+            "Nie wiadomo, czy to Patryk Nowak czy Patryk Nowicki. Ile jest dni w lutym?",
+            None,
+        ),
+        (
+            "Kasia potwierdziła odbiór. Daty odbioru nie zapisano. Poprawka: odbiór był 15 maja. "
+            "Jaka jest data odbioru?",
+            None,
+        ),
+        (
+            "Czechid wynosi 14 cm, a nie 40. Powiedz, jaki jest prawidłowy wymiar.",
+            "Prawidłowy wymiar to 14 cm. W opisie błędnie podano 40.",
+        ),
+        (
+            "Kasia potwierdziła odbiór. Odpowiedz tylko TAK albo NIE. Czy potwierdziła odbiór?",
+            None,
+        ),
+    ],
+)
+def test_spoken_facts_preserve_evidence_and_targeted_questions(transcript, expected):
+    assert voice_facts.spoken_fact_reply(transcript) == expected
+
+
+def test_polish_voice_fact_uses_same_wire_and_history(monkeypatch, tmp_path):
+    runtime = SimpleNamespace(
+        runtime_id="ollama-test",
+        provider="ollama",
+        model_name=llm_simple_service.QUALIFIED_MODEL,
+        endpoint="http://127.0.0.1:11434/v1",
+        service_type="local",
+        host_local=True,
+    )
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_resolve_non_openrouter_runtime",
+        AsyncMock(return_value=(runtime, "ollama", runtime.model_name)),
+    )
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: None)
+    provider = AsyncMock(
+        side_effect=AssertionError("An explicit spoken fact must be published locally")
+    )
+    monkeypatch.setattr(llm_simple_service, "_non_openrouter_messages", provider)
+    store = SessionStore(str(tmp_path / "voice-turn.json"))
+    client = TestClient(application(store))
+    content = "Lena potwierdziła odbiór. Daty odbioru nie podano. Czy odbiór jest potwierdzony?"
+    response = client.post(
+        "/api/v1/llm/simple/stream",
+        json={"content": content, "polish_voice": True, "session_id": "spoken"},
+    )
+    assert response.status_code == 200
+    assert "polish_voice_facts" in response.text
+    history = store.get_history("spoken")
+    assert [turn["role"] for turn in history] == ["user", "assistant"]
+    assert history[0]["content"] == content
+    assert (
+        history[1]["content"]
+        == "Lena potwierdziła odbiór. Data potwierdzenia jest nieznana."
+    )
+    provider.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_direct_voice_uses_text_service_and_preserves_history(monkeypatch):
     from venom_core.api.schemas.llm_simple import HistoryMessage
@@ -903,6 +999,7 @@ async def test_direct_voice_uses_text_service_and_preserves_history(monkeypatch)
     assert request.history == history
     assert request.session_id == "own-voice"
     assert request.stream is False
+    assert request.polish_voice is True
     assert request.studio_normal is False
     assert request.tools is None
     assert request.model is None  # Resolve the active selection in the shared service.

@@ -8,7 +8,7 @@ from typing import Literal
 
 Event = Literal["wysłanie", "odbiór", "odczyt"]
 Status = Literal["confirmed", "unconfirmed", "did_not_happen"]
-_EVENT_WORDS = {
+_EVENT_WORDS: dict[Event, re.Pattern[str]] = {
     "wysłanie": re.compile(r"\b(?:wysła\w*|nadani\w*|nadan[oaey])\b", re.I),
     "odbiór": re.compile(r"\b(?:odbiór\w*|odbior\w*|odebra\w*|otrzyma\w*)\b", re.I),
     "odczyt": re.compile(r"\b(?:odczyt\w*|przeczyta\w*)\b", re.I),
@@ -20,14 +20,18 @@ _DATE = re.compile(
     r"|\b(?:poniedziałek|wtorek|środę|czwartek|piątek|sobotę|niedzielę)\b",
     re.I,
 )
-_DATE_WORDS = re.compile(r"\b(?:dat[ayę]|dni[aeu]|kiedy|godzin\w*|termin\w*)\b", re.I)
+_DATE_WORDS = re.compile(
+    r"\b(?:dat[ayę]|dni[aeu]|kiedy|godzin\w*|termin\w*|miesiąc\w*)\b", re.I
+)
 _MISSING = re.compile(
     r"\b(?:brak\w*|nie\s+(?:ma|mam|mamy|podan\w*|zapisan\w*|zapisal\w*|"
-    r"odnotowan\w*|wiem\w*|wiadomo|znam\w*|pamięta\w*|zaznaczy\w*|udokumentowan\w*)|"
+    r"odnotowan\w*|wpisan\w*|wiem\w*|wiadomo|znam\w*|pamięta\w*|zaznaczy\w*|udokumentowan\w*)|"
     r"nikt nie|nieznan\w*|przepad\w*|zginę\w*|znikn\w*|pust\w*)\b",
     re.I,
 )
 _CONFIRMATION = re.compile(r"\b(?:potwierdz\w*|dowod\w*|dowód)\b", re.I)
+_NEGATIVE_CONFIRMATION = re.compile(r"\bnie\s+potwierdz\w*\b", re.I)
+_HYPOTHETICAL = re.compile(r"\b(?:jeśli|jeżeli|gdyby|o ile|być może|chyba)\b", re.I)
 _NEGATIVE_ACTION = re.compile(
     r"\bnie\s+(?:wysła\w*|nadan\w*|odebra\w*|otrzyma\w*|odczyta\w*|przeczyta\w*)\b",
     re.I,
@@ -52,6 +56,14 @@ _UNIT_CHOICE = re.compile(r"\b(?:czy|albo|lub)\b", re.I)
 _ASK_ENTRY = re.compile(r"\b(?:wpis\w*|poda\w*|zapis\w*|ustal\w*)\b", re.I)
 _ONLY_POLARITY = re.compile(
     r"\btylko (?:tak (?:albo|lub) nie|nie (?:albo|lub) tak)\b", re.I
+)
+_POSTED_QUERY = re.compile(
+    r"\b(?:kogo mam wpisać|podasz wymiar|powiedz,? jaki jest|co podam|co podasz)\b",
+    re.I,
+)
+_NAME = r"[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+"
+_NAMES_IN_CONFLICT = re.compile(
+    rf"\b{_NAME} {_NAME} (?:lub|albo|czy) {_NAME} {_NAME}\b"
 )
 _DIMENSION = re.compile(
     r"\bwynosi (?P<value>[0-9]+(?:[.,][0-9]+)?\s*(?:mm|cm|km|m))"
@@ -79,7 +91,12 @@ def _statements(text: str) -> tuple[list[str], str]:
     question = ""
     for part in re.findall(r"[^.!?]+[.!?]*", text):
         part = part.strip()
-        if part.endswith("?"):
+        if match := _POSTED_QUERY.search(part):
+            prefix = part[: match.start()].strip(" ,")
+            if prefix:
+                statements.append(prefix)
+            question = part[match.start() :]
+        elif part.endswith("?"):
             question = part
         elif part:
             statements.append(part)
@@ -87,7 +104,9 @@ def _statements(text: str) -> tuple[list[str], str]:
 
 
 def _identity_question(facts: str, question: str) -> str | None:
-    if _UNCERTAIN.search(facts) and _IDENTITY.search(question):
+    if _IDENTITY.search(question) and (
+        _UNCERTAIN.search(facts) or _NAMES_IN_CONFLICT.search(facts)
+    ):
         if _IDENTITY.search(facts) or _UNIT_CHOICE.search(facts):
             return "Jak brzmi poprawne imię i nazwisko tej osoby?"
     return None
@@ -109,29 +128,48 @@ def _resolve_event(statements: list[str], target: Event) -> EventFacts:
     status: Status | None = None
     date_missing = False
     witness = None
+    latest_scope: Event | None = None
     for statement in statements:
+        if _HYPOTHETICAL.search(statement):
+            continue
         # A qualifier following a confirmed statement may refer back to that event.
-        for clause in re.split(r"[,;]|\b(?:ale|lecz)\b", statement, flags=re.I):
+        for clause in re.split(
+            r";|,(?=\s*(?:a\b|tylko\b))|\b(?:ale|lecz)\b", statement, flags=re.I
+        ):
             scope = _event(clause)
-            if scope is not None and scope != target:
-                continue
+            if scope is not None:
+                latest_scope = scope
+                if scope != target:
+                    continue
             unavailable = bool(_MISSING.search(clause))
+            if scope == target and not unavailable and _DATE.search(clause):
+                date_missing = False
             if _DATE_WORDS.search(clause):
-                if unavailable and (scope == target or status == "confirmed"):
+                if unavailable and (
+                    scope == target
+                    or (latest_scope == target and status == "confirmed")
+                ):
                     date_missing = True
                 continue
-            if _CONFIRMATION.search(clause) and unavailable:
+            if _CONFIRMATION.search(clause) and (
+                unavailable or _NEGATIVE_CONFIRMATION.search(clause)
+            ):
                 if scope == target:
                     status = "unconfirmed"
                     witness = None
                 continue
             if _CONFIRMED.search(clause) and (
                 scope == target
-                or (scope is None and re.search(r"\b(?:go|ją|je) potwierdzi", clause))
+                or (
+                    scope is None
+                    and latest_scope in (None, target)
+                    and re.search(r"\b(?:go|ją|je) potwierdzi", clause)
+                )
             ):
                 status = "confirmed"
-                if named := _NAMED_CONFIRMATION.search(clause):
-                    witness = f"{named['person']} {named['verb']}"
+                latest_scope = target
+                named = _NAMED_CONFIRMATION.search(clause)
+                witness = f"{named['person']} {named['verb']}" if named else None
                 continue
             if scope == target and _NEGATIVE_ACTION.search(clause):
                 status = "did_not_happen"
@@ -194,6 +232,12 @@ def spoken_fact_reply(text: str) -> str | None:
         return clarification
     event = _event(question)
     if event is not None:
+        if (
+            _DATE_WORDS.search(question)
+            and _MISSING.search(facts)
+            and re.search(r"\bmiesiąc\b", facts, re.I)
+        ):
+            return "Którego miesiąca dotyczy termin?"
         return _render_event(_resolve_event(statements, event), question, statements)
     if re.search(r"\b(?:wymiar|prześwit)\b", question, re.I) and (
         dimension := _DIMENSION.search(facts)

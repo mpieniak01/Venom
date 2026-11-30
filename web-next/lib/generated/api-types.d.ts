@@ -10367,6 +10367,11 @@ export interface components {
              */
             studio_normal: boolean;
             /**
+             * Polish Voice
+             * @default false
+             */
+            polish_voice: boolean;
+            /**
              * Use Notes
              * @default false
              */

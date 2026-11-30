@@ -21,6 +21,7 @@ class SimpleChatRequest(BaseModel):
 
     content: str = Field(..., min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
     studio_normal: bool = False
+    polish_voice: bool = False
     use_notes: bool = False
     material_ids: list[str] = Field(default_factory=list, max_length=4)
     model: Optional[str] = None

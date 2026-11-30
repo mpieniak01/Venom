@@ -838,6 +838,7 @@ export type SendTaskInput = {
 
 export type SimpleChatStreamRequest = {
   studioNormal?: boolean;
+  polishVoice?: boolean;
   useNotes?: boolean;
   content: string;
   materialIds?: string[];
@@ -866,6 +867,7 @@ export function buildSimpleChatApiBody(payload: SimpleChatStreamRequest) {
   const body: {
     content: string;
     studio_normal?: boolean;
+    polish_voice?: boolean;
     use_notes?: boolean;
     material_ids?: string[];
     model?: string;
@@ -880,6 +882,7 @@ export function buildSimpleChatApiBody(payload: SimpleChatStreamRequest) {
     content: payload.content,
   };
   if (payload.studioNormal) body.studio_normal = true;
+  if (payload.polishVoice) body.polish_voice = true;
   if (payload.useNotes) body.use_notes = true;
   if (payload.materialIds?.length) body.material_ids = payload.materialIds;
   if (payload.model) body.model = payload.model;

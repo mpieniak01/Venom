@@ -5,7 +5,7 @@ import { createAudioCapture, createPilotAudioCapture, sendMultimodalVoiceTurn, s
 import { voiceRecorderMimeType } from "@/lib/voice-media-recorder";
 export type StudioVoiceStatus = "voiceIdle" | "permission" | "listening" | "transcribing" | "generating" | "speaking" | "muted" | "voiceEnded";
 export type StudioVoiceOptions = { session: string; stopRevision?: number; mode: "dictation" | "conversation"; language: string; busy: boolean; messages: ChatMessage[];
-  onDraft: (text: string) => void; onTurn: (text: string) => Promise<boolean>; onStop: () => Promise<void>; onClose: () => void;
+  onDraft: (text: string) => void; onTurn: (text: string, polishVoice: boolean) => Promise<boolean>; onStop: () => Promise<void>; onClose: () => void;
   multimodalEnabled?: boolean; generationMode?: NativeVoiceGenerationMode | null;
   onMultimodalBusy?: (busy: boolean) => void; onMultimodalCommit?: () => void };
 type CapturedVoiceTurn = {
@@ -224,7 +224,7 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
 
     waiting.current = { previous: new Set(latest.current.messages.map(message => message.bubbleId)), observedBusy: false };
     setStatus("generating");
-    const accepted = await latest.current.onTurn(text);
+    const accepted = await latest.current.onTurn(text, voiceOptions.language === "pl");
     if (isCurrent() && !accepted) {
       waiting.current = null;
       latest.current.onDraft(text);

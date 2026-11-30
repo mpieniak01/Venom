@@ -467,14 +467,15 @@ def spoken_fact_reply(text: str) -> str | None:
     if recorded := _RECORDED_PERSON.fullmatch(text.strip()):
         return f"W rejestrze widnieje {recorded['person']}."
     statements, questions = _statements(text)
-    if not questions or not statements:
+    if not statements or len(questions) != 1:
         return None
-    question = questions[-1]
-    if len(questions) > 1 and any(
-        pattern.fullmatch(question.rstrip(" .!?"))
+    question = questions[0]
+    request = question.rstrip(" .!?")
+    if any(
+        pattern.match(request) and not pattern.fullmatch(request)
         for pattern in (_NUMBER_QUESTION, _NEW_DIMENSION_QUESTION, _SUMMARY_QUESTION)
     ):
-        # An earlier question may contain a correction that the readback did not parse.
+        # Leave unparsed context in the original turn for the model to interpret.
         return None
     return _reply_from_statements(statements, question, text)
 

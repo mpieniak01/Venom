@@ -956,6 +956,16 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "TAK",
         ),
         (
+            "Kasia potwierdziła odbiór. Podaj, co wiadomo, ale poprawka: nie potwierdzono "
+            "odbioru. Odpowiedz tylko TAK albo NIE. Czy potwierdzono odbiór?",
+            None,
+        ),
+        (
+            "Kasia potwierdziła odbiór. Podaj, co wiadomo, ale to tylko przypuszczenie "
+            "o potwierdzeniu odbioru.",
+            None,
+        ),
+        (
             "Datę wysłania wpisano jako 7 listopada. Daty odbioru nie odnotowano, "
             "jaką datę wpisać przy odbiorze?",
             "Data odbioru nie została podana. Wskazana data (7 listopada) dotyczy wysłania. Jaka jest data odbioru?",
@@ -1049,6 +1059,14 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
         (
             "Najpierw wpisano 61 cm. Poprawiam 16 mm. Podaj nowy wymiar.",
             "Nowy wymiar to 16 mm.",
+        ),
+        (
+            "Prześwit wynosi 14 cm, a nie 40. Podaj nowy wymiar, ale ta wartość jest nieaktualna.",
+            None,
+        ),
+        (
+            "Prześwit wynosi 14 cm, a nie 40. Podaj nowy wymiar.",
+            "Prawidłowy wymiar to 14 cm. W opisie błędnie podano 40.",
         ),
         (
             "Najpierw wpisano 61 cm. Koryguję na 16 mm. Podaj nowy wymiar, "

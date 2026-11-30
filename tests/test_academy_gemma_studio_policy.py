@@ -5570,9 +5570,31 @@ def test_recording_check_recognizes_a_question_about_successful_recording():
 
 
 @pytest.mark.parametrize(
+    "question",
+    [
+        "Co potwierdzi podgląd sygnału bez odtwarzania i czego z niego nie ustalę?",
+        "Co widać na wykresie fali bez odtwarzania?",
+        "Czy z przebiegu sygnału dowiem się, czy słowa są wyraźne?",
+    ],
+)
+def test_recording_check_answers_waveform_evidence_questions_after_failure(question):
+    history = [
+        HistoryMessage(
+            role="user", content="Chcę sprawdzić nagranie w ciszy. Mam słuchawki."
+        )
+    ]
+    answer = everyday_help_reply("Słuchawki przestały działać. " + question, history)
+    assert answer
+    assert "ścieżka zawiera sygnał" in answer
+    assert "Sama fala nie potwierdza, czy mowę da się zrozumieć" in answer
+
+
+@pytest.mark.parametrize(
     "action",
     [
         "Usuń nagranie bez odtwarzania.",
+        "Usuń nagranie bez odtwarzania. Wykres sygnału pokazuje szum.",
+        "Czy usunąć nagranie z podglądu fali bez odtwarzania?",
         "Przenieś nagranie do innego folderu w ciszy. Mam słuchawki.",
         "Nie sprawdzaj nagrania bez odtwarzania. Zmień nazwę pliku.",
     ],
@@ -5591,6 +5613,10 @@ def test_recording_check_does_not_override_other_actions(action):
         (
             "Chcę sprawdzić nagranie bez głośnika. Mam słuchawki.",
             "Przy sprawdzaniu tego nagrania nie korzystaj ze słuchawek.",
+        ),
+        (
+            "Mam nagranie. Co pokazuje wykres sygnału bez odtwarzania?",
+            "Przy sprawdzaniu tego nagrania nie używaj słuchawek.",
         ),
     ],
 )

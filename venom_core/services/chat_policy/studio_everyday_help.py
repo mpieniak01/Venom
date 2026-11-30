@@ -1264,6 +1264,13 @@ _AUDIO_VERIFICATION = re.compile(
     r"|\bczy [^.!?;]{0,100}\bnagrał[ao]?\b",
     re.I,
 )
+_AUDIO_WAVEFORM_QUESTION = re.compile(
+    r"(?:^|[.!?]\s+)\b(?:co|czego|czy|jakie wnioski)\b"
+    r"(?=[^.!?;]{0,120}\b(?:potwierdz\w*|pokaz\w*|widać|wynika\w*|ustal\w*|dowiem)\b)"
+    r"[^.!?;]{0,120}\b(?:wykres\w*|podgląd\w*|przebieg\w*) (?:sygnał\w*|fal\w*)\b"
+    r"[^.!?;]{0,120}\?",
+    re.I,
+)
 _HEADPHONE_NAME = r"słucha(?:wk\w*|wek)"
 _HEADPHONE = re.compile(rf"\b{_HEADPHONE_NAME}\b", re.I)
 _HEADPHONE_EXCLUDED = re.compile(
@@ -1361,7 +1368,9 @@ _READABLE_FEATURE = re.compile(
 
 
 def _recording_check_reply(visible: str, prior: str) -> str | None:
-    if not _AUDIO_VERIFICATION.search(visible):
+    if not (
+        _AUDIO_VERIFICATION.search(visible) or _AUDIO_WAVEFORM_QUESTION.search(visible)
+    ):
         return None
     recording = _AUDIO_RECORDING.search(visible)
     previous_recording = _AUDIO_RECORDING.search(prior)

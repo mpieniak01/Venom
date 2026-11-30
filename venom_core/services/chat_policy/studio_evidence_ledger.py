@@ -113,14 +113,25 @@ def _sentence(text: str) -> str:
     return text[0].upper() + text[1:] + "."
 
 
-_TASK = rf"w (?:harmonogramie jest|wykazie zapisano) polecenie [„\"](?P<task>przejrzeć {_TOPIC})[”\"]"
+_TASK_ACTIONS = {
+    "przejrzeć": r"przejrz(?:ał[ao]?|ano)",
+    "sprawdzić": r"sprawdz(?:ił[ao]?|ono)",
+    "zweryfikować": r"zweryfikow(?:ał[ao]?|ano)",
+}
+_TASK = (
+    rf"w (?:harmonogramie jest|wykazie zapisano) polecenie [„\"]"
+    rf"(?P<task>(?P<action>{'|'.join(_TASK_ACTIONS)}) {_TOPIC})[”\"]"
+)
 _EMPTY_DATE = (
-    r"(?:rubryka daty wykonania jest pusta|pole daty wykonania pozostaje puste)"
+    r"(?:rubryka daty wykonania jest pusta|pole daty wykonania pozostaje puste|"
+    r"w (?:rubryce|polu) daty wykonania (?:brak wpisu|nie ma wpisu))"
 )
-_OBSERVATION = rf"(?P<actor>{_NAME}) podał[ao]?, że (?P<event>przejrzał[ao]? {_TOPIC}) o (?P<time>{_TIME})"
-_OBSERVATION_BY = (
-    rf"według (?P<actor>{_NAME}) (?P<event>przejrzano {_TOPIC}) o (?P<time>{_TIME})"
+_TASK_CONFIRMED = r"podpisany (?:protokół|wpis) potwierdza wykonanie (?:tego )?zadania"
+_OBSERVED_TASK = rf"(?P<event>(?:{'|'.join(_TASK_ACTIONS.values())}) {_TOPIC})"
+_OBSERVATION = (
+    rf"(?P<actor>{_NAME}) podał[ao]?, że {_OBSERVED_TASK} o (?P<time>{_TIME})"
 )
+_OBSERVATION_BY = rf"według (?P<actor>{_NAME}) {_OBSERVED_TASK} o (?P<time>{_TIME})"
 _UNCHECKED = rf"(?:nie widział[ao]?(?: natomiast)?, czy {_TOPIC}|czy {_TOPIC}, (?P<observer>{_NAME}) nie sprawdził[ao]?)"
 
 
@@ -130,7 +141,10 @@ def _task_report(text: _Turn, previous: _Turn) -> str | None:
             f"Zapisano zadanie „{initial['task']['task']}”. "
             "Brak potwierdzenia wykonania i daty."
         )
-    anchor = previous.bind(task=_TASK, date=_EMPTY_DATE)
+    if confirmed := text.bind(task=_TASK, date=_EMPTY_DATE, proof=_TASK_CONFIRMED):
+        return f"{_sentence(confirmed['proof'][0])} Brak daty wykonania."
+    signed = previous.bind(task=_TASK, date=_EMPTY_DATE, proof=_TASK_CONFIRMED)
+    anchor = signed or previous.bind(task=_TASK, date=_EMPTY_DATE)
     report = text.bind(report=_OBSERVATION, gap=_UNCHECKED)
     by_source = text.bind(report=_OBSERVATION_BY, gap=_UNCHECKED)
     if anchor is None or not (report or by_source):
@@ -138,8 +152,11 @@ def _task_report(text: _Turn, previous: _Turn) -> str | None:
     parts = report or by_source
     assert parts is not None
     event = parts["report"]
-    source_target = anchor["task"]["task"].split(maxsplit=1)[1].casefold()
-    reported_target = event["event"].split(maxsplit=1)[1].casefold()
+    task = anchor["task"]
+    source_target = task["task"].split(maxsplit=1)[1].casefold()
+    reported_action, reported_target = event["event"].casefold().split(maxsplit=1)
+    if re.fullmatch(_TASK_ACTIONS[task["action"].casefold()], reported_action) is None:
+        return None
     if reported_target != source_target and not source_target.startswith(
         reported_target + " "
     ):
@@ -148,7 +165,10 @@ def _task_report(text: _Turn, previous: _Turn) -> str | None:
     observer = parts["gap"]["observer"]
     if observer and event["actor"].casefold() not in _case_forms(observer):
         return None
-    return f"{_sentence(event[0])} {_sentence(gap)}"
+    observation = f"{_sentence(event[0])} {_sentence(gap)}"
+    if signed:
+        return f"{_sentence(signed['proof'][0])} Brak daty wykonania w rubryce. {observation}"
+    return observation
 
 
 _PAIR_NO_DISPATCH = r"żadn(?:ego z nich|ej oferty) nie wysłano"

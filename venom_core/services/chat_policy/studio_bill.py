@@ -94,6 +94,9 @@ _SUBTOTAL_DETAILS = re.compile(
     rf"({KNOWN_SUBTOTAL.pattern}) i (?:na jaką informację czekam|jakiej informacji brakuje)(?=[.?!]|$)"
 )
 ITEM_PRICE = re.compile(rf"{NAME} (?:kosztuje|kosztują po|po) {PRICE}{UNIT}")
+ITEM_PRICE_REVISION = re.compile(
+    rf"{NAME} (?:jednak|teraz) (?:kosztuje|kosztują po) {PRICE}{UNIT}"
+)
 UNKNOWN_COUNT = re.compile(rf"nie wiadomo ile {NAME} dokupię")
 CHANGE_FROM = re.compile(
     rf"(?:zmień|zmieniam) (?P<field>cenę|ilość|liczbę) {NAME} z "
@@ -108,7 +111,7 @@ SUBSET = re.compile(
 )
 TOTAL = re.compile(
     r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))(?: za te rzeczy)?|"
-    r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj sumę(?: zamówienia)?|"
+    r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj (?:nową )?sumę(?: zamówienia)?|"
     r"(?:oblicz|policz|wylicz) (?:(?:pełn[ąy]|łączn[ąy]|cał[ąy]) )?(?:kwotę|koszt|sumę)|"
     rf"{KNOWN_SUBTOTAL.pattern})"
 )
@@ -294,7 +297,9 @@ class Bill:
             item.count_disputed = False
         elif match := CHANGE_FROM.fullmatch(clause):
             self._change_from(match)
-        elif match := REVISE_UNIT_PRICE.fullmatch(clause):
+        elif match := REVISE_UNIT_PRICE.fullmatch(
+            clause
+        ) or ITEM_PRICE_REVISION.fullmatch(clause):
             self._price(match, correction=True)
         elif match := CHANGE_PRICE.fullmatch(clause):
             self._price(match, correction=" jednak " in clause or " teraz " in clause)
@@ -447,6 +452,7 @@ def _follow(text: str) -> bool:
         or TOTAL.fullmatch(clause)
         or SUBSET.fullmatch(clause)
         or ITEM_PRICE.fullmatch(clause)
+        or ITEM_PRICE_REVISION.fullmatch(clause)
         or SEPARATELY.fullmatch(clause)
     ) or _bare_value(text)
 
@@ -517,7 +523,13 @@ def _bill_turns(message: str, history: list[dict[str, object]]) -> list[str] | N
         return [*previous, message]
     named_change = any(
         rule.match(message.lower())
-        for rule in (CHANGE_COUNT, CHANGE_PRICE, CHANGE_FROM, REVISE_UNIT_PRICE)
+        for rule in (
+            CHANGE_COUNT,
+            CHANGE_PRICE,
+            CHANGE_FROM,
+            REVISE_UNIT_PRICE,
+            ITEM_PRICE_REVISION,
+        )
     )
     if previous is None or named_change or _interrupted_bill(history):
         raise BillQuestion(MISSING_BASE)
@@ -558,6 +570,7 @@ def _clarifies(text: str, field: str | None) -> bool:
     return bool(
         CHANGE_PRICE.fullmatch(clause)
         or ITEM_PRICE.fullmatch(clause)
+        or ITEM_PRICE_REVISION.fullmatch(clause)
         or REVISE_UNIT_PRICE.fullmatch(clause)
     )
 

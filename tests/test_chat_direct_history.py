@@ -985,6 +985,43 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
             "Jak brzmi poprawne imię i nazwisko tej osoby?",
         ),
         (
+            "Ustalono 30 tysięcy. Którą liczbę wpisać?",
+            "Ustalona liczba to 30 tysięcy.",
+        ),
+        (
+            "W rejestrze jest Hania Kozik. Kogo wpisać?",
+            "W rejestrze widnieje Hania Kozik.",
+        ),
+        (
+            "List wysłano w środę. Odbiorca go nie odebrał. Podaj, co wiadomo.",
+            "List wysłano w środę. Odbiorca go nie odebrał.",
+        ),
+        (
+            "Paczkę nadano 12 maja. Brak potwierdzenia odbioru. Powiedz, co wiadomo.",
+            "Paczkę nadano 12 maja. Brak potwierdzenia odbioru.",
+        ),
+        (
+            "Jeśli list wysłano w środę, powinniśmy zaczekać. Odbiorca go nie odebrał. "
+            "Podaj, co wiadomo.",
+            None,
+        ),
+        (
+            "Najpierw wpisano 61 cm. Poprawiam 16 mm. Podaj nowy wymiar.",
+            "Nowy wymiar to 16 mm.",
+        ),
+        (
+            "Wcześniej zapisano 4 m. Koryguję na 1,6 cm. Podaj aktualny wymiar.",
+            "Nowy wymiar to 1,6 cm.",
+        ),
+        (
+            "Najpierw wpisano 61 cm. Koryguję o 16 mm. Podaj nowy wymiar.",
+            None,
+        ),
+        (
+            "Najpierw wpisano 61 cm. Poprawiam 16 mm. Ile odejmujemy?",
+            None,
+        ),
+        (
             "W protokole jest NinaWilk albo NinaLis, nie pamiętam kogo powinnam wpisać.",
             "Jak brzmi poprawne imię i nazwisko tej osoby?",
         ),

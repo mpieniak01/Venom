@@ -927,6 +927,16 @@ def read_qualification(
     return result
 
 
+def _validate_final_review_requirement(
+    remote: dict, spec: QualificationInputs, source: str
+) -> None:
+    if (
+        _requires_final_conversation_review(remote, source)
+        and not spec.conversation_review_required
+    ):
+        raise ValueError("remote_text_conversation_review_required")
+
+
 def qualify(
     evidence_root: Path,
     remote: dict,
@@ -941,11 +951,7 @@ def qualify(
     check: Callable[[], float] | None = None,
 ) -> dict:
     ensure_data_mutation_allowed("academy_remote_text_qualification")
-    if (
-        _requires_final_conversation_review(remote, source)
-        and not spec.conversation_review_required
-    ):
-        raise ValueError("remote_text_conversation_review_required")
+    _validate_final_review_requirement(remote, spec, source)
     if (
         source == "local"
         and remote["plan"].get("final_qualification")
@@ -1392,6 +1398,7 @@ def qualify_pending(
             attempts = previous["attempts"] + 1
             try:
                 inputs = QualificationInputs.model_validate(read_json(item))
+                _validate_final_review_requirement(state["remote"], inputs, "remote")
                 if current is None and not _review_published(
                     directory / "evidence", inputs.conversation_review_id
                 ):

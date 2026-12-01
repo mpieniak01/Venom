@@ -2326,6 +2326,22 @@ def test_remote_campaign_resumes_from_prepared_host_through_final_review(
     assert not (directory / "evidence/final-qualification").exists()
     evaluate.assert_not_called()
 
+    # A missing optional receipt must not hide an invalid required-review policy.
+    queue_item = queue / f"{CAMPAIGN}.json"
+    atomic_json(
+        queue_item,
+        {**inputs.model_dump(mode="json"), "conversation_review_required": False},
+    )
+    assert qualify_pending(academy, evaluator=evaluate) == {
+        "status": "retry",
+        "campaign_id": CAMPAIGN,
+        "attempts": 1,
+    }
+    atomic_json(queue_item, inputs.model_dump(mode="json"))
+    assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
+    assert read_json(attempts) == {"attempts": 1}
+    evaluate.assert_not_called()
+
     binding = module._binding(
         finished,
         completed["evidence"],
@@ -2360,7 +2376,7 @@ def test_remote_campaign_resumes_from_prepared_host_through_final_review(
     }
     assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
     evaluate.assert_called_once()
-    assert read_json(attempts) == {"attempts": 1}
+    assert read_json(attempts) == {"attempts": 2}
     qualified = controller().status(CAMPAIGN)
     assert qualified["result"]["outcome"] == "QUALIFIED"
     assert qualified["result"]["best_qualified"] is not None

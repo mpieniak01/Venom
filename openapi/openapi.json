@@ -24314,6 +24314,15 @@
       },
       "StudioSimulationState": {
         "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "simulation",
+              "filePilot"
+            ],
+            "title": "Mode",
+            "default": "simulation"
+          },
           "value": {
             "type": "integer",
             "maximum": 10000.0,

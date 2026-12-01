@@ -13,6 +13,7 @@ from venom_core.api.schemas.studio_operation_simulation import (
     StudioSimulationResult,
     StudioSimulationState,
 )
+from venom_core.services.studio_operation_file_pilot import StudioOperationFilePilot
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS proposals (
@@ -35,8 +36,11 @@ CREATE INDEX IF NOT EXISTS simulated_writes_by_simulation
 class StudioOperationSimulation:
     """Bind the simulated executor and its receipt to one SQLite transaction."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self, path: Path, *, pilot: StudioOperationFilePilot | None = None
+    ) -> None:
         self._path = path
+        self._pilot = pilot
 
     @contextmanager
     def _transaction(self, *, write: bool) -> Iterator[sqlite3.Connection]:
@@ -50,24 +54,54 @@ class StudioOperationSimulation:
 
     def state(self, simulation: UUID) -> StudioSimulationResult:
         with self._transaction(write=False) as db:
-            return StudioSimulationResult(state=_snapshot(db, simulation.hex))
+            return StudioSimulationResult(
+                state=_snapshot(db, simulation.hex, self._pilot)
+            )
 
     def apply(
         self, simulation: UUID, action: StudioSimulationAction
     ) -> StudioSimulationResult:
         with self._transaction(write=True) as db:
             key = simulation.hex
-            current = _snapshot(db, key)
-            changed = _apply(db, key, current, action)
+            current = _snapshot(db, key, self._pilot)
+            changed = _apply(db, key, current, action, self._pilot)
             return StudioSimulationResult(
-                state=_snapshot(db, key) if changed else current, changed=changed
+                state=_snapshot(db, key, self._pilot) if changed else current,
+                changed=changed,
             )
 
 
-def _snapshot(db: sqlite3.Connection, key: str) -> StudioSimulationState:
+def _snapshot(
+    db: sqlite3.Connection, key: str, pilot: StudioOperationFilePilot | None
+) -> StudioSimulationState:
     proposal = db.execute(
         "SELECT payload FROM proposals WHERE simulation_id = ?", (key,)
     ).fetchone()
+    operation = (
+        StudioSimulationOperation.model_validate_json(proposal["payload"])
+        if proposal
+        else None
+    )
+    if pilot is not None:
+        entry = pilot.read()
+        if entry is None:
+            return StudioSimulationState(mode="filePilot", operation=operation)
+        if (
+            operation is not None
+            and entry.simulation_id.hex == key
+            and entry.operation_id == operation.id
+            and entry.revision == operation.revision
+            and entry.before == operation.before
+            and entry.value == operation.value
+        ):
+            operation = operation.model_copy(
+                update={"status": "confirmed", "receipt": entry.receipt_id}
+            )
+        else:
+            operation = None
+        return StudioSimulationState(
+            mode="filePilot", operation=operation, value=entry.value, writes=1
+        )
     latest = db.execute(
         """
         SELECT operation_id, revision, value, receipt_id, COUNT(*) OVER () AS writes
@@ -76,11 +110,6 @@ def _snapshot(db: sqlite3.Connection, key: str) -> StudioSimulationState:
         """,
         (key,),
     ).fetchone()
-    operation = (
-        StudioSimulationOperation.model_validate_json(proposal["payload"])
-        if proposal
-        else None
-    )
     if latest is None:
         return StudioSimulationState(operation=operation)
     if (
@@ -118,7 +147,10 @@ def _apply(
     key: str,
     state: StudioSimulationState,
     action: StudioSimulationAction,
+    pilot: StudioOperationFilePilot | None,
 ) -> bool:
+    if pilot is not None and state.writes:
+        return False
     operation = state.operation
     expected = action.expected
     if operation is None:
@@ -132,6 +164,8 @@ def _apply(
         return False
 
     if isinstance(action, StudioSimulationPreview):
+        if pilot is not None and action.lose_receipt:
+            return False
         if operation is not None and operation.status != "editing":
             return False
         _save_proposal(
@@ -164,6 +198,9 @@ def _apply(
                 db, key, operation.model_copy(update={"status": "cancelled"})
             )
         case "confirm", "review":
+            if pilot is not None:
+                pilot.execute(UUID(key), operation)
+                return True
             db.execute(
                 """
                 INSERT INTO simulated_writes

@@ -869,6 +869,7 @@ def test_studio_simulator_rejects_modified_unreviewed_arguments(simulation_root)
     ]:
         assert client.post(route, json=data).status_code == 422
     assert client.get(route).json()["state"] == {
+        "mode": "simulation",
         "value": 20,
         "writes": 0,
         "operation": None,
@@ -949,3 +950,114 @@ def test_studio_simulator_cancelled_preview_and_previous_trial_remain_inert(
         _simulation_client().get(_simulation_route()).json()["state"]["operation"]
         is None
     )
+
+
+def test_studio_file_pilot_only_publishes_the_current_review_once(
+    simulation_root, monkeypatch
+):
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    target = simulation_root / "studio-operation-file-pilot/ST-01.json"
+    assert client.get(route).json()["state"]["mode"] == "filePilot"
+    assert _simulation_preview(client, route, 22, lose_receipt=True)["changed"] is False
+    cancelled = _simulation_identity(_simulation_preview(client, route, 23))
+    _simulation_command(client, route, "cancel", cancelled)
+    assert _simulation_command(client, route, "confirm", cancelled)["changed"] is False
+    _simulation_command(client, route, "restart", cancelled)
+
+    original = _simulation_identity(_simulation_preview(client, route, 22))
+    editing = _simulation_command(client, route, "edit", original)
+    current = _simulation_identity(
+        _simulation_preview(client, route, 24, expected=_simulation_identity(editing))
+    )
+    assert _simulation_command(client, route, "confirm", original)["changed"] is False
+    assert not target.parent.exists()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(_simulation_command, client, route, "confirm", current)
+            for _ in range(2)
+        ]
+        results = [future.result(timeout=10) for future in futures]
+    assert sorted(result["changed"] for result in results) == [False, True]
+    state = results[0]["state"]
+    assert results[1]["state"] == state
+    assert state["value"] == 24 and state["writes"] == 1
+    assert state["operation"]["status"] == "confirmed"
+    receipt = state["operation"]["receipt"]
+    assert receipt and receipt != current["id"]
+
+    before = target.stat()
+    contents = target.read_bytes()
+    assert json.loads(contents) == {
+        "simulation_id": route.rsplit("/", 1)[-1],
+        "operation_id": current["id"],
+        "revision": 2,
+        "before": 20,
+        "value": 24,
+        "receipt_id": receipt,
+    }
+    restarted = _simulation_client()
+    assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
+    assert _simulation_command(restarted, route, "restart", current)["changed"] is False
+    assert restarted.get(route).json()["state"] == state
+    blocked = _simulation_preview(restarted, _simulation_route(), 99)
+    assert blocked["changed"] is False and blocked["state"]["operation"] is None
+    assert target.read_bytes() == contents
+    assert (target.stat().st_ino, target.stat().st_mtime_ns) == (
+        before.st_ino,
+        before.st_mtime_ns,
+    )
+    assert [path.name for path in target.parent.iterdir()] == ["ST-01.json"]
+
+
+def test_studio_file_pilot_keeps_published_entry_after_uncertain_response(
+    simulation_root, monkeypatch
+):
+    from venom_core.services import studio_operation_file_pilot
+
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    current = _simulation_identity(_simulation_preview(client, route, 24))
+    execute = studio_operation_file_pilot.StudioOperationFilePilot.execute
+
+    def publish_then_interrupt(self, simulation, operation):
+        execute(self, simulation, operation)
+        raise OSError("pilot_response_interrupted")
+
+    with monkeypatch.context() as faults:
+        faults.setattr(
+            studio_operation_file_pilot.StudioOperationFilePilot,
+            "execute",
+            publish_then_interrupt,
+        )
+        with pytest.raises(OSError, match="pilot_response_interrupted"):
+            _simulation_command(client, route, "confirm", current)
+
+    target = simulation_root / "studio-operation-file-pilot/ST-01.json"
+    saved = json.loads(target.read_text())
+    recovered = _simulation_client()
+    replay = _simulation_command(recovered, route, "confirm", current)
+    assert replay["changed"] is False and replay["state"]["writes"] == 1
+    assert replay["state"]["operation"]["receipt"] == saved["receipt_id"]
+
+
+def test_studio_file_pilot_never_follows_existing_entry_link(
+    simulation_root, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    current = _simulation_identity(_simulation_preview(client, route, 24))
+    external = tmp_path / "existing.json"
+    external.write_text('{"untouched":true}')
+    directory = simulation_root / "studio-operation-file-pilot"
+    directory.mkdir()
+    target = directory / "ST-01.json"
+    target.symlink_to(external)
+    with pytest.raises(OSError):
+        _simulation_command(client, route, "confirm", current)
+    assert target.is_symlink()
+    assert external.read_text() == '{"untouched":true}'

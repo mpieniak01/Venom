@@ -12,6 +12,7 @@ from venom_core.api.schemas.studio_operation_simulation import (
 )
 from venom_core.api.transport_access import is_localhost_request
 from venom_core.config import SETTINGS
+from venom_core.services.studio_operation_file_pilot import StudioOperationFilePilot
 from venom_core.services.studio_operation_simulation import StudioOperationSimulation
 from venom_core.utils.runtime_state import runtime_state_root
 
@@ -35,9 +36,14 @@ router = APIRouter(
 
 
 def _executor() -> StudioOperationSimulation:
-    return StudioOperationSimulation(
-        runtime_state_root() / "studio-operation-simulator.sqlite3"
-    )
+    root = runtime_state_root()
+    if os.environ.get("VENOM_STUDIO_OPERATION_FILE_PILOT") == "1":
+        directory = root / "studio-operation-file-pilot"
+        return StudioOperationSimulation(
+            root / "studio-operation-file-pilot-proposals.sqlite3",
+            pilot=StudioOperationFilePilot(directory),
+        )
+    return StudioOperationSimulation(root / "studio-operation-simulator.sqlite3")
 
 
 @router.get("/{simulation_id}")

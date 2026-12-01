@@ -26,6 +26,7 @@ class StudioSimulationOperation(StudioSimulationIdentity):
 
 
 class StudioSimulationState(BaseModel):
+    mode: Literal["simulation", "filePilot"] = "simulation"
     value: SimulatedValue = 20
     writes: int = 0
     operation: StudioSimulationOperation | None = None

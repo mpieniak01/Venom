@@ -10524,6 +10524,12 @@ export interface components {
         /** StudioSimulationState */
         StudioSimulationState: {
             /**
+             * Mode
+             * @default simulation
+             * @enum {string}
+             */
+            mode: "simulation" | "filePilot";
+            /**
              * Value
              * @default 20
              */

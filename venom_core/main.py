@@ -75,6 +75,9 @@ from venom_core.api.routes import nodes as nodes_routes
 from venom_core.api.routes import providers as providers_routes
 from venom_core.api.routes import queue as queue_routes
 from venom_core.api.routes import strategy as strategy_routes
+from venom_core.api.routes import (
+    studio_operation_simulation as studio_operation_simulation_routes,
+)
 from venom_core.api.routes import system as system_routes
 from venom_core.api.routes import system_config as system_config_routes
 from venom_core.api.routes import system_deps
@@ -1897,6 +1900,7 @@ app.include_router(academy_experiments_routes.router)
 app.include_router(academy_experiment_campaign_routes.router)
 app.include_router(academy_self_learning_routes.router)
 app.include_router(llm_simple_routes.router)
+app.include_router(studio_operation_simulation_routes.router)
 app.include_router(chat_audio_routes.router)
 app.include_router(chat_materials_routes.router)
 app.include_router(chat_tasks_routes.router)

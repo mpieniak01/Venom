@@ -19,3 +19,15 @@
 .studio-welcome{padding:20px 0}.studio-welcome h2{font-size:21px}
 }
 @media(prefers-reduced-motion:reduce){.chat2 *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+.studio-operation-simulator{margin:0 max(20px,calc((100% - 900px)/2)) 8px;flex-shrink:0;max-height:42dvh;overflow:auto;border:1px solid var(--s-line);border-radius:10px;background:var(--s-panel);font-size:13px}
+.studio-operation-simulator summary{cursor:pointer;padding:9px 12px;color:var(--s-ink);font-weight:600}
+.studio-operation-simulator summary:focus-visible{outline:2px solid var(--s-accent);outline-offset:-3px}
+.studio-operation-panel{padding:5px 12px 12px;display:grid;gap:8px}
+.studio-operation-panel dl{margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px 12px}
+.studio-operation-panel dt{color:var(--s-muted)}
+.studio-operation-panel dd{margin:0;overflow-wrap:anywhere}
+.studio-operation-panel form{display:grid;gap:8px}
+.studio-operation-panel label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.studio-operation-panel input[type=number]{width:8ch;color:var(--s-ink);background:var(--s-bg);border:1px solid var(--s-line);border-radius:6px;padding:4px}
+.studio-operation-panel .studio-voice-controls{margin-top:0}

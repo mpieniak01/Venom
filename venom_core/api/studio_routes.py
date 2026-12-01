@@ -21,6 +21,7 @@ from venom_core.api.routes import (
     llm_simple,
     memory,
     models_dependencies,
+    studio_operation_simulation,
     system_config,
     system_deps,
     system_llm,
@@ -57,6 +58,7 @@ STUDIO_ROUTES: dict[str, frozenset[str]] = {
     "/api/v1/chat/audio/multimodal-turn": frozenset({"POST"}),
     "/api/v1/chat/audio/speak": frozenset({"POST"}),
     "/api/v1/chat/tasks/{task_id}/cancel": frozenset({"POST"}),
+    "/api/v1/studio/operation-simulations/{simulation_id}": frozenset({"GET", "POST"}),
 }
 ROUTE_MODULES = (
     health,
@@ -69,6 +71,7 @@ ROUTE_MODULES = (
     chat_audio,
     chat_materials,
     chat_tasks,
+    studio_operation_simulation,
 )
 
 

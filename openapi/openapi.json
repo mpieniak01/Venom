@@ -4962,6 +4962,124 @@
         }
       }
     },
+    "/api/v1/studio/operation-simulations/{simulation_id}": {
+      "get": {
+        "tags": [
+          "studio-operation-simulator"
+        ],
+        "summary": "Read Simulation",
+        "operationId": "read_simulation_api_v1_studio_operation_simulations__simulation_id__get",
+        "parameters": [
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid4",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSimulationResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Studio operation storage unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "studio-operation-simulator"
+        ],
+        "summary": "Apply Simulation",
+        "operationId": "apply_simulation_api_v1_studio_operation_simulations__simulation_id__post",
+        "parameters": [
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid4",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StudioSimulationPreview"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StudioSimulationCommand"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "preview": "#/components/schemas/StudioSimulationPreview",
+                    "edit": "#/components/schemas/StudioSimulationCommand",
+                    "confirm": "#/components/schemas/StudioSimulationCommand",
+                    "cancel": "#/components/schemas/StudioSimulationCommand",
+                    "restart": "#/components/schemas/StudioSimulationCommand"
+                  }
+                },
+                "title": "Action"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSimulationResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Studio operation storage unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chat/audio/pipelines": {
       "get": {
         "tags": [
@@ -24035,6 +24153,207 @@
           "run_id"
         ],
         "title": "StartExperiment"
+      },
+      "StudioSimulationCommand": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "confirm",
+              "cancel",
+              "restart"
+            ],
+            "title": "Kind"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/StudioSimulationIdentity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "expected"
+        ],
+        "title": "StudioSimulationCommand"
+      },
+      "StudioSimulationIdentity": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid4",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "revision"
+        ],
+        "title": "StudioSimulationIdentity"
+      },
+      "StudioSimulationOperation": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid4",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "before": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Before"
+          },
+          "value": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Value"
+          },
+          "loseReceipt": {
+            "type": "boolean",
+            "title": "Losereceipt"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "editing",
+              "review",
+              "cancelled",
+              "confirmed",
+              "receiptPending"
+            ],
+            "title": "Status"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "before",
+          "value",
+          "loseReceipt",
+          "status"
+        ],
+        "title": "StudioSimulationOperation"
+      },
+      "StudioSimulationPreview": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "preview",
+            "title": "Kind"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioSimulationIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Value"
+          },
+          "loseReceipt": {
+            "type": "boolean",
+            "title": "Losereceipt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "expected",
+          "value",
+          "loseReceipt"
+        ],
+        "title": "StudioSimulationPreview"
+      },
+      "StudioSimulationResult": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/StudioSimulationState"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "StudioSimulationResult"
+      },
+      "StudioSimulationState": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "simulation",
+              "filePilot"
+            ],
+            "title": "Mode",
+            "default": "simulation"
+          },
+          "value": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Value",
+            "default": 20
+          },
+          "writes": {
+            "type": "integer",
+            "title": "Writes",
+            "default": 0
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioSimulationOperation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "StudioSimulationState"
       },
       "SubmitJudgments": {
         "properties": {

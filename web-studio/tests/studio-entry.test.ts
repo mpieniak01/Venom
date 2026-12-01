@@ -162,6 +162,9 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./use-chat-materials": { useChatMaterials: () => ({ items: [], capabilities: null, uploading: false, upload: noCall }) },
     "@/components/cockpit/cockpit-chat-send": { resolveEffectiveChatModelSelection: () => "" },
     "./studio-model-picker": { StudioModelPicker: nullComponent },
+    "./studio-operation-simulator": {
+      StudioOperationSimulator: () => createElement("aside", { "data-testid": "operation-simulator" }),
+    },
     "./studio-materials": { StudioMaterials: nullComponent },
     "./studio-thread": { StudioThread: nullComponent },
     "./studio.css": {},
@@ -315,6 +318,23 @@ test("standalone Studio defaults to lightweight Normal", () => {
   } finally {
     if (previous === undefined) delete process.env[normal];
     else process.env[normal] = previous;
+  }
+});
+
+test("standalone operation simulator is explicitly enabled and defaults to off", () => {
+  const variable = "NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR";
+  const previous = process.env[variable];
+  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
+    "@/components/chat/studio-shell": { StudioShell: shell() },
+  }).default as React.ComponentType;
+  try {
+    delete process.env[variable];
+    assert.doesNotMatch(renderToStaticMarkup(createElement(Page)), /data-testid="operation-simulator"/);
+    process.env[variable] = "1";
+    assert.match(renderToStaticMarkup(createElement(Page)), /data-testid="operation-simulator"/);
+  } finally {
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
   }
 });
 

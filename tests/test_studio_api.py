@@ -3,13 +3,16 @@
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -788,3 +791,349 @@ async def test_studio_waits_for_model_preload_before_serving_without_warming_aud
         assert runtime.audio_engine._instance is None
         assert runtime.vector_store is None
         assert runtime.orchestrator is None
+
+
+def _simulation_route():
+    return f"/api/v1/studio/operation-simulations/{uuid4()}"
+
+
+def _simulation_client(host="127.0.0.1"):
+    return TestClient(
+        create_app(), base_url="http://127.0.0.1:8812", client=(host, 35900)
+    )
+
+
+@pytest.fixture
+def simulation_root(monkeypatch, tmp_path):
+    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
+    monkeypatch.delenv("VENOM_STUDIO_OPERATION_FILE_PILOT", raising=False)
+    root = tmp_path / "simulator-state"
+    monkeypatch.setenv("VENOM_RUNTIME_STATE_ROOT", str(root))
+    return root
+
+
+def _simulation_preview(client, route, value, *, expected=None, lose_receipt=False):
+    response = client.post(
+        route,
+        json={
+            "kind": "preview",
+            "expected": expected,
+            "value": value,
+            "loseReceipt": lose_receipt,
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _simulation_command(client, route, kind, expected):
+    response = client.post(route, json={"kind": kind, "expected": expected})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _simulation_identity(result):
+    operation = result["state"]["operation"]
+    return {key: operation[key] for key in ("id", "revision")}
+
+
+def test_studio_simulator_rejects_disabled_remote_and_cross_site(
+    simulation_root, monkeypatch
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    monkeypatch.delenv("VENOM_STUDIO_OPERATION_SIMULATOR")
+    assert client.get(route).status_code == 404
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    assert client.get(route).status_code == 404
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
+    for role in ("preprod", "prod"):
+        monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", role)
+        assert client.get(route).status_code == 404
+    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
+    assert _simulation_client("192.0.2.1").get(route).status_code == 403
+    for headers in [
+        {"origin": "http://example.test"},
+        {"origin": "http://127.0.0.1:3100"},
+        {"sec-fetch-site": "same-site"},
+        {
+            "x-venom-proxy": "1",
+            "x-venom-client-address": "127.0.0.1",
+            "x-venom-shared-entry": "1",
+        },
+    ]:
+        assert client.get(route, headers=headers).status_code == 403
+    assert not simulation_root.exists()
+    assert (
+        client.get(
+            route,
+            headers={
+                "origin": "http://127.0.0.1:8812",
+                "sec-fetch-site": "same-origin",
+            },
+        ).status_code
+        == 200
+    )
+
+
+def test_studio_simulator_rejects_modified_unreviewed_arguments(simulation_root):
+    route = _simulation_route()
+    client = _simulation_client()
+    for data in [
+        {"kind": "preview", "expected": None, "value": "27", "loseReceipt": False},
+        {"kind": "preview", "expected": None, "value": 10001, "loseReceipt": False},
+        {
+            "kind": "confirm",
+            "expected": {"id": str(uuid4()), "revision": 1},
+            "value": 27,
+        },
+    ]:
+        assert client.post(route, json=data).status_code == 422
+    assert client.get(route).json()["state"] == {
+        "mode": "simulation",
+        "value": 20,
+        "writes": 0,
+        "operation": None,
+    }
+
+
+@pytest.mark.parametrize("lose_receipt", [False, True])
+def test_studio_simulator_commits_once_and_restores_exact_receipt(
+    simulation_root, lose_receipt
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    started = _simulation_preview(client, route, 22)
+    original = _simulation_identity(started)
+    assert started["state"]["writes"] == 0
+    assert started["state"]["operation"]["receipt"] is None
+    editing = _simulation_command(client, route, "edit", original)
+    assert editing["state"]["operation"]["status"] == "editing"
+    updated = _simulation_preview(
+        client,
+        route,
+        24,
+        expected=_simulation_identity(editing),
+        lose_receipt=lose_receipt,
+    )
+    current = _simulation_identity(updated)
+    assert current == {"id": original["id"], "revision": 2}
+    stale = _simulation_command(client, route, "confirm", original)
+    assert stale["changed"] is False
+    assert stale["state"]["writes"] == 0
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(_simulation_command, client, route, "confirm", current)
+            for _ in range(2)
+        ]
+        results = [future.result(timeout=10) for future in futures]
+    assert sorted(result["changed"] for result in results) == [False, True]
+    first_state = results[0]["state"]
+    assert results[1]["state"] == first_state
+    assert first_state["writes"] == 1
+    assert first_state["value"] == 24
+    operation = first_state["operation"]
+    assert operation["status"] == ("receiptPending" if lose_receipt else "confirmed")
+    assert (operation["receipt"] is None) is lose_receipt
+    assert _simulation_client().get(route).json()["state"] == first_state
+
+    db_path = simulation_root / "studio-operation-simulator.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db:
+        records = db.execute(
+            "SELECT operation_id, revision, value, receipt_id FROM simulated_writes"
+        ).fetchall()
+    assert records == [
+        (
+            current["id"].replace("-", ""),
+            2,
+            24,
+            operation["receipt"].replace("-", "") if operation["receipt"] else None,
+        )
+    ]
+
+
+def test_studio_simulator_cancelled_preview_and_previous_trial_remain_inert(
+    simulation_root,
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    previous = _simulation_identity(_simulation_preview(client, route, 22))
+    assert _simulation_command(client, route, "restart", previous)["changed"] is False
+    assert _simulation_command(client, route, "cancel", previous)["changed"] is True
+    assert _simulation_command(client, route, "confirm", previous)["changed"] is False
+    assert _simulation_command(client, route, "restart", previous)["changed"] is True
+    new = _simulation_preview(client, route, 27)
+    assert _simulation_identity(new)["id"] != previous["id"]
+    assert _simulation_command(client, route, "confirm", previous)["changed"] is False
+    assert new["state"]["writes"] == 0
+    assert (
+        _simulation_client().get(_simulation_route()).json()["state"]["operation"]
+        is None
+    )
+
+
+def test_studio_file_pilot_only_publishes_the_current_review_once(
+    simulation_root, monkeypatch
+):
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    target = simulation_root / "studio-operation-file-pilot/ST-01.json"
+    assert client.get(route).json()["state"]["mode"] == "filePilot"
+    assert _simulation_preview(client, route, 22, lose_receipt=True)["changed"] is False
+    cancelled = _simulation_identity(_simulation_preview(client, route, 23))
+    _simulation_command(client, route, "cancel", cancelled)
+    assert _simulation_command(client, route, "confirm", cancelled)["changed"] is False
+    _simulation_command(client, route, "restart", cancelled)
+
+    original = _simulation_identity(_simulation_preview(client, route, 22))
+    editing = _simulation_command(client, route, "edit", original)
+    current = _simulation_identity(
+        _simulation_preview(client, route, 24, expected=_simulation_identity(editing))
+    )
+    assert _simulation_command(client, route, "confirm", original)["changed"] is False
+    assert not target.parent.exists()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(_simulation_command, client, route, "confirm", current)
+            for _ in range(2)
+        ]
+        results = [future.result(timeout=10) for future in futures]
+    assert sorted(result["changed"] for result in results) == [False, True]
+    state = results[0]["state"]
+    assert results[1]["state"] == state
+    assert state["value"] == 24
+    assert state["writes"] == 1
+    assert state["operation"]["status"] == "confirmed"
+    receipt = state["operation"]["receipt"]
+    assert receipt
+    assert receipt != current["id"]
+
+    before = target.stat()
+    contents = target.read_bytes()
+    assert json.loads(contents) == {
+        "simulation_id": route.rsplit("/", 1)[-1],
+        "operation_id": current["id"],
+        "revision": 2,
+        "before": 20,
+        "value": 24,
+        "receipt_id": receipt,
+    }
+    restarted = _simulation_client()
+    assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
+    assert _simulation_command(restarted, route, "restart", current)["changed"] is False
+    assert restarted.get(route).json()["state"] == state
+    proposals = simulation_root / "studio-operation-file-pilot-proposals.sqlite3"
+    with closing(sqlite3.connect(proposals)) as db, db:
+        db.execute("DELETE FROM proposals")
+    assert restarted.get(route).json()["state"] == state
+    assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
+    blocked = _simulation_preview(restarted, _simulation_route(), 99)
+    assert blocked["changed"] is False
+    assert blocked["state"]["operation"] is None
+    assert target.read_bytes() == contents
+    assert (target.stat().st_ino, target.stat().st_mtime_ns) == (
+        before.st_ino,
+        before.st_mtime_ns,
+    )
+    assert [path.name for path in target.parent.iterdir()] == ["ST-01.json"]
+
+
+def test_studio_file_pilot_keeps_published_entry_after_uncertain_response(
+    simulation_root, monkeypatch
+):
+    from venom_core.services import studio_operation_file_pilot
+
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    current = _simulation_identity(_simulation_preview(client, route, 24))
+    execute = studio_operation_file_pilot.StudioOperationFilePilot.execute
+
+    def publish_then_interrupt(self, simulation, operation):
+        execute(self, simulation, operation)
+        raise OSError("pilot_response_interrupted")
+
+    with monkeypatch.context() as faults:
+        faults.setattr(
+            studio_operation_file_pilot.StudioOperationFilePilot,
+            "execute",
+            publish_then_interrupt,
+        )
+        interrupted = client.post(route, json={"kind": "confirm", "expected": current})
+        assert interrupted.status_code == 503
+        assert interrupted.json() == {"detail": "studio_operation_storage_unavailable"}
+
+    target = simulation_root / "studio-operation-file-pilot/ST-01.json"
+    saved = json.loads(target.read_text())
+    recovered = _simulation_client()
+    replay = _simulation_command(recovered, route, "confirm", current)
+    assert replay["changed"] is False
+    assert replay["state"]["writes"] == 1
+    assert replay["state"]["operation"]["receipt"] == saved["receipt_id"]
+
+
+def test_studio_simulator_reports_unavailable_sqlite_storage(simulation_root):
+    route = _simulation_route()
+    client = _simulation_client()
+    simulation_root.mkdir()
+    database = simulation_root / "studio-operation-simulator.sqlite3"
+    invalid_sqlite = b"invalid SQLite database"
+    database.write_bytes(invalid_sqlite)
+    proposal = {"kind": "preview", "expected": None, "value": 24, "loseReceipt": False}
+
+    for result in (client.get(route), client.post(route, json=proposal)):
+        assert result.status_code == 503
+        assert result.json() == {"detail": "studio_operation_storage_unavailable"}
+
+    assert database.read_bytes() == invalid_sqlite
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_studio_file_pilot_refuses_invalid_entries(
+    simulation_root, tmp_path, monkeypatch, linked
+):
+    from venom_core.api.schemas.studio_operation_simulation import (
+        StudioSimulationOperation,
+    )
+    from venom_core.services.studio_operation_file_pilot import StudioOperationFilePilot
+
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
+    route = _simulation_route()
+    client = _simulation_client()
+    started = _simulation_preview(client, route, 24)
+    current = _simulation_identity(started)
+    directory = simulation_root / "studio-operation-file-pilot"
+    directory.mkdir()
+    target = directory / "ST-01.json"
+    external = tmp_path / "existing.json"
+    if linked:
+        external.write_text('{"untouched":true}')
+        target.symlink_to(external)
+    else:
+        target.write_text("invalid json")
+
+    for result in (
+        client.get(route),
+        client.post(route, json={"kind": "confirm", "expected": current}),
+    ):
+        assert result.status_code == 503
+        assert result.json() == {"detail": "studio_operation_storage_unavailable"}
+
+    if linked:
+        # Exercise publication independently of the snapshot's read guard.
+        operation = StudioSimulationOperation.model_validate(
+            started["state"]["operation"]
+        )
+        simulation = UUID(route.rsplit("/", 1)[-1])
+        publish = StudioOperationFilePilot(directory).execute
+        with pytest.raises(FileExistsError):
+            publish(simulation, operation)
+        assert target.is_symlink()
+        assert external.read_text() == '{"untouched":true}'
+    else:
+        assert target.read_text() == "invalid json"
+    assert list(directory.iterdir()) == [target]

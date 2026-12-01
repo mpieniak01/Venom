@@ -165,6 +165,8 @@ async def test_native_request_separates_system_instruction_and_audio(
         ("ollama", "small", False, "faster_whisper", True, "faster_whisper"),
         ("vllm", "small", False, "auto", True, "faster_whisper"),
         ("ollama", "gemma4:e4b", False, "auto", True, "ollama_audio"),
+        ("ollama", "gemma4:12b-it-q4_K_M", False, "auto", True, "faster_whisper"),
+        ("ollama", audio.OMNI_MODEL_ID, False, "auto", False, "ollama_audio"),
         ("ollama", "gemma4:e4b", False, "auto", False, "faster_whisper"),
         ("ollama", "gemma4:e4b", False, "faster_whisper", True, "faster_whisper"),
         ("ollama", "gemma4:e4b", True, "auto", True, "faster_whisper"),
@@ -280,7 +282,7 @@ async def test_native_transcript_uses_shared_authorized_agent_pipeline(
 @pytest.mark.parametrize(
     ("model", "host_local", "has_whisper", "fallback"),
     [
-        ("gemma4:12b-it-q4_K_M", True, True, True),
+        ("audio-model", True, True, True),
         ("gemma4:12b-it-q4_K_M", False, True, False),
         (audio.OMNI_MODEL_ID, True, True, False),
         ("gemma4:12b-it-q4_K_M", True, False, False),

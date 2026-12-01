@@ -100,6 +100,7 @@ _NATIVE_REPLY_SEND_TIMEOUT_SECONDS = 10
 _NATIVE_SOCKET_CLOSE_TIMEOUT_SECONDS = 2
 _MODEL_RELEASE_PREPARE_TIMEOUT_SECONDS = 15
 _NATIVE_DRAIN_TIMEOUT_SECONDS = 15
+_GEMMA4_12B_Q4_MODEL = "gemma4:12b-it-q4_k_m"
 _VOICE_ROUTE_PROFILES = {
     "auto",
     "gemma4",
@@ -1860,6 +1861,8 @@ class AudioStreamHandler:
         native_audio = False
         if (
             runtime.provider == "ollama"
+            # This model can report success with an unrelated transcription.
+            and runtime.model_name.casefold() != _GEMMA4_12B_Q4_MODEL
             and plan.get("effective") == "faster_whisper"
             and (
                 not is_gemma4_model_name(runtime.model_name)

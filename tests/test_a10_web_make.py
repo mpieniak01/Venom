@@ -93,6 +93,7 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
         "PORT",
         "WEB_PORT",
         "WEB_API_PROXY_TARGET",
+        "VENOM_VARIANT",
         "PROFILE",
         "ENVIRONMENT",
         "ENVIRONMENT_ROLE",
@@ -145,11 +146,26 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
     assert not Path(str(pid) + ".identity.json").exists()
 
 
-@pytest.mark.parametrize("action", ["start", "status", "stop"])
+@pytest.mark.parametrize(
+    ("target", "arguments"),
+    [
+        ("start-studio", ["start"]),
+        ("status-studio", ["status"]),
+        ("stop-studio", ["stop"]),
+        ("stack-plan", ["plan"]),
+        ("web", ["component", "web"]),
+        ("web-stop", ["component", "web-stop"]),
+        ("api", ["component", "api"]),
+        ("api-dev", ["component", "api-dev"]),
+        ("api-stop", ["component", "api-stop"]),
+    ],
+)
 @pytest.mark.parametrize(
     "origin", ["defaults", "dotenv", "environment", "command-line"]
 )
-def test_make_studio_uses_configured_network_settings(tmp_path, origin, action):
+def test_make_stack_uses_configured_network_settings(
+    tmp_path, origin, target, arguments
+):
     env_file = tmp_path / "studio.env"
     values = "ENVIRONMENT_ROLE=dev\nHOST=127.0.0.1\nWEB_HOST=127.0.0.1\n"
     if origin != "defaults":
@@ -161,10 +177,10 @@ def test_make_studio_uses_configured_network_settings(tmp_path, origin, action):
         "import json, os, sys\n"
         "sys.path.insert(0, os.getcwd())\n"
         "from scripts.dev.stack_profile import ROOT, resolve\n"
-        f"assert sys.argv[1:] == ['scripts/dev/stack_profile.py', {action!r}]\n"
+        f"assert sys.argv[1:] == ['scripts/dev/stack_profile.py', *{arguments!r}]\n"
         "config = resolve(ROOT, os.environ)\n"
         "keys = ('VENOM_VARIANT', 'HOST', 'WEB_HOST', 'PORT', 'WEB_PORT', 'API_PROXY_TARGET')\n"
-        "print(json.dumps([config[k] for k in keys]))\n"
+        "print(json.dumps([config.get(k) for k in keys]))\n"
     )
     inspector.chmod(0o700)
     env = dict(os.environ)
@@ -175,6 +191,7 @@ def test_make_studio_uses_configured_network_settings(tmp_path, origin, action):
         "WEB_PORT",
         "API_PROXY_TARGET",
         "WEB_API_PROXY_TARGET",
+        "VENOM_VARIANT",
         "MAKEFLAGS",
         "MFLAGS",
     ):
@@ -182,7 +199,7 @@ def test_make_studio_uses_configured_network_settings(tmp_path, origin, action):
     args = [
         "make",
         "--no-print-directory",
-        f"{action}-studio",
+        target,
         "ENVIRONMENT=dev",
         f"ENV_FILE={env_file}",
         f"PYTHON_BIN={inspector}",
@@ -195,7 +212,8 @@ def test_make_studio_uses_configured_network_settings(tmp_path, origin, action):
     if origin == "command-line":
         args += ["HOST=127.0.0.4", "WEB_HOST=127.0.0.5", "PORT=8814", "WEB_PORT=3314"]
         hosts, ports = ["127.0.0.4", "127.0.0.5"], ["8814", "3314"]
-    expected = ["studio", *hosts, *ports, f"http://127.0.0.1:{ports[0]}"]
+    variant = "studio" if target.endswith("-studio") else "venom"
+    expected = [variant, *hosts, *ports, f"http://127.0.0.1:{ports[0]}"]
 
     result = subprocess.run(
         args, cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=20

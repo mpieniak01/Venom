@@ -158,7 +158,7 @@ start-prod: ENVIRONMENT=prod
 start-prod: start-prod-confirm start
 
 stack-plan:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" PORT="$(PORT)" WEB_PORT="$(WEB_PORT)" $(PYTHON_BIN) scripts/dev/stack_profile.py plan
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py plan
 
 start-prod-confirm:
 	@echo "⚠️  OSTRZEŻENIE: tryb 'prod' nie jest jeszcze oficjalnie zwalidowany/rekomendowany operacyjnie."
@@ -226,11 +226,11 @@ clean-ports:
 
 # Backend API (tylko) - produkcyjny (bez autoreload)
 api:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" PORT="$(PORT)" WEB_PORT="$(WEB_PORT)" $(PYTHON_BIN) scripts/dev/stack_profile.py component api
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py component api
 
 # Backend API (tylko) - developerski (z autoreload)
 api-dev:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" PORT="$(PORT)" WEB_PORT="$(WEB_PORT)" $(PYTHON_BIN) scripts/dev/stack_profile.py component api-dev
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py component api-dev
 
 api-preprod: ENVIRONMENT=preprod
 api-preprod: ENV_FILE=.env.preprod
@@ -245,7 +245,7 @@ api-preprod: api
 
 # Zatrzymaj tylko backend
 api-stop:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py component api-stop
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py component api-stop
 
 # Frontend: build explicitly, then start only a compatible prepared artifact.
 web-build:
@@ -276,4 +276,4 @@ web-preprod: export ALLOW_DATA_MUTATION=0
 web-preprod: web
 # Zatrzymaj tylko frontend
 web-stop:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py component web-stop
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py component web-stop

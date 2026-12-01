@@ -690,6 +690,22 @@ def test_final_rejects_new_m0_critical_case_at_the_same_count(tmp_path):
     assert not (academy / "adapters").exists()
     assert read_qualification(evidence, host.state, receipts, **pins) == result
 
+    optional = spec.model_copy(update={"conversation_review_id": "unpublished"})
+    evaluator = Mock(side_effect=AssertionError("sealed result was already evaluated"))
+    assert (
+        qualify(
+            evidence,
+            host.state,
+            receipts,
+            academy,
+            optional,
+            evaluator=evaluator,
+            **pins,
+        )
+        == result
+    )
+    evaluator.assert_not_called()
+
     # Simulate a verdict written by the prior counts-only gate with the same sealed
     # generation and judgments. Its idempotent replay must not expose a PASS.
     entry = evidence / "final-qualification"
@@ -2306,7 +2322,7 @@ def test_remote_campaign_resumes_from_prepared_host_through_final_review(
     attempts = directory / "qualification-attempts.json"
     for _ in range(4):
         assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
-    assert read_json(attempts) == {"attempts": 0}
+    assert not attempts.exists()
     assert not (directory / "evidence/final-qualification").exists()
     evaluate.assert_not_called()
 

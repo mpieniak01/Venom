@@ -955,13 +955,6 @@ def qualify(
     binding = _binding(
         remote, receipts, final_test_sha256, final_calibration_sha256, source=source
     )
-    if spec.conversation_review_id is not None:
-        try:
-            review_receipt_path(evidence_root, spec.conversation_review_id).stat()
-        except FileNotFoundError as exc:
-            raise MissingConversationReview(
-                spec.conversation_review_id, binding
-            ) from exc
     directory = operator_path(evidence_root / _ENTRY)
     directory.mkdir(mode=0o700, exist_ok=True)
     return _qualify_locked(
@@ -1338,7 +1331,7 @@ def _dispatch(
     academy_root: Path,
     directory: Path,
     state: dict,
-    inputs: Path,
+    inputs: QualificationInputs,
     evaluator: Callable[[list[str], Path, int, str, str], None],
 ) -> dict:
     return qualify(
@@ -1346,11 +1339,21 @@ def _dispatch(
         state["remote"],
         state["evidence"],
         academy_root,
-        QualificationInputs.model_validate(read_json(inputs)),
+        inputs,
         evaluator=evaluator,
         final_test_sha256=_pins(state)["final_test_sha256"],
         final_calibration_sha256=_pins(state)["final_calibration_sha256"],
     )
+
+
+def _review_published(evidence: Path, review_id: str | None) -> bool:
+    if review_id is None:
+        return True
+    try:
+        review_receipt_path(evidence, review_id).stat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def qualify_pending(
@@ -1387,9 +1390,14 @@ def qualify_pending(
             if previous["attempts"] >= _MAX_PENDING_RETRIES:
                 continue
             attempts = previous["attempts"] + 1
-            atomic_json(retry, {"attempts": attempts})
             try:
-                result = _dispatch(academy_root, directory, state, item, evaluator)
+                inputs = QualificationInputs.model_validate(read_json(item))
+                if current is None and not _review_published(
+                    directory / "evidence", inputs.conversation_review_id
+                ):
+                    continue
+                atomic_json(retry, {"attempts": attempts})
+                result = _dispatch(academy_root, directory, state, inputs, evaluator)
             except MissingConversationReview:
                 # The review is published independently of this worker. Waiting
                 # must neither consume a retry nor prevent another job from running.
@@ -1406,6 +1414,7 @@ def qualify_pending(
                 KeyError,
                 RuntimeAdmissionError,
             ):
+                atomic_json(retry, {"attempts": attempts})
                 return {
                     "status": "retry" if attempts < _MAX_PENDING_RETRIES else "failed",
                     "campaign_id": campaign_id,
@@ -1442,7 +1451,8 @@ def _qualify_from_args(
         parser.error("provide campaign_id and inputs or use --pending")
     if not args.local:
         directory, state = _controller_state(academy_root, args.campaign_id)
-        return _dispatch(academy_root, directory, state, args.inputs, _evaluate)
+        inputs = QualificationInputs.model_validate(read_json(args.inputs))
+        return _dispatch(academy_root, directory, state, inputs, _evaluate)
     evidence, state, receipts, pins = collect_local(academy_root, args.campaign_id)
     return qualify(
         evidence,

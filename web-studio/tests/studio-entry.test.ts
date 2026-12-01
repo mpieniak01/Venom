@@ -342,6 +342,36 @@ test("standalone operation simulator is explicitly enabled and defaults to off",
   }
 });
 
+test("standalone chat proposals require explicit opt-in apart from the simulator", () => {
+  const simulator = "NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR";
+  const proposals = "NEXT_PUBLIC_STUDIO_OPERATION_CHAT_PROPOSALS";
+  const previous = [process.env[simulator], process.env[proposals]];
+  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
+    "@/components/chat/studio-shell": { StudioShell: () => null },
+  }).default as () => React.ReactElement<{
+    operationSimulatorEnabled: boolean;
+    operationChatProposalsEnabled: boolean;
+  }>;
+  try {
+    delete process.env[simulator];
+    delete process.env[proposals];
+    assert.equal(Page().props.operationSimulatorEnabled, false);
+    assert.equal(Page().props.operationChatProposalsEnabled, false);
+    process.env[simulator] = "1";
+    assert.equal(Page().props.operationSimulatorEnabled, true);
+    assert.equal(Page().props.operationChatProposalsEnabled, false);
+    process.env[proposals] = "1";
+    assert.equal(Page().props.operationChatProposalsEnabled, true);
+    process.env[proposals] = "true";
+    assert.equal(Page().props.operationChatProposalsEnabled, false);
+  } finally {
+    [simulator, proposals].forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+});
+
 test("standalone root redirects to chat2 without touching a provider", () => {
   const redirects: string[] = [];
   const Page = loadTsx(path.join(appRoot, "app/page.tsx"), {

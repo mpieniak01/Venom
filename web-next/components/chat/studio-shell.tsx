@@ -80,22 +80,31 @@ export function cancelStudioTasksInOrder(taskIds: readonly string[], cancelTask:
   return cancelNext(0);
 }
 
-export function StudioShell({ showLegacyLink = true, lightNormal = false, nativeTextEnabled = true, operationSimulatorEnabled = false }: Readonly<{
+export function StudioShell({
+  showLegacyLink = true, lightNormal = false, nativeTextEnabled = true,
+  operationSimulatorEnabled = false, operationChatProposalsEnabled = false,
+}: Readonly<{
   showLegacyLink?: boolean;
   lightNormal?: boolean;
   nativeTextEnabled?: boolean;
   operationSimulatorEnabled?: boolean;
+  operationChatProposalsEnabled?: boolean;
 }>) {
   const { sessionId } = useSession();
   const native = useNativeTextChat(nativeTextEnabled);
-  return <StudioConversation key={sessionId} showLegacyLink={showLegacyLink} lightNormal={lightNormal} nativeTextEnabled={nativeTextEnabled} operationSimulatorEnabled={operationSimulatorEnabled} native={native} />;
+  return <StudioConversation key={sessionId} showLegacyLink={showLegacyLink} lightNormal={lightNormal}
+    nativeTextEnabled={nativeTextEnabled} operationSimulatorEnabled={operationSimulatorEnabled}
+    operationChatProposalsEnabled={operationSimulatorEnabled && operationChatProposalsEnabled} native={native} />;
 }
 /** Render the conversation and keep its draft, materials and controls scoped to the session. */
-function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, native }: Readonly<{
+function StudioConversation({
+  showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, operationChatProposalsEnabled, native,
+}: Readonly<{
   showLegacyLink: boolean;
   lightNormal: boolean;
   nativeTextEnabled: boolean;
   operationSimulatorEnabled: boolean;
+  operationChatProposalsEnabled: boolean;
   native: NativeTextChat;
 }>) {
   const { t, language, setLanguage } = useLanguage();
@@ -189,7 +198,9 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, op
   }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t]);
   async function sendDraft() {
     const panel = operationPanel.current;
-    const proposal = panel && selected.length === 0 ? parseStudioChatOperation(draft) : null;
+    const proposal = operationChatProposalsEnabled && panel && selected.length === 0
+      ? parseStudioChatOperation(draft)
+      : null;
     if (!panel || !proposal) return send(draft);
     if (sendLock.current || active || blocked || materials.uploading) return false;
     sendLock.current = true;

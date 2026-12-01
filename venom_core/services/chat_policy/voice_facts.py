@@ -477,8 +477,10 @@ _VISUAL_READING = re.compile(
 
 
 _PREVIOUS_VISUAL_TEXT = re.compile(
-    r"\b(?:komunikat\w*|bł(?:ą|ę)d\w*|napis\w*|widniej\w*|VEN-\d+)\b"
-    r"|\b(?:na dole|u dołu|na ekranie)\b.+\b(?:widzę|widać|jest)\b",
+    r"\b(?:komunikat(?:u|owi|em|y|ów|om|ami|ach)?|komunikacie|błąd|błęd(?:u|owi|em|y|ów|om|ami|ach)|błędzie|"
+    r"napis(?:u|owi|em|ie|y|ów|om|ami|ach)?|widnie(?:je|ją|niał[oa]?)|VEN-\d+)\b"
+    r"|\b(?:na dole(?: ekranu)?|u dołu(?: ekranu)?|na ekranie)\b"
+    r"(?:\s*:\s*\S|\s+(?:widzę|widać|jest)\b)",
     re.I,
 )
 _MISSING_IMAGE_REPLY = (

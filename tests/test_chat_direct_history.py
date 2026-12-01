@@ -1187,6 +1187,34 @@ def test_missing_visual_input_only_claims_standalone_readout(question, expected)
     assert (voice_facts.missing_visual_input_reply(question) is not None) == expected
 
 
+@pytest.mark.parametrize(
+    ("history", "ask_for_image"),
+    [
+        (["Napisz krótki wiersz.", "Pada deszcz."], True),
+        (["Który komunikator polecasz?"], True),
+        (["Na dole: «Brak miejsca na dysku»."], False),
+        (["Na dole ekranu: Brak miejsca na dysku."], False),
+        (["Na ekranie widzę: zapisz kopię."], False),
+        (["Dolny napis to „Brak dostępu”."], False),
+        (["Na dole:"], True),
+        (
+            [
+                "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
+            ],
+            True,
+        ),
+        (["Co zrobić z komunikatem na dole?"], True),
+    ],
+)
+def test_missing_visual_input_distinguishes_earlier_request_from_source_text(
+    history, ask_for_image
+):
+    reply = voice_facts.missing_visual_input_reply(
+        "Co zrobić z komunikatem na dole?", history
+    )
+    assert (reply is not None) == ask_for_image
+
+
 @pytest.mark.parametrize("model", ["gemma4:12b-it-q4_K_M", "lfm3-omni:2b"])
 @pytest.mark.parametrize("after_greeting", [False, True])
 def test_missing_visual_input_uses_studio_and_full_turns(
@@ -1260,6 +1288,7 @@ def test_missing_visual_input_uses_studio_and_full_turns(
     [
         {"polish_voice": False},
         {"history": [{"role": "user", "content": "W oknie zapisano błąd sieci."}]},
+        {"history": [{"role": "user", "content": "Na dole: «Brak miejsca na dysku»."}]},
         {"material_ids": ["material-current"]},
         {
             "history": [

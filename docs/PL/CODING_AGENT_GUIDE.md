@@ -35,7 +35,7 @@ Przy zadaniu odczytowym lub zmianach wyłącznie w plikach `*.md` można pominą
 
 Usuń błędy w zakresie zadania, ponów odpowiedni test i uruchom ponownie `make pr-fast`. Bramka obejmuje pokrycie zmienionych linii. Do diagnostyki pokrycia służy również samodzielne `make check-new-code-coverage`.
 
-Jeśli ustawienia z lokalnego `.env.dev` wpływają na testy symulowane, uruchom `make pr-fast ENV_FILE=/dev/null`, żeby użyć wartości domyślnych aplikacji. Dla testów smoke zależnych od środowiska wybierz jawnie właściwy profil.
+Jeśli ustawienia z lokalnego `.env.dev` wpływają na testy symulowane, uruchom `make pr-fast ENV_FILE=/dev/null`. Hook kończący sesję też domyślnie używa `/dev/null`. Aby wybrać inną konfigurację testową, ustaw `ENV_FILE` w środowisku procesu hooka. Dla testów smoke zależnych od środowiska wybierz jawnie właściwy profil.
 
 Przy potwierdzonym blokerze środowiskowym hooka kończącego sesję GitHub zastosuj udokumentowaną ścieżkę `HARD_GATE_ENV_BLOCKER=1`. Podaj niedziałające polecenie, przyczynę i wpływ w ryzykach lub ograniczeniach PR. Niezaliczoną bramkę zgłoś jako blokadę.
 

@@ -113,7 +113,7 @@ else
   routing_decisions+=("python_scope=false")
 fi
 
-run_gate make pr-fast || status_pr_fast=1
+run_gate make pr-fast "ENV_FILE=${ENV_FILE:-/dev/null}" || status_pr_fast=1
 
 status=$((status_frontend_ci + status_frontend_lint + status_test_catalog + status_test_groups + status_new_code_diag + status_pr_fast))
 

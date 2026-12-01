@@ -20,6 +20,7 @@ This directory contains optional GitHub Coding Agent hooks.
 - Hooks are an additional enforcement layer.
 - The session-end quality hook checks branch commits from the merge base with `PR_BASE_REF` (default `origin/main`), staged and unstaged changes, and untracked files that Git does not ignore.
 - It skips the quality gate when that full scope is empty or limited to Markdown. It runs the gate if the merge base is unavailable.
+- It runs `make pr-fast ENV_FILE=/dev/null` by default. Set `ENV_FILE` in the hook process environment to select an alternate test configuration.
 - Primary enforcement still comes from repository instructions and required CI checks.
 - Access/MCP governance:
   - `.github/CODING_AGENT_ACCESS_MANAGEMENT.md`

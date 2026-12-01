@@ -35,7 +35,7 @@ Read-only tasks and changes limited to `*.md` may skip the gate. The GitHub sess
 
 Fix failures in the task scope, rerun the relevant test, then repeat `make pr-fast`. The gate includes changed-lines coverage. Run `make check-new-code-coverage` separately when diagnosing coverage.
 
-If local `.env.dev` settings affect simulated tests, run `make pr-fast ENV_FILE=/dev/null` to use application defaults. For environment-dependent smoke tests, select the intended profile explicitly.
+Use `make pr-fast ENV_FILE=/dev/null` when local `.env.dev` settings affect simulated tests. The session-end hook uses `/dev/null` by default too. Set `ENV_FILE` in the hook process environment to select an alternate test configuration. For environment-dependent smoke tests, select the intended profile explicitly.
 
 For a confirmed environment blocker in the GitHub session-end hook, follow its documented `HARD_GATE_ENV_BLOCKER=1` path. Record the failed command, blocker, and impact in the PR risks or limitations. Report a nonpassing gate as blocked.
 

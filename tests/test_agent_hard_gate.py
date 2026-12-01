@@ -63,7 +63,7 @@ def repo(tmp_path: Path) -> HookRepo:
         stub.write_text(
             "#!/bin/sh\n"
             'printf "RUN %s %s\\n" "${0##*/}" "$*"\n'
-            'if [ "$*" = pr-fast ]; then exit "${TEST_PR_FAST_STATUS:-0}"; fi\n',
+            'if [ "$1" = pr-fast ]; then exit "${TEST_PR_FAST_STATUS:-0}"; fi\n',
             encoding="utf-8",
         )
         stub.chmod(0o700)
@@ -79,6 +79,7 @@ def repo(tmp_path: Path) -> HookRepo:
         "HARD_GATE_ENV_BLOCKER": "0",
         "PR_BASE_REF": "origin/main",
     }
+    env.pop("ENV_FILE", None)
     checkout = HookRepo(root, env)
     checkout.git("init", "-q")
     checkout.write("venom_core/base.py")
@@ -120,7 +121,7 @@ def test_committed_code_and_pending_docs_run_gate(repo: HookRepo) -> None:
     assert result.returncode == 0
     assert "RUN npm --prefix web-next ci" in result.stdout
     assert "RUN make test-catalog-check" in result.stdout
-    assert "RUN make pr-fast" in result.stdout
+    assert "RUN make pr-fast ENV_FILE=/dev/null" in result.stdout
 
 
 def test_rename_from_code_to_markdown_runs_gate(repo: HookRepo) -> None:
@@ -152,6 +153,6 @@ def test_gate_uses_explicit_base_and_propagates_failures(repo: HookRepo) -> None
     assert docs_result.returncode == 0
     assert "skipped: markdown-only" in docs_result.stderr
 
-    code_result = repo.run(TEST_PR_FAST_STATUS="1")
+    code_result = repo.run(TEST_PR_FAST_STATUS="1", ENV_FILE="test-profile.env")
     assert code_result.returncode == 2
-    assert "RUN make pr-fast" in code_result.stdout
+    assert "RUN make pr-fast ENV_FILE=test-profile.env" in code_result.stdout

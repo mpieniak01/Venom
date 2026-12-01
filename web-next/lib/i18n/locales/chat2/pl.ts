@@ -1,5 +1,8 @@
 export const chat2 = {
   operationSimulator: {
+    "clarify": "Podaj jedną liczbę całkowitą od 1 do 10000 w centymetrach dla wpisu ST-01.",
+    "unsupported": "Pilot obsługuje tylko wpis testowy ST-01.",
+    "filePilotRequired": "Propozycje z rozmowy są dostępne w prywatnym pilocie pliku.",
     "title": "Symulator operacji",
     "scope": "Fikcyjny wpis obsługuje testowy serwer.",
     "pilotScope": "Prywatny pilot może zapisać jeden plik w katalogu testowym.",

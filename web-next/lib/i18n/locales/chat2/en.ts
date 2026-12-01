@@ -1,5 +1,8 @@
 export const chat2 = {
   operationSimulator: {
+    "clarify": "Enter one whole number from 1 to 10000 in centimetres for the ST-01 entry.",
+    "unsupported": "The pilot supports only the ST-01 test entry.",
+    "filePilotRequired": "Proposals from chat are available in the private file pilot.",
     "title": "Operation simulator",
     "scope": "The test server stores this fictional entry.",
     "pilotScope": "This private pilot can write one file in the test directory.",

@@ -21,7 +21,8 @@ import { useChatMaterials } from "./use-chat-materials";
 import { useNativeTextChat, type NativeTextChat } from "./use-native-text-chat";
 import { NativeTextPicker } from "./native-text-picker";
 import { StudioModelPicker } from "./studio-model-picker";
-import { StudioOperationSimulator } from "./studio-operation-simulator";
+import { StudioOperationSimulator, type StudioOperationSimulatorHandle } from "./studio-operation-simulator";
+import { parseStudioChatOperation } from "@/lib/studio-operation-simulator";
 import { StudioMaterials } from "./studio-materials";
 import { StudioThread } from "./studio-thread";
 import "./studio.css";
@@ -106,6 +107,7 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, op
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null!);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const operationPanel = useRef<StudioOperationSimulatorHandle>(null);
   const materialButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useSessionDraft(sessionId);
@@ -185,6 +187,21 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, op
       return accepted;
     } catch { sendLock.current = false; setters.setMessage(t("chat2.error")); return false; }
   }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t]);
+  async function sendDraft() {
+    const panel = operationPanel.current;
+    const proposal = panel && selected.length === 0 ? parseStudioChatOperation(draft) : null;
+    if (!panel || !proposal) return send(draft);
+    if (sendLock.current || active || blocked || materials.uploading) return false;
+    sendLock.current = true;
+    try {
+      const prepared = await panel.prepare(proposal);
+      if (prepared) setDraft(current => current === draft ? "" : current);
+      return prepared;
+    } finally {
+      sendLock.current = false;
+      textarea.current?.focus();
+    }
+  }
   const toggleMaterial = (id: string) => setSelectedJson(JSON.stringify(selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id]));
   const upload = async (files: File[]) => {
     if (native.state.selection) return;
@@ -245,11 +262,11 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, op
         multimodalEnabled={multimodalEnabled}
         onMultimodalBusy={setMultimodalBusy} onMultimodalCommit={() => { void conversation.sessionHistoryState.refreshSessionHistory(); }}
         onDraft={text => setDraft(previous => previous ? previous + " " + text : text)} onTurn={send} onStop={stop} onClose={() => setVoice(null)} />}
-      {operationSimulatorEnabled && <StudioOperationSimulator />}
-      <form className="studio-compose-wrap" onSubmit={event => { event.preventDefault(); void send(draft); }}>
+      {operationSimulatorEnabled && <StudioOperationSimulator ref={operationPanel} />}
+      <form className="studio-compose-wrap" onSubmit={event => { event.preventDefault(); void sendDraft(); }}>
         {!!selected.length && <div className="studio-attachments" aria-label={t("chat2.selectedMaterials")}>{selected.map(id => <button type="button" key={id} className="studio-chip" aria-label={t("chat2.detach") + ": " + (materials.items.find(item => item.id === id)?.name || id)} onClick={() => toggleMaterial(id)}><Paperclip size={13} />{materials.items.find(item => item.id === id)?.name || t("chat2.stale")}<X size={12} /></button>)}</div>}
         <div className="studio-compose"><textarea ref={textarea} aria-label={t("chat2.placeholder")} placeholder={t("chat2.placeholder")} value={draft} maxLength={50000} rows={3} disabled={!sessionId}
-          onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }} />
+          onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendDraft(); } }} />
           <div className="studio-compose-actions"><div><button type="button" className="studio-icon" aria-label={t("chat2.chooseFiles")} disabled={!!native.state.selection} onClick={() => { setHistoryOpen(false); setMaterialsOverride(true); }}><Paperclip size={19} /></button>
             <button type="button" className="studio-button studio-quiet" onClick={() => setVoice(voice === "dictation" ? null : "dictation")} disabled={active || !voiceAvailable}><Mic size={17} />{t("chat2.dictate")}</button>
             <button type="button" className="studio-button studio-quiet" onClick={() => setVoice(voice === "conversation" ? null : "conversation")} disabled={active || !conversationVoiceAvailable}><Headphones size={17} />{t("chat2.voice")}</button></div>

@@ -1188,9 +1188,13 @@ def test_missing_visual_input_only_claims_standalone_readout(question, expected)
 
 
 @pytest.mark.parametrize("model", ["gemma4:12b-it-q4_K_M", "lfm3-omni:2b"])
-def test_missing_visual_input_uses_studio_and_full_turns(monkeypatch, tmp_path, model):
+@pytest.mark.parametrize("after_greeting", [False, True])
+def test_missing_visual_input_uses_studio_and_full_turns(
+    monkeypatch, tmp_path, model, after_greeting
+):
     import asyncio
 
+    from venom_core.api.schemas.llm_simple import HistoryMessage
     from venom_core.services import direct_voice
 
     runtime = SimpleNamespace(
@@ -1213,24 +1217,40 @@ def test_missing_visual_input_uses_studio_and_full_turns(monkeypatch, tmp_path, 
     expected = (
         "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
     )
+    prior = (
+        [
+            HistoryMessage(role="user", content="Cześć."),
+            HistoryMessage(role="assistant", content="Dzień dobry, w czym mogę pomóc?"),
+        ]
+        if after_greeting
+        else []
+    )
     store = SessionStore(str(tmp_path / "voice-visual.json"))
+    for message in prior:
+        store.append_message("studio", message.model_dump())
     with TestClient(application(store)) as client:
         response = client.post(
             "/api/v1/llm/simple/stream",
-            json={"content": content, "polish_voice": True, "session_id": "studio"},
+            json={
+                "content": content,
+                "polish_voice": True,
+                "session_id": "studio",
+                "history": [message.model_dump() for message in prior],
+            },
         )
     assert response.status_code == 200
     assert "missing_visual_input" in response.text
-    assert [turn["content"] for turn in store.get_history("studio")] == [
-        content,
-        expected,
-    ]
+    expected_contents = [*(message.content for message in prior), content, expected]
+    assert [
+        turn["content"] for turn in store.get_history("studio")
+    ] == expected_contents
 
     answer, history = asyncio.run(
-        direct_voice.complete_direct_turn(content, [], session_id="full")
+        direct_voice.complete_direct_turn(content, prior, session_id="full")
     )
     assert answer == expected
-    assert [turn.content for turn in history] == [content, expected]
+    assert history[: len(prior)] == prior
+    assert [turn.content for turn in history] == expected_contents
     provider.assert_not_awaited()
 
 
@@ -1241,6 +1261,15 @@ def test_missing_visual_input_uses_studio_and_full_turns(monkeypatch, tmp_path, 
         {"polish_voice": False},
         {"history": [{"role": "user", "content": "W oknie zapisano błąd sieci."}]},
         {"material_ids": ["material-current"]},
+        {
+            "history": [
+                {
+                    "role": "user",
+                    "content": "Sprawdź ten plik.",
+                    "material_ids": ["previous-image"],
+                }
+            ]
+        },
     ],
 )
 async def test_missing_visual_input_does_not_consume_text_history_or_materials(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -475,14 +476,35 @@ _VISUAL_READING = re.compile(
 )
 
 
-def missing_visual_input_reply(text: str) -> str | None:
-    """Ask for visual evidence for a standalone spoken request to read a view."""
+_PREVIOUS_VISUAL_TEXT = re.compile(
+    r"\b(?:komunikat\w*|bł(?:ą|ę)d\w*|napis\w*|widniej\w*|VEN-\d+)\b"
+    r"|\b(?:na dole|u dołu|na ekranie)\b.+\b(?:widzę|widać|jest)\b",
+    re.I,
+)
+_MISSING_IMAGE_REPLY = (
+    "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
+)
+
+
+def _asks_for_visual_reading(text: str) -> bool:
     sentence = text.strip().rstrip(".!?").strip()
-    if _SCREEN_NOTICE.fullmatch(sentence) or _VISUAL_READING.fullmatch(sentence):
-        return (
-            "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
-        )
-    return None
+    return bool(
+        _SCREEN_NOTICE.fullmatch(sentence) or _VISUAL_READING.fullmatch(sentence)
+    )
+
+
+def missing_visual_input_reply(text: str, history: Iterable[str] = ()) -> str | None:
+    """Ask for evidence for a spoken readout when history has no likely source text."""
+    if not _asks_for_visual_reading(text):
+        return None
+    if any(
+        _PREVIOUS_VISUAL_TEXT.search(turn)
+        and turn != _MISSING_IMAGE_REPLY
+        and not _asks_for_visual_reading(turn)
+        for turn in history
+    ):
+        return None
+    return _MISSING_IMAGE_REPLY
 
 
 def spoken_fact_reply(text: str) -> str | None:

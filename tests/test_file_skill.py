@@ -996,6 +996,35 @@ def test_local_operator_command_loads_policy_and_preserves_bytes(
     assert target.stat().st_mtime_ns == state_before.st_mtime_ns
 
 
+def test_operator_receipt_syncs_new_directory_entries_before_target_write(
+    tmp_path, monkeypatch
+):
+    from venom_core.execution import operator_file_write
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    state = tmp_path / "new-runtime"
+    receipt_root = state / "operator-receipts"
+    writes = OperatorFileWrites(workspace, receipt_root=receipt_root)
+    token = writes.prepare("local", "report.txt", b"reviewed")
+    synced = []
+    sync = operator_file_write._sync_directory
+    publish = operator_file_write._publish
+
+    def track_sync(path):
+        sync(path)
+        synced.append(path)
+
+    def verify_before_publish(*args):
+        assert synced[-4:] == [tmp_path, state, receipt_root, writes._receipt_dir]
+        publish(*args)
+
+    monkeypatch.setattr(operator_file_write, "_sync_directory", track_sync)
+    monkeypatch.setattr(operator_file_write, "_publish", verify_before_publish)
+    writes.execute(token, "local", "report.txt", b"reviewed")
+    assert writes.read_receipt(writes.receipt_id(token))["status"] == "confirmed"
+
+
 def test_operator_receipt_distinguishes_rejection_from_post_write_failure(
     tmp_path, monkeypatch
 ):

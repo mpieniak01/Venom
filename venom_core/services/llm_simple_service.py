@@ -2292,11 +2292,15 @@ async def _stream_non_openrouter_chat(
         return calculator
     if (
         request.polish_voice
-        and not request.history
         and not request.use_notes
         and is_host_ollama(runtime)
         and _allows_local_direct_reply(request, system_context)
-        and (visual_reply := missing_visual_input_reply(request.content)) is not None
+        and (
+            visual_reply := missing_visual_input_reply(
+                request.content, (turn.content for turn in request.history)
+            )
+        )
+        is not None
     ):
         return _local_direct_stream(
             request,

@@ -248,6 +248,8 @@ W Direct, zapisując salę i godzinę wydarzenia, podaj jego nazwę w cudzysłow
 
 W rozmowie głosowej Studio i w trybie Direct w panelu Głos w Full selektor trybu odpowiedzi Omni udostępnia eksperymentalne opcje **Natywny tekst i mowa** oraz **Natywna mowa**. Wymagają one lokalnego Ollama z aktywnym LFM3-Omni-2B i przypiętego zestawu plików modelu bez dowiązań, wskazanego przez `OMNI_NATIVE_SNAPSHOT` na hoście Linux z CUDA. Oba tryby przyjmują polskie nagranie do 30 sekund i opcjonalny obraz. Aby po błędzie wrócić do standardowej ścieżki, wybierz **Dotychczasowy tor głosowy**. Venom zachowuje wybrany tryb po błędzie tury.
 
+W polskiej rozmowie głosowej w Studio lub Full Direct pytanie o komunikat z ekranu bez obrazu może zwrócić lokalną prośbę o zdjęcie lub zrzut. Odpowiedź ma `response_source: missing_visual_input` i powstaje bez generowania przez model. Dotyczy zwykłego żądania Direct na lokalnej Ollamie bez notatek i własnych instrukcji systemowych. Wcześniejsza rozmowa niezwiązana z widokiem nie blokuje tej odpowiedzi. Dołączone materiały lub historia, która może zawierać treść komunikatu, trafiają zwykłą ścieżką.
+
 Gdy bezpośrednia tura głosowa ma `polish_voice`, aktywny jest kwalifikowany lokalny Omni, żądanie zawiera zwykły tekst bez notatek i nie obowiązuje własny prompt systemowy ani kontekst, Venom może lokalnie odpowiedzieć na ograniczoną grupę jawnych polskich faktów. Taka odpowiedź ma `response_source: polish_voice_facts`. Jeśli choć jeden warunek nie jest spełniony albo resolver nie potrafi bezpiecznie ustalić odpowiedzi, żądanie przechodzi zwykłą ścieżką promptu i modelu.
 
 ### Toolsy czatu i konfiguracja runtime

@@ -92,6 +92,27 @@ def _parent(workspace: Path, parts: list[str]) -> Iterator[int]:
         yield directory
 
 
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _prepare_receipt_directory(path: Path) -> None:
+    missing = []
+    for directory in (path, *path.parents):
+        if directory.is_dir():
+            # Another writer may have created this entry and not yet synced it.
+            _sync_directory(directory.parent)
+            break
+        missing.append(directory)
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        _sync_directory(directory.parent)
+
+
 def _publish(
     directory: int, name: str, content: bytes, expected: _SIGNATURE | None
 ) -> None:
@@ -174,7 +195,8 @@ class OperatorFileWrites:
         root = self._receipt_dir
         if root is None:
             return
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if status == "write_pending":
+            _prepare_receipt_directory(root)
         with NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=root, delete=False
         ) as stream:
@@ -198,11 +220,7 @@ class OperatorFileWrites:
             finally:
                 with suppress(OSError):
                     temporary.unlink(missing_ok=True)
-        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        _sync_directory(root)
 
     def prepare(
         self, session: str, path: str, content: bytes | None, *, overwrite: bool = False

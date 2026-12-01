@@ -404,7 +404,7 @@ Dla profilu z innym portem użyj portu jego API. Jeśli stos uruchomiono z włas
    ```
    - domyślne źródło kontraktu: `config/chat_operator/vscode_chat_models_contract.json`
    - opcjonalny override lokalny: `make local-first-utility-models-probe SETTINGS_FILE=.vscode/settings.json`
-8. Probe workspace context (`AGENTS.md`, nested `AGENTS.md`, `#codebase`, metadata local index):
+8. Probe workspace context (`AGENTS.md`, podlinkowane przewodniki agentów, `#codebase`, metadata local index):
    ```bash
    make local-first-workspace-context-probe
    ```
@@ -509,7 +509,7 @@ Jeśli zmienne local-first mają zostać w shellu na stałe, używaj:
 - `make local-first-agent-config-validate` - walidacja agentów, promptów i instrukcji
 - `make local-first-vscode-agent-probe` - weryfikacja kontraktu środowiska terminala dla `VSCODE_AGENT`
 - `make local-first-utility-models-probe` - walidacja rozdziału utility modeli w ustawieniach czatu (z opcjonalnym `SETTINGS_FILE=...`)
-- `make local-first-workspace-context-probe` - walidacja kontraktu workspace context (`AGENTS.md`, nested `AGENTS.md`, `#codebase`, metadata local-index-first)
+- `make local-first-workspace-context-probe` - walidacja kontraktu workspace context (`AGENTS.md`, podlinkowane przewodniki agentów, `#codebase`, metadata local-index-first)
 - `make local-first-decision-gate` - walidacja finalnych decyzji modeli operatora/utility i routingu main window vs Agents window
 - `make local-first-decision-gate STRICT_REPO_TRUTH=1` - twardy gate, ktory failuje, gdy model ma zero exact runow repo-truth
 - `make local-first-full-agent-contract-probe` - walidacja persony pelnego agenta Venom, tooli, handoffow i debug contract

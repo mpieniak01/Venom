@@ -402,7 +402,7 @@ When the API is unavailable, the launcher reports process ownership on the host.
    ```
    - default contract source: `config/chat_operator/vscode_chat_models_contract.json`
    - optional local override: `make local-first-utility-models-probe SETTINGS_FILE=.vscode/settings.json`
-8. Workspace-context probe (`AGENTS.md`, nested `AGENTS.md`, `#codebase`, local index metadata):
+8. Workspace-context probe (`AGENTS.md`, linked coding-agent guides, `#codebase`, local index metadata):
    ```bash
    make local-first-workspace-context-probe
    ```
@@ -507,7 +507,7 @@ If the local-first environment variables need to persist in the shell, manage th
 - `make local-first-agent-config-validate` - validate agents, prompts, and instructions
 - `make local-first-vscode-agent-probe` - verify terminal env contract for `VSCODE_AGENT`
 - `make local-first-utility-models-probe` - validate utility-model split contract for chat settings (with optional `SETTINGS_FILE=...` override)
-- `make local-first-workspace-context-probe` - validate workspace context contract (`AGENTS.md`, nested `AGENTS.md`, `#codebase`, local-index-first metadata)
+- `make local-first-workspace-context-probe` - validate workspace context contract (`AGENTS.md`, linked coding-agent guides, `#codebase`, local-index-first metadata)
 - `make local-first-decision-gate` - validate final operator/utility model choices and main-window vs Agents-window routing
 - `make local-first-decision-gate STRICT_REPO_TRUTH=1` - strict gate that fails when there are zero exact repo-truth model runs
 - `make local-first-full-agent-contract-probe` - validate the Venom full-agent persona, tools, handoffs, and debug contract

@@ -276,6 +276,92 @@ async def test_native_transcript_uses_shared_authorized_agent_pipeline(
         )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "host_local", "has_whisper", "fallback"),
+    [
+        ("gemma4:12b-it-q4_K_M", True, True, True),
+        ("gemma4:12b-it-q4_K_M", False, True, False),
+        (audio.OMNI_MODEL_ID, True, True, False),
+        ("gemma4:12b-it-q4_K_M", True, False, False),
+    ],
+)
+async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
+    monkeypatch, tmp_path, model, host_local, has_whisper, fallback
+):
+    handler = object.__new__(stream.AudioStreamHandler)
+    handler.audio_engine = object() if has_whisper else None
+    handler._update_voice_session_metadata = lambda *_: None
+    handler._run_whisper_llm_pipeline = AsyncMock()
+    runtime = SimpleNamespace(
+        provider="ollama",
+        endpoint="http://127.0.0.1:11434/v1",
+        model_name=model,
+        host_local=host_local,
+    )
+    monkeypatch.setattr(stream, "get_active_llm_runtime", lambda: runtime)
+    monkeypatch.setattr(
+        audio,
+        "require_local_capability",
+        AsyncMock(
+            return_value={
+                "capabilities": ["audio", "speech"],
+                "voices": [audio.OMNI_VOICES["pl"]],
+            }
+        ),
+    )
+    error = audio.OllamaAudioResponseError("ollama_audio_incomplete_response")
+    transcribe = AsyncMock(side_effect=error)
+    monkeypatch.setattr(audio, "transcribe_audio", transcribe)
+
+    @asynccontextmanager
+    async def guard(**_kwargs):
+        yield
+
+    monkeypatch.setattr(stream, "runtime_request_guard", guard)
+    plan = {"selected": "ollama_audio", "effective": "ollama_audio"}
+    timings = {}
+    args = dict(
+        connection_id=1,
+        session_dir=tmp_path,
+        wav_path=tmp_path / "input.wav",
+        timings_ms=timings,
+        total_started_at=0.0,
+        operator_agent=None,
+        decoder_plan=plan,
+    )
+    if fallback:
+        assert not await handler._handle_decoder_plan_pre_stt(**args)
+        assert plan == {
+            "selected": "ollama_audio",
+            "effective": "faster_whisper",
+            "fallback_reason": "ollama_asr_invalid_or_incomplete",
+        }
+        assert timings["ollama_stt_ms"] >= 0
+    else:
+        with pytest.raises(audio.OllamaAudioResponseError):
+            await handler._handle_decoder_plan_pre_stt(**args)
+        assert plan["effective"] == "ollama_audio"
+    handler._run_whisper_llm_pipeline.assert_not_awaited()
+    transcribe.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        ({"done": True, "done_reason": "length"}, "ollama_audio_incomplete_response"),
+        ({"done": True, "message": {}}, "ollama_audio_invalid_response"),
+    ],
+)
+async def test_transcription_marks_an_unusable_ollama_response(response, error):
+    http = SimpleNamespace(
+        apost=AsyncMock(return_value=SimpleNamespace(json=lambda: response))
+    )
+    with pytest.raises(audio.OllamaAudioResponseError, match=error):
+        await audio._request_asr(http, "http://127.0.0.1:11434/api/chat", {})
+
+
 def test_resampling_without_optional_scipy(monkeypatch, tmp_path):
     def without_scipy(name):
         assert name == "scipy.signal"

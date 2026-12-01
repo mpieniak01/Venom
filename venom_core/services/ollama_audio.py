@@ -42,6 +42,10 @@ _ASR_RETRY_INPUT_RATE = 17280  # 8% faster when resampled to 16 kHz.
 type _ResamplePoly = Callable[[NDArray[np.float32], int, int], NDArray[np.float32]]
 
 
+class OllamaAudioResponseError(RuntimeError):
+    """Ollama returned an unusable transcription response."""
+
+
 def allows_native_route(
     *, route_profile: str, decoder_profile: str, decoder_chain: str
 ) -> bool:
@@ -337,10 +341,10 @@ async def _request_asr(
         or result.get("done") is not True
         or result.get("done_reason") == "length"
     ):
-        raise RuntimeError("ollama_audio_incomplete_response")
+        raise OllamaAudioResponseError("ollama_audio_incomplete_response")
     message = result.get("message")
     if not isinstance(message, dict) or not isinstance(message.get("content"), str):
-        raise RuntimeError("ollama_audio_invalid_response")
+        raise OllamaAudioResponseError("ollama_audio_invalid_response")
     return message["content"].strip(), _asr_confidence(result.get("logprobs"))
 
 

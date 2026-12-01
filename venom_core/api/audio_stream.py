@@ -2401,8 +2401,8 @@ class AudioStreamHandler:
         timings_ms: dict[str, float],
         total_started_at: float,
         operator_agent,
-    ) -> None:
-        """Transcribe through Ollama and finish the turn within one admission guard."""
+    ) -> bool:
+        """Return false if the host can retry transcription through Whisper."""
         runtime = get_active_llm_runtime()
         native_speech = (
             runtime.model_name == ollama_audio.OMNI_MODEL_ID
@@ -2425,7 +2425,16 @@ class AudioStreamHandler:
                 transcription = await ollama_audio.transcribe_audio(
                     runtime.endpoint or "", runtime.model_name, wav_path
                 )
-            except Exception:
+            except Exception as exc:
+                if (
+                    isinstance(exc, ollama_audio.OllamaAudioResponseError)
+                    and not native_speech
+                    and self.audio_engine is not None
+                    and ollama_audio.is_host_ollama(runtime)
+                ):
+                    timings_ms["ollama_stt_ms"] = self._elapsed_ms(started_at)
+                    logger.warning("Ollama ASR failed, using Whisper: {}", exc)
+                    return False
                 self._update_voice_session_metadata(
                     session_dir,
                     {
@@ -2463,6 +2472,7 @@ class AudioStreamHandler:
                 pipeline_id=pipeline_id,
                 native_speech_runtime=runtime if native_speech else None,
             )
+        return True
 
     async def _handle_decoder_plan_pre_stt(
         self,
@@ -2477,7 +2487,7 @@ class AudioStreamHandler:
     ) -> bool:
         """Dispatch native decoder plans before falling back to shared STT."""
         if decoder_plan["effective"] == "ollama_audio":
-            await self._process_ollama_voice_pipeline(
+            finished = await self._process_ollama_voice_pipeline(
                 connection_id=connection_id,
                 session_dir=session_dir,
                 wav_path=wav_path,
@@ -2485,7 +2495,12 @@ class AudioStreamHandler:
                 total_started_at=total_started_at,
                 operator_agent=operator_agent,
             )
-            return True
+            if not finished:
+                decoder_plan.update(
+                    effective="faster_whisper",
+                    fallback_reason="ollama_asr_invalid_or_incomplete",
+                )
+            return finished
 
         if decoder_plan["effective"] == "none":
             self._update_voice_session_metadata(

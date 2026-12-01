@@ -51,6 +51,7 @@ from .adapters import (
 from .calibration import validate_calibration
 from .campaign_schema import CampaignId
 from .checkpoint_evaluation import read_generation, seal_generation
+from .conversation_review import MissingConversationReview, review_receipt_path
 from .evidence import (
     ADAPTER_FILES,
     WEIGHTS,
@@ -954,6 +955,13 @@ def qualify(
     binding = _binding(
         remote, receipts, final_test_sha256, final_calibration_sha256, source=source
     )
+    if spec.conversation_review_id is not None:
+        try:
+            review_receipt_path(evidence_root, spec.conversation_review_id).stat()
+        except FileNotFoundError as exc:
+            raise MissingConversationReview(
+                spec.conversation_review_id, binding
+            ) from exc
     directory = operator_path(evidence_root / _ENTRY)
     directory.mkdir(mode=0o700, exist_ok=True)
     return _qualify_locked(
@@ -1382,6 +1390,11 @@ def qualify_pending(
             atomic_json(retry, {"attempts": attempts})
             try:
                 result = _dispatch(academy_root, directory, state, item, evaluator)
+            except MissingConversationReview:
+                # The review is published independently of this worker. Waiting
+                # must neither consume a retry nor prevent another job from running.
+                atomic_json(retry, previous)
+                continue
             except _QualificationDeferred:
                 atomic_json(retry, previous)
                 return {"status": "busy", "campaign_id": campaign_id}

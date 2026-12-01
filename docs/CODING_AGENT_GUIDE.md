@@ -130,7 +130,8 @@ Interpretation rule:
 If tests depend on `.env.dev`, parse it as data in the child process:
 
 ```bash
-python -m dotenv -f .env.dev run -- pytest -q
+.venv/bin/python -m dotenv -f .env.dev run --no-override -- \
+  .venv/bin/python -m pytest -q tests/test_example.py
 ```
 
 Do not shell-source `.env` files or examples. Command-valued settings may contain

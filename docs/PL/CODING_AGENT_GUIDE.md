@@ -130,7 +130,8 @@ Zasada interpretacji:
 Jeśli testy zależą od `.env.dev`, parsuj plik jako dane w procesie potomnym:
 
 ```bash
-python -m dotenv -f .env.dev run -- pytest -q
+.venv/bin/python -m dotenv -f .env.dev run --no-override -- \
+  .venv/bin/python -m pytest -q tests/test_nazwa.py
 ```
 
 Nie wykonuj plików `.env` ani przykładów przez shellowe `source`. Ustawienia

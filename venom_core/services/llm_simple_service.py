@@ -130,7 +130,10 @@ from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
 from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
-from venom_core.services.chat_policy.voice_facts import spoken_fact_reply
+from venom_core.services.chat_policy.voice_facts import (
+    missing_visual_input_reply,
+    spoken_fact_reply,
+)
 from venom_core.services.llm_simple_payload_service import (
     apply_optional_features_to_payload as _apply_optional_features_to_payload,
 )
@@ -2287,6 +2290,21 @@ async def _stream_non_openrouter_chat(
     )
     if calculator is not None:
         return calculator
+    if (
+        request.polish_voice
+        and not request.history
+        and not request.use_notes
+        and is_host_ollama(runtime)
+        and _allows_local_direct_reply(request, system_context)
+        and (visual_reply := missing_visual_input_reply(request.content)) is not None
+    ):
+        return _local_direct_stream(
+            request,
+            runtime,
+            model_name,
+            request_id,
+            lambda: {"text": visual_reply, "response_source": "missing_visual_input"},
+        )
     if (
         request.polish_voice
         and model_name.casefold() == QUALIFIED_MODEL

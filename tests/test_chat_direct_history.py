@@ -1168,6 +1168,114 @@ def test_polish_voice_fact_uses_same_wire_and_history(monkeypatch, tmp_path):
     provider.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Co zrobić z komunikatem na dole?", True),
+        ("Co mam zrobić z tym błędem u dołu ekranu?", True),
+        ("Odczytaj dolny komunikat ze zdjęcia?", True),
+        ("Odczytaj dolny komunikat z obrazu.", True),
+        ("Co widać na tym zdjęciu?", True),
+        ("Co zrobić z komunikatem na dole: błąd sieci?", False),
+        ("Ustaw przycisk na dole po lewej.", False),
+        ("Jak zrobić zrzut ekranu?", False),
+        ("Jak ukryć numer na zdjęciu?", False),
+        ("Co jest na dole listy?", False),
+    ],
+)
+def test_missing_visual_input_only_claims_standalone_readout(question, expected):
+    assert (voice_facts.missing_visual_input_reply(question) is not None) == expected
+
+
+@pytest.mark.parametrize("model", ["gemma4:12b-it-q4_K_M", "lfm3-omni:2b"])
+def test_missing_visual_input_uses_studio_and_full_turns(monkeypatch, tmp_path, model):
+    import asyncio
+
+    from venom_core.services import direct_voice
+
+    runtime = SimpleNamespace(
+        runtime_id="ollama-test",
+        provider="ollama",
+        model_name=model,
+        endpoint="http://127.0.0.1:11434/v1",
+        service_type="local",
+        host_local=True,
+    )
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_resolve_non_openrouter_runtime",
+        AsyncMock(return_value=(runtime, "ollama", model)),
+    )
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: None)
+    provider = AsyncMock(side_effect=AssertionError("Unnecessary generation"))
+    monkeypatch.setattr(llm_simple_service, "_non_openrouter_messages", provider)
+    content = "Co zrobić z komunikatem na dole?"
+    expected = (
+        "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
+    )
+    store = SessionStore(str(tmp_path / "voice-visual.json"))
+    with TestClient(application(store)) as client:
+        response = client.post(
+            "/api/v1/llm/simple/stream",
+            json={"content": content, "polish_voice": True, "session_id": "studio"},
+        )
+    assert response.status_code == 200
+    assert "missing_visual_input" in response.text
+    assert [turn["content"] for turn in store.get_history("studio")] == [
+        content,
+        expected,
+    ]
+
+    answer, history = asyncio.run(
+        direct_voice.complete_direct_turn(content, [], session_id="full")
+    )
+    assert answer == expected
+    assert [turn.content for turn in history] == [content, expected]
+    provider.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"polish_voice": False},
+        {"history": [{"role": "user", "content": "W oknie zapisano błąd sieci."}]},
+        {"material_ids": ["material-current"]},
+    ],
+)
+async def test_missing_visual_input_does_not_consume_text_history_or_materials(
+    monkeypatch, extra
+):
+    from venom_core.api.schemas.llm_simple import SimpleChatRequest
+
+    runtime = SimpleNamespace(
+        provider="ollama", host_local=True, endpoint="http://127.0.0.1:11434"
+    )
+    request = SimpleChatRequest.model_validate(
+        {"content": "Co zrobić z komunikatem na dole?", "polish_voice": True, **extra}
+    )
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_resolve_non_openrouter_runtime",
+        AsyncMock(return_value=(runtime, "ollama", "lfm3-omni:2b")),
+    )
+    response = object()
+    monkeypatch.setattr(llm_simple_service, "_trace_simple_request", lambda *_: None)
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_qualified_stream_prompt",
+        lambda *args: (request, "", None, None),
+    )
+    provider = AsyncMock(return_value=[])
+    monkeypatch.setattr(llm_simple_service, "_non_openrouter_messages", provider)
+    monkeypatch.setattr(
+        llm_simple_service, "_stream_non_openrouter_response", lambda *args: response
+    )
+
+    assert await llm_simple_service._stream_non_openrouter_chat(request) is response
+    provider.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_direct_voice_uses_text_service_and_preserves_history(monkeypatch):
     from venom_core.api.schemas.llm_simple import HistoryMessage

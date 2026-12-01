@@ -460,6 +460,31 @@ def _binary_confirmation(
     return None
 
 
+_SCREEN_NOTICE = re.compile(
+    r"(?:co (?:mam |mamy )?zrobić z|jak (?:zareagować na|obsłużyć))\s+"
+    r"(?:(?:tym|ten) )?(?:komunikatem|komunikat|błędem|błąd)\s+"
+    r"(?:na dole(?: ekranu)?|u dołu(?: ekranu)?|na ekranie)",
+    re.I,
+)
+_VISUAL_READING = re.compile(
+    r"(?:co (?:widzisz|jest|widać)|co (?:oznacza|znaczy) (?:ten )?komunikat|"
+    r"(?:odczytaj|sprawdź) (?:(?:dolny|górny|ten) )?(?:komunikat|kod|napis))"
+    r"\s+(?:na|z|ze)\s+(?:(?:tym|załączonym|dołączonym|tego) )?"
+    r"(?:obrazie|zdjęciu|kadrze|ekranie|zrzucie(?: ekranu)?|obrazu|zdjęcia|kadru|zrzutu(?: ekranu)?)",
+    re.I,
+)
+
+
+def missing_visual_input_reply(text: str) -> str | None:
+    """Ask for visual evidence for a standalone spoken request to read a view."""
+    sentence = text.strip().rstrip(".!?").strip()
+    if _SCREEN_NOTICE.fullmatch(sentence) or _VISUAL_READING.fullmatch(sentence):
+        return (
+            "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
+        )
+    return None
+
+
 def spoken_fact_reply(text: str) -> str | None:
     """Return a brief, supported answer for explicit facts and unresolved fields."""
     if len(text) > 2000:

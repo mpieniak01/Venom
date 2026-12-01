@@ -2089,6 +2089,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/operation-simulations/{simulation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Simulation */
+        get: operations["read_simulation_api_v1_studio_operation_simulations__simulation_id__get"];
+        put?: never;
+        /** Apply Simulation */
+        post: operations["apply_simulation_api_v1_studio_operation_simulations__simulation_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/audio/pipelines": {
         parameters: {
             query?: never;
@@ -10439,6 +10457,84 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** StudioSimulationCommand */
+        StudioSimulationCommand: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "edit" | "confirm" | "cancel" | "restart";
+            expected: components["schemas"]["StudioSimulationIdentity"];
+        };
+        /** StudioSimulationIdentity */
+        StudioSimulationIdentity: {
+            /**
+             * Id
+             * Format: uuid4
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+        };
+        /** StudioSimulationOperation */
+        StudioSimulationOperation: {
+            /**
+             * Id
+             * Format: uuid4
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Before */
+            before: number;
+            /** Value */
+            value: number;
+            /** Losereceipt */
+            loseReceipt: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "editing" | "review" | "cancelled" | "confirmed" | "receiptPending";
+            /** Receipt */
+            receipt?: string | null;
+        };
+        /** StudioSimulationPreview */
+        StudioSimulationPreview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "preview";
+            expected: components["schemas"]["StudioSimulationIdentity"] | null;
+            /** Value */
+            value: number;
+            /** Losereceipt */
+            loseReceipt: boolean;
+        };
+        /** StudioSimulationResult */
+        StudioSimulationResult: {
+            state: components["schemas"]["StudioSimulationState"];
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+        };
+        /** StudioSimulationState */
+        StudioSimulationState: {
+            /**
+             * Value
+             * @default 20
+             */
+            value: number;
+            /**
+             * Writes
+             * @default 0
+             */
+            writes: number;
+            operation?: components["schemas"]["StudioSimulationOperation"] | null;
+        };
         /** SubmitJudgments */
         SubmitJudgments: {
             /** Judgments */
@@ -15364,6 +15460,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_simulation_api_v1_studio_operation_simulations__simulation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioSimulationResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_simulation_api_v1_studio_operation_simulations__simulation_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioSimulationPreview"] | components["schemas"]["StudioSimulationCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioSimulationResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

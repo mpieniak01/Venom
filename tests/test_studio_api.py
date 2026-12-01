@@ -3,9 +3,12 @@
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -788,3 +791,161 @@ async def test_studio_waits_for_model_preload_before_serving_without_warming_aud
         assert runtime.audio_engine._instance is None
         assert runtime.vector_store is None
         assert runtime.orchestrator is None
+
+
+def _simulation_route():
+    return f"/api/v1/studio/operation-simulations/{uuid4()}"
+
+
+def _simulation_client(host="127.0.0.1"):
+    return TestClient(
+        create_app(), base_url="http://127.0.0.1:8812", client=(host, 35900)
+    )
+
+
+@pytest.fixture
+def simulation_root(monkeypatch, tmp_path):
+    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
+    root = tmp_path / "simulator-state"
+    monkeypatch.setenv("VENOM_RUNTIME_STATE_ROOT", str(root))
+    return root
+
+
+def _simulation_preview(client, route, value, *, expected=None, lose_receipt=False):
+    response = client.post(
+        route,
+        json={
+            "kind": "preview",
+            "expected": expected,
+            "value": value,
+            "loseReceipt": lose_receipt,
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _simulation_command(client, route, kind, expected):
+    response = client.post(route, json={"kind": kind, "expected": expected})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _simulation_identity(result):
+    operation = result["state"]["operation"]
+    return {key: operation[key] for key in ("id", "revision")}
+
+
+def test_studio_simulator_rejects_disabled_remote_and_cross_site(
+    simulation_root, monkeypatch
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    monkeypatch.delenv("VENOM_STUDIO_OPERATION_SIMULATOR")
+    assert client.get(route).status_code == 404
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
+    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "preprod")
+    assert client.get(route).status_code == 404
+    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
+    assert _simulation_client("192.0.2.1").get(route).status_code == 403
+    assert (
+        client.get(route, headers={"origin": "http://example.test"}).status_code == 403
+    )
+    assert not simulation_root.exists()
+
+
+def test_studio_simulator_rejects_modified_unreviewed_arguments(simulation_root):
+    route = _simulation_route()
+    client = _simulation_client()
+    for data in [
+        {"kind": "preview", "expected": None, "value": "27", "loseReceipt": False},
+        {"kind": "preview", "expected": None, "value": 10001, "loseReceipt": False},
+        {
+            "kind": "confirm",
+            "expected": {"id": str(uuid4()), "revision": 1},
+            "value": 27,
+        },
+    ]:
+        assert client.post(route, json=data).status_code == 422
+    assert client.get(route).json()["state"] == {
+        "value": 20,
+        "writes": 0,
+        "operation": None,
+    }
+
+
+@pytest.mark.parametrize("lose_receipt", [False, True])
+def test_studio_simulator_commits_once_and_restores_exact_receipt(
+    simulation_root, lose_receipt
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    started = _simulation_preview(client, route, 22)
+    original = _simulation_identity(started)
+    assert started["state"]["writes"] == 0
+    assert started["state"]["operation"]["receipt"] is None
+    editing = _simulation_command(client, route, "edit", original)
+    assert editing["state"]["operation"]["status"] == "editing"
+    updated = _simulation_preview(
+        client,
+        route,
+        24,
+        expected=_simulation_identity(editing),
+        lose_receipt=lose_receipt,
+    )
+    current = _simulation_identity(updated)
+    assert current == {"id": original["id"], "revision": 2}
+    stale = _simulation_command(client, route, "confirm", original)
+    assert stale["changed"] is False
+    assert stale["state"]["writes"] == 0
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(_simulation_command, client, route, "confirm", current)
+            for _ in range(2)
+        ]
+        results = [future.result(timeout=10) for future in futures]
+    assert sorted(result["changed"] for result in results) == [False, True]
+    first_state = results[0]["state"]
+    assert results[1]["state"] == first_state
+    assert first_state["writes"] == 1
+    assert first_state["value"] == 24
+    operation = first_state["operation"]
+    assert operation["status"] == ("receiptPending" if lose_receipt else "confirmed")
+    assert (operation["receipt"] is None) is lose_receipt
+    assert _simulation_client().get(route).json()["state"] == first_state
+
+    db_path = simulation_root / "studio-operation-simulator.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db:
+        records = db.execute(
+            "SELECT operation_id, revision, value, receipt_id FROM simulated_writes"
+        ).fetchall()
+    assert records == [
+        (
+            current["id"].replace("-", ""),
+            2,
+            24,
+            operation["receipt"].replace("-", "") if operation["receipt"] else None,
+        )
+    ]
+
+
+def test_studio_simulator_cancelled_preview_and_previous_trial_remain_inert(
+    simulation_root,
+):
+    route = _simulation_route()
+    client = _simulation_client()
+    previous = _simulation_identity(_simulation_preview(client, route, 22))
+    assert _simulation_command(client, route, "restart", previous)["changed"] is False
+    assert _simulation_command(client, route, "cancel", previous)["changed"] is True
+    assert _simulation_command(client, route, "confirm", previous)["changed"] is False
+    assert _simulation_command(client, route, "restart", previous)["changed"] is True
+    new = _simulation_preview(client, route, 27)
+    assert _simulation_identity(new)["id"] != previous["id"]
+    assert _simulation_command(client, route, "confirm", previous)["changed"] is False
+    assert new["state"]["writes"] == 0
+    assert (
+        _simulation_client().get(_simulation_route()).json()["state"]["operation"]
+        is None
+    )

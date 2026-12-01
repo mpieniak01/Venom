@@ -1,0 +1,52 @@
+"""Local and opt-in access to the fictional Studio executor."""
+
+import os
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import UUID4
+
+from venom_core.api.operator_origin import require_operator_origin
+from venom_core.api.schemas.studio_operation_simulation import (
+    StudioSimulationAction,
+    StudioSimulationResult,
+)
+from venom_core.api.transport_access import is_localhost_request
+from venom_core.config import SETTINGS
+from venom_core.services.studio_operation_simulation import StudioOperationSimulation
+from venom_core.utils.runtime_state import runtime_state_root
+
+
+def _require_enabled(request: Request) -> None:
+    if (
+        SETTINGS.ENVIRONMENT_ROLE != "dev"
+        or os.environ.get("VENOM_STUDIO_OPERATION_SIMULATOR") != "1"
+    ):
+        raise HTTPException(404, "studio_operation_simulator_disabled")
+    if not is_localhost_request(request):
+        raise HTTPException(403, "studio_operation_simulator_local_only")
+    require_operator_origin(request, "studio_operation_simulator_origin_denied")
+
+
+router = APIRouter(
+    prefix="/api/v1/studio/operation-simulations",
+    tags=["studio-operation-simulator"],
+    dependencies=[Depends(_require_enabled)],
+)
+
+
+def _executor() -> StudioOperationSimulation:
+    return StudioOperationSimulation(
+        runtime_state_root() / "studio-operation-simulator.sqlite3"
+    )
+
+
+@router.get("/{simulation_id}")
+def read_simulation(simulation_id: UUID4) -> StudioSimulationResult:
+    return _executor().state(simulation_id)
+
+
+@router.post("/{simulation_id}")
+def apply_simulation(
+    simulation_id: UUID4, action: StudioSimulationAction
+) -> StudioSimulationResult:
+    return _executor().apply(simulation_id, action)

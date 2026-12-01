@@ -169,6 +169,10 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./studio-thread": { StudioThread: nullComponent },
     "./studio.css": {},
   };
+  imports["@/lib/studio-operation-simulator"] = loadTsx(
+    path.join(repositoryRoot, "web-next/lib/studio-operation-simulator.ts"),
+    { "./api-client": { apiFetch: noCall } },
+  );
   const nativeApi = loadTsx(path.join(repositoryRoot, "web-next/lib/native-text-chat.ts"), {
     "./api-client": {apiFetch: noCall},
   });

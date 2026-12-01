@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 from collections.abc import Iterator
@@ -12,7 +13,9 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
+from tempfile import NamedTemporaryFile
 from threading import Lock
+from typing import Any, Literal
 
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
 from venom_core.core.permission_guard import permission_guard
@@ -22,6 +25,10 @@ from venom_core.utils.logger import get_logger
 MAX_CONTENT_BYTES = 128 * 1024
 _APPROVAL_SECONDS = 120
 _SIGNATURE = tuple[int, int, int, int, int]
+_ReceiptStatus = Literal[
+    "write_pending", "rejected", "written_receipt_pending", "confirmed"
+]
+_RECEIPT_ID = re.compile(r"[0-9a-f]{32}")
 logger = get_logger(__name__)
 
 
@@ -107,7 +114,8 @@ def _publish(
         else:
             os.replace(tmp, name, src_dir_fd=directory, dst_dir_fd=directory)
     finally:
-        with suppress(FileNotFoundError):
+        # Temporary-file cleanup cannot undo or reclassify a published write.
+        with suppress(OSError):
             os.unlink(tmp, dir_fd=directory)
 
 
@@ -123,14 +131,78 @@ class _Approval:
     target: _SIGNATURE | None
 
 
+class FileWriteReceiptPending(RuntimeError):
+    """The target was published, but confirming its receipt failed."""
+
+    def __init__(self, operation_id: str) -> None:
+        super().__init__("file_write_receipt_pending")
+        self.operation_id = operation_id
+
+
 class OperatorFileWrites:
     """One pending approval scoped to this workspace and trusted operator flow."""
 
-    def __init__(self, workspace: Path):
-        """Initialize one approval slot for the selected workspace."""
+    def __init__(self, workspace: Path, *, receipt_root: Path | None = None):
+        """Initialize one approval slot and optionally persist receipts."""
         self._workspace = workspace.resolve(strict=True)
+        self._receipt_dir = (
+            receipt_root / hashlib.sha256(os.fsencode(self._workspace)).hexdigest()
+            if receipt_root is not None
+            else None
+        )
         self._approval: _Approval | None = None
         self._lock = Lock()
+
+    @staticmethod
+    def receipt_id(token: str) -> str:
+        """Expose a stable lookup ID without exposing the write approval."""
+        return hashlib.sha256(token.encode()).hexdigest()[:32]
+
+    def read_receipt(self, operation_id: str) -> dict[str, Any]:
+        """Read a past operation without writing to its target or reusing its approval."""
+        if self._receipt_dir is None or not _RECEIPT_ID.fullmatch(operation_id):
+            raise ValueError("file_write_receipt_id_invalid")
+        path = self._receipt_dir / f"{operation_id}.json"
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(receipt, dict) or receipt.get("operation_id") != operation_id:
+            raise ValueError("file_write_receipt_invalid")
+        return receipt
+
+    def _record_receipt(
+        self, operation_id: str, approval: _Approval, status: _ReceiptStatus
+    ) -> None:
+        root = self._receipt_dir
+        if root is None:
+            return
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=root, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                json.dump(
+                    {
+                        "operation_id": operation_id,
+                        "status": status,
+                        "session": approval.session,
+                        "path": approval.path,
+                        "content_sha256": approval.content_sha256,
+                        "overwrite": approval.overwrite,
+                    },
+                    stream,
+                    ensure_ascii=False,
+                )
+                stream.flush()
+                os.fsync(stream.fileno())
+                temporary.replace(root / f"{operation_id}.json")
+            finally:
+                with suppress(OSError):
+                    temporary.unlink(missing_ok=True)
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
     def prepare(
         self, session: str, path: str, content: bytes | None, *, overwrite: bool = False
@@ -205,14 +277,37 @@ class OperatorFileWrites:
                 or _state(directory, parts[-1]) != approval.target
             ):
                 raise PermissionError("file_write_target_changed")
-            _publish(directory, parts[-1], content, approval.target)
+            operation_id = self.receipt_id(token)
+            self._record_receipt(operation_id, approval, "write_pending")
+            try:
+                _publish(directory, parts[-1], content, approval.target)
+            except OSError:
+                with suppress(OSError):
+                    self._record_receipt(operation_id, approval, "rejected")
+                raise
+            try:
+                os.fsync(directory)
+                self._record_receipt(operation_id, approval, "written_receipt_pending")
+            except OSError as exc:
+                raise FileWriteReceiptPending(operation_id) from exc
+        try:
+            self._confirm_receipt(operation_id, approval)
+        except Exception as exc:
+            raise FileWriteReceiptPending(operation_id) from exc
+
+    def _confirm_receipt(self, operation_id: str, approval: _Approval) -> None:
         entry = get_audit_stream().publish(
             source="execution.operator_file_write",
             action="operator_file_write",
             actor="local_operator",
             status="succeeded",
-            context=session,
-            details={"path": path, "content_sha256": digest, "overwrite": overwrite},
+            context=approval.session,
+            details={
+                "path": approval.path,
+                "content_sha256": approval.content_sha256,
+                "overwrite": approval.overwrite,
+            },
+            entry_id=f"file-write-{operation_id}",
         )
         logger.info(
             "Operator file write: {}",
@@ -227,3 +322,4 @@ class OperatorFileWrites:
                 }
             ),
         )
+        self._record_receipt(operation_id, approval, "confirmed")

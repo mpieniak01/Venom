@@ -2429,13 +2429,10 @@ class AudioStreamHandler:
                     runtime.endpoint or "", runtime.model_name, wav_path
                 )
             except Exception as exc:
-                can_use_whisper = (
-                    isinstance(exc, ollama_audio.OllamaAudioResponseError)
-                    and not native_speech
-                    and self.audio_engine is not None
-                    and ollama_audio.is_host_ollama(runtime)
-                )
-                if can_use_whisper:
+                invalid_asr = isinstance(exc, ollama_audio.OllamaAudioResponseError)
+                can_retry = invalid_asr and not native_speech
+                retry_with_whisper = can_retry and self.audio_engine is not None
+                if retry_with_whisper and ollama_audio.is_host_ollama(runtime):
                     timings_ms["ollama_stt_ms"] = self._elapsed_ms(started_at)
                     logger.warning("Ollama ASR failed, using Whisper: {}", exc)
                     return False

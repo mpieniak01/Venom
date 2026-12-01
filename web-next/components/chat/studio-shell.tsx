@@ -21,6 +21,7 @@ import { useChatMaterials } from "./use-chat-materials";
 import { useNativeTextChat, type NativeTextChat } from "./use-native-text-chat";
 import { NativeTextPicker } from "./native-text-picker";
 import { StudioModelPicker } from "./studio-model-picker";
+import { StudioOperationSimulator } from "./studio-operation-simulator";
 import { StudioMaterials } from "./studio-materials";
 import { StudioThread } from "./studio-thread";
 import "./studio.css";
@@ -78,20 +79,22 @@ export function cancelStudioTasksInOrder(taskIds: readonly string[], cancelTask:
   return cancelNext(0);
 }
 
-export function StudioShell({ showLegacyLink = true, lightNormal = false, nativeTextEnabled = true }: Readonly<{
+export function StudioShell({ showLegacyLink = true, lightNormal = false, nativeTextEnabled = true, operationSimulatorEnabled = false }: Readonly<{
   showLegacyLink?: boolean;
   lightNormal?: boolean;
   nativeTextEnabled?: boolean;
+  operationSimulatorEnabled?: boolean;
 }>) {
   const { sessionId } = useSession();
   const native = useNativeTextChat(nativeTextEnabled);
-  return <StudioConversation key={sessionId} showLegacyLink={showLegacyLink} lightNormal={lightNormal} nativeTextEnabled={nativeTextEnabled} native={native} />;
+  return <StudioConversation key={sessionId} showLegacyLink={showLegacyLink} lightNormal={lightNormal} nativeTextEnabled={nativeTextEnabled} operationSimulatorEnabled={operationSimulatorEnabled} native={native} />;
 }
 /** Render the conversation and keep its draft, materials and controls scoped to the session. */
-function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, native }: Readonly<{
+function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, native }: Readonly<{
   showLegacyLink: boolean;
   lightNormal: boolean;
   nativeTextEnabled: boolean;
+  operationSimulatorEnabled: boolean;
   native: NativeTextChat;
 }>) {
   const { t, language, setLanguage } = useLanguage();
@@ -242,6 +245,7 @@ function StudioConversation({ showLegacyLink, lightNormal, nativeTextEnabled, na
         multimodalEnabled={multimodalEnabled}
         onMultimodalBusy={setMultimodalBusy} onMultimodalCommit={() => { void conversation.sessionHistoryState.refreshSessionHistory(); }}
         onDraft={text => setDraft(previous => previous ? previous + " " + text : text)} onTurn={send} onStop={stop} onClose={() => setVoice(null)} />}
+      {operationSimulatorEnabled && <StudioOperationSimulator />}
       <form className="studio-compose-wrap" onSubmit={event => { event.preventDefault(); void send(draft); }}>
         {!!selected.length && <div className="studio-attachments" aria-label={t("chat2.selectedMaterials")}>{selected.map(id => <button type="button" key={id} className="studio-chip" aria-label={t("chat2.detach") + ": " + (materials.items.find(item => item.id === id)?.name || id)} onClick={() => toggleMaterial(id)}><Paperclip size={13} />{materials.items.find(item => item.id === id)?.name || t("chat2.stale")}<X size={12} /></button>)}</div>}
         <div className="studio-compose"><textarea ref={textarea} aria-label={t("chat2.placeholder")} placeholder={t("chat2.placeholder")} value={draft} maxLength={50000} rows={3} disabled={!sessionId}

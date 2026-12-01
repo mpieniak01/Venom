@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -458,6 +459,54 @@ def _binary_confirmation(
     ):
         return "TAK"
     return None
+
+
+_SCREEN_NOTICE = re.compile(
+    r"(?:co (?:mam |mamy )?zrobić z|jak (?:zareagować na|obsłużyć))\s+"
+    r"(?:(?:tym|ten) )?(?:komunikatem|komunikat|błędem|błąd)\s+"
+    r"(?:na dole(?: ekranu)?|u dołu(?: ekranu)?|na ekranie)",
+    re.I,
+)
+_VISUAL_READING = re.compile(
+    r"(?:co (?:widzisz|jest|widać)|co (?:oznacza|znaczy) (?:ten )?komunikat|"
+    r"(?:odczytaj|sprawdź) (?:(?:dolny|górny|ten) )?(?:komunikat|kod|napis))"
+    r"\s+(?:na|z|ze)\s+(?:(?:tym|załączonym|dołączonym|tego) )?"
+    r"(?:obrazie|zdjęciu|kadrze|ekranie|zrzucie(?: ekranu)?|obrazu|zdjęcia|kadru|zrzutu(?: ekranu)?)",
+    re.I,
+)
+
+
+_PREVIOUS_VISUAL_TEXT = re.compile(
+    r"\b(?:komunikat(?:u|owi|em|y|ów|om|ami|ach)?|komunikacie|błąd|błęd(?:u|owi|em|y|ów|om|ami|ach)|błędzie|"
+    r"napis(?:u|owi|em|ie|y|ów|om|ami|ach)?|widnie(?:je|ją|niał[oa]?)|VEN-\d+)\b"
+    r"|\b(?:na dole(?: ekranu)?|u dołu(?: ekranu)?|na ekranie)\b"
+    r"(?:\s*:\s*\S|\s+(?:widzę|widać|jest)\b)",
+    re.I,
+)
+_MISSING_IMAGE_REPLY = (
+    "Prześlij proszę zdjęcie lub zrzut ekranu, żebym mógł odczytać komunikat."
+)
+
+
+def _asks_for_visual_reading(text: str) -> bool:
+    sentence = text.strip().rstrip(".!?").strip()
+    return bool(
+        _SCREEN_NOTICE.fullmatch(sentence) or _VISUAL_READING.fullmatch(sentence)
+    )
+
+
+def missing_visual_input_reply(text: str, history: Iterable[str] = ()) -> str | None:
+    """Ask for evidence for a spoken readout when history has no likely source text."""
+    if not _asks_for_visual_reading(text):
+        return None
+    if any(
+        _PREVIOUS_VISUAL_TEXT.search(turn)
+        and turn != _MISSING_IMAGE_REPLY
+        and not _asks_for_visual_reading(turn)
+        for turn in history
+    ):
+        return None
+    return _MISSING_IMAGE_REPLY
 
 
 def spoken_fact_reply(text: str) -> str | None:

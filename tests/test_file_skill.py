@@ -911,10 +911,22 @@ def test_local_operator_command_rejects_model_proposal_without_mutation(
     assert not (tmp_path / "approved.txt").exists()
 
 
-def test_local_operator_command_loads_policy_and_preserves_bytes(tmp_path, monkeypatch):
-    """Apply saved permissions and preserve the exact reviewed file bytes."""
+@pytest.mark.parametrize("audit_failure", [False, True])
+def test_local_operator_command_loads_policy_and_preserves_bytes(
+    tmp_path, monkeypatch, capsys, audit_failure
+):
+    """Report the actual write state and recover it without a second write."""
     from scripts import operator_file_write as command
+    from venom_core.execution import operator_file_write
 
+    if audit_failure:
+
+        def fail_receipt(**_):
+            raise OSError("audit unavailable")
+
+        monkeypatch.setattr(get_audit_stream(), "publish", fail_receipt)
+
+    monkeypatch.setenv("VENOM_RUNTIME_STATE_ROOT", str(tmp_path / "runtime"))
     content = tmp_path / "body"
     content.write_bytes(b"exact\r\n")
     state_file = tmp_path / "state.json"
@@ -939,8 +951,128 @@ def test_local_operator_command_loads_policy_and_preserves_bytes(tmp_path, monke
             str(content),
         ],
     )
-    assert command.main() == 0
-    assert (tmp_path / "approved.txt").read_bytes() == b"exact\r\n"
+    assert command.main() == (3 if audit_failure else 0)
+    output = capsys.readouterr()
+    review, consumed = json.JSONDecoder().raw_decode(output.out)
+    operation_id = review["operation_id"]
+    assert review["path"] == "approved.txt"
+    assert review["content"] == "exact\r\n"
+    if audit_failure:
+        assert not output.out[consumed:].strip()
+        assert "Zapis wykonano, ale nie potwierdzono pokwitowania." in output.err
+        assert operation_id in output.err
+    else:
+        assert output.out[consumed:].strip() == "Plik zapisany."
+        audit = get_audit_stream().get_entries(
+            source="execution.operator_file_write",
+            action="operator_file_write",
+            limit=1,
+        )[0]
+        assert audit.id == f"file-write-{operation_id}"
+
+    target = tmp_path / "approved.txt"
+    assert target.read_bytes() == b"exact\r\n"
+    state_before = target.stat()
+    monkeypatch.setattr(
+        command.sys, "argv", ["operator_file_write", "--receipt", operation_id]
+    )
+    monkeypatch.setattr(command.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(
+        operator_file_write,
+        "_publish",
+        lambda *_: pytest.fail("A receipt lookup must never write the target"),
+    )
+    for _ in range(2):
+        assert command.main() == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["operation_id"] == operation_id
+        assert receipt["session"] == "local"
+        assert receipt["path"] == "approved.txt"
+        assert receipt["status"] == (
+            "written_receipt_pending" if audit_failure else "confirmed"
+        )
+        assert "content" not in receipt
+    assert target.stat().st_ino == state_before.st_ino
+    assert target.stat().st_mtime_ns == state_before.st_mtime_ns
+
+
+def test_operator_receipt_syncs_new_directory_entries_before_target_write(
+    tmp_path, monkeypatch
+):
+    from venom_core.execution import operator_file_write
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    state = tmp_path / "new-runtime"
+    receipt_root = state / "operator-receipts"
+    writes = OperatorFileWrites(workspace, receipt_root=receipt_root)
+    token = writes.prepare("local", "report.txt", b"reviewed")
+    synced = []
+    sync = operator_file_write._sync_directory
+    publish = operator_file_write._publish
+
+    def track_sync(path):
+        sync(path)
+        synced.append(path)
+
+    def verify_before_publish(*args):
+        assert synced[-4:] == [tmp_path, state, receipt_root, writes._receipt_dir]
+        publish(*args)
+
+    monkeypatch.setattr(operator_file_write, "_sync_directory", track_sync)
+    monkeypatch.setattr(operator_file_write, "_publish", verify_before_publish)
+    writes.execute(token, "local", "report.txt", b"reviewed")
+    assert writes.read_receipt(writes.receipt_id(token))["status"] == "confirmed"
+
+
+def test_operator_receipt_distinguishes_rejection_from_post_write_failure(
+    tmp_path, monkeypatch
+):
+    from venom_core.execution import operator_file_write
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    writes = OperatorFileWrites(workspace, receipt_root=tmp_path / "receipts")
+    token = writes.prepare("local", "report.txt", b"reviewed")
+
+    def reject_publish(*_):
+        raise OSError("write failed before publication")
+
+    monkeypatch.setattr(operator_file_write, "_publish", reject_publish)
+    with pytest.raises(OSError, match="write failed before publication"):
+        writes.execute(token, "local", "report.txt", b"reviewed")
+    assert not (workspace / "report.txt").exists()
+    assert writes.read_receipt(writes.receipt_id(token))["status"] == "rejected"
+    with pytest.raises(PermissionError, match="approval_required"):
+        writes.execute(token, "local", "report.txt", b"reviewed")
+
+
+def test_operator_receipt_keeps_uncertain_state_if_receipt_storage_fails_after_write(
+    tmp_path, monkeypatch
+):
+    from venom_core.execution.operator_file_write import FileWriteReceiptPending
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    receipt_root = tmp_path / "receipts"
+    writes = OperatorFileWrites(workspace, receipt_root=receipt_root)
+    token = writes.prepare("local", "report.txt", b"reviewed")
+    write_record = writes._record_receipt
+
+    def fail_after_publish(operation_id, approval, status):
+        if status == "written_receipt_pending":
+            raise OSError("receipt storage unavailable")
+        write_record(operation_id, approval, status)
+
+    monkeypatch.setattr(writes, "_record_receipt", fail_after_publish)
+    with pytest.raises(FileWriteReceiptPending) as error:
+        writes.execute(token, "local", "report.txt", b"reviewed")
+    assert error.value.operation_id == writes.receipt_id(token)
+    assert (workspace / "report.txt").read_bytes() == b"reviewed"
+    recovery = OperatorFileWrites(workspace, receipt_root=receipt_root)
+    assert recovery.read_receipt(error.value.operation_id)["status"] == "write_pending"
+    with pytest.raises(PermissionError, match="approval_required"):
+        writes.execute(token, "local", "report.txt", b"reviewed")
 
 
 def test_operator_write_preserves_target_when_directory_is_locked(tmp_path):

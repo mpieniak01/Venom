@@ -305,4 +305,4 @@ Tests are considered compliant when:
 
 - Testing Policy: `docs/TESTING_POLICY.md`
 - Security Policy: `docs/SECURITY_POLICY.md`
-- Agent Guidelines: `docs/AGENTS.md`
+- Agent Guidelines: `docs/CODING_AGENT_GUIDE.md`

@@ -16,8 +16,8 @@
   ],
   "required_repo_refs": [
     "AGENTS.md",
-    "docs/AGENTS.md",
-    "docs/PL/AGENTS.md",
+    "docs/CODING_AGENT_GUIDE.md",
+    "docs/PL/CODING_AGENT_GUIDE.md",
     ".github/agents/venom-full-agent.agent.md"
   ],
   "required_index_markers": [

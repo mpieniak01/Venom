@@ -1,23 +1,19 @@
-# AGENTS Entry Point
+# Praca agentów w Venomie
 
-To avoid confusion between coding-agent instructions and the runtime agent catalog:
+Venom to aplikacja AI z backendem FastAPI, frontendami Next.js i niezależnymi modułami. To instrukcja dla agentów kodujących. Katalog agentów uruchamianych przez aplikację jest w [docs/SYSTEM_AGENTS_CATALOG.md](docs/SYSTEM_AGENTS_CATALOG.md) ([PL](docs/PL/SYSTEM_AGENTS_CATALOG.md)).
 
-- English coding-agent instructions: [docs/AGENTS.md](docs/AGENTS.md)
-- Polish coding-agent instructions: [docs/PL/AGENTS.md](docs/PL/AGENTS.md)
-- Runtime agent catalog (EN): [docs/SYSTEM_AGENTS_CATALOG.md](docs/SYSTEM_AGENTS_CATALOG.md)
-- Katalog agentów systemu (PL): [docs/PL/SYSTEM_AGENTS_CATALOG.md](docs/PL/SYSTEM_AGENTS_CATALOG.md)
+## Kolejność pracy
 
-## Hard Gate (Coding Agent)
+1. Ustal właściwe repozytorium i worktree. Sprawdź `git rev-parse --show-toplevel`, `git status --short --branch` i zakres zadania. Na lokalnej instalacji uruchamiaj polecenia projektu jawnie w Ubuntu-Venom, w bieżącym worktree.
+2. Przeczytaj sekcję przewodnika właściwą dla zadania. Wprowadzaj małe zmiany i zacznij walidację od testu zmienionego obszaru. Polecenia Pythona uruchamiaj z katalogu głównego bieżącego worktree przez `.venv/bin/python`, np. `.venv/bin/python -m pytest -q tests/test_nazwa.py`. Użyj rzeczywistej ścieżki testu.
+3. Dla zmian spoza Markdowna przed zakończeniem uruchom `make pr-fast`. Audyt odczytowy i zmiany wyłącznie w plikach `*.md` mogą pominąć bramkę. Przy błędzie najpierw sprawdź przyczynę i powtórz test celowany. Potwierdzony bloker środowiskowy zgłoś zgodnie z przewodnikiem.
+4. W raporcie podaj wykonane polecenia, wyniki, pokrycie zmienionych linii z bramki lub `N/A` z uzasadnieniem oraz znane pominięcia i ryzyka.
 
-Use `docs/AGENTS.md` as the canonical ruleset. This file is intentionally short.
+## Gdzie szukać szczegółów
 
-Minimal contract:
-1. Before completion, run `make pr-fast`.
-2. If gate fails, fix and rerun until green (or confirmed environment blocker path from `docs/AGENTS.md`).
-3. For markdown-only changes (all changed files are `*.md`, regardless of directory) hard gates may be skipped.
-4. Final report must include commands run, pass/fail, changed-lines coverage (from `pr-fast` output), and known risks/skips.
-5. Default response language for workspace agents is Polish unless the user explicitly asks for English or an external format requires it.
+- [Przewodnik agenta (EN, wersja kanoniczna)](docs/CODING_AGENT_GUIDE.md) i [tłumaczenie PL](docs/PL/CODING_AGENT_GUIDE.md).
+- [Mapa repozytorium](docs/TREE.md) i [architektura backendu](docs/BACKEND_ARCHITECTURE.md).
+- [Polityka testów](docs/TESTING_POLICY.md), [polityka bezpieczeństwa](docs/SECURITY_POLICY.md) i [wymagane kontrole GitHub](.github/BRANCH_PROTECTION.md).
+- [Instrukcje specyficzne dla GitHub Copilot](.github/copilot-instructions.md).
 
-Canonical process details:
-- [docs/AGENTS.md](docs/AGENTS.md)
-- [.github/copilot-instructions.md](.github/copilot-instructions.md)
+Domyślny język odpowiedzi to polski. Użyj innego języka, gdy użytkownik o niego poprosi albo wymaga tego format.

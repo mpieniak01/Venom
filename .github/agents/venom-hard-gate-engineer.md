@@ -126,6 +126,6 @@ Dodatkowo:
 Stosuj polityki z:
 
 - `AGENTS.md`
-- `docs/AGENTS.md`
+- `docs/CODING_AGENT_GUIDE.md`
 - `.github/copilot-instructions.md`
 - `.github/pull_request_template.md`

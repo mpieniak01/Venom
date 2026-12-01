@@ -18,7 +18,7 @@ To repo zawiera profile custom agents dla GitHub Coding Agent:
 Niezależnie od profilu, obowiązuje polityka Hard Gate z:
 
 - `AGENTS.md`
-- `docs/AGENTS.md`
+- `docs/CODING_AGENT_GUIDE.md`
 - `.github/copilot-instructions.md`
 
 Prompt files dla workspace sa w:

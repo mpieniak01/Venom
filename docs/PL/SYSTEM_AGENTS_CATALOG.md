@@ -4,7 +4,7 @@
 
 > **[English Version](../SYSTEM_AGENTS_CATALOG.md)**
 >
-> Szukasz wytycznych dla agentów kodowania? Zobacz **[AGENTS.md](AGENTS.md)**.
+> Szukasz wytycznych dla agentów kodowania? Zobacz **[Przewodnik dla agentów kodujących](CODING_AGENT_GUIDE.md)**.
 
 System Venom składa się z 34 wyspecjalizowanych agentów, każdy odpowiedzialny za konkretny obszar funkcjonalności. Poniżej znajdziesz pełną listę z opisami i linkami do szczegółowej dokumentacji.
 

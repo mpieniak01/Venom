@@ -1,48 +1,57 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLanguage } from "@/lib/i18n";
 import {
-  readOrUpdateSimulation, validSimulatedValue,
-  type SimulatedOperation, type SimulatorAction, type SimulatorState,
+  prepareStudioChatOperation, readOrUpdateSimulation, validSimulatedValue,
+  type SimulatedOperation, type SimulatorAction, type SimulatorState, type StudioChatOperation,
 } from "@/lib/studio-operation-simulator";
 
-export function StudioOperationSimulator() {
-  const [open, setOpen] = useState(false);
-  const { t } = useLanguage();
-  return <details className="studio-operation-simulator" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t("chat2.operationSimulator.title")}</summary>
-    {open && <SimulationPanel />}
-  </details>;
-}
+export type StudioOperationSimulatorHandle = {
+  prepare: (proposal: StudioChatOperation) => Promise<boolean>;
+};
 
-function SimulationPanel() {
+type PanelNotice = Awaited<ReturnType<typeof prepareStudioChatOperation>>["notice"]
+  | "unavailable" | "refreshed";
+
+export function StudioOperationSimulator({ ref }: Readonly<{ ref?: Ref<StudioOperationSimulatorHandle> }>) {
+  const [open, setOpen] = useState(false);
   const { t } = useLanguage();
   const [state, setState] = useState<SimulatorState | null>(null);
   const [value, setValue] = useState("22");
   const [loseReceipt, setLoseReceipt] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<"unavailable" | "stale" | "refreshed" | null>(null);
+  const pending = useRef(false);
+  const [notice, setNotice] = useState<PanelNotice>(null);
 
-  useEffect(() => {
-    let current = true;
-    void readOrUpdateSimulation().then(({ state }) => {
-      if (!current) return;
-      setState(state);
-      if (state.operation) {
-        setValue(String(state.operation.value));
-        setLoseReceipt(state.operation.loseReceipt);
-      }
-    }).catch(() => { if (current) setNotice("unavailable"); });
-    return () => { current = false; };
-  }, []);
+  function showState(next: SimulatorState) {
+    setState(next);
+    if (next.operation) {
+      setValue(String(next.operation.value));
+      setLoseReceipt(next.operation.loseReceipt);
+    }
+  }
 
-  async function apply(action?: SimulatorAction) {
+  async function run(work: () => Promise<boolean>): Promise<boolean> {
+    if (pending.current) return false;
+    pending.current = true;
     setBusy(true);
     setNotice(null);
     try {
+      return await work();
+    } catch {
+      setNotice("unavailable");
+      return false;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function apply(action?: SimulatorAction, announceRead = true) {
+    return run(async () => {
       const result = await readOrUpdateSimulation(action);
-      setState(result.state);
+      showState(result.state);
       const operation = result.state.operation;
       if (action && !result.changed) {
         const alreadyApplied = action.kind === "confirm"
@@ -50,23 +59,34 @@ function SimulationPanel() {
           && operation.revision === action.expected.revision
           && (operation.status === "confirmed" || operation.status === "receiptPending");
         setNotice(alreadyApplied ? "refreshed" : "stale");
-      } else if (!action) {
+      } else if (!action && announceRead) {
         setNotice("refreshed");
       }
-      if (operation) {
-        setValue(String(operation.value));
-        setLoseReceipt(operation.loseReceipt);
-      }
-    } catch { setNotice("unavailable"); }
-    finally { setBusy(false); }
+      return result.changed;
+    });
   }
+
+  function prepare(proposal: StudioChatOperation) {
+    setOpen(true);
+    return run(async () => {
+      // A failure after invalidating a review must not keep showing the old approval.
+      setState(null);
+      const result = await prepareStudioChatOperation(proposal);
+      showState(result.state);
+      if (result.notice === "clarify" || result.notice === "unsupported") setValue("");
+      setNotice(result.notice);
+      return result.prepared;
+    });
+  }
+
+  useImperativeHandle(ref, () => ({ prepare }));
 
   const operation = state?.operation ?? null;
   const filePilot = state?.mode === "filePilot";
   const pilotComplete = filePilot && state.writes > 0;
   let controls: ReactNode;
   if (pilotComplete && !operation) {
-    controls = <p><output>{t("chat2.operationSimulator.pilotComplete")}</output></p>;
+    controls = notice === "pilotComplete" ? null : <p><output>{t("chat2.operationSimulator.pilotComplete")}</output></p>;
   } else if (operation && operation.status !== "editing") {
     controls = <OperationReview operation={operation} busy={busy} allowRestart={!pilotComplete} apply={apply} />;
   } else {
@@ -91,7 +111,13 @@ function SimulationPanel() {
           </div>
         </form>;
   }
-  return <section className="studio-operation-panel" aria-label={t("chat2.operationSimulator.title")}>
+  return <details className="studio-operation-simulator" open={open} onToggle={event => {
+    const next = event.currentTarget.open;
+    if (next && !open) void apply(undefined, false);
+    setOpen(next);
+  }}>
+    <summary>{t("chat2.operationSimulator.title")}</summary>
+    {open && <section className="studio-operation-panel" aria-label={t("chat2.operationSimulator.title")}>
     {state && <p>{t(filePilot ? "chat2.operationSimulator.pilotScope" : "chat2.operationSimulator.scope")}</p>}
     {state && <>
       <dl>
@@ -105,14 +131,17 @@ function SimulationPanel() {
     {notice === "refreshed" && <p><output>{t("chat2.operationSimulator.refreshed")}</output></p>}
     {notice && notice !== "refreshed" && <p role="alert">{t("chat2.operationSimulator." + notice)}</p>}
     {!state && !notice && <p><output>{t("chat2.operationSimulator.loading")}</output></p>}
-  </section>;
+    {!state && notice === "unavailable" && <button type="button" className="studio-button"
+      disabled={busy} onClick={() => void apply()}>{t("chat2.operationSimulator.read")}</button>}
+    </section>}
+  </details>;
 }
 
 function OperationReview({ operation, busy, allowRestart, apply }: Readonly<{
   operation: SimulatedOperation;
   busy: boolean;
   allowRestart: boolean;
-  apply: (action?: SimulatorAction) => Promise<void>;
+  apply: (action?: SimulatorAction) => Promise<boolean>;
 }>) {
   const { t } = useLanguage();
   const review = operation.status === "review";

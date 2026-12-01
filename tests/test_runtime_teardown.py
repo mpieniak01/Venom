@@ -467,8 +467,9 @@ def test_launch_cleanup_never_signals_foreign_identity(tmp_path, monkeypatch, mi
 
 
 @pytest.mark.parametrize("exited", [True, False])
-def test_launch_cleanup_tolerates_permission_error_only_after_pinned_exit(
-    tmp_path, monkeypatch, exited
+@pytest.mark.parametrize("error", [PermissionError, rt.OwnershipError])
+def test_launch_cleanup_tolerates_identity_read_failure_only_after_pinned_exit(
+    tmp_path, monkeypatch, exited, error
 ):
     import subprocess
 
@@ -478,14 +479,14 @@ def test_launch_cleanup_tolerates_permission_error_only_after_pinned_exit(
         start_new_session=True,
     )
 
-    def deny_environment(*_):
+    def fail_identity_read(*_):
         if exited:
             child.terminate()
             child.wait(timeout=5)
-        raise PermissionError("process environment")
+        raise error("process identity unavailable")
 
     try:
-        monkeypatch.setattr(rt, "_validate_launch_member", deny_environment)
+        monkeypatch.setattr(rt, "_validate_launch_member", fail_identity_read)
         args = (
             Path(f"/proc/{child.pid}"),
             child.pid,
@@ -497,7 +498,7 @@ def test_launch_cleanup_tolerates_permission_error_only_after_pinned_exit(
         if exited:
             assert rt._launch_member_handle(*args) is None
         else:
-            with pytest.raises(PermissionError, match="process environment"):
+            with pytest.raises(error, match="process identity unavailable"):
                 rt._launch_member_handle(*args)
             assert child.poll() is None
     finally:

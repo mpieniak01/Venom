@@ -1,5 +1,8 @@
 export const chat2 = {
   operationSimulator: {
+    "clarify": "Gib für den Eintrag ST-01 eine ganze Zahl zwischen 1 und 10000 in Zentimetern an.",
+    "unsupported": "Der Pilot unterstützt nur den Testeintrag ST-01.",
+    "filePilotRequired": "Vorschläge aus dem Chat sind im privaten Datei-Pilot verfügbar.",
     "title": "Operationssimulator",
     "scope": "Der Testserver speichert diesen fiktiven Eintrag.",
     "pilotScope": "Dieser private Pilot kann eine Datei im Testverzeichnis schreiben.",

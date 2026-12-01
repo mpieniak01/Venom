@@ -132,11 +132,13 @@ define handle_pytest_no_tests
 	fi;
 endef
 
-# Let the environment file supply listener addresses unless Make received an override.
+# Let the environment file supply listener settings unless Make received an override.
 stack_bind_override = $(if $(filter command line environment environment override,$(origin $(1))),$(1)="$($(1))")
+stack_proxy_override = $(if $(or $(call stack_bind_override,WEB_API_PROXY_TARGET),$(call stack_bind_override,API_PROXY_TARGET),$(call stack_bind_override,PORT)),API_PROXY_TARGET="$(WEB_API_PROXY_TARGET)")
+stack_port_overrides = $(call stack_bind_override,PORT) $(call stack_bind_override,WEB_PORT) $(stack_proxy_override)
 
 define run_web_lifecycle
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" WEB_DIR="$(WEB_DIR)" WEB_PORT="$(WEB_PORT)" PORT="$(PORT)" $(call stack_bind_override,WEB_HOST) WEB_DISPLAY="$(WEB_DISPLAY)" WEB_APP_VERSION="$(WEB_APP_VERSION)" NPM="$(NPM)" $(if $(filter command line environment environment override,$(origin WEB_PID_FILE)),WEB_PID_FILE="$(WEB_PID_FILE)") $(if $(filter command line environment environment override,$(origin WEB_LOG)),WEB_LOG="$(WEB_LOG)") $(PYTHON_BIN) scripts/dev/stack_profile.py component $(1)
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" WEB_DIR="$(WEB_DIR)" $(stack_port_overrides) $(call stack_bind_override,WEB_HOST) WEB_DISPLAY="$(WEB_DISPLAY)" WEB_APP_VERSION="$(WEB_APP_VERSION)" NPM="$(NPM)" $(if $(filter command line environment environment override,$(origin WEB_PID_FILE)),WEB_PID_FILE="$(WEB_PID_FILE)") $(if $(filter command line environment environment override,$(origin WEB_LOG)),WEB_LOG="$(WEB_LOG)") $(PYTHON_BIN) scripts/dev/stack_profile.py component $(1)
 endef
 
 # Public contract: make start PROFILE=full|light ENVIRONMENT=dev|preprod
@@ -178,11 +180,11 @@ start-prod-confirm:
 _start:
 	@MAKE_BIN="$${MAKE:-make}" \
 		PYTHON_BIN="$(PYTHON_BIN)" \
-		UVICORN="$(UVICORN)" API_APP="$(API_APP)" $(call stack_bind_override,HOST) HOST_DISPLAY="$(HOST_DISPLAY)" PORT="$(PORT)" \
-		$(if $(filter command line environment environment override,$(origin PID_FILE)),PID_FILE="$(PID_FILE)") WEB_DIR="$(WEB_DIR)" WEB_PORT="$(WEB_PORT)" $(call stack_bind_override,WEB_HOST) WEB_DISPLAY="$(WEB_DISPLAY)" $(if $(filter command line environment environment override,$(origin WEB_PID_FILE)),WEB_PID_FILE="$(WEB_PID_FILE)") \
+		UVICORN="$(UVICORN)" API_APP="$(API_APP)" $(call stack_bind_override,HOST) HOST_DISPLAY="$(HOST_DISPLAY)" $(stack_port_overrides) \
+		$(if $(filter command line environment environment override,$(origin PID_FILE)),PID_FILE="$(PID_FILE)") WEB_DIR="$(WEB_DIR)" $(call stack_bind_override,WEB_HOST) WEB_DISPLAY="$(WEB_DISPLAY)" $(if $(filter command line environment environment override,$(origin WEB_PID_FILE)),WEB_PID_FILE="$(WEB_PID_FILE)") \
 		ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" $(if $(filter prod,$(ENVIRONMENT)),START_MODE=prod) START_WEB_MODE="$(START_WEB_MODE)" ALLOW_DEGRADED_START="$(ALLOW_DEGRADED_START)" BACKEND_RELOAD="$(BACKEND_RELOAD)" \
 		UVICORN_DEV_FLAGS="$(UVICORN_DEV_FLAGS)" UVICORN_PROD_FLAGS="$(UVICORN_PROD_FLAGS)" $(if $(filter command line environment environment override,$(origin BACKEND_LOG)),BACKEND_LOG="$(BACKEND_LOG)") $(if $(filter command line environment environment override,$(origin WEB_LOG)),WEB_LOG="$(WEB_LOG)") \
-		API_PROXY_TARGET="$(WEB_API_PROXY_TARGET)" WEB_NODE_PATH="$(WEB_NODE_PATH)" WEB_APP_VERSION="$(WEB_APP_VERSION)" WEB_START_RETRIES="$(WEB_START_RETRIES)" \
+		WEB_NODE_PATH="$(WEB_NODE_PATH)" WEB_APP_VERSION="$(WEB_APP_VERSION)" WEB_START_RETRIES="$(WEB_START_RETRIES)" \
 		$(if $(VLLM_ENDPOINT),VLLM_ENDPOINT="$(VLLM_ENDPOINT)") VLLM_START_TIMEOUT_SEC="$(VLLM_START_TIMEOUT_SEC)" \
 		ENV_FILE="$(ENV_FILE)" ENV_EXAMPLE_FILE="$(ENV_EXAMPLE_FILE)" NPM="$(NPM)" \
 		$(PYTHON_BIN) scripts/dev/stack_profile.py start
@@ -194,20 +196,20 @@ start-venom start-studio:
 	@$(MAKE) --no-print-directory start VENOM_VARIANT=$(if $(filter start-studio,$@),studio,venom)
 
 stop-venom stop-studio:
-	@VENOM_VARIANT=$(if $(filter stop-studio,$@),studio,venom) ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py stop
+	@VENOM_VARIANT=$(if $(filter stop-studio,$@),studio,venom) ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py stop
 
 status-venom status-studio:
-	@VENOM_VARIANT=$(if $(filter status-studio,$@),studio,venom) ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py status
+	@VENOM_VARIANT=$(if $(filter status-studio,$@),studio,venom) ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py status
 
 stop:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py stop
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py stop
 
 restart:
 	@$(MAKE) --no-print-directory stop ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)"
 	@$(MAKE) --no-print-directory start ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)"
 
 status:
-	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(PYTHON_BIN) scripts/dev/stack_profile.py status
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py status
 
 clean-ports:
 	@for PORT_TO_CHECK in $(PORTS_TO_CLEAN); do \

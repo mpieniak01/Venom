@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from venom_core.api import audio_stream as stream
@@ -358,13 +359,17 @@ async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
 @pytest.mark.parametrize(
     ("response", "error"),
     [
-        ({"done": True, "done_reason": "length"}, "ollama_audio_incomplete_response"),
-        ({"done": True, "message": {}}, "ollama_audio_invalid_response"),
+        (b'{"done":true,"done_reason":"length"}', "ollama_audio_incomplete_response"),
+        (b'{"done":true,"message":{}}', "ollama_audio_invalid_response"),
+        (b"{", "ollama_audio_invalid_response"),
+        (b"\xff", "ollama_audio_invalid_response"),
+        (b"null", "ollama_audio_invalid_response"),
+        (b"[]", "ollama_audio_invalid_response"),
     ],
 )
 async def test_transcription_marks_an_unusable_ollama_response(response, error):
     http = SimpleNamespace(
-        apost=AsyncMock(return_value=SimpleNamespace(json=lambda: response))
+        apost=AsyncMock(return_value=httpx.Response(200, content=response))
     )
     with pytest.raises(audio.OllamaAudioResponseError, match=error):
         await audio._request_asr(http, "http://127.0.0.1:11434/api/chat", {})

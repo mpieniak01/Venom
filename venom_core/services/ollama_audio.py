@@ -9,6 +9,7 @@ import math
 import wave
 from collections.abc import Callable
 from importlib import import_module
+from json import JSONDecodeError
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
@@ -335,7 +336,12 @@ async def _request_asr(
     http: TrafficControlledHttpClient, url: str, payload: dict
 ) -> tuple[str, float | None]:
     response = await http.apost(url, json=payload, disable_retry=True)
-    result = response.json()
+    try:
+        result = response.json()
+    except (JSONDecodeError, UnicodeDecodeError) as exc:
+        raise OllamaAudioResponseError("ollama_audio_invalid_response") from exc
+    if not isinstance(result, dict):
+        raise OllamaAudioResponseError("ollama_audio_invalid_response")
     if (
         result.get("error")
         or result.get("done") is not True

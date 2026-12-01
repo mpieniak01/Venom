@@ -123,6 +123,23 @@ W lokalnym Studio Normal, przy wyłączonych notatkach, wpisz np. `Kalkulator: (
 
 W lokalnym Studio Normal przy wyłączonych notatkach można też podać opis. Na przykład `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` daje 48 zł z rozbiciem na pozycje. W tej samej rozmowie `Zmień cenę lampy z 6 zł na 5 zł.` zmienia sumę na 45 zł. Polecenie `Wycofaj lampy z rachunku.` pozostawia 30 zł. Każda pozycja wymaga nazwy, całkowitej ilości i jednostkowej ceny w PLN. Przy braku ceny, niejasnym zakresie, rabacie lub koszcie dostawy Studio prosi o doprecyzowanie. Pełną nową listę można rozpocząć od `Nowy rachunek:`. Kontynuacja typu `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` zmienia tylko wskazaną cenę jednostkową i zachowuje pozostałe ilości oraz ceny.
 
+### Propozycje operacji w prywatnym pilocie Studio
+
+Obsługa propozycji w czacie jest domyślnie wyłączona. W prywatnym Studio
+deweloperskim włącz na frontendzie obie flagi
+`NEXT_PUBLIC_STUDIO_OPERATION_CHAT_PROPOSALS=1` i
+`NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR=1`. W lokalnym API ten pilot wymaga
+`VENOM_STUDIO_OPERATION_SIMULATOR=1` oraz
+`VENOM_STUDIO_OPERATION_FILE_PILOT=1`.
+
+Jeśli do wiadomości nie dołączono materiałów, jawne polskie polecenie takie jak
+`Ustaw wpis ST-01 na 24 cm` otwiera podgląd w panelu operacji. Obsługiwany jest
+wyłącznie testowy wpis `ST-01` z całkowitą wartością od 1 do 10 000 cm.
+Gdy wartość wymaga doprecyzowania albo wpis jest nieobsługiwany, Studio
+pokazuje komunikat i zachowuje szkic bez wysyłania go do modelu. Korekta
+unieważnia poprzednią zgodę. Aby zapisać nową wartość, zatwierdź aktualny podgląd
+w panelu. Pozostałe wiadomości trafiają do zwykłego czatu.
+
 ### Źródła publiczne w Studio Normal
 
 W polskim czacie Studio Normal kieruje pytania o bieżącą pogodę do źródła

@@ -123,6 +123,23 @@ In local Studio Normal with notes off, type a command such as `Kalkulator: (4 ×
 
 Local Studio Normal with notes off also accepts Polish descriptions. For example, `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` returns an itemized total of 48 zł. In the same conversation, `Zmień cenę lampy z 6 zł na 5 zł.` changes the total to 45 zł. Entering `Wycofaj lampy z rachunku.` leaves 30 zł. Each line needs a product name, an integer quantity and a unit price in PLN. Missing prices, ambiguous scope, discounts and delivery charges need clarification. Start a complete replacement list with `Nowy rachunek:`. A follow-up such as `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` changes only the named unit price and preserves the other quantities and prices.
 
+### Operation proposals in the private Studio pilot
+
+The chat route is off by default. In private development Studio, enable both
+`NEXT_PUBLIC_STUDIO_OPERATION_CHAT_PROPOSALS=1` and
+`NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR=1` for the frontend. The local API
+requires `VENOM_STUDIO_OPERATION_SIMULATOR=1` and
+`VENOM_STUDIO_OPERATION_FILE_PILOT=1` for this pilot.
+
+When no materials are attached, an explicit Polish command such as
+`Ustaw wpis ST-01 na 24 cm` opens a preview in the operation panel. The only
+supported entry is the test entry `ST-01`, with a whole number from 1 to 10,000 cm.
+If the value needs clarification or the entry is unsupported, Studio shows a
+notice and keeps the text in the composer without sending it to the model.
+A correction invalidates the previous approval. To write the new value,
+confirm the current preview in the panel. Other messages follow the ordinary
+chat route.
+
 ### Public sources in Studio Normal
 
 For Polish questions, Studio Normal routes current weather to the weather

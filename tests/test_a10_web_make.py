@@ -96,6 +96,8 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
         "NEXT_DIST_DIR",
         "VENOM_RUNTIME_PROFILE",
         "VENOM_STACK_RESOLVED",
+        "MAKEFLAGS",
+        "MFLAGS",
     ):
         env.pop(key, None)
     try:

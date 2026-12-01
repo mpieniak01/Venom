@@ -2,6 +2,9 @@ export const chat2 = {
   operationSimulator: {
     "title": "Symulator operacji",
     "scope": "Fikcyjny wpis obsługuje testowy serwer.",
+    "pilotScope": "Prywatny pilot może zapisać jeden plik w katalogu testowym.",
+    "pilotTarget": "Plik ST-01.json",
+    "pilotComplete": "Ten pilot wykonał już zapis.",
     "target": "Cel",
     "entry": "Wpis testowy ST-01",
     "current": "Obecna wartość",

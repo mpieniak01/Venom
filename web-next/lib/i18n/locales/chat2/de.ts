@@ -2,6 +2,9 @@ export const chat2 = {
   operationSimulator: {
     "title": "Operationssimulator",
     "scope": "Der Testserver speichert diesen fiktiven Eintrag.",
+    "pilotScope": "Dieser private Pilot kann eine Datei im Testverzeichnis schreiben.",
+    "pilotTarget": "Datei ST-01.json",
+    "pilotComplete": "Dieser Pilot hat seinen Eintrag bereits gespeichert.",
     "target": "Ziel",
     "entry": "Testeintrag ST-01",
     "current": "Aktueller Wert",

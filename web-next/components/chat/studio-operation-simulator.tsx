@@ -58,25 +58,30 @@ function SimulationPanel() {
 
   const operation = state?.operation ?? null;
   const editing = !operation || operation.status === "editing";
+  const filePilot = state?.mode === "filePilot";
+  const pilotComplete = filePilot && state.writes > 0;
   return <section className="studio-operation-panel" aria-label={t("chat2.operationSimulator.title")}>
-    <p>{t("chat2.operationSimulator.scope")}</p>
+    {state && <p>{t(filePilot ? "chat2.operationSimulator.pilotScope" : "chat2.operationSimulator.scope")}</p>}
     {state && <>
       <dl>
-        <dt>{t("chat2.operationSimulator.target")}</dt><dd>{t("chat2.operationSimulator.entry")}</dd>
+        <dt>{t("chat2.operationSimulator.target")}</dt>
+        <dd>{t(filePilot ? "chat2.operationSimulator.pilotTarget" : "chat2.operationSimulator.entry")}</dd>
         <dt>{t("chat2.operationSimulator.current")}</dt><dd>{state.value} cm</dd>
         <dt>{t("chat2.operationSimulator.writes")}</dt><dd>{state.writes}</dd>
       </dl>
-      {editing
+      {pilotComplete && !operation
+        ? <p role="status">{t("chat2.operationSimulator.pilotComplete")}</p>
+        : editing
         ? <form onSubmit={event => {
           event.preventDefault();
-          void apply({ kind: "preview", expected: operation, value: Number(value), loseReceipt });
+          void apply({ kind: "preview", expected: operation, value: Number(value), loseReceipt: !filePilot && loseReceipt });
         }}>
           <label>{t("chat2.operationSimulator.newValue")}
             <input type="number" step={1} min={1} max={10000} required value={value}
               disabled={busy} onChange={event => setValue(event.target.value)} />
           </label>
-          <label><input type="checkbox" checked={loseReceipt} disabled={busy}
-            onChange={event => setLoseReceipt(event.target.checked)} />{t("chat2.operationSimulator.simulateLoss")}</label>
+          {!filePilot && <label><input type="checkbox" checked={loseReceipt} disabled={busy}
+            onChange={event => setLoseReceipt(event.target.checked)} />{t("chat2.operationSimulator.simulateLoss")}</label>}
           <div className="studio-voice-controls">
             <button type="submit" className="studio-button" disabled={busy || !validSimulatedValue(Number(value))}>
               {t("chat2.operationSimulator.preview")}
@@ -87,16 +92,17 @@ function SimulationPanel() {
             </button>}
           </div>
         </form>
-        : <OperationReview operation={operation} busy={busy} apply={apply} />}
+        : <OperationReview operation={operation} busy={busy} allowRestart={!pilotComplete} apply={apply} />}
     </>}
     {notice && <p role={notice === "refreshed" ? "status" : "alert"}>{t("chat2.operationSimulator." + notice)}</p>}
     {!state && !notice && <p role="status">{t("chat2.operationSimulator.loading")}</p>}
   </section>;
 }
 
-function OperationReview({ operation, busy, apply }: Readonly<{
+function OperationReview({ operation, busy, allowRestart, apply }: Readonly<{
   operation: SimulatedOperation;
   busy: boolean;
+  allowRestart: boolean;
   apply: (action?: SimulatorAction) => Promise<void>;
 }>) {
   const { t } = useLanguage();
@@ -126,8 +132,8 @@ function OperationReview({ operation, busy, apply }: Readonly<{
       </> : <>
         <button type="button" className="studio-button" disabled={busy}
           onClick={() => void apply()}>{t("chat2.operationSimulator.read")}</button>
-        <button type="button" className="studio-button" disabled={busy}
-          onClick={() => void apply({ kind: "restart", expected: operation })}>{t("chat2.operationSimulator.restart")}</button>
+        {allowRestart && <button type="button" className="studio-button" disabled={busy}
+          onClick={() => void apply({ kind: "restart", expected: operation })}>{t("chat2.operationSimulator.restart")}</button>}
       </>}
     </div>
   </>;

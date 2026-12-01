@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
 import {
   readOrUpdateSimulation, validSimulatedValue,
@@ -62,22 +62,15 @@ function SimulationPanel() {
   }
 
   const operation = state?.operation ?? null;
-  const editing = !operation || operation.status === "editing";
   const filePilot = state?.mode === "filePilot";
   const pilotComplete = filePilot && state.writes > 0;
-  return <section className="studio-operation-panel" aria-label={t("chat2.operationSimulator.title")}>
-    {state && <p>{t(filePilot ? "chat2.operationSimulator.pilotScope" : "chat2.operationSimulator.scope")}</p>}
-    {state && <>
-      <dl>
-        <dt>{t("chat2.operationSimulator.target")}</dt>
-        <dd>{t(filePilot ? "chat2.operationSimulator.pilotTarget" : "chat2.operationSimulator.entry")}</dd>
-        <dt>{t("chat2.operationSimulator.current")}</dt><dd>{state.value} cm</dd>
-        <dt>{t("chat2.operationSimulator.writes")}</dt><dd>{state.writes}</dd>
-      </dl>
-      {pilotComplete && !operation
-        ? <p role="status">{t("chat2.operationSimulator.pilotComplete")}</p>
-        : editing
-        ? <form onSubmit={event => {
+  let controls: ReactNode;
+  if (pilotComplete && !operation) {
+    controls = <p><output>{t("chat2.operationSimulator.pilotComplete")}</output></p>;
+  } else if (operation && operation.status !== "editing") {
+    controls = <OperationReview operation={operation} busy={busy} allowRestart={!pilotComplete} apply={apply} />;
+  } else {
+    controls = <form onSubmit={event => {
           event.preventDefault();
           void apply({ kind: "preview", expected: operation, value: Number(value), loseReceipt: !filePilot && loseReceipt });
         }}>
@@ -96,11 +89,22 @@ function SimulationPanel() {
               {t("chat2.operationSimulator.cancel")}
             </button>}
           </div>
-        </form>
-        : <OperationReview operation={operation} busy={busy} allowRestart={!pilotComplete} apply={apply} />}
+        </form>;
+  }
+  return <section className="studio-operation-panel" aria-label={t("chat2.operationSimulator.title")}>
+    {state && <p>{t(filePilot ? "chat2.operationSimulator.pilotScope" : "chat2.operationSimulator.scope")}</p>}
+    {state && <>
+      <dl>
+        <dt>{t("chat2.operationSimulator.target")}</dt>
+        <dd>{t(filePilot ? "chat2.operationSimulator.pilotTarget" : "chat2.operationSimulator.entry")}</dd>
+        <dt>{t("chat2.operationSimulator.current")}</dt><dd>{state.value} cm</dd>
+        <dt>{t("chat2.operationSimulator.writes")}</dt><dd>{state.writes}</dd>
+      </dl>
+      {controls}
     </>}
-    {notice && <p role={notice === "refreshed" ? "status" : "alert"}>{t("chat2.operationSimulator." + notice)}</p>}
-    {!state && !notice && <p role="status">{t("chat2.operationSimulator.loading")}</p>}
+    {notice === "refreshed" && <p><output>{t("chat2.operationSimulator.refreshed")}</output></p>}
+    {notice && notice !== "refreshed" && <p role="alert">{t("chat2.operationSimulator." + notice)}</p>}
+    {!state && !notice && <p><output>{t("chat2.operationSimulator.loading")}</output></p>}
   </section>;
 }
 
@@ -125,7 +129,7 @@ function OperationReview({ operation, busy, allowRestart, apply }: Readonly<{
         <dt>{t("chat2.operationSimulator.mode")}</dt><dd>{t("chat2.operationSimulator.simulateLoss")}</dd>
       </>}
     </dl>
-    <p role="status">{t("chat2.operationSimulator." + status)}</p>
+    <p><output>{t("chat2.operationSimulator." + status)}</output></p>
     <div className="studio-voice-controls">
       {review ? <>
         <button type="button" className="studio-button studio-send" disabled={busy}

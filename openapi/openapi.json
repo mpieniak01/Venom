@@ -4992,6 +4992,9 @@
               }
             }
           },
+          "503": {
+            "description": "Studio operation storage unavailable"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -5060,6 +5063,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Studio operation storage unavailable"
           },
           "422": {
             "description": "Validation Error",

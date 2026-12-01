@@ -1,9 +1,10 @@
 """Local opt-in access to Studio simulation and the isolated file pilot."""
 
 import os
+import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import UUID4
+from pydantic import UUID4, ValidationError
 
 from venom_core.api.operator_origin import require_operator_origin
 from venom_core.api.schemas.studio_operation_simulation import (
@@ -53,13 +54,25 @@ def _executor() -> StudioOperationSimulation:
     return StudioOperationSimulation(root / "studio-operation-simulator.sqlite3")
 
 
-@router.get("/{simulation_id}")
+@router.get(
+    "/{simulation_id}",
+    responses={503: {"description": "Studio operation storage unavailable"}},
+)
 def read_simulation(simulation_id: UUID4) -> StudioSimulationResult:
-    return _executor().state(simulation_id)
+    try:
+        return _executor().state(simulation_id)
+    except (OSError, ValidationError, sqlite3.DatabaseError) as error:
+        raise HTTPException(503, "studio_operation_storage_unavailable") from error
 
 
-@router.post("/{simulation_id}")
+@router.post(
+    "/{simulation_id}",
+    responses={503: {"description": "Studio operation storage unavailable"}},
+)
 def apply_simulation(
     simulation_id: UUID4, action: StudioSimulationAction
 ) -> StudioSimulationResult:
-    return _executor().apply(simulation_id, action)
+    try:
+        return _executor().apply(simulation_id, action)
+    except (OSError, ValidationError, sqlite3.DatabaseError) as error:
+        raise HTTPException(503, "studio_operation_storage_unavailable") from error

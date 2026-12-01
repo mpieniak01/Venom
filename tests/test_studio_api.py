@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -807,6 +807,7 @@ def _simulation_client(host="127.0.0.1"):
 def simulation_root(monkeypatch, tmp_path):
     monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
     monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
+    monkeypatch.delenv("VENOM_STUDIO_OPERATION_FILE_PILOT", raising=False)
     root = tmp_path / "simulator-state"
     monkeypatch.setenv("VENOM_RUNTIME_STATE_ROOT", str(root))
     return root
@@ -843,7 +844,6 @@ def test_studio_simulator_rejects_disabled_remote_and_cross_site(
     route = _simulation_route()
     client = _simulation_client()
     monkeypatch.delenv("VENOM_STUDIO_OPERATION_SIMULATOR")
-    monkeypatch.delenv("VENOM_STUDIO_OPERATION_FILE_PILOT", raising=False)
     assert client.get(route).status_code == 404
     monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
     assert client.get(route).status_code == 404
@@ -1005,10 +1005,12 @@ def test_studio_file_pilot_only_publishes_the_current_review_once(
     assert sorted(result["changed"] for result in results) == [False, True]
     state = results[0]["state"]
     assert results[1]["state"] == state
-    assert state["value"] == 24 and state["writes"] == 1
+    assert state["value"] == 24
+    assert state["writes"] == 1
     assert state["operation"]["status"] == "confirmed"
     receipt = state["operation"]["receipt"]
-    assert receipt and receipt != current["id"]
+    assert receipt
+    assert receipt != current["id"]
 
     before = target.stat()
     contents = target.read_bytes()
@@ -1030,7 +1032,8 @@ def test_studio_file_pilot_only_publishes_the_current_review_once(
     assert restarted.get(route).json()["state"] == state
     assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
     blocked = _simulation_preview(restarted, _simulation_route(), 99)
-    assert blocked["changed"] is False and blocked["state"]["operation"] is None
+    assert blocked["changed"] is False
+    assert blocked["state"]["operation"] is None
     assert target.read_bytes() == contents
     assert (target.stat().st_ino, target.stat().st_mtime_ns) == (
         before.st_ino,
@@ -1060,31 +1063,77 @@ def test_studio_file_pilot_keeps_published_entry_after_uncertain_response(
             "execute",
             publish_then_interrupt,
         )
-        with pytest.raises(OSError, match="pilot_response_interrupted"):
-            _simulation_command(client, route, "confirm", current)
+        interrupted = client.post(route, json={"kind": "confirm", "expected": current})
+        assert interrupted.status_code == 503
+        assert interrupted.json() == {"detail": "studio_operation_storage_unavailable"}
 
     target = simulation_root / "studio-operation-file-pilot/ST-01.json"
     saved = json.loads(target.read_text())
     recovered = _simulation_client()
     replay = _simulation_command(recovered, route, "confirm", current)
-    assert replay["changed"] is False and replay["state"]["writes"] == 1
+    assert replay["changed"] is False
+    assert replay["state"]["writes"] == 1
     assert replay["state"]["operation"]["receipt"] == saved["receipt_id"]
 
 
-def test_studio_file_pilot_never_follows_existing_entry_link(
-    simulation_root, tmp_path, monkeypatch
+def test_studio_simulator_reports_unavailable_sqlite_storage(simulation_root):
+    route = _simulation_route()
+    client = _simulation_client()
+    simulation_root.mkdir()
+    database = simulation_root / "studio-operation-simulator.sqlite3"
+    invalid_sqlite = b"invalid SQLite database"
+    database.write_bytes(invalid_sqlite)
+    proposal = {"kind": "preview", "expected": None, "value": 24, "loseReceipt": False}
+
+    for result in (client.get(route), client.post(route, json=proposal)):
+        assert result.status_code == 503
+        assert result.json() == {"detail": "studio_operation_storage_unavailable"}
+
+    assert database.read_bytes() == invalid_sqlite
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_studio_file_pilot_refuses_invalid_entries(
+    simulation_root, tmp_path, monkeypatch, linked
 ):
+    from venom_core.api.schemas.studio_operation_simulation import (
+        StudioSimulationOperation,
+    )
+    from venom_core.services.studio_operation_file_pilot import StudioOperationFilePilot
+
     monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
     route = _simulation_route()
     client = _simulation_client()
-    current = _simulation_identity(_simulation_preview(client, route, 24))
-    external = tmp_path / "existing.json"
-    external.write_text('{"untouched":true}')
+    started = _simulation_preview(client, route, 24)
+    current = _simulation_identity(started)
     directory = simulation_root / "studio-operation-file-pilot"
     directory.mkdir()
     target = directory / "ST-01.json"
-    target.symlink_to(external)
-    with pytest.raises(OSError):
-        _simulation_command(client, route, "confirm", current)
-    assert target.is_symlink()
-    assert external.read_text() == '{"untouched":true}'
+    external = tmp_path / "existing.json"
+    if linked:
+        external.write_text('{"untouched":true}')
+        target.symlink_to(external)
+    else:
+        target.write_text("invalid json")
+
+    for result in (
+        client.get(route),
+        client.post(route, json={"kind": "confirm", "expected": current}),
+    ):
+        assert result.status_code == 503
+        assert result.json() == {"detail": "studio_operation_storage_unavailable"}
+
+    if linked:
+        # Exercise publication independently of the snapshot's read guard.
+        operation = StudioSimulationOperation.model_validate(
+            started["state"]["operation"]
+        )
+        simulation = UUID(route.rsplit("/", 1)[-1])
+        publish = StudioOperationFilePilot(directory).execute
+        with pytest.raises(FileExistsError):
+            publish(simulation, operation)
+        assert target.is_symlink()
+        assert external.read_text() == '{"untouched":true}'
+    else:
+        assert target.read_text() == "invalid json"
+    assert list(directory.iterdir()) == [target]

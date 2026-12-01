@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from venom_core.api.schemas.studio_operation_simulation import (
     StudioSimulationAction,
+    StudioSimulationCommand,
     StudioSimulationOperation,
     StudioSimulationPreview,
     StudioSimulationResult,
@@ -165,24 +166,43 @@ def _apply(
     if isinstance(action, StudioSimulationPreview):
         if pilot is not None and action.lose_receipt:
             return False
-        if operation is not None and operation.status != "editing":
-            return False
-        _save_proposal(
-            db,
-            key,
-            StudioSimulationOperation(
-                id=operation.id if operation else uuid4(),
-                revision=operation.revision if operation else 1,
-                before=state.value,
-                value=action.value,
-                lose_receipt=action.lose_receipt,
-                status="review",
-            ),
-        )
-        return True
+        return _preview(db, key, state, action)
     if operation is None:
         return False
+    return _apply_command(db, key, operation, action, pilot)
 
+
+def _preview(
+    db: sqlite3.Connection,
+    key: str,
+    state: StudioSimulationState,
+    action: StudioSimulationPreview,
+) -> bool:
+    operation = state.operation
+    if operation is not None and operation.status != "editing":
+        return False
+    _save_proposal(
+        db,
+        key,
+        StudioSimulationOperation(
+            id=operation.id if operation else uuid4(),
+            revision=operation.revision if operation else 1,
+            before=state.value,
+            value=action.value,
+            lose_receipt=action.lose_receipt,
+            status="review",
+        ),
+    )
+    return True
+
+
+def _apply_command(
+    db: sqlite3.Connection,
+    key: str,
+    operation: StudioSimulationOperation,
+    action: StudioSimulationCommand,
+    pilot: StudioOperationFilePilot | None,
+) -> bool:
     match action.kind, operation.status:
         case "edit", "review":
             _save_proposal(

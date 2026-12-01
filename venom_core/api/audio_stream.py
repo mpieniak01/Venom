@@ -2429,12 +2429,13 @@ class AudioStreamHandler:
                     runtime.endpoint or "", runtime.model_name, wav_path
                 )
             except Exception as exc:
-                if (
+                can_use_whisper = (
                     isinstance(exc, ollama_audio.OllamaAudioResponseError)
                     and not native_speech
                     and self.audio_engine is not None
                     and ollama_audio.is_host_ollama(runtime)
-                ):
+                )
+                if can_use_whisper:
                     timings_ms["ollama_stt_ms"] = self._elapsed_ms(started_at)
                     logger.warning("Ollama ASR failed, using Whisper: {}", exc)
                     return False
@@ -2498,12 +2499,13 @@ class AudioStreamHandler:
                 total_started_at=total_started_at,
                 operator_agent=operator_agent,
             )
-            if not finished:
-                decoder_plan.update(
-                    effective="faster_whisper",
-                    fallback_reason="ollama_asr_invalid_or_incomplete",
-                )
-            return finished
+            if finished:
+                return True
+            decoder_plan.update(
+                effective="faster_whisper",
+                should_try_native=False,
+                fallback_reason="ollama_asr_invalid_or_incomplete",
+            )
 
         if decoder_plan["effective"] == "none":
             self._update_voice_session_metadata(

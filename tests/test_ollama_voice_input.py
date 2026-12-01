@@ -293,7 +293,10 @@ async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
 ):
     handler = object.__new__(stream.AudioStreamHandler)
     handler.audio_engine = object() if has_whisper else None
-    handler._update_voice_session_metadata = lambda *_: None
+    metadata = {}
+    handler._update_voice_session_metadata = lambda _path, values: metadata.update(
+        values
+    )
     handler._run_whisper_llm_pipeline = AsyncMock()
     runtime = SimpleNamespace(
         provider="ollama",
@@ -337,8 +340,11 @@ async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
         assert plan == {
             "selected": "ollama_audio",
             "effective": "faster_whisper",
+            "should_try_native": False,
             "fallback_reason": "ollama_asr_invalid_or_incomplete",
         }
+        assert metadata["fallback_reason"] == metadata["decoder_fallback_reason"]
+        assert metadata["fallback_reason"] == "ollama_asr_invalid_or_incomplete"
         assert timings["ollama_stt_ms"] >= 0
     else:
         with pytest.raises(audio.OllamaAudioResponseError):

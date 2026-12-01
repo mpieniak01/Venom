@@ -9,6 +9,7 @@ import math
 import wave
 from collections.abc import Callable
 from importlib import import_module
+from json import JSONDecodeError
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
@@ -40,6 +41,10 @@ _ASR_RETRY_MARGIN = 0.1
 _ASR_RETRY_TIMEOUT_SECONDS = 6.0
 _ASR_RETRY_INPUT_RATE = 17280  # 8% faster when resampled to 16 kHz.
 type _ResamplePoly = Callable[[NDArray[np.float32], int, int], NDArray[np.float32]]
+
+
+class OllamaAudioResponseError(RuntimeError):
+    """Ollama returned an unusable transcription response."""
 
 
 def allows_native_route(
@@ -331,16 +336,21 @@ async def _request_asr(
     http: TrafficControlledHttpClient, url: str, payload: dict
 ) -> tuple[str, float | None]:
     response = await http.apost(url, json=payload, disable_retry=True)
-    result = response.json()
+    try:
+        result = response.json()
+    except (JSONDecodeError, UnicodeDecodeError) as exc:
+        raise OllamaAudioResponseError("ollama_audio_invalid_response") from exc
+    if not isinstance(result, dict):
+        raise OllamaAudioResponseError("ollama_audio_invalid_response")
     if (
         result.get("error")
         or result.get("done") is not True
         or result.get("done_reason") == "length"
     ):
-        raise RuntimeError("ollama_audio_incomplete_response")
+        raise OllamaAudioResponseError("ollama_audio_incomplete_response")
     message = result.get("message")
     if not isinstance(message, dict) or not isinstance(message.get("content"), str):
-        raise RuntimeError("ollama_audio_invalid_response")
+        raise OllamaAudioResponseError("ollama_audio_invalid_response")
     return message["content"].strip(), _asr_confidence(result.get("logprobs"))
 
 

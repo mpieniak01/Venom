@@ -1,6 +1,6 @@
 # Voice runtime and multimodal capabilities
 
-Updated: 2026-10-26.
+Updated: 2026-12-01.
 
 ## Voice chat
 
@@ -8,6 +8,8 @@ The browser /voice screen records audio and sends it through /ws/audio.
 Routing follows the active runtime and the selected model's capabilities:
 
 - The automatic route with an empty decoder chain can select ollama_audio_llm_piper for Ollama models declaring audio.
+- If the automatic local Ollama input route returns a malformed or incomplete transcription, Whisper retries the same turn before a response is generated when Whisper is available. The selected chat model remains active. This applies to audio input paired with Piper synthesis.
+- In Full, the automatic route for gemma4:12b-it-q4_K_M uses Whisper for transcription, Gemma for answers, and Piper for speech. This exact model returned unrelated text despite a successful Ollama transcription status.
 - Text-only models use whisper_llm_piper.
 - The separate multi_runtime engine retains its native audio pipeline.
 

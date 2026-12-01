@@ -1,6 +1,6 @@
 # Głos i możliwości multimodalne silników
 
-Aktualizacja: 2026-10-26.
+Aktualizacja: 2026-12-01.
 
 ## Chat głosowy
 
@@ -8,6 +8,8 @@ Ekran /voice nagrywa dźwięk w przeglądarce i przesyła go przez /ws/audio.
 Wybór ścieżki wynika z aktywnego silnika i możliwości wybranego modelu:
 
 - Automatyczna trasa z pustym łańcuchem dekoderów może wybrać ollama_audio_llm_piper dla modeli Ollama deklarujących audio.
+- Gdy automatyczna trasa lokalnego wejścia Ollama zwróci niepełną lub nieprawidłową transkrypcję, dostępny Whisper podejmuje próbę w tej samej turze przed wygenerowaniem odpowiedzi. Wybrany model rozmowy pozostaje aktywny. Próba dotyczy wejścia audio z syntezą Piper.
+- Automatyczna trasa Full dla gemma4:12b-it-q4_K_M używa Whisper do transkrypcji, Gemmy do odpowiedzi i Pipera do syntezy. Ten konkretny model zwracał błędną treść mimo technicznego powodzenia transkrypcji Ollama.
 - Modele tekstowe korzystają z whisper_llm_piper.
 - Osobny silnik multi_runtime zachowuje własną ścieżkę audio.
 

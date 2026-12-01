@@ -1,4 +1,4 @@
-"""Local and opt-in access to the fictional Studio executor."""
+"""Local opt-in access to Studio simulation and the isolated file pilot."""
 
 import os
 
@@ -25,7 +25,14 @@ def _require_enabled(request: Request) -> None:
         raise HTTPException(404, "studio_operation_simulator_disabled")
     if not is_localhost_request(request):
         raise HTTPException(403, "studio_operation_simulator_local_only")
-    require_operator_origin(request, "studio_operation_simulator_origin_denied")
+    reason = "studio_operation_simulator_origin_denied"
+    origin = request.headers.get("origin")
+    # The Studio proxy preserves the browser Host. Isolate other local ports too.
+    if request.headers.get("sec-fetch-site") == "same-site" or (
+        origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}"
+    ):
+        raise HTTPException(403, reason)
+    require_operator_origin(request, reason)
 
 
 router = APIRouter(

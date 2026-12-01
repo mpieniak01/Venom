@@ -43,14 +43,19 @@ function SimulationPanel() {
     try {
       const result = await readOrUpdateSimulation(action);
       setState(result.state);
+      const operation = result.state.operation;
       if (action && !result.changed) {
-        setNotice("stale");
+        const alreadyApplied = action.kind === "confirm"
+          && operation?.id === action.expected.id
+          && operation.revision === action.expected.revision
+          && (operation.status === "confirmed" || operation.status === "receiptPending");
+        setNotice(alreadyApplied ? "refreshed" : "stale");
       } else if (!action) {
         setNotice("refreshed");
       }
-      if (result.state.operation) {
-        setValue(String(result.state.operation.value));
-        setLoseReceipt(result.state.operation.loseReceipt);
+      if (operation) {
+        setValue(String(operation.value));
+        setLoseReceipt(operation.loseReceipt);
       }
     } catch { setNotice("unavailable"); }
     finally { setBusy(false); }

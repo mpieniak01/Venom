@@ -86,16 +86,15 @@ def _snapshot(
         entry = pilot.read()
         if entry is None:
             return StudioSimulationState(mode="filePilot", operation=operation)
-        if (
-            operation is not None
-            and entry.simulation_id.hex == key
-            and entry.operation_id == operation.id
-            and entry.revision == operation.revision
-            and entry.before == operation.before
-            and entry.value == operation.value
-        ):
-            operation = operation.model_copy(
-                update={"status": "confirmed", "receipt": entry.receipt_id}
+        if entry.simulation_id.hex == key:
+            operation = StudioSimulationOperation(
+                id=entry.operation_id,
+                revision=entry.revision,
+                before=entry.before,
+                value=entry.value,
+                lose_receipt=False,
+                status="confirmed",
+                receipt=entry.receipt_id,
             )
         else:
             operation = None

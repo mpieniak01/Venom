@@ -843,16 +843,38 @@ def test_studio_simulator_rejects_disabled_remote_and_cross_site(
     route = _simulation_route()
     client = _simulation_client()
     monkeypatch.delenv("VENOM_STUDIO_OPERATION_SIMULATOR")
+    monkeypatch.delenv("VENOM_STUDIO_OPERATION_FILE_PILOT", raising=False)
+    assert client.get(route).status_code == 404
+    monkeypatch.setenv("VENOM_STUDIO_OPERATION_FILE_PILOT", "1")
     assert client.get(route).status_code == 404
     monkeypatch.setenv("VENOM_STUDIO_OPERATION_SIMULATOR", "1")
-    monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "preprod")
-    assert client.get(route).status_code == 404
+    for role in ("preprod", "prod"):
+        monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", role)
+        assert client.get(route).status_code == 404
     monkeypatch.setattr(SETTINGS, "ENVIRONMENT_ROLE", "dev")
     assert _simulation_client("192.0.2.1").get(route).status_code == 403
-    assert (
-        client.get(route, headers={"origin": "http://example.test"}).status_code == 403
-    )
+    for headers in [
+        {"origin": "http://example.test"},
+        {"origin": "http://127.0.0.1:3100"},
+        {"sec-fetch-site": "same-site"},
+        {
+            "x-venom-proxy": "1",
+            "x-venom-client-address": "127.0.0.1",
+            "x-venom-shared-entry": "1",
+        },
+    ]:
+        assert client.get(route, headers=headers).status_code == 403
     assert not simulation_root.exists()
+    assert (
+        client.get(
+            route,
+            headers={
+                "origin": "http://127.0.0.1:8812",
+                "sec-fetch-site": "same-origin",
+            },
+        ).status_code
+        == 200
+    )
 
 
 def test_studio_simulator_rejects_modified_unreviewed_arguments(simulation_root):
@@ -1002,6 +1024,11 @@ def test_studio_file_pilot_only_publishes_the_current_review_once(
     assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
     assert _simulation_command(restarted, route, "restart", current)["changed"] is False
     assert restarted.get(route).json()["state"] == state
+    proposals = simulation_root / "studio-operation-file-pilot-proposals.sqlite3"
+    with closing(sqlite3.connect(proposals)) as db, db:
+        db.execute("DELETE FROM proposals")
+    assert restarted.get(route).json()["state"] == state
+    assert _simulation_command(restarted, route, "confirm", current)["changed"] is False
     blocked = _simulation_preview(restarted, _simulation_route(), 99)
     assert blocked["changed"] is False and blocked["state"]["operation"] is None
     assert target.read_bytes() == contents

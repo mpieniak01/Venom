@@ -68,7 +68,10 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
     )
     npm.chmod(0o700)
     env_file = tmp_path / "test.env"
-    env_file.write_text("ENVIRONMENT_ROLE=dev\nWEB_HOST=127.0.0.1\n")
+    web_port, api_port = available_port(), available_port()
+    env_file.write_text(
+        f"ENVIRONMENT_ROLE=dev\nWEB_HOST=127.0.0.1\nWEB_PORT={web_port}\nPORT={api_port}\n"
+    )
     pid = tmp_path / "run/ui.pid"
     args = [
         "make",
@@ -81,14 +84,16 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
         f"WEB_PID_FILE={pid}",
         f"WEB_LOG={tmp_path}/logs/ui.log",
         f"NPM={npm}",
-        f"WEB_PORT={available_port()}",
-        f"PORT={available_port()}",
     ]
     env = {**os.environ, "WEB_READY_TIMEOUT_SEC": "10"}
     # Preserve the caller's tools; isolate profile/provider configuration from local fixtures.
     for key in (
         "ENV_FILE",
         "WEB_HOST",
+        "PORT",
+        "WEB_PORT",
+        "WEB_API_PROXY_TARGET",
+        "VENOM_VARIANT",
         "PROFILE",
         "ENVIRONMENT",
         "ENVIRONMENT_ROLE",
@@ -141,42 +146,74 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
     assert not Path(str(pid) + ".identity.json").exists()
 
 
-@pytest.mark.parametrize("origin", ["dotenv", "environment", "command-line"])
-def test_make_studio_start_uses_configured_listener_addresses(tmp_path, origin):
+@pytest.mark.parametrize(
+    ("target", "arguments"),
+    [
+        ("start-studio", ["start"]),
+        ("status-studio", ["status"]),
+        ("stop-studio", ["stop"]),
+        ("stack-plan", ["plan"]),
+        ("web", ["component", "web"]),
+        ("web-stop", ["component", "web-stop"]),
+        ("api", ["component", "api"]),
+        ("api-dev", ["component", "api-dev"]),
+        ("api-stop", ["component", "api-stop"]),
+    ],
+)
+@pytest.mark.parametrize(
+    "origin", ["defaults", "dotenv", "environment", "command-line"]
+)
+def test_make_stack_uses_configured_network_settings(
+    tmp_path, origin, target, arguments
+):
     env_file = tmp_path / "studio.env"
-    env_file.write_text("ENVIRONMENT_ROLE=dev\nHOST=127.0.0.1\nWEB_HOST=127.0.0.1\n")
+    values = "ENVIRONMENT_ROLE=dev\nHOST=127.0.0.1\nWEB_HOST=127.0.0.1\n"
+    if origin != "defaults":
+        values += "PORT=8812\nWEB_PORT=3312\nAPI_PROXY_TARGET=http://127.0.0.1:8812\n"
+    env_file.write_text(values)
     inspector = tmp_path / "inspect-start"
     inspector.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "sys.path.insert(0, os.getcwd())\n"
         "from scripts.dev.stack_profile import ROOT, resolve\n"
-        "assert sys.argv[1:] == ['scripts/dev/stack_profile.py', 'start']\n"
+        f"assert sys.argv[1:] == ['scripts/dev/stack_profile.py', *{arguments!r}]\n"
         "config = resolve(ROOT, os.environ)\n"
-        "print(json.dumps([config['VENOM_VARIANT'], config['HOST'], config['WEB_HOST']]))\n"
+        "keys = ('VENOM_VARIANT', 'HOST', 'WEB_HOST', 'PORT', 'WEB_PORT', 'API_PROXY_TARGET')\n"
+        "print(json.dumps([config.get(k) for k in keys]))\n"
     )
     inspector.chmod(0o700)
     env = dict(os.environ)
-    env.pop("HOST", None)
-    env.pop("WEB_HOST", None)
-    env.pop("MAKEFLAGS", None)
-    env.pop("MFLAGS", None)
+    for key in (
+        "HOST",
+        "WEB_HOST",
+        "PORT",
+        "WEB_PORT",
+        "API_PROXY_TARGET",
+        "WEB_API_PROXY_TARGET",
+        "VENOM_VARIANT",
+        "MAKEFLAGS",
+        "MFLAGS",
+    ):
+        env.pop(key, None)
     args = [
         "make",
         "--no-print-directory",
-        "start-studio",
+        target,
         "ENVIRONMENT=dev",
         f"ENV_FILE={env_file}",
         f"PYTHON_BIN={inspector}",
     ]
-    expected = ["studio", "127.0.0.1", "127.0.0.1"]
-    if origin == "environment":
-        env.update(HOST="127.0.0.2", WEB_HOST="127.0.0.3")
-        expected = ["studio", "127.0.0.2", "127.0.0.3"]
-    elif origin == "command-line":
-        env.update(HOST="127.0.0.2", WEB_HOST="127.0.0.3")
-        args += ["HOST=127.0.0.4", "WEB_HOST=127.0.0.5"]
-        expected = ["studio", "127.0.0.4", "127.0.0.5"]
+    hosts = ["127.0.0.1", "127.0.0.1"]
+    ports = ["8000", "3000"] if origin == "defaults" else ["8812", "3312"]
+    if origin in {"environment", "command-line"}:
+        env.update(HOST="127.0.0.2", WEB_HOST="127.0.0.3", PORT="8813", WEB_PORT="3313")
+        hosts, ports = ["127.0.0.2", "127.0.0.3"], ["8813", "3313"]
+    if origin == "command-line":
+        args += ["HOST=127.0.0.4", "WEB_HOST=127.0.0.5", "PORT=8814", "WEB_PORT=3314"]
+        hosts, ports = ["127.0.0.4", "127.0.0.5"], ["8814", "3314"]
+    variant = "studio" if target.endswith("-studio") else "venom"
+    expected = [variant, *hosts, *ports, f"http://127.0.0.1:{ports[0]}"]
 
     result = subprocess.run(
         args, cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=20

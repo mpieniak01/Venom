@@ -51,6 +51,7 @@ from .adapters import (
 from .calibration import validate_calibration
 from .campaign_schema import CampaignId
 from .checkpoint_evaluation import read_generation, seal_generation
+from .conversation_review import MissingConversationReview, review_receipt_path
 from .evidence import (
     ADAPTER_FILES,
     WEIGHTS,
@@ -926,6 +927,16 @@ def read_qualification(
     return result
 
 
+def _validate_final_review_requirement(
+    remote: dict, spec: QualificationInputs, source: str
+) -> None:
+    if (
+        _requires_final_conversation_review(remote, source)
+        and not spec.conversation_review_required
+    ):
+        raise ValueError("remote_text_conversation_review_required")
+
+
 def qualify(
     evidence_root: Path,
     remote: dict,
@@ -940,11 +951,7 @@ def qualify(
     check: Callable[[], float] | None = None,
 ) -> dict:
     ensure_data_mutation_allowed("academy_remote_text_qualification")
-    if (
-        _requires_final_conversation_review(remote, source)
-        and not spec.conversation_review_required
-    ):
-        raise ValueError("remote_text_conversation_review_required")
+    _validate_final_review_requirement(remote, spec, source)
     if (
         source == "local"
         and remote["plan"].get("final_qualification")
@@ -1330,7 +1337,7 @@ def _dispatch(
     academy_root: Path,
     directory: Path,
     state: dict,
-    inputs: Path,
+    inputs: QualificationInputs,
     evaluator: Callable[[list[str], Path, int, str, str], None],
 ) -> dict:
     return qualify(
@@ -1338,11 +1345,21 @@ def _dispatch(
         state["remote"],
         state["evidence"],
         academy_root,
-        QualificationInputs.model_validate(read_json(inputs)),
+        inputs,
         evaluator=evaluator,
         final_test_sha256=_pins(state)["final_test_sha256"],
         final_calibration_sha256=_pins(state)["final_calibration_sha256"],
     )
+
+
+def _review_published(evidence: Path, review_id: str | None) -> bool:
+    if review_id is None:
+        return True
+    try:
+        review_receipt_path(evidence, review_id).stat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def qualify_pending(
@@ -1379,9 +1396,20 @@ def qualify_pending(
             if previous["attempts"] >= _MAX_PENDING_RETRIES:
                 continue
             attempts = previous["attempts"] + 1
-            atomic_json(retry, {"attempts": attempts})
             try:
-                result = _dispatch(academy_root, directory, state, item, evaluator)
+                inputs = QualificationInputs.model_validate(read_json(item))
+                _validate_final_review_requirement(state["remote"], inputs, "remote")
+                if current is None and not _review_published(
+                    directory / "evidence", inputs.conversation_review_id
+                ):
+                    continue
+                atomic_json(retry, {"attempts": attempts})
+                result = _dispatch(academy_root, directory, state, inputs, evaluator)
+            except MissingConversationReview:
+                # The review is published independently of this worker. Waiting
+                # must neither consume a retry nor prevent another job from running.
+                atomic_json(retry, previous)
+                continue
             except _QualificationDeferred:
                 atomic_json(retry, previous)
                 return {"status": "busy", "campaign_id": campaign_id}
@@ -1393,6 +1421,7 @@ def qualify_pending(
                 KeyError,
                 RuntimeAdmissionError,
             ):
+                atomic_json(retry, {"attempts": attempts})
                 return {
                     "status": "retry" if attempts < _MAX_PENDING_RETRIES else "failed",
                     "campaign_id": campaign_id,
@@ -1429,7 +1458,8 @@ def _qualify_from_args(
         parser.error("provide campaign_id and inputs or use --pending")
     if not args.local:
         directory, state = _controller_state(academy_root, args.campaign_id)
-        return _dispatch(academy_root, directory, state, args.inputs, _evaluate)
+        inputs = QualificationInputs.model_validate(read_json(args.inputs))
+        return _dispatch(academy_root, directory, state, inputs, _evaluate)
     evidence, state, receipts, pins = collect_local(academy_root, args.campaign_id)
     return qualify(
         evidence,

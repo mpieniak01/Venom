@@ -690,6 +690,22 @@ def test_final_rejects_new_m0_critical_case_at_the_same_count(tmp_path):
     assert not (academy / "adapters").exists()
     assert read_qualification(evidence, host.state, receipts, **pins) == result
 
+    optional = spec.model_copy(update={"conversation_review_id": "unpublished"})
+    evaluator = Mock(side_effect=AssertionError("sealed result was already evaluated"))
+    assert (
+        qualify(
+            evidence,
+            host.state,
+            receipts,
+            academy,
+            optional,
+            evaluator=evaluator,
+            **pins,
+        )
+        == result
+    )
+    evaluator.assert_not_called()
+
     # Simulate a verdict written by the prior counts-only gate with the same sealed
     # generation and judgments. Its idempotent replay must not expose a PASS.
     entry = evidence / "final-qualification"
@@ -2122,3 +2138,245 @@ def test_local_export_accounts_for_remaining_space_and_existing_archive(tmp_path
     used[0] = 500_000
     with pytest.raises(ValueError, match="storage_budget_exhausted"):
         _export_budget(owner, state, evidence, "run-2")
+
+
+def test_remote_campaign_resumes_from_prepared_host_through_final_review(
+    tmp_path, monkeypatch
+):
+    """Run one controller campaign and its real review/qualification boundaries."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    from tests.test_academy_conversation_review import _evidence
+    from venom_core.infrastructure.providers.vast.client import VastError
+    from venom_core.services.training_experiments.conversation_review import (
+        checkpoint_review_id,
+        payload_sha,
+        register_review,
+    )
+    from venom_core.services.training_experiments.remote_text import (
+        RemoteTextService,
+        RemoteTextSpec,
+    )
+
+    inputs, academy, parent, evidence_host, pins = _continued_campaign(tmp_path)
+    inputs = inputs.model_copy(
+        update={
+            "conversation_review_required": True,
+            "conversation_review_id": "final-01",
+        }
+    )
+    dev_panel, dev_parent, dev_candidate = _evidence()
+    spec = RemoteTextSpec.model_validate(
+        {
+            **pins,
+            "environment_plan_id": "c" * 32,
+            "max_cost_microusd": 800_000,
+            "campaign": {
+                "campaign_id": CAMPAIGN,
+                "profile_id": "pl_chat",
+                "variants": [{"initial_adapter_id": parent["adapter_id"]}],
+                "review_mode": "automatic",
+                "checkpoint_steps": [1],
+                "conversation_review": {
+                    "panel_sha256": payload_sha(dev_panel),
+                    "receipt_id_prefix": "e2e-dev",
+                    "final_mode": "remote",
+                },
+                "quality_policy": {
+                    "reference_record_ids": ["baseline"],
+                    "parent_reference_record_id": "baseline",
+                    "protect_parent_full_pass": True,
+                },
+                "budget": {
+                    "max_trials": 1,
+                    "max_updates": 100,
+                    "max_tokens": 50_000,
+                    "max_seconds": 600,
+                    "trial_seconds": 180,
+                    "max_retries": 1,
+                    "max_artifact_bytes": LIMIT,
+                    "min_free_bytes": 0,
+                },
+            },
+        }
+    )
+    dev_policy = spec.campaign.conversation_review.model_dump()
+    evidence_host.state["plan"]["conversation_review"] = dev_policy
+    waiting = {
+        **deepcopy(evidence_host.state),
+        "status": "awaiting_review",
+        "selected_run_id": None,
+        "cutoff_at": 1420.0,
+        "trials": [{"run_id": RUN, "status": "awaiting_review"}],
+    }
+    host = Mock()
+    host.plan.return_value = {"status": "planned", "plan": {"plan_sha256": PLAN}}
+    host.start.return_value = waiting
+    host.status.return_value = waiting
+    host.fetch.side_effect = evidence_host.fetch
+    rental = Mock()
+    rental.validate.return_value = {
+        "cleanup_reserve_seconds": 180,
+        "estimated_microusd": 600_000,
+        "max_upload_bytes": LIMIT,
+    }
+    rental.acquire.side_effect = [
+        VastError("vast.text_prepared_instance_required"),
+        *[{"instance_id": 1234, "state": "running"}] * 4,
+    ]
+    rental.cleanup.side_effect = [{"state": "cleanup_pending"}, {"state": "destroyed"}]
+    rental.cost.return_value = {"billed_microusd": 400_000}
+    local = SimpleNamespace(
+        experiments=SimpleNamespace(root=academy),
+        validate=lambda _: {"plan_sha256": PLAN, "profile_identity": PROFILE},
+    )
+    factory = Mock(return_value=host)
+
+    def controller():
+        return RemoteTextService(local, rental, factory, clock=lambda: 1000.0)
+
+    service = controller()
+    plan = service.plan(spec)
+    service.heartbeat()
+    queued = service.start(CAMPAIGN, plan["plan_sha256"])
+    assert service.tick(CAMPAIGN)["status"] == "queued"
+    factory.assert_not_called()
+    service = controller()
+    assert service.tick(CAMPAIGN)["remote"] == waiting
+
+    queue = academy / "remote-text-final-inputs"
+    queue.mkdir(mode=0o700)
+    atomic_json(queue / f"{CAMPAIGN}.json", inputs.model_dump(mode="json"))
+    evaluate = Mock(
+        side_effect=lambda *args: _evaluate_fixture(
+            *args,
+            outcomes=[("bad", "good", "bad")] * 3,
+        )
+    )
+    assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
+    evaluate.assert_not_called()
+
+    parent_id = {
+        name: parent[name]
+        for name in ("model", "weights_sha256", "config_sha256", "snapshot_sha256")
+    }
+    checkpoint = evidence_host.directory / "training/checkpoint-1"
+    candidate_id = {
+        **parent_id,
+        "weights_sha256": digest(checkpoint / "adapter_model.safetensors"),
+        "config_sha256": digest(checkpoint / "adapter_config.json"),
+    }
+    review_id = checkpoint_review_id("e2e-dev", RUN, 1)
+    dev_binding = {
+        "campaign_id": CAMPAIGN,
+        "run_id": RUN,
+        "checkpoint_step": 1,
+        "panel_sha256": dev_policy["panel_sha256"],
+        "p13_identity": parent_id,
+        "candidate_identity": candidate_id,
+    }
+    dev_review = register_review(
+        tmp_path / "host-reviews",
+        review_id,
+        mode="dev",
+        panel=dev_panel,
+        p13=dev_parent,
+        candidate=dev_candidate,
+        binding=dev_binding,
+        p13_identity=parent_id,
+        candidate_identity=candidate_id,
+        reviewer_id="offline-fixture",
+        reviewer_note="Synthetic judgments for the controller replay.",
+    )
+    assert dev_review["status"] == "PASS"
+    finished = {**evidence_host.state, "cutoff_at": 1420.0}
+    finished["trials"][0]["checkpoint_evaluations"] = [
+        {
+            "step": 1,
+            "conversation_review_status": "pass",
+            "conversation_review_sha256": stable_hash(dev_review),
+        }
+    ]
+    host.status.return_value = finished
+    assert service.tick(CAMPAIGN)["status"] == "cleanup_pending"
+    service = controller()
+    completed = service.tick(CAMPAIGN)
+    assert completed["status"] == "completed"
+    assert completed["cleanup"] == {"state": "destroyed"}
+    assert completed["deadline_at"] == queued["deadline_at"]
+    assert completed["search_cutoff_at"] == queued["search_cutoff_at"]
+    assert completed["cost"]["billed_microusd"] == 400_000
+    host.start.assert_called_once()
+    host.resume.assert_not_called()
+    host.fetch.assert_called_once()
+    assert {call.args[2]["instance_id"] for call in factory.call_args_list} == {1234}
+
+    module = remote_text_qualification
+    admission = module.RuntimeAdmission(tmp_path / "admission.sqlite3")
+    monkeypatch.setattr(module, "get_runtime_admission", lambda: admission)
+    monkeypatch.setattr(
+        module, "create_connection", Mock(side_effect=ConnectionRefusedError)
+    )
+    directory = service.directory(CAMPAIGN)
+    attempts = directory / "qualification-attempts.json"
+    for _ in range(4):
+        assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
+    assert not attempts.exists()
+    assert not (directory / "evidence/final-qualification").exists()
+    evaluate.assert_not_called()
+
+    # A missing optional receipt must not hide an invalid required-review policy.
+    queue_item = queue / f"{CAMPAIGN}.json"
+    atomic_json(
+        queue_item,
+        {**inputs.model_dump(mode="json"), "conversation_review_required": False},
+    )
+    assert qualify_pending(academy, evaluator=evaluate) == {
+        "status": "retry",
+        "campaign_id": CAMPAIGN,
+        "attempts": 1,
+    }
+    atomic_json(queue_item, inputs.model_dump(mode="json"))
+    assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
+    assert read_json(attempts) == {"attempts": 1}
+    evaluate.assert_not_called()
+
+    binding = module._binding(
+        finished,
+        completed["evidence"],
+        **{
+            "test_sha": pins["final_test_sha256"],
+            "calibration_sha": pins["final_calibration_sha256"],
+        },
+    )
+    assert binding["development_conversation_review_sha256"] == stable_hash(dev_review)
+    final_panel, final_parent, final_candidate = _evidence(48)
+    receipt = register_review(
+        directory / "evidence",
+        inputs.conversation_review_id,
+        mode="final",
+        panel=final_panel,
+        p13=final_parent,
+        candidate=final_candidate,
+        binding={
+            "qualification": binding,
+            "p13_identity": parent_id,
+            "candidate_identity": candidate_id,
+        },
+        p13_identity=parent_id,
+        candidate_identity=candidate_id,
+        reviewer_id="offline-fixture",
+        reviewer_note="Synthetic judgments for the FINAL replay.",
+    )
+    assert receipt["status"] == "PASS"
+    assert qualify_pending(academy, evaluator=evaluate) == {
+        "status": "passed",
+        "campaign_id": CAMPAIGN,
+    }
+    assert qualify_pending(academy, evaluator=evaluate) == {"status": "idle"}
+    evaluate.assert_called_once()
+    assert read_json(attempts) == {"attempts": 2}
+    qualified = controller().status(CAMPAIGN)
+    assert qualified["result"]["outcome"] == "QUALIFIED"
+    assert qualified["result"]["best_qualified"] is not None

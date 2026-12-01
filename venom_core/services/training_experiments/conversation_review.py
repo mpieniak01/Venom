@@ -405,17 +405,24 @@ def _validate_model_identity(identity: dict[str, str]) -> None:
         raise ValueError("conversation_review_model_identity_invalid")
 
 
+def review_receipt_path(root: Path, review_id: str) -> Path:
+    if not _ID.fullmatch(review_id):
+        raise ValueError("conversation_review_id_invalid")
+    return operator_path(root / "conversation-reviews" / review_id / _RECEIPT_FILE)
+
+
 def verify_review(
     root: Path, review_id: str, binding: dict, *, require_pass: bool = True
 ) -> dict:
     """Verify immutable receipt, payload hashes, scorer result and exact final binding."""
-    if not _ID.fullmatch(review_id):
-        raise ValueError("conversation_review_id_invalid")
-    target = operator_path(root / "conversation-reviews" / review_id)
-    receipt_path = operator_path(target / _RECEIPT_FILE)
-    judgments_path = operator_path(target / _JUDGMENTS_FILE)
+    receipt_path = review_receipt_path(root, review_id)
+    judgments_path = operator_path(receipt_path.with_name(_JUDGMENTS_FILE))
     try:
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt_text = receipt_path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise MissingConversationReview(review_id, binding) from exc
+    try:
+        receipt = json.loads(receipt_text)
         data = json.loads(judgments_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError("conversation_review_payload_invalid") from exc

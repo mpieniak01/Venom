@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.dev.qualification_process import (  # noqa: E402
+    OwnershipError,
     QualificationProcess,
     identity,
 )
@@ -404,8 +405,9 @@ def _launch_member_handle(
         _validate_launch_member(proc, pid, ticks, root, key, token)
         verified = True
         return handle
-    except PermissionError:
-        # /proc can deny environ access while the pinned process exits.
+    except (PermissionError, OwnershipError):
+        # /proc may lose cmdline or deny environ access while the process exits.
+        # Both failures remain fatal unless the pinned process has actually exited.
         if select.select([handle], [], [], 0.05)[0]:
             return None
         raise

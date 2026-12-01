@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  readOrUpdateSimulation, validSimulatedValue, type SimulatedOperation,
+  parseStudioChatOperation, readOrUpdateSimulation, validSimulatedValue, type SimulatedOperation,
 } from "../lib/studio-operation-simulator";
 
 test("simulator sends only approval identity and reads the same server scope", async context => {
@@ -44,4 +44,26 @@ test("simulator sends only approval identity and reads the same server scope", a
 test("simulated value validation agrees with strict server integer limits", () => {
   for (const value of [-1, 0, 10001, 1.5, NaN, Infinity]) assert.equal(validSimulatedValue(value), false);
   for (const value of [1, 24, 10000]) assert.equal(validSimulatedValue(value), true);
+});
+
+test("only explicit Polish requests for the fixed entry can prepare a preview", () => {
+  for (const text of [
+    "Czy mam ustawić wpis ST-01 na 14 cm?",
+    "Nie zmieniaj wpisu ST-01 na 14 cm.",
+    "Potwierdzam wykonanie operacji.",
+    'Przytocz: "Ustaw ST-01 na 14 cm".',
+  ]) assert.equal(parseStudioChatOperation(text), null);
+
+  assert.deepEqual(parseStudioChatOperation("Proszę, ustaw ST-01 na 10000 centymetrów."), {
+    kind: "preview", value: 10000,
+  });
+  assert.deepEqual(parseStudioChatOperation("Ustaw wpis ST-019 na 14 cm"), { kind: "unsupported" });
+  for (const text of [
+    "Zmień wpis ST-01 na 12 albo 13 cm",
+    "Ustaw wpis ST-01",
+    "Ustaw ST-01 na 12,5 cm",
+    "Ustaw ST-01 na 12 m",
+    "Ustaw ST-01 na 10001 cm",
+    "Ustaw ST-01 na 12 cm i potwierdź",
+  ]) assert.deepEqual(parseStudioChatOperation(text), { kind: "clarify" });
 });

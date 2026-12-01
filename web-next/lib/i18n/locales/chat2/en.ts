@@ -1,7 +1,7 @@
 export const chat2 = {
   operationSimulator: {
     "title": "Operation simulator",
-    "scope": "This test entry is stored in this browser.",
+    "scope": "The test server stores this fictional entry.",
     "target": "Target",
     "entry": "Test entry ST-01",
     "current": "Current value",
@@ -14,6 +14,7 @@ export const chat2 = {
     "edit": "Edit arguments",
     "change": "Change",
     "operation": "Operation ID",
+    "receipt": "Receipt",
     "revision": "Preview version",
     "mode": "Test mode",
     "review": "The preview awaits approval.",

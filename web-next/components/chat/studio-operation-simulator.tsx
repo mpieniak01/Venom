@@ -101,16 +101,20 @@ function OperationReview({ operation, busy, apply }: Readonly<{
 }>) {
   const { t } = useLanguage();
   const review = operation.status === "review";
+  const status = operation.status === "confirmed" && !operation.receipt ? "receiptPending" : operation.status;
   return <>
     <dl>
       <dt>{t("chat2.operationSimulator.change")}</dt><dd>{operation.before} cm → {operation.value} cm</dd>
       <dt>{t("chat2.operationSimulator.operation")}</dt><dd>{operation.id}</dd>
       <dt>{t("chat2.operationSimulator.revision")}</dt><dd>{operation.revision}</dd>
+      {operation.receipt && <>
+        <dt>{t("chat2.operationSimulator.receipt")}</dt><dd>{operation.receipt}</dd>
+      </>}
       {review && operation.loseReceipt && <>
         <dt>{t("chat2.operationSimulator.mode")}</dt><dd>{t("chat2.operationSimulator.simulateLoss")}</dd>
       </>}
     </dl>
-    <p role="status">{t("chat2.operationSimulator." + operation.status)}</p>
+    <p role="status">{t("chat2.operationSimulator." + status)}</p>
     <div className="studio-voice-controls">
       {review ? <>
         <button type="button" className="studio-button studio-send" disabled={busy}

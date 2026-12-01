@@ -1,7 +1,7 @@
 export const chat2 = {
   operationSimulator: {
     "title": "Symulator operacji",
-    "scope": "Fikcyjny wpis zapisuje się w tej przeglądarce.",
+    "scope": "Fikcyjny wpis obsługuje testowy serwer.",
     "target": "Cel",
     "entry": "Wpis testowy ST-01",
     "current": "Obecna wartość",
@@ -14,6 +14,7 @@ export const chat2 = {
     "edit": "Zmień argumenty",
     "change": "Zmiana",
     "operation": "Identyfikator operacji",
+    "receipt": "Pokwitowanie",
     "revision": "Wersja podglądu",
     "mode": "Tryb próby",
     "review": "Podgląd czeka na zgodę.",

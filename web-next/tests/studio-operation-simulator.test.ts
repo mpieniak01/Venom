@@ -1,68 +1,47 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  advanceSimulation,
-  INITIAL_STATE,
-  type SimulatedOperation,
-  type SimulatorState,
+  readOrUpdateSimulation, validSimulatedValue, type SimulatedOperation,
 } from "../lib/studio-operation-simulator";
 
-const createId = () => "operation-1";
+test("simulator sends only approval identity and reads the same server scope", async context => {
+  const calls: { url: string; options?: RequestInit }[] = [];
+  const stored = new Map<string, string>();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    },
+  });
+  context.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  context.mock.method(globalThis, "fetch", async (url: string, options?: RequestInit) => {
+    calls.push({ url, options });
+    return new Response(JSON.stringify({ state: { value: 20, writes: 0 }, changed: false }));
+  });
 
-function preview(value = 22, loseReceipt = false) {
-  return advanceSimulation(INITIAL_STATE, { kind: "preview", expected: null, value, loseReceipt }, createId);
-}
-
-function operationOf(state: SimulatorState): SimulatedOperation {
-  assert(state.operation);
-  return state.operation;
-}
-
-test("preview and revision changes do not write; only current reviewed args can apply", () => {
-  const started = preview();
-  const old = operationOf(started);
-  assert.deepEqual([old.before, old.value, old.status, started.value, started.writes], [20, 22, "review", 20, 0]);
-
-  const editing = advanceSimulation(started, { kind: "edit", expected: old }, createId);
-  const updated = advanceSimulation(editing, {
-    kind: "preview", expected: operationOf(editing), value: 24, loseReceipt: false,
-  }, createId);
-  const current = operationOf(updated);
-  assert.equal(current.id, old.id);
-  assert.equal(current.revision, old.revision + 1);
-  assert.equal(advanceSimulation(updated, { kind: "confirm", expected: old }, createId), updated);
-  assert.deepEqual([updated.value, updated.writes], [20, 0]);
-
-  const confirmed = advanceSimulation(updated, { kind: "confirm", expected: current }, createId);
-  assert.deepEqual([confirmed.value, confirmed.writes, confirmed.operation?.status], [24, 1, "confirmed"]);
-  assert.equal(advanceSimulation(confirmed, { kind: "confirm", expected: current }, createId), confirmed);
+  const operation: SimulatedOperation = {
+    id: crypto.randomUUID(), revision: 3, before: 20, value: 24,
+    loseReceipt: false, status: "review", receipt: null,
+  };
+  await readOrUpdateSimulation({ kind: "confirm", expected: operation });
+  await readOrUpdateSimulation();
+  const [submitted, lookup] = calls;
+  assert.match(submitted.url, /^\/api\/v1\/studio\/operation-simulations\/[0-9a-f-]{36}$/);
+  assert.equal(lookup.url, submitted.url);
+  assert.equal(submitted.options?.method, "POST");
+  assert.deepEqual(JSON.parse(String(submitted.options?.body)), {
+    kind: "confirm", expected: { id: operation.id, revision: 3 },
+  });
+  assert.equal(lookup.options?.method ?? "GET", "GET");
+  assert.equal(lookup.options?.body, undefined);
 });
 
-test("cancelled drafts cannot apply", () => {
-  const proposed = preview();
-  const expected = operationOf(proposed);
-  const cancelled = advanceSimulation(proposed, { kind: "cancel", expected }, createId);
-  assert.deepEqual([cancelled.value, cancelled.writes, cancelled.operation?.status], [20, 0, "cancelled"]);
-  assert.equal(advanceSimulation(cancelled, { kind: "confirm", expected }, createId), cancelled);
-});
-
-test("a write with a missing receipt retains the same operation without granting another write", () => {
-  const proposed = preview(27, true);
-  const expected = operationOf(proposed);
-  const result = advanceSimulation(proposed, { kind: "confirm", expected }, createId);
-  assert.deepEqual([result.value, result.writes, result.operation?.status, result.operation?.id], [
-    27, 1, "receiptPending", expected.id,
-  ]);
-  assert.equal(advanceSimulation(result, { kind: "confirm", expected }, createId), result);
-});
-
-test("invalid arguments and retries against a different operation leave state untouched", () => {
-  for (const value of [-1, 0, 10001, 1.5, NaN, Infinity]) assert.equal(preview(value), INITIAL_STATE);
-  const first = preview();
-  const state = advanceSimulation(first, { kind: "cancel", expected: operationOf(first) }, createId);
-  const reset = advanceSimulation(state, { kind: "restart", expected: operationOf(state) }, createId);
-  const next = advanceSimulation(reset, {
-    kind: "preview", expected: null, value: 25, loseReceipt: false,
-  }, () => "operation-2");
-  assert.equal(advanceSimulation(next, { kind: "confirm", expected: operationOf(first) }, createId), next);
+test("simulated value validation agrees with strict server integer limits", () => {
+  for (const value of [-1, 0, 10001, 1.5, NaN, Infinity]) assert.equal(validSimulatedValue(value), false);
+  for (const value of [1, 24, 10000]) assert.equal(validSimulatedValue(value), true);
 });

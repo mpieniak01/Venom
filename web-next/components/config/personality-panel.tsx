@@ -16,7 +16,7 @@ import { writeRuntimeConfig } from "@/lib/runtime-config-write";
 type ProfileDraft = { saved: PersonalityConfig; draft: PersonalityConfig };
 type Notice = "saved" | "saveError" | "forbidden";
 
-export function PersonalityPanel({ active, parameter }: { active: boolean; parameter: string | null }) {
+export function PersonalityPanel({ active, parameter }: Readonly<{ active: boolean; parameter: string | null }>) {
   const t = useTranslation();
   const [profile, setProfile] = useState<ProfileDraft | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -55,7 +55,7 @@ export function PersonalityPanel({ active, parameter }: { active: boolean; param
     </Button>
   </div>;
 
-  if (!profile) return <p role="status">{t("config.parameters.loading")}</p>;
+  if (!profile) return <output className="block">{t("config.parameters.loading")}</output>;
 
   const { saved, draft } = profile;
   const changed = PERSONALITY_KEYS.filter(key => draft[key] !== saved[key]);
@@ -111,9 +111,11 @@ export function PersonalityPanel({ active, parameter }: { active: boolean; param
         </div>;
       })}
     </fieldset>
-    {notice && <p role={notice === "saved" ? "status" : "alert"} className="rounded-lg border border-theme p-3 text-sm">
-      {t("config.personality." + notice)}
-    </p>}
+    {notice && <div className="rounded-lg border border-theme p-3 text-sm">
+      {notice === "saved"
+        ? <output>{t("config.personality.saved")}</output>
+        : <p role="alert">{t("config.personality." + notice)}</p>}
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Button type="button" variant="ghost" disabled={saving || hasDefaults} onClick={() => updateDraft(DEFAULT_PERSONALITY)}>
         {t("config.personality.defaults")}

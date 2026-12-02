@@ -2192,14 +2192,15 @@ def _personality_greeting_stream(
             runtime, request.expected_runtime_id, request.expected_config_hash
         )
 
-    async def reply() -> dict[str, Any]:
-        return {
+    return _local_text_stream(
+        request,
+        uuid4(),
+        {
             "text": text,
             "response_source": "personality_greeting",
             "personality_revision": profile.revision,
-        }
-
-    return _local_text_stream(request, uuid4(), reply)
+        },
+    )
 
 
 def _local_direct_stream(
@@ -2226,10 +2227,10 @@ def _local_direct_stream(
 def _local_text_stream(
     request: SimpleChatRequest,
     request_id: UUID,
-    reply: Callable[[], Awaitable[dict[str, Any]]],
+    reply: dict[str, Any] | Callable[[], Awaitable[dict[str, Any]]],
 ) -> StreamingResponse:
     async def chunks() -> AsyncIterator[str]:
-        result = await reply()
+        result = dict(await reply() if callable(reply) else reply)
         text = result.pop("text")
         yield _SSE_EVENT_START
         yield (

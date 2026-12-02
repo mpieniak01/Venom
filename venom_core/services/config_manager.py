@@ -470,14 +470,7 @@ class ConfigUpdateRequest(BaseModel):
                     "URL_SCHEME_POLICY musi być jednym z: " + ", ".join(valid_policies)
                 )
 
-        personality_options = {
-            "AGENT_PERSONALITY_STYLE": get_args(PersonalityStyle),
-            "AGENT_PERSONALITY_LANGUAGE": get_args(PersonalityLanguage),
-            "AGENT_PERSONALITY_PRESENCE": get_args(PersonalityPresence),
-        }
-        for key, options in personality_options.items():
-            if key in updates and updates[key] not in options:
-                errors.append(f"{key}: {', '.join(options)}")
+        cls._validate_personality_params(updates, errors)
 
         if "UI_THEME_DEFAULT" in updates:
             normalized_theme = cls._normalize_theme_id(updates["UI_THEME_DEFAULT"])
@@ -488,6 +481,19 @@ class ConfigUpdateRequest(BaseModel):
                 )
             else:
                 updates["UI_THEME_DEFAULT"] = normalized_theme
+
+    @staticmethod
+    def _validate_personality_params(
+        updates: Dict[str, Any], errors: List[str]
+    ) -> None:
+        personality_options = {
+            "AGENT_PERSONALITY_STYLE": get_args(PersonalityStyle),
+            "AGENT_PERSONALITY_LANGUAGE": get_args(PersonalityLanguage),
+            "AGENT_PERSONALITY_PRESENCE": get_args(PersonalityPresence),
+        }
+        for key, options in personality_options.items():
+            if key in updates and updates[key] not in options:
+                errors.append(f"{key}: {', '.join(options)}")
 
 
 class ConfigManager:

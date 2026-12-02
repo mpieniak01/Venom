@@ -183,23 +183,36 @@ def preference_reply(
                 return "Anulowałem propozycję zapisu."
             if any(snapshot[key] != value for key, value in proposal.expected.items()):
                 return "Preferencja zmieniła się od czasu propozycji. Poproś o zapis ponownie."
-            return _save(proposal.values, proposal.task_scope, vector_store)
-        assert declaration is not None
-        scope = (declaration["scope"] or "").strip()
-        if scope:
-            scope = f"{scope} {declaration['values']}"
-        if action.startswith("zapamiętaj"):
-            if session_id:
-                _pending.pop(session_id, None)
+            values, scope = proposal.values, proposal.task_scope
+        else:
+            assert declaration is not None
+            scope = (
+                f"{declaration['scope']}{declaration['values']}"
+                if declaration["scope"]
+                else ""
+            )
+            if action.startswith("zapamiętaj"):
+                if session_id:
+                    _pending.pop(session_id, None)
+            else:
+                if not session_id:
+                    return (
+                        "Aby zapisać tę preferencję, zacznij poleceniem „Zapamiętaj”."
+                    )
+                expected = {
+                    _FIELDS[field]: snapshot[_FIELDS[field]] for field in values
+                }
+                _remember_proposal(
+                    session_id,
+                    Proposal(
+                        values, scope, expected, monotonic() + _CONFIRM_WINDOW_SECONDS
+                    ),
+                )
+                return "Czy zapisać tę preferencję? Napisz „Potwierdź zapis preferencji” lub „Anuluj zapis preferencji”."
+        if not scope:
             return _save(values, scope, vector_store)
-        if not session_id:
-            return "Aby zapisać tę preferencję, zacznij poleceniem „Zapamiętaj”."
-        expected = {_FIELDS[field]: snapshot[_FIELDS[field]] for field in values}
-        _remember_proposal(
-            session_id,
-            Proposal(values, scope, expected, monotonic() + _CONFIRM_WINDOW_SECONDS),
-        )
-        return "Czy zapisać tę preferencję? Napisz „Potwierdź zapis preferencji” lub „Anuluj zapis preferencji”."
+    # Loading a model for an accepted task note must not block profile readers.
+    return _save(values, scope, vector_store)
 
 
 def preference_hint(

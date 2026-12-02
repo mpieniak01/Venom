@@ -2776,3 +2776,42 @@ async def test_operator_task_memory_uses_supplied_store_and_preserves_static_fal
     saved.side_effect = RuntimeError("unavailable")
     response = await ask("Zapamiętaj, że przy wdrożeniach wolę krótką checklistę")
     assert "Nie udało się" in await consume(response)
+
+
+def test_task_preference_embedding_does_not_hold_the_profile_lock(
+    local_operator_preferences, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from venom_core.memory import task_preferences
+    from venom_core.services import operator_preferences
+
+    local_operator_preferences.update_config(
+        {"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"}
+    )
+    started = Event()
+    release = Event()
+
+    def save(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return "pref-1"
+
+    monkeypatch.setattr(task_preferences, "save_task_preference", save)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        saving = pool.submit(
+            operator_preferences.preference_reply,
+            "Zapamiętaj, że przy wdrożeniach wolę krótką checklistę",
+            "session",
+            can_remember=True,
+        )
+        try:
+            assert started.wait(5)
+            reader = pool.submit(local_operator_preferences.operator_preferences)
+            assert (
+                reader.result(timeout=2)["AGENT_PERSONALITY_LEARN_FROM_CHAT"] == "true"
+            )
+        finally:
+            release.set()
+        assert "Zapisałem" in saving.result(timeout=5)

@@ -1524,7 +1524,7 @@ async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str 
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 
-    greeting = _personality_greeting_stream(request)
+    greeting = _personality_greeting_stream(request, system_context)
     if greeting is not None and openrouter_runtime.selection() is None:
         return greeting
     native_response = await omni_native_text.route_response(
@@ -2005,7 +2005,8 @@ def _apply_qualified_reply_prompt(
         configured = (SETTINGS.SIMPLE_MODE_SYSTEM_PROMPT or "").strip()
         custom = configured if configured != DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT else ""
         system_prompt = qualified_reply.prompt(
-            "\n\n".join(filter(None, (custom, system_context)))
+            "\n\n".join(filter(None, (custom, system_context))),
+            personality=current_personality().instructions(),
         )
     return system_prompt
 
@@ -2164,9 +2165,17 @@ def _stream_non_openrouter_response(
 
 def _personality_greeting_stream(
     request: SimpleChatRequest,
+    system_context: str,
 ) -> StreamingResponse | None:
     if (
         request.use_notes
+        or request.history
+        or (not request.studio_normal and system_context)
+        or not _uses_default_simple_prompt()
+        or (
+            request.max_tokens is not None
+            and not request._studio_default_max_tokens_applied
+        )
         or (request.expected_runtime_id or "").startswith("omni-native-peft-text:")
         or request.expected_quote_hash is not None
         or not _plain_text_request(request)
@@ -2247,13 +2256,17 @@ def _local_text_stream(
     )
 
 
-def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) -> bool:
+def _uses_default_simple_prompt() -> bool:
     configured = (SETTINGS.SIMPLE_MODE_SYSTEM_PROMPT or "").strip()
+    return configured in ("", DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT)
+
+
+def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) -> bool:
     return (
         not request.studio_normal
         and not system_context
         and request.max_tokens is None
-        and configured in ("", DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT)
+        and _uses_default_simple_prompt()
         and _plain_text_request(request)
     )
 

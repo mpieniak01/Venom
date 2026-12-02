@@ -117,6 +117,17 @@ The [chat capabilities catalog (Polish)](PL/UMIEJETNOSCI_CZATU.md) covers Wikipe
 | Repo analysis | `git status`, `git diff`, branch state, API contract scope | Default operator scenario |
 | Docs and script remodeling | Documentation and script changes aligned with the contract | Preferred analysis/remodel workflow |
 
+### Standalone greetings
+
+With personality enabled, a standalone greeting such as “Good morning” can use
+a local reply in a new Direct or local Studio Normal conversation. The same
+rule applies to the transcript in the existing voice pipeline. The selected
+language and style determine the reply, which is saved in the thread without
+calling the model. A greeting accompanied by a request, or typed during an
+existing conversation, goes through the usual reply path so the previous
+instructions stay available. Native Omni and OpenRouter keep their existing
+routing.
+
 ### Calculator in Studio Normal
 
 In local Studio Normal with notes off, type a command such as `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom saves the result `73 zł` in the session history. The command accepts one arithmetic expression and an optional unit. To correct it, enter the full revised expression. The calculator runs locally without calling the model or public sources.

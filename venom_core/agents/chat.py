@@ -16,7 +16,7 @@ from venom_core.execution.agent_contracts import ToolPolicy as FunctionChoiceBeh
 from venom_core.execution.maf_runtime import AgentRuntime as Kernel
 from venom_core.execution.skills.google_calendar_skill import GoogleCalendarSkill
 from venom_core.memory.memory_skill import MemorySkill
-from venom_core.services.agent_personality import with_personality
+from venom_core.services.agent_personality import current_personality
 from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
@@ -66,10 +66,10 @@ Odpowiedź: „Otwórz formularz kalendarza Venoma i podaj godzinę 16:00 oraz c
         "Return only the answer text."
     )
 
-    LOCAL_SYSTEM_PROMPT = """Jesteś asystentem AI o imieniu Venom.
+    _LOCAL_SYSTEM_PROMPT_TEMPLATE = """Jesteś asystentem AI o imieniu Venom.
 
 Zasady:
-- Odpowiadaj krótko i rzeczowo po polsku.
+- Odpowiadaj krótko i rzeczowo{language}.
 - Jeśli nie wiesz, przyznaj to.
 """
     # Fallback: modele, które nie wspierają roli system, używane gdy ModelRegistry
@@ -205,11 +205,17 @@ Zasady:
             and SETTINGS.VLLM_MAX_MODEL_LEN
             and SETTINGS.VLLM_MAX_MODEL_LEN <= 512
         )
-        system_prompt = self.LOCAL_SYSTEM_PROMPT if use_compact else self.SYSTEM_PROMPT
         if note_lookup:
             system_prompt = self.NOTE_LOOKUP_SYSTEM_PROMPT
         else:
-            system_prompt = with_personality(system_prompt)
+            personality = current_personality().instructions()
+            system_prompt = self.SYSTEM_PROMPT
+            if use_compact:
+                system_prompt = self._LOCAL_SYSTEM_PROMPT_TEMPLATE.format(
+                    language="" if personality else " po polsku"
+                )
+            if personality:
+                system_prompt += f"\n\n{personality}"
         system_supported = self._supports_system_prompt(chat_service)
 
         chat_history = ChatHistory()

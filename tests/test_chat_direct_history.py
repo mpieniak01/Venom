@@ -2392,6 +2392,7 @@ def test_studio_personality_uses_the_same_rule_for_a_voice_transcript(
         response = client.post("/api/v1/llm/simple/stream", json=request)
         assert response.status_code == 200
         assert "Hallo! Wie kann ich helfen?" in response.text
+        request["session_id"] = "studio-voice-stale"
         request["expected_config_hash"] = "stale"
         assert client.post("/api/v1/llm/simple/stream", json=request).status_code == 409
     generate.assert_not_awaited()
@@ -2422,3 +2423,99 @@ def test_personality_presence_greeting_requires_voice_opt_in():
         "de",
         "Hallo! Wie kann ich helfen?",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("studio_normal", [False, True])
+async def test_personality_greeting_preserves_instructions_from_history(
+    monkeypatch, studio_normal
+):
+    from venom_core.api.schemas.llm_simple import HistoryMessage
+    from venom_core.services import omni_native_text
+
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "friendly")
+    monkeypatch.setattr(openrouter_runtime, "selection", Mock(return_value=None))
+    monkeypatch.setattr(
+        omni_native_text, "route_response", AsyncMock(return_value=None)
+    )
+    generate = AsyncMock(return_value=object())
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", generate)
+    request = SimpleChatRequest(
+        content="Dzień dobry",
+        studio_normal=studio_normal,
+        history=[
+            HistoryMessage(
+                role="user", content="Przetłumacz następną wiadomość na angielski."
+            ),
+            HistoryMessage(role="assistant", content="Podaj tekst do tłumaczenia."),
+        ],
+    )
+
+    assert await llm_simple_service.stream_simple_chat(request) is generate.return_value
+    generate.assert_awaited_once_with(request, system_context="")
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_qualified_prompt_preserves_personality_and_format(monkeypatch, complete):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_LANGUAGE", "de")
+    monkeypatch.setattr(settings, "SIMPLE_MODE_SYSTEM_PROMPT", "")
+    reply = llm_simple_service.QualifiedReply(hint="Podaj dokładnie trzy propozycje.")
+
+    prompt = llm_simple_service._apply_qualified_reply_prompt(
+        "", "", reply, reply if complete else None
+    )
+
+    assert "respond in German" in prompt
+    assert "professional and concise" in prompt
+    assert "Uwzględniaj kontekst, poprawki i żądany format." in prompt
+    assert reply.hint in prompt
+    assert "rozmowę po polsku" not in prompt
+
+
+@pytest.mark.parametrize("studio_normal", [False, True])
+@pytest.mark.parametrize("custom_prompt", [False, True])
+def test_local_greeting_preserves_explicit_response_settings(
+    monkeypatch, tmp_path, studio_normal, custom_prompt
+):
+    from venom_core.services import omni_native_text
+
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(
+        settings,
+        "SIMPLE_MODE_SYSTEM_PROMPT",
+        "Answer every question in English." if custom_prompt else "",
+    )
+    monkeypatch.setattr(openrouter_runtime, "selection", Mock(return_value=None))
+    monkeypatch.setattr(
+        omni_native_text, "route_response", AsyncMock(return_value=None)
+    )
+
+    async def provider(request, *, system_context):
+        if not custom_prompt:
+            assert request.max_tokens == 1
+        return StreamingResponse(
+            iter([event("content", {"text": "OK"}), event("done", {})])
+        )
+
+    generate = AsyncMock(side_effect=provider)
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", generate)
+    store = SessionStore(str(tmp_path / "greeting-user-settings.json"))
+    app = application(store)
+    app.state.studio_runtime = SimpleNamespace(get_vector_store=AsyncMock())
+    request = {
+        "content": "Dzień dobry",
+        "session_id": "empty-session",
+        "studio_normal": studio_normal,
+    }
+    if not custom_prompt:
+        request["max_tokens"] = 1
+
+    with TestClient(app) as client:
+        response = client.post("/api/v1/llm/simple/stream", json=request)
+    assert response.status_code == 200
+    assert "personality_greeting" not in response.text
+    generate.assert_awaited_once()

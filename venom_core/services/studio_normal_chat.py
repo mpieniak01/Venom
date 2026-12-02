@@ -551,6 +551,7 @@ async def prepare_studio_normal(
             "think": False,
         }
     )
+    prepared._studio_default_max_tokens_applied = request.max_tokens is None
     prepared._studio_public_source_evidence = evidence.to_record() if evidence else None
     prepared._studio_public_scope_reply = scope_reply
     if setup.user_facts_only:

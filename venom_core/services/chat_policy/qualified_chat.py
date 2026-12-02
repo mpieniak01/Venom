@@ -168,7 +168,7 @@ if TYPE_CHECKING:
 
 
 _DEFAULT_INSTRUCTION = (
-    "Prowadź naturalną rozmowę po polsku. Uwzględniaj kontekst, poprawki i żądany format. "
+    "Prowadź naturalną rozmowę{language}. Uwzględniaj kontekst, poprawki i żądany format. "
     "Zwykła odpowiedź ma najwyżej cztery zdania."
 )
 _CLARIFICATION = (
@@ -458,8 +458,11 @@ class QualifiedReply:
             )
         return None
 
-    def prompt(self, custom: str) -> str:
-        return "\n\n".join(filter(None, (custom or _DEFAULT_INSTRUCTION, self.hint)))
+    def prompt(self, custom: str, *, personality: str = "") -> str:
+        default = _DEFAULT_INSTRUCTION.format(
+            language="" if personality else " po polsku"
+        )
+        return "\n\n".join(filter(None, (custom or default, personality, self.hint)))
 
     def _allowed(self, text: str) -> bool:
         return not (

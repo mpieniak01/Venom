@@ -117,6 +117,16 @@ Przykłady dla Wikipedii, pogody, wiadomości i rachunków oraz mapę narzędzi 
 | Repo analiza | `git status`, `git diff`, zakres kontraktu API | Domyślny przypadek użycia |
 | Remodel dokumentacji i skryptów | Zmiana docs i skryptów pod kontrakt czatu | Preferowana forma pracy |
 
+### Samodzielne powitania
+
+Przy włączonej osobowości samodzielne „Dzień dobry” może otrzymać lokalną
+odpowiedź w nowej rozmowie Direct albo w lokalnym Studio Normal. Ta sama reguła
+działa dla transkrypcji z dotychczasowego toru głosowego. Venom dobiera język
+i styl profilu, a odpowiedź zapisuje w wątku bez wywołania modelu. Powitanie
+połączone z prośbą lub wpisane w trwającej rozmowie korzysta ze zwykłej ścieżki
+odpowiedzi, która uwzględnia wcześniejsze instrukcje. Tryby natywne Omni
+i OpenRouter zachowują dotychczasowy routing.
+
 ### Kalkulator w Studio Normal
 
 W lokalnym Studio Normal, przy wyłączonych notatkach, wpisz np. `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom podaje wynik `73 zł` i zapisuje go w historii sesji. Polecenie przyjmuje jedno wyrażenie arytmetyczne i opcjonalną jednostkę. Po korekcie wpisz pełne zaktualizowane działanie. Do obliczenia nie potrzeba odpowiedzi modelu ani danych z sieci.

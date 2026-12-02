@@ -91,7 +91,7 @@ EXT_DOCX = ".docx"
 DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT = "You are a helpful assistant."
 PersonalityStyle = Literal["off", "friendly", "professional"]
 PersonalityLanguage = Literal["auto", "pl", "en", "de"]
-PersonalityPresence = Literal["off", "face"]
+PersonalityPresence = Literal["off", "face", "face_and_voice"]
 
 
 class Settings(BaseSettings):

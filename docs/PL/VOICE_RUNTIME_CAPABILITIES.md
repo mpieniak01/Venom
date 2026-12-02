@@ -43,6 +43,6 @@ W pełnym Venomie ustawienia znajdują się w sekcji **Osobowość Venoma** na e
 
 - AGENT_PERSONALITY_STYLE przyjmuje off, friendly albo professional. Domyślne off zachowuje dotychczasowe zachowanie.
 - AGENT_PERSONALITY_LANGUAGE przyjmuje auto, pl, en albo de. Konkretna prośba o język w bieżącym pytaniu ma pierwszeństwo. Głos Ridera używa języka skonfigurowanego dla jego toru syntezy.
-- AGENT_PERSONALITY_PRESENCE przyjmuje off albo face. Opcja face działa z modułem Rider i lokalnym detektorem osób Pi, gdy operator uruchomił już kamerę i renderer LCD.
+- AGENT_PERSONALITY_PRESENCE przyjmuje off, face albo face_and_voice. Tryby obecności wymagają włączonej kamery i lokalnego detektora osób Pi. Gest korzysta z uruchomionego renderera LCD. Głos korzysta z syntezy Venoma w ustawionym języku (auto wybiera polski) i z odtwarzacza Pi. Aktywna mowa użytkownika ma pierwszeństwo.
 
 Czat Direct, Studio Normal i rozpoznana mowa korzystają ze wspólnej reguły dla samodzielnych powitań. W normalnej rozmowie dodatkowa treść zachowuje pełną ścieżkę odpowiedzi. Żądania przypięte do natywnego runtime Omni oraz rozliczane przez OpenRouter zachowują własne kontrakty.

@@ -41,7 +41,13 @@ class AgentPersonality:
         return f"1:{self.style}:{self.language}:{self.presence}"
 
     def reacts_to_presence(self) -> bool:
-        return self.style != "off" and self.presence == "face"
+        return self.style != "off" and self.presence != "off"
+
+    def presence_greeting(self) -> tuple[str, str] | None:
+        if not self.reacts_to_presence() or self.presence != "face_and_voice":
+            return None
+        language = "pl" if self.language == "auto" else self.language
+        return language, self._reply(language)
 
     def instructions(self) -> str:
         if self.style == "off":
@@ -71,8 +77,10 @@ class AgentPersonality:
         selected = language if self.language == "auto" else self.language
         if output_language is not None and output_language in _REPLIES:
             selected = output_language
-        replies = _REPLIES[selected]
-        return replies[1 if self.style == "professional" else 0]
+        return self._reply(selected)
+
+    def _reply(self, language: str) -> str:
+        return _REPLIES[language][1 if self.style == "professional" else 0]
 
 
 def current_personality() -> AgentPersonality:

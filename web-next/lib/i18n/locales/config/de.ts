@@ -165,6 +165,7 @@ export const configLocale = {
           AGENT_PERSONALITY_LANGUAGE: "Sprache",
           AGENT_PERSONALITY_PRESENCE: "Reaktion auf Anwesenheit",
           options: {
+            face_and_voice: "Mimik und Stimme",
             face: "Mimik",
             off: "Deaktiviert",
             friendly: "Freundlich",

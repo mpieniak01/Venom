@@ -2408,3 +2408,17 @@ def test_personality_has_an_explicit_presence_setting_and_output_language():
     )
     assert not AgentPersonality("off", "auto", "face").reacts_to_presence()
     assert not AgentPersonality("friendly", "auto", "off").reacts_to_presence()
+
+
+def test_personality_presence_greeting_requires_voice_opt_in():
+    from venom_core.services.agent_personality import AgentPersonality
+
+    assert AgentPersonality("off", "auto", "face_and_voice").presence_greeting() is None
+    assert AgentPersonality("friendly", "en", "face").presence_greeting() is None
+    assert AgentPersonality(
+        "professional", "auto", "face_and_voice"
+    ).presence_greeting() == ("pl", "Dzień dobry. W czym mogę pomóc?")
+    assert AgentPersonality("friendly", "de", "face_and_voice").presence_greeting() == (
+        "de",
+        "Hallo! Wie kann ich helfen?",
+    )

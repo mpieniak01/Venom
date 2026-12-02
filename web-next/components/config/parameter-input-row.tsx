@@ -7,7 +7,7 @@ import { SelectMenu } from "@/components/ui/select-menu";
 const personalityFields: Readonly<Record<string, readonly string[]>> = {
   AGENT_PERSONALITY_STYLE: ["off", "friendly", "professional"],
   AGENT_PERSONALITY_LANGUAGE: ["auto", "pl", "en", "de"],
-  AGENT_PERSONALITY_PRESENCE: ["off", "face"],
+  AGENT_PERSONALITY_PRESENCE: ["off", "face", "face_and_voice"],
 };
 
 export function ParameterInputRow(input: Readonly<{

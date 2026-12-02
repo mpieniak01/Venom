@@ -39,7 +39,7 @@ Natywne audio Ollama wymaga automatycznej trasy (VOICE_ROUTE_PROFILE=auto), prof
 
 ## Osobowość Venoma
 
-W pełnym Venomie ustawienia znajdują się w sekcji **Osobowość Venoma** na ekranie konfiguracji. Studio korzysta z tych samych ustawień backendu. Zapis wymaga restartu backendu.
+W pełnym Venomie ustawienia znajdują się w zakładce **Konfiguracja → Osobowość**. Studio korzysta z tych samych ustawień backendu. Zapis wymaga restartu backendu.
 
 - AGENT_PERSONALITY_STYLE przyjmuje off, friendly albo professional. Domyślne off zachowuje dotychczasowe zachowanie.
 - AGENT_PERSONALITY_LANGUAGE przyjmuje auto, pl, en albo de. Konkretna prośba o język w bieżącym pytaniu ma pierwszeństwo. Głos Ridera używa języka skonfigurowanego dla jego toru syntezy.

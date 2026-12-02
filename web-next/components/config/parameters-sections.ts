@@ -82,11 +82,6 @@ export function getParametersSections(input: {
       keys: [...EMBEDDING_ROUTER_SECTION_KEYS],
     },
     {
-      title: t("config.parameters.sections.personality.title"),
-      description: t("config.parameters.sections.personality.description"),
-      keys: ["AGENT_PERSONALITY_STYLE", "AGENT_PERSONALITY_LANGUAGE", "AGENT_PERSONALITY_PRESENCE"],
-    },
-    {
       title: t("config.parameters.sections.prompts.title"),
       description: t("config.parameters.sections.prompts.description"),
       keys: ["PROMPTS_DIR"],

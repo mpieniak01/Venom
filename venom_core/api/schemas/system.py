@@ -95,6 +95,7 @@ class ConfigUpdateResponse(BaseModel):
     status: str
     message: str
     updated_keys: List[str] = Field(default_factory=list)
+    restart_required: List[str] = Field(default_factory=list)
 
 
 class ConfigBackupsResponse(BaseModel):

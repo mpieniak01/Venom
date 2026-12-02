@@ -1524,9 +1524,6 @@ async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str 
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 
-    greeting = _personality_greeting_stream(request, system_context)
-    if greeting is not None and openrouter_runtime.selection() is None:
-        return greeting
     native_response = await omni_native_text.route_response(
         request, system_context=system_context
     )
@@ -1538,6 +1535,9 @@ async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str 
         from venom_core.services.openrouter_chat import response
 
         return await response(request)
+    greeting = _personality_greeting_stream(request, system_context)
+    if greeting is not None:
+        return greeting
     return await _stream_non_openrouter_chat(request, system_context=system_context)
 
 
@@ -2176,7 +2176,6 @@ def _personality_greeting_stream(
             request.max_tokens is not None
             and not request._studio_default_max_tokens_applied
         )
-        or (request.expected_runtime_id or "").startswith("omni-native-peft-text:")
         or request.expected_quote_hash is not None
         or not _plain_text_request(request)
     ):

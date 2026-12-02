@@ -124,10 +124,10 @@ odpowiedź w nowej rozmowie Direct albo w lokalnym Studio Normal. Ta sama reguł
 działa dla transkrypcji z dotychczasowego toru głosowego. Venom dobiera język
 i styl profilu, a odpowiedź zapisuje w wątku bez wywołania modelu. Powitanie
 połączone z prośbą lub wpisane w trwającej rozmowie korzysta ze zwykłej ścieżki
-odpowiedzi, która uwzględnia wcześniejsze instrukcje. Żądanie przypięte do
-natywnego runtime tekstowego Omni zachowuje tę trasę. Pozostałe powitania
-Direct spełniające warunki reguły mogą dostać odpowiedź lokalną przed wyborem
-trasy Omni. Gdy wybrano OpenRouter, zwykłe powitanie Direct trafia do dostawcy.
+odpowiedzi, która uwzględnia wcześniejsze instrukcje. Gdy aktywny jest
+natywny adapter tekstowy Omni, Direct używa jego ścieżki także dla żądań
+przypiętych samym hashem konfiguracji. Gdy wybrano OpenRouter, zwykłe
+powitanie Direct trafia do tego dostawcy.
 
 ### Kalkulator w Studio Normal
 

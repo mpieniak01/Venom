@@ -2519,3 +2519,26 @@ def test_local_greeting_preserves_explicit_response_settings(
     assert response.status_code == 200
     assert "personality_greeting" not in response.text
     generate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_personality_greeting_keeps_native_omni_route_for_hash_only_pin(
+    monkeypatch,
+):
+    from venom_core.services import omni_native_text
+
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(openrouter_runtime, "selection", Mock(return_value=None))
+    monkeypatch.setattr(omni_native_text, "selected", lambda: True)
+    native = AsyncMock(return_value=object())
+    monkeypatch.setattr(omni_native_text, "response", native)
+    ordinary = Mock(side_effect=AssertionError("unexpected ordinary runtime probe"))
+    monkeypatch.setattr(llm_simple_service, "get_active_llm_runtime", ordinary)
+
+    request = SimpleChatRequest(
+        content="Dzień dobry", expected_config_hash="native-hash"
+    )
+    assert await llm_simple_service.stream_simple_chat(request) is native.return_value
+    native.assert_awaited_once_with(request, system_context="")
+    ordinary.assert_not_called()

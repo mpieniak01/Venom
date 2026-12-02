@@ -12,7 +12,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import Any, AsyncIterator, Optional, cast
+from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -22,8 +22,9 @@ from venom_core.api.schemas.llm_simple import MAX_CHAT_HISTORY_CHARS, SimpleChat
 from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
 from venom_core.core.metrics import get_metrics_collector
 from venom_core.core.tracer import TraceStatus
-from venom_core.services import llm_simple_transport
+from venom_core.services import llm_simple_transport, operator_preferences
 from venom_core.services.agent_personality import current_personality
+from venom_core.services.background_priority import run_drainable_thread
 from venom_core.services.chat_grounding import (
     PUBLIC_SOURCE_BLOCK,
     is_current_news_request,
@@ -226,6 +227,9 @@ from venom_core.utils.ollama_tuning import (
 )
 from venom_core.utils.runtime_names import is_multi_runtime
 from venom_core.utils.text import trim_to_char_limit
+
+if TYPE_CHECKING:
+    from venom_core.memory.vector_store import VectorStore
 
 logger = get_logger(__name__)
 
@@ -1520,12 +1524,49 @@ def _validate_simple_chat_runtime(runtime) -> str:
     return runtime_provider
 
 
-async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str = ""):
+async def _operator_task_memory(
+    text: str, getter: Callable[[], Awaitable[VectorStore]] | None
+) -> VectorStore | None:
+    if getter is None:
+        return None
+    from venom_core.memory.task_preferences import is_task_preference_scope
+
+    if not is_task_preference_scope(text):
+        return None
+    try:
+        return await getter()
+    except (HTTPException, OSError, RuntimeError):
+        return None
+
+
+async def stream_operator_voice_chat(
+    request: SimpleChatRequest, *, voice_input_language: str
+):
+    """Apply preferences for a transcript from the existing Rider voice lease."""
+    return await stream_simple_chat(request, voice_input_language=voice_input_language)
+
+
+async def stream_simple_chat(
+    request: SimpleChatRequest,
+    *,
+    system_context: str = "",
+    operator_can_remember: bool = False,
+    voice_input_language: str | None = None,
+    operator_vector_store: Callable[[], Awaitable[VectorStore]] | None = None,
+):
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 
+    native_request = request
+    if voice_input_language in {"pl", "en", "de"}:
+        language = {"pl": "Polish", "en": "English", "de": "German"}[
+            voice_input_language
+        ]
+        native_request = request.model_copy(
+            update={"content": f"Respond only in {language}.\n{request.content}"}
+        )
     native_response = await omni_native_text.route_response(
-        request, system_context=system_context
+        native_request, system_context=system_context
     )
     if native_response is not None:
         return native_response
@@ -1534,10 +1575,35 @@ async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str 
             raise HTTPException(400, "studio_normal_requires_local_ollama")
         from venom_core.services.openrouter_chat import response
 
-        return await response(request)
+        return await response(native_request)
     greeting = _personality_greeting_stream(request, system_context)
     if greeting is not None:
         return greeting
+    if _plain_text_request(request) and not request.expected_quote_hash:
+        store = await _operator_task_memory(request.content, operator_vector_store)
+        reply = await run_drainable_thread(
+            operator_preferences.preference_reply,
+            request.content,
+            request.session_id,
+            can_remember=operator_can_remember,
+            vector_store=store,
+        )
+        if reply is not None:
+            return _local_text_stream(
+                request,
+                uuid4(),
+                {"text": reply, "response_source": "operator_preferences"},
+            )
+        if operator_can_remember or voice_input_language is not None:
+            hint = await run_drainable_thread(
+                operator_preferences.preference_hint,
+                request.content,
+                voice_input_language=voice_input_language,
+                vector_store=store,
+            )
+            if hint:
+                request = request.model_copy()
+                request._operator_preference_hint = hint
     return await _stream_non_openrouter_chat(request, system_context=system_context)
 
 
@@ -1998,6 +2064,8 @@ def _apply_qualified_reply_prompt(
     system_prompt: str,
     qualified_reply: QualifiedReply | None,
     complete_reply: QualifiedReply | None,
+    *,
+    preference_hint: str = "",
 ) -> str:
     if qualified_reply is not None and (
         complete_reply is not None or qualified_reply.hint
@@ -2006,7 +2074,15 @@ def _apply_qualified_reply_prompt(
         custom = configured if configured != DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT else ""
         system_prompt = qualified_reply.prompt(
             "\n\n".join(filter(None, (custom, system_context))),
-            personality=current_personality().instructions(),
+            personality="\n\n".join(
+                filter(
+                    None,
+                    (
+                        current_personality().instructions(),
+                        preference_hint,
+                    ),
+                )
+            ),
         )
     return system_prompt
 
@@ -2060,7 +2136,11 @@ def _qualified_stream_prompt(
         else None
     )
     system_prompt = _apply_qualified_reply_prompt(
-        system_context, system_prompt, qualified_reply, complete_reply
+        system_context,
+        system_prompt,
+        qualified_reply,
+        complete_reply,
+        preference_hint=request._operator_preference_hint,
     )
     system_prompt = _apply_studio_prompt_hints(
         request, runtime, model_name, system_context, system_prompt, complete_reply

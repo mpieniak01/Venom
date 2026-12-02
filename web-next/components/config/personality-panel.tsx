@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
@@ -14,7 +15,7 @@ import {
 import { writeRuntimeConfig } from "@/lib/runtime-config-write";
 
 type ProfileDraft = { saved: PersonalityConfig; draft: PersonalityConfig };
-type Notice = "saved" | "saveError" | "forbidden";
+type Notice = "saved" | "savedRestart" | "saveError" | "forbidden";
 
 export function PersonalityPanel({ active, parameter }: Readonly<{ active: boolean; parameter: string | null }>) {
   const t = useTranslation();
@@ -25,6 +26,7 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
   const [notice, setNotice] = useState<Notice | null>(null);
 
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -32,14 +34,24 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
         const result = await response.json();
         if (!response.ok || result?.status !== "success") throw new Error("personality_config_unavailable");
         const saved = readPersonality(result.config);
-        if (!controller.signal.aborted) setProfile({ saved, draft: saved });
+        if (controller.signal.aborted) return;
+        setLoadFailed(false);
+        setProfile(current => {
+          const draft = { ...saved };
+          if (current) {
+            for (const key of PERSONALITY_KEYS) {
+              if (current.draft[key] !== current.saved[key]) draft[key] = current.draft[key];
+            }
+          }
+          return { saved, draft };
+        });
       } catch {
         if (!controller.signal.aborted) setLoadFailed(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [active, attempt]);
 
   const loaded = profile !== null;
   useEffect(() => {
@@ -75,7 +87,7 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
       const result = await writeRuntimeConfig(Object.fromEntries(changed.map(key => [key, draft[key]])));
       if (result.ok) {
         setProfile({ saved: draft, draft });
-        setNotice("saved");
+        setNotice(result.restartRequired.includes("backend") ? "savedRestart" : "saved");
       } else {
         setNotice(result.status === 403 ? "forbidden" : "saveError");
       }
@@ -111,9 +123,15 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
         </div>;
       })}
     </fieldset>
+    <p className="text-sm text-theme-muted">
+      {t("config.personality.taskPreferencesHint")}{" "}
+      <Link href="/brain" className="text-theme-primary underline underline-offset-2">
+        {t("config.personality.openMemory")}
+      </Link>
+    </p>
     {notice && <div className="rounded-lg border border-theme p-3 text-sm">
-      {notice === "saved"
-        ? <output>{t("config.personality.saved")}</output>
+      {notice === "saved" || notice === "savedRestart"
+        ? <output>{t("config.personality." + notice)}</output>
         : <p role="alert">{t("config.personality." + notice)}</p>}
     </div>}
     <div className="flex flex-wrap items-center justify-between gap-3">

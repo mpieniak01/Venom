@@ -1,6 +1,7 @@
 """One host-owned profile for conversational style and simple greetings."""
 
 from dataclasses import dataclass
+from typing import cast
 from unicodedata import normalize
 
 from venom_core.config import (
@@ -9,6 +10,7 @@ from venom_core.config import (
     PersonalityPresence,
     PersonalityStyle,
 )
+from venom_core.services.config_manager import config_manager
 
 _LANGUAGES = {"pl": "Polish", "en": "English", "de": "German"}
 _GREETINGS = {
@@ -84,9 +86,15 @@ class AgentPersonality:
 
 
 def current_personality() -> AgentPersonality:
+    saved_language = config_manager.operator_preferences()["AGENT_PERSONALITY_LANGUAGE"]
+    language = (
+        cast(PersonalityLanguage, saved_language)
+        if saved_language in (*_LANGUAGES, "auto")
+        else SETTINGS.AGENT_PERSONALITY_LANGUAGE
+    )
     return AgentPersonality(
         SETTINGS.AGENT_PERSONALITY_STYLE,
-        SETTINGS.AGENT_PERSONALITY_LANGUAGE,
+        language,
         SETTINGS.AGENT_PERSONALITY_PRESENCE,
     )
 

@@ -30,10 +30,14 @@ def _serve_embeddings(fd: int) -> None:
     with socket.socket(fileno=fd) as channel, channel.makefile("rb") as incoming:
         for line in incoming:
             operation, payload = json.loads(line)
-            value: list[float] | list[list[float]] | int
+            value: (
+                list[float] | list[list[float]] | tuple[str, list[float]] | int | None
+            )
             try:
                 if operation == "single":
                     value = service.get_embedding(payload)
+                elif operation == "semantic":
+                    value = service.get_semantic_embedding(payload)
                 elif operation == "batch":
                     value = service.get_embeddings_batch(payload)
                 elif operation == "dimension":
@@ -68,6 +72,16 @@ class ProcessEmbeddingService:
             result = self._request("single", text)
             self._dimension = len(result)
             return result
+
+    @model_operation
+    def get_semantic_embedding(self, text: str) -> tuple[str, list[float]] | None:
+        with self._lock:
+            result = self._request("semantic", text)
+            if result is None:
+                return None
+            model, vector = result
+            self._dimension = len(vector)
+            return model, vector
 
     @model_operation
     def get_embeddings_batch(self, texts: list[str]) -> list[list[float]]:

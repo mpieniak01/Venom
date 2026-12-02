@@ -63,9 +63,9 @@ def simple_system_prompt(
     if plain_gemma and system_prompt in {"", DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT}:
         system_prompt = CONVERSATION_HISTORY_POLICY
     system_prompt = with_personality(system_prompt)
-    if system_context:
-        system_prompt = "\n\n".join(filter(None, (system_prompt, system_context)))
-    return system_prompt
+    return "\n\n".join(
+        filter(None, (system_prompt, system_context, request._operator_preference_hint))
+    )
 
 
 def prepare_omni_history(request: SimpleChatRequest) -> SimpleChatRequest:

@@ -10,7 +10,11 @@ const originalFetch = globalThis.fetch;
 const originalDisable = process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS;
 const writes: { path: string; body: unknown }[] = [];
 const entry = { id: "core:openai", label: "OpenAI", scope: "external", kind: "api", location: "cloud", state: "configured", configuration: "configured", activation: "enabled", connectivity: "unknown", source: "configuration", reason_code: "not_probed", configuration_keys: ["OPENAI_API_KEY"], capabilities: [], access: [], resources: [], resource_count: null, active_resource_count: null };
-function setup(search = "?tab=parameters", save: () => Response = () => Response.json({ status: "success", message: "saved", updated_keys: [], restart_required: ["backend"] })) {
+function setup(
+  search = "?tab=parameters",
+  save: () => Response = () => Response.json({ status: "success", message: "saved", updated_keys: [], restart_required: ["backend"] }),
+  runtimeOverrides: Record<string, string> = {},
+) {
   window.history.replaceState({}, "", `/config${search}`);
   writes.length = 0;
   process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS = "true";
@@ -18,7 +22,7 @@ function setup(search = "?tab=parameters", save: () => Response = () => Response
     const path = String(input);
     if (init?.method === "POST") { writes.push({ path, body: JSON.parse(String(init.body ?? "{}")) }); return save(); }
     if (path.includes("api-map")) return Response.json({ schema_version: 2, integrations: [entry], internal_connections: [], external_connections: [] });
-    if (path.includes("config/runtime")) return Response.json({ status: "success", config: { OPENAI_API_KEY: "********", LLM_MODEL_NAME: "baseline", AGENT_PERSONALITY_STYLE: "professional", AGENT_PERSONALITY_LANGUAGE: "pl", AGENT_PERSONALITY_PRESENCE: "face", ENABLE_IOT_BRIDGE: "false", RIDER_PI_HOST: "private-host", EXTRA_RUNTIME_KEY: "hiddenvalue" }, config_sources: {} });
+    if (path.includes("config/runtime")) return Response.json({ status: "success", config: { OPENAI_API_KEY: "********", LLM_MODEL_NAME: "baseline", AGENT_PERSONALITY_STYLE: "professional", AGENT_PERSONALITY_LANGUAGE: "pl", AGENT_PERSONALITY_PRESENCE: "face", AGENT_PERSONALITY_REPLY_LENGTH: "default", AGENT_PERSONALITY_REPLY_FORMAT: "default", AGENT_PERSONALITY_LEARN_FROM_CHAT: "false", ENABLE_IOT_BRIDGE: "false", RIDER_PI_HOST: "private-host", EXTRA_RUNTIME_KEY: "hiddenvalue", ...runtimeOverrides }, config_sources: {} });
     if (path.includes("runtime/status")) return Response.json({ status: "success", services: [] });
     if (path.includes("runtime/history")) return Response.json({ status: "success", history: [] });
     if (path.includes("storage")) return Response.json({ status: "success", items: [] });
@@ -173,6 +177,51 @@ it("keeps the personality draft after denial or validation error and restores de
   assert.deepEqual(writes[2].body, {
     updates: { AGENT_PERSONALITY_STYLE: "off", AGENT_PERSONALITY_LANGUAGE: "auto", AGENT_PERSONALITY_PRESENCE: "off" },
   });
+});
+
+it("saves response preferences and clears just the selected field", async () => {
+  setup("?tab=personality", () => Response.json({ status: "success", restart_required: [] }));
+  render(<ConfigHome />);
+  const length = await screen.findByRole("combobox", { name: "Długość odpowiedzi" }) as HTMLSelectElement;
+  const format = screen.getByRole("combobox", { name: "Format odpowiedzi" }) as HTMLSelectElement;
+  const remembering = screen.getByRole("combobox", { name: "Zapamiętywanie z rozmowy" }) as HTMLSelectElement;
+  assert.equal(remembering.value, "false");
+  assert.equal(screen.getByRole("link", { name: "Otwórz Graf wiedzy" }).getAttribute("href"), "/brain");
+
+  fireEvent.change(length, { target: { value: "short" } });
+  fireEvent.change(format, { target: { value: "bullets" } });
+  fireEvent.change(remembering, { target: { value: "true" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz konfigurację" }));
+  await screen.findByText("Zapisano preferencje.");
+  assert.deepEqual(writes[0].body, {
+    updates: {
+      AGENT_PERSONALITY_REPLY_LENGTH: "short",
+      AGENT_PERSONALITY_REPLY_FORMAT: "bullets",
+      AGENT_PERSONALITY_LEARN_FROM_CHAT: "true",
+    },
+  });
+
+  fireEvent.change(format, { target: { value: "default" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz konfigurację" }));
+  await screen.findByText("Zapisano preferencje.");
+  assert.deepEqual(writes[1].body, { updates: { AGENT_PERSONALITY_REPLY_FORMAT: "default" } });
+  assert.equal(length.value, "short");
+  assert.equal(remembering.value, "true");
+});
+
+it("refreshes preferences saved elsewhere when returning to the panel and keeps unsaved fields", async () => {
+  const persisted = { AGENT_PERSONALITY_REPLY_FORMAT: "default" };
+  setup("?tab=personality", undefined, persisted);
+  render(<ConfigHome />);
+  const length = await screen.findByRole("combobox", { name: "Długość odpowiedzi" }) as HTMLSelectElement;
+  fireEvent.change(length, { target: { value: "short" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Parametry" }));
+  persisted.AGENT_PERSONALITY_REPLY_FORMAT = "checklist";
+  fireEvent.click(screen.getByRole("tab", { name: "Osobowość" }));
+  const format = screen.getByRole("combobox", { name: "Format odpowiedzi" }) as HTMLSelectElement;
+  await waitFor(() => assert.equal(format.value, "checklist"));
+  assert.equal(length.value, "short");
+  assert.equal(writes.length, 0);
 });
 
 it("retries a failed profile read without opening the editor or sending a write", async () => {

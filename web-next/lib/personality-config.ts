@@ -1,6 +1,9 @@
 export const PERSONALITY_FIELDS = {
   AGENT_PERSONALITY_STYLE: ["off", "friendly", "professional"],
   AGENT_PERSONALITY_LANGUAGE: ["auto", "pl", "en", "de"],
+  AGENT_PERSONALITY_REPLY_LENGTH: ["default", "short", "standard", "detailed"],
+  AGENT_PERSONALITY_REPLY_FORMAT: ["default", "prose", "bullets", "checklist"],
+  AGENT_PERSONALITY_LEARN_FROM_CHAT: ["false", "true"],
   AGENT_PERSONALITY_PRESENCE: ["off", "face", "face_and_voice"],
 } as const;
 
@@ -11,6 +14,9 @@ export const PERSONALITY_KEYS = Object.keys(PERSONALITY_FIELDS) as PersonalityKe
 export const DEFAULT_PERSONALITY: PersonalityConfig = {
   AGENT_PERSONALITY_STYLE: "off",
   AGENT_PERSONALITY_LANGUAGE: "auto",
+  AGENT_PERSONALITY_REPLY_LENGTH: "default",
+  AGENT_PERSONALITY_REPLY_FORMAT: "default",
+  AGENT_PERSONALITY_LEARN_FROM_CHAT: "false",
   AGENT_PERSONALITY_PRESENCE: "off",
 };
 

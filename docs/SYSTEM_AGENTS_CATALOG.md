@@ -4,7 +4,7 @@
 
 > **[Polska Wersja](PL/SYSTEM_AGENTS_CATALOG.md)**
 >
-> Looking for coding-agent instructions? See **[AGENTS.md](AGENTS.md)**.
+> Looking for coding-agent instructions? See **[Coding Agent Guide](CODING_AGENT_GUIDE.md)**.
 
 The Venom system consists of 34 specialized agents, each responsible for a specific functionality area. Below you'll find the complete list with descriptions and links to detailed documentation.
 
@@ -34,7 +34,7 @@ The Venom system consists of 34 specialized agents, each responsible for a speci
 |-------|------|--------------|------|
 | **Researcher** | `researcher.py` | [THE_RESEARCHER.md](THE_RESEARCHER.md) | Internet search, knowledge synthesis |
 | **Librarian** | `librarian.py` | [THE_LIBRARIAN.md](THE_LIBRARIAN.md) | File management, project navigation |
-| **Oracle** | `oracle.py` | [ORACLE_GRAPHRAG_GUIDE.md](../ORACLE_GRAPHRAG_GUIDE.md) | GraphRAG, project knowledge analysis |
+| **Oracle** | `oracle.py` | [ORACLE_GRAPHRAG_GUIDE.md](ORACLE_GRAPHRAG_GUIDE.md) | GraphRAG, project knowledge analysis |
 | **Historian** | `historian.py` | - | Project history, change tracking |
 
 ### 🤖 User Interaction
@@ -68,7 +68,7 @@ The Venom system consists of 34 specialized agents, each responsible for a speci
 | Agent | File | Documentation | Description |
 |-------|------|--------------|------|
 | **Tester** | `tester.py` | - | Unit and integration test generation |
-| **Guardian** | `guardian.py` | [GUARDIAN_GUIDE.md](../GUARDIAN_GUIDE.md) | Security, sandbox verification |
+| **Guardian** | `guardian.py` | [GUARDIAN_GUIDE.md](GUARDIAN_GUIDE.md) | Security, sandbox verification |
 | **Analyst** | `analyst.py` | - | Performance analysis, metrics, costs |
 
 ### 📝 Documentation and Cleanup

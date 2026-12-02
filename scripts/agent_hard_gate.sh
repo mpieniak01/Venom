@@ -25,47 +25,52 @@ if [[ "${reason}" == "cancel" || "${reason}" == "cancelled" || "${reason}" == "e
   exit 0
 fi
 
-# Skip hard gate for markdown-only change sets.
-collect_changed_files() {
-  {
-    git diff --name-only
-    git diff --cached --name-only
-    git ls-files --others --exclude-standard
-  } | sed '/^$/d' | sort -u
-}
+# Include commits in this branch and pending changes in the index or worktree.
+base_ref="${PR_BASE_REF:-origin/main}"
+tmp_log="$(mktemp)"
+trap 'rm -f -- "$tmp_log"' EXIT
 
-mapfile -t changed_files < <(collect_changed_files)
-has_frontend_change=0
-has_backend_change=0
-has_python_tests_change=0
-if [[ "${#changed_files[@]}" -gt 0 ]]; then
-  markdown_only=1
-  for file_path in "${changed_files[@]}"; do
-    if [[ "${file_path}" == web-next/* ]]; then
-      has_frontend_change=1
-    fi
-    if [[ "${file_path}" == venom_core/* || "${file_path}" == scripts/* || "${file_path}" == make/* || "${file_path}" == config/testing/* || "${file_path}" == config/pytest-groups/* ]]; then
-      has_backend_change=1
-    fi
-    if [[ "${file_path}" == "pyproject.toml" || "${file_path}" == "requirements.txt" || "${file_path}" == "requirements-full.txt" || "${file_path}" == "requirements-dev.txt" || "${file_path}" == "requirements-ci-lite.txt" || "${file_path}" == "pytest.ini" || "${file_path}" == ".pre-commit-config.yaml" ]]; then
-      has_backend_change=1
-    fi
-    if [[ "${file_path}" == tests/* && "${file_path}" == *.py ]]; then
-      has_python_tests_change=1
-      has_backend_change=1
-    fi
-    if [[ "${file_path}" != *.md ]]; then
-      markdown_only=0
-    fi
-  done
-  if [[ "${markdown_only}" -eq 1 ]]; then
-    echo "Hard Gate skipped: markdown-only change set (*.md)." >&2
-    exit 0
-  fi
+scope_complete=0
+if merge_base="$(git merge-base -- HEAD "$base_ref" 2>/dev/null)"; then
+  git diff --name-only --no-renames -z "$merge_base" HEAD -- > "$tmp_log"
+  scope_complete=1
+else
+  printf 'Hard Gate could not resolve base %s. Running the gate without scope-based skips.\n' "$base_ref" >&2
+fi
+git diff --name-only --no-renames -z -- >> "$tmp_log"
+git diff --cached --name-only --no-renames -z -- >> "$tmp_log"
+git ls-files --others --exclude-standard -z >> "$tmp_log"
+mapfile -d '' -t changed_files < "$tmp_log"
+: > "$tmp_log"
+
+if [[ "$scope_complete" -eq 1 && "${#changed_files[@]}" -eq 0 ]]; then
+  echo "Hard Gate skipped: no changes against the base or in the worktree." >&2
+  exit 0
 fi
 
-tmp_log="$(mktemp)"
-trap 'rm -f "$tmp_log"' EXIT
+markdown_only="$scope_complete"
+has_frontend_change=0
+has_backend_change=0
+for file_path in "${changed_files[@]}"; do
+  case "$file_path" in
+    web-next/*)
+      has_frontend_change=1
+      ;;
+    venom_core/*|scripts/*|make/*|config/testing/*|config/pytest-groups/*|tests/*.py|\
+    pyproject.toml|requirements.txt|requirements-full.txt|requirements-dev.txt|\
+    requirements-ci-lite.txt|pytest.ini|.pre-commit-config.yaml)
+      has_backend_change=1
+      ;;
+  esac
+  if [[ "$file_path" != *.md ]]; then
+    markdown_only=0
+  fi
+done
+if [[ "$markdown_only" -eq 1 ]]; then
+  echo "Hard Gate skipped: markdown-only change set (*.md)." >&2
+  exit 0
+fi
+
 commands_executed=()
 routing_decisions=()
 
@@ -99,7 +104,7 @@ else
   routing_decisions+=("frontend_scope=false")
 fi
 
-if [[ "$has_backend_change" -eq 1 || "$has_python_tests_change" -eq 1 ]]; then
+if [[ "$has_backend_change" -eq 1 ]]; then
   routing_decisions+=("python_scope=true")
   run_gate make test-catalog-check || status_test_catalog=1
   run_gate make test-groups-check || status_test_groups=1
@@ -108,7 +113,7 @@ else
   routing_decisions+=("python_scope=false")
 fi
 
-run_gate make pr-fast || status_pr_fast=1
+run_gate make pr-fast "ENV_FILE=${ENV_FILE:-/dev/null}" || status_pr_fast=1
 
 status=$((status_frontend_ci + status_frontend_lint + status_test_catalog + status_test_groups + status_new_code_diag + status_pr_fast))
 

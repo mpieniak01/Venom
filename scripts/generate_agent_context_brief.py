@@ -203,8 +203,8 @@ def build_brief(
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "scope": "coding-agent-brief",
         "knowledge_sources": [
-            "docs/AGENTS.md",
-            "docs/PL/AGENTS.md",
+            "docs/CODING_AGENT_GUIDE.md",
+            "docs/PL/CODING_AGENT_GUIDE.md",
             "config/testing/test_catalog.json",
             "config/pytest-groups/ci-lite.txt",
             "config/pytest-groups/sonar-new-code.txt",
@@ -259,8 +259,8 @@ def build_preflight_brief(
             "copy_policy": "Keep summaries short; avoid pasting long docs.",
         },
         "source_of_truth_files": [
-            "docs/AGENTS.md",
-            "docs/PL/AGENTS.md",
+            "docs/CODING_AGENT_GUIDE.md",
+            "docs/PL/CODING_AGENT_GUIDE.md",
             "config/testing/test_catalog.json",
             "config/pytest-groups/ci-lite.txt",
             "config/pytest-groups/sonar-new-code.txt",

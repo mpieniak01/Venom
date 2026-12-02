@@ -370,8 +370,8 @@ def _discover_files() -> dict[str, list[Path]]:
     instruction_files = sorted(
         [
             REPO_ROOT / "AGENTS.md",
-            REPO_ROOT / "docs" / "AGENTS.md",
-            REPO_ROOT / "docs" / "PL" / "AGENTS.md",
+            REPO_ROOT / "docs" / "CODING_AGENT_GUIDE.md",
+            REPO_ROOT / "docs" / "PL" / "CODING_AGENT_GUIDE.md",
         ]
         + list((REPO_ROOT / ".github" / "instructions").glob("*.instructions.md"))
         + [REPO_ROOT / ".github" / "copilot-instructions.md"]

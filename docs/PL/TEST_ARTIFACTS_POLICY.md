@@ -305,4 +305,4 @@ Testy są uznawane za zgodne gdy:
 
 - Polityka Testowania: `docs/TESTING_POLICY.md`
 - Polityka Bezpieczeństwa: `docs/SECURITY_POLICY.md`
-- Wytyczne Agentów: `docs/AGENTS.md`
+- Wytyczne Agentów: `docs/CODING_AGENT_GUIDE.md`

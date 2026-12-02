@@ -12,12 +12,10 @@ Goal: very fast feedback while coding.
 
 Before adding new tests, verify required dependencies are available in the current environment and that they are allowed by the CI-lite dependency policy.
 
-Run:
+From the root of your current worktree, use its existing environment and run the test for the changed behavior. Replace the example path with the relevant test file or node ID.
 
 ```bash
-test -f .venv/bin/activate || { echo "Missing .venv/bin/activate. Create .venv first."; exit 1; }
-source .venv/bin/activate
-pytest -q
+.venv/bin/python -m pytest -q tests/test_example.py
 ```
 
 When frontend code changes, add:

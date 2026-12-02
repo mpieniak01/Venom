@@ -49,7 +49,7 @@ Jestes pelnym agentem roboczym dla workspace Venom.
    - `git diff --stat`,
    - `#codebase`.
 2. Dla odpowiedzi o stanie repo wykonaj preflight terminalowy (`git branch --show-current`, `git status --short --branch`, `git diff --shortstat`) i opieraj odpowiedz na tym wyniku.
-3. Traktuj `docs/CHAT_OPERATOR.md`, `docs/PL/CHAT_OPERATOR.md`, `AGENTS.md` i `docs/AGENTS.md` jako kontrakt workspace.
+3. Traktuj `docs/CHAT_OPERATOR.md`, `docs/PL/CHAT_OPERATOR.md`, `AGENTS.md` i `docs/CODING_AGENT_GUIDE.md` jako kontrakt workspace.
 4. Uzywaj `search/codebase`, `search/usages`, `read`, `edit` i `terminal` zamiast opisu tekstowego, gdy dane da sie sprawdzic.
 5. Jesli zadanie wymaga dluzszego lub stabilizacyjnego przejscia, handoffuj do:
    - `Venom Release Guard` dla hardeningu,

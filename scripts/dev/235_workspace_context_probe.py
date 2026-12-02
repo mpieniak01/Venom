@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+AGENT_REFERENCE_PATHS = (
+    "AGENTS.md",
+    "docs/CODING_AGENT_GUIDE.md",
+    "docs/PL/CODING_AGENT_GUIDE.md",
+)
 
 
 @dataclass(slots=True)
@@ -68,9 +73,7 @@ def _probe(settings: dict[str, Any], settings_path: Path) -> ProbeResult:
         issues.append("venom.workspaceContextDefault_not_#codebase")
 
     agents_required = {
-        "AGENTS.md": (REPO_ROOT / "AGENTS.md").exists(),
-        "docs/AGENTS.md": (REPO_ROOT / "docs" / "AGENTS.md").exists(),
-        "docs/PL/AGENTS.md": (REPO_ROOT / "docs" / "PL" / "AGENTS.md").exists(),
+        path: (REPO_ROOT / path).is_file() for path in AGENT_REFERENCE_PATHS
     }
     for rel_path, present in agents_required.items():
         if not present:
@@ -125,9 +128,7 @@ def main() -> int:
             workspace_index_mode=None,
             workspace_context_default=None,
             agents_files_present={
-                "AGENTS.md": (REPO_ROOT / "AGENTS.md").exists(),
-                "docs/AGENTS.md": (REPO_ROOT / "docs" / "AGENTS.md").exists(),
-                "docs/PL/AGENTS.md": (REPO_ROOT / "docs" / "PL" / "AGENTS.md").exists(),
+                path: (REPO_ROOT / path).is_file() for path in AGENT_REFERENCE_PATHS
             },
         )
     else:
@@ -172,7 +173,7 @@ def main() -> int:
         f"- venom.workspaceIndexMode: `{result.workspace_index_mode}`",
         f"- venom.workspaceContextDefault: `{result.workspace_context_default}`",
         "",
-        "## AGENTS Files",
+        "## Agent Instructions and Guides",
     ]
     for rel, present in result.agents_files_present.items():
         md_lines.append(f"- `{rel}`: `{present}`")

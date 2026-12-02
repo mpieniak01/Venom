@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_KNOWLEDGE_SOURCES = [
-    "docs/AGENTS.md",
-    "docs/PL/AGENTS.md",
+    "docs/CODING_AGENT_GUIDE.md",
+    "docs/PL/CODING_AGENT_GUIDE.md",
     "config/testing/test_catalog.json",
     "config/pytest-groups/ci-lite.txt",
     "config/pytest-groups/sonar-new-code.txt",

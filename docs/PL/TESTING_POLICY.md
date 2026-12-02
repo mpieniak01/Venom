@@ -13,12 +13,10 @@ Cel: bardzo szybki feedback w trakcie implementacji.
 
 Przed dopisaniem nowych testów sprawdź, czy wymagane pakiety są dostępne w aktualnym środowisku oraz czy są zgodne z polityką zależności CI-lite.
 
-Uruchom:
+Z katalogu głównego bieżącego worktree uruchom test zmienionego zachowania w przypisanym środowisku. Przykładową ścieżkę zastąp ścieżką lub identyfikatorem odpowiedniego testu.
 
 ```bash
-test -f .venv/bin/activate || { echo "Brak .venv/bin/activate. Najpierw utwórz .venv."; exit 1; }
-source .venv/bin/activate
-pytest -q
+.venv/bin/python -m pytest -q tests/test_nazwa.py
 ```
 
 Gdy zmieniasz frontend, dodaj:

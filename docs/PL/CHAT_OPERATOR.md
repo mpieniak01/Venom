@@ -265,6 +265,8 @@ Te dokumenty zawierają szczegóły techniczne. Ten dokument jest operacyjnym pu
 
 ### Stan sesji i pamięci po stronie backendu
 
+Po włączeniu zapamiętywania w **Konfiguracja → Osobowość** w lokalnej sesji operatora wpisz „Zapamiętaj, że wolę krótkie odpowiedzi w punktach”. „Tym razem odpowiedz szczegółowo” zmienia tylko bieżącą odpowiedź. Stałe ustawienia zmienisz lub usuniesz w **Osobowości**. Wskazówkę zadaniową, np. „przy wdrożeniach wolę krótką checklistę”, usuń przez **Graf wiedzy → Pamięć**. Usunięty wpis przestaje wpływać na kolejne tury.
+
 - `venom_core/core/orchestrator/session_handler.py`
 - `venom_core/services/session_store.py`
 - `data/memory/session_store.json`

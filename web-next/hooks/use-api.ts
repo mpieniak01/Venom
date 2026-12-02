@@ -911,13 +911,16 @@ export async function sendSimpleChatStream(payload: SimpleChatStreamRequest) {
   const baseUrl = getApiBaseUrl();
   const target = baseUrl ? `${baseUrl}/api/v1/llm/simple/stream` : "/api/v1/llm/simple/stream";
   const body = buildSimpleChatApiBody(payload);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const locale = globalThis.document?.documentElement.lang;
+  if (locale === "pl" || locale === "en" || locale === "de") headers["Accept-Language"] = locale;
   const controller = new AbortController();
   simpleChatController = controller;
   let response: Response;
   try {
     response = await fetch(target, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -926,7 +929,7 @@ export async function sendSimpleChatStream(payload: SimpleChatStreamRequest) {
     if (baseUrl) {
       response = await fetch("/api/v1/llm/simple/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });

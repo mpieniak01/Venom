@@ -217,6 +217,9 @@ def test_process_embeddings_reap_idle_worker_and_restart(tmp_path, monkeypatch):
     assert service._worker is None
     try:
         assert service.get_embedding("note") == [4, 1.0]
+        model_name, vector = service.get_semantic_embedding("deploy")
+        assert model_name
+        assert vector == [6, 1.0]
         first = service._worker[0]
         assert service.get_embeddings_batch(["x", "yy"]) == [[1, 1.0], [2, 1.0]]
         assert service.embedding_dimension == 2
@@ -243,6 +246,7 @@ def test_worker_dispatches_embedding_calls_and_errors(monkeypatch):
     model = Mock(embedding_dimension=2)
     model.get_embedding.side_effect = [[1.0, 2.0], RuntimeError("encode failed")]
     model.get_embeddings_batch.return_value = [[2.0, 1.0]]
+    model.get_semantic_embedding.side_effect = [("local-test", [2.0, 1.0]), None]
     monkeypatch.setattr(embedding_process, "EmbeddingService", lambda **kwargs: model)
     parent, worker = socket.socketpair()
     with parent, parent.makefile("rb") as replies, ThreadPoolExecutor() as executor:
@@ -253,6 +257,8 @@ def test_worker_dispatches_embedding_calls_and_errors(monkeypatch):
                 (("dimension", None), [True, 2]),
                 (("single", "query"), [True, [1.0, 2.0]]),
                 (("batch", ["note"]), [True, [[2.0, 1.0]]]),
+                (("semantic", "note"), [True, ["local-test", [2.0, 1.0]]]),
+                (("semantic", "unavailable"), [True, None]),
                 (("single", "fails"), [False, None]),
                 (("unknown", None), [False, None]),
             ):

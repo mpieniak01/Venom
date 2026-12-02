@@ -39,10 +39,14 @@ Natywne audio Ollama wymaga automatycznej trasy (VOICE_ROUTE_PROFILE=auto), prof
 
 ## Osobowość Venoma
 
-W pełnym Venomie ustawienia znajdują się w zakładce **Konfiguracja → Osobowość**. Studio korzysta z tych samych ustawień backendu. Zapis wymaga restartu backendu.
+W pełnym Venomie ustawienia znajdują się w zakładce **Konfiguracja → Osobowość**. Studio korzysta z tych samych ustawień backendu. Zmiana stylu i reakcji na obecność wymaga restartu backendu. Preferencje języka, długości i formatu są odczytywane od następnej tury.
 
 - AGENT_PERSONALITY_STYLE przyjmuje off, friendly albo professional. Domyślne off zachowuje dotychczasowe zachowanie.
 - AGENT_PERSONALITY_LANGUAGE przyjmuje auto, pl, en albo de. Konkretna prośba o język w bieżącym pytaniu ma pierwszeństwo. Głos Ridera używa języka skonfigurowanego dla jego toru syntezy.
 - AGENT_PERSONALITY_PRESENCE przyjmuje off, face albo face_and_voice. Tryby obecności wymagają włączonej kamery i lokalnego detektora osób Pi. Gest korzysta z uruchomionego renderera LCD. Głos korzysta z syntezy Venoma w ustawionym języku (auto wybiera polski) i z odtwarzacza Pi. Aktywna mowa użytkownika ma pierwszeństwo.
 
 Czat Direct, lokalne Studio Normal i transkrypcja z dotychczasowego toru głosowego korzystają ze wspólnej reguły dla samodzielnych powitań w nowej rozmowie. Przy wcześniejszych wiadomościach, dodatkowej treści, własnym prompcie systemowym lub jawnym limicie odpowiedzi Venom używa zwykłej ścieżki. Żądania przypięte do natywnego runtime Omni oraz rozliczane przez OpenRouter zachowują własne kontrakty.
+
+Po włączeniu zapamiętywania w **Osobowości** lokalny operator może powiedzieć w czacie „Zapamiętaj, że wolę krótkie odpowiedzi w punktach”. „Tym razem odpowiedz szczegółowo” obowiązuje przez jedną odpowiedź. Ustawienie wartości domyślnej w panelu usuwa stałą preferencję. Sformułowanie „Zapamiętaj, że przy wdrożeniach wolę krótką checklistę” tworzy wpis kontekstowy, który można usunąć przez **Graf wiedzy → Pamięć**.
+
+Głos z transkrypcją Ridera używa zapisanych preferencji do zwykłej odpowiedzi tekstowej. Zapis z rozmowy wymaga lokalnej sesji operatora. Zmiana języka odpowiedzi nie zmienia głosu syntezatora.

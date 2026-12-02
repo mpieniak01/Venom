@@ -92,6 +92,8 @@ DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT = "You are a helpful assistant."
 PersonalityStyle = Literal["off", "friendly", "professional"]
 PersonalityLanguage = Literal["auto", "pl", "en", "de"]
 PersonalityPresence = Literal["off", "face", "face_and_voice"]
+PersonalityReplyLength = Literal["default", "short", "standard", "detailed"]
+PersonalityReplyFormat = Literal["default", "prose", "bullets", "checklist"]
 
 
 class Settings(BaseSettings):
@@ -170,6 +172,9 @@ class Settings(BaseSettings):
     AGENT_PERSONALITY_STYLE: PersonalityStyle = "off"
     AGENT_PERSONALITY_LANGUAGE: PersonalityLanguage = "auto"
     AGENT_PERSONALITY_PRESENCE: PersonalityPresence = "off"
+    AGENT_PERSONALITY_REPLY_LENGTH: PersonalityReplyLength = "default"
+    AGENT_PERSONALITY_REPLY_FORMAT: PersonalityReplyFormat = "default"
+    AGENT_PERSONALITY_LEARN_FROM_CHAT: bool = False
 
     # Konfiguracja Hybrid AI Mode (Local First + Cloud Options)
     AI_MODE: str = "LOCAL"  # Opcje: "LOCAL", "HYBRID", "CLOUD"

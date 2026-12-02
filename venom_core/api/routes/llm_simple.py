@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from venom_core.api.dependencies import get_session_store
 from venom_core.api.routes.omni_native_text import router as native_text_router
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.api.transport_access import is_localhost_request
 from venom_core.services.chat_history import persist_direct_response
 from venom_core.services.llm_simple_service import release_onnx_simple_client
 from venom_core.services.llm_simple_service import (
@@ -38,6 +39,18 @@ async def stream_simple_chat(
 ):
     """Delegate the whole simple-stream flow to the service layer."""
     evidence = None
+    operator_context: dict = (
+        {"operator_can_remember": True}
+        if http_request is not None and is_localhost_request(http_request)
+        else {}
+    )
+    language = (
+        http_request.headers.get("Accept-Language")
+        if http_request is not None
+        else None
+    )
+    if language:
+        operator_context["operator_message_language"] = language
     if request.studio_normal:
         runtime = (
             getattr(http_request.app.state, "studio_runtime", None)
@@ -50,11 +63,13 @@ async def stream_simple_chat(
             request, session_store, runtime.get_vector_store
         )
         evidence = prepared._studio_public_source_evidence
+        if operator_context.get("operator_can_remember"):
+            operator_context["operator_vector_store"] = runtime.get_vector_store
         response = await stream_simple_chat_service(
-            prepared, system_context=system_context
+            prepared, system_context=system_context, **operator_context
         )
     else:
-        response = await stream_simple_chat_service(request)
+        response = await stream_simple_chat_service(request, **operator_context)
     return persist_direct_response(
         response, request, session_store, public_source_evidence=evidence
     )

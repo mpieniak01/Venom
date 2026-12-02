@@ -14,6 +14,7 @@ import shutil
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, List, Optional, Set, get_args
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
@@ -22,6 +23,8 @@ from venom_core.config import (
     SETTINGS,
     PersonalityLanguage,
     PersonalityPresence,
+    PersonalityReplyFormat,
+    PersonalityReplyLength,
     PersonalityStyle,
 )
 from venom_core.utils.logger import get_logger
@@ -54,6 +57,9 @@ CONFIG_WHITELIST = {
     "AGENT_PERSONALITY_STYLE",
     "AGENT_PERSONALITY_LANGUAGE",
     "AGENT_PERSONALITY_PRESENCE",
+    "AGENT_PERSONALITY_REPLY_LENGTH",
+    "AGENT_PERSONALITY_REPLY_FORMAT",
+    "AGENT_PERSONALITY_LEARN_FROM_CHAT",
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "HYBRID_CLOUD_PROVIDER",
@@ -269,7 +275,7 @@ RESTART_REQUIREMENTS = {
     "EMBEDDING_MODEL": ["backend"],
     "SIMPLE_MODE_SYSTEM_PROMPT": ["backend"],
     "AGENT_PERSONALITY_STYLE": ["backend"],
-    "AGENT_PERSONALITY_LANGUAGE": ["backend"],
+    "AGENT_PERSONALITY_LANGUAGE": [],
     "AGENT_PERSONALITY_PRESENCE": ["backend"],
     "HYBRID_CLOUD_PROVIDER": ["backend"],
     "HYBRID_LOCAL_MODEL": ["backend"],
@@ -398,6 +404,7 @@ class ConfigUpdateRequest(BaseModel):
             "ENABLE_MEMORY_CONSOLIDATION",
             "ENABLE_HEALTH_CHECKS",
             "VENOM_PAUSE_BACKGROUND_TASKS",
+            "AGENT_PERSONALITY_LEARN_FROM_CHAT",
             "SENSITIVE_DATA_LOCAL_ONLY",
             "ENABLE_MODEL_ROUTING",
             "FORCE_LOCAL_MODEL",
@@ -413,6 +420,8 @@ class ConfigUpdateRequest(BaseModel):
                 errors.append(
                     f"{param} musi być wartością boolean (true/false/0/1/yes/no)"
                 )
+            elif param == "AGENT_PERSONALITY_LEARN_FROM_CHAT":
+                updates[param] = "true" if val_str in {"true", "1", "yes"} else "false"
 
     @classmethod
     def _validate_non_negative_int_params(
@@ -490,6 +499,8 @@ class ConfigUpdateRequest(BaseModel):
             "AGENT_PERSONALITY_STYLE": get_args(PersonalityStyle),
             "AGENT_PERSONALITY_LANGUAGE": get_args(PersonalityLanguage),
             "AGENT_PERSONALITY_PRESENCE": get_args(PersonalityPresence),
+            "AGENT_PERSONALITY_REPLY_LENGTH": get_args(PersonalityReplyLength),
+            "AGENT_PERSONALITY_REPLY_FORMAT": get_args(PersonalityReplyFormat),
         }
         for key, options in personality_options.items():
             if key in updates and updates[key] not in options:
@@ -509,6 +520,7 @@ class ConfigManager:
         )
         self.env_history_dir = self.project_root / "config" / "env-history"
         self.env_history_dir.mkdir(parents=True, exist_ok=True)
+        self.update_lock = RLock()
         self._env_cache: Dict[str, str] | None = None
         self._env_cache_mtime_ns: int | None = None
         self._env_cache_size: int | None = None
@@ -525,6 +537,10 @@ class ConfigManager:
         self._env_cache_path = None
 
     def _load_env_values(self) -> Dict[str, str]:
+        with self.update_lock:
+            return self._load_env_values_unlocked()
+
+    def _load_env_values_unlocked(self) -> Dict[str, str]:
         """Wczytuje aktywny plik env z lekkim cache opartym o mtime."""
         if not self.env_file.exists():
             self._invalidate_env_cache()
@@ -650,7 +666,26 @@ class ConfigManager:
             "config_sources": sources,
         }
 
+    def operator_preferences(self) -> dict[str, str]:
+        """Read the fields used by the next conversation turn."""
+        keys = (
+            "AGENT_PERSONALITY_LANGUAGE",
+            "AGENT_PERSONALITY_REPLY_LENGTH",
+            "AGENT_PERSONALITY_REPLY_FORMAT",
+            "AGENT_PERSONALITY_LEARN_FROM_CHAT",
+        )
+        with self.update_lock:
+            env_values = self._load_env_values() if self.env_file.is_file() else {}
+            return {
+                key: env_values.get(key, self._default_value_as_string(key))
+                for key in keys
+            }
+
     def update_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+        with self.update_lock:
+            return self._update_config_unlocked(updates)
+
+    def _update_config_unlocked(self, updates: Dict[str, Any]) -> Dict[str, Any]:
         """
         Aktualizuje konfigurację.
 
@@ -963,6 +998,10 @@ class ConfigManager:
             return []
 
     def restore_backup(self, backup_filename: str) -> Dict[str, Any]:
+        with self.update_lock:
+            return self._restore_backup_unlocked(backup_filename)
+
+    def _restore_backup_unlocked(self, backup_filename: str) -> Dict[str, Any]:
         """Przywraca aktywny plik env z backupu."""
         # SECURITY: Validate backup_filename to prevent path traversal
         # Only allow filenames matching active backup pattern: <env_file_name>-YYYYMMDD-HHMMSS

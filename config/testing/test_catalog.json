@@ -8041,6 +8041,20 @@
       "rationale": "Provider-independent Normal/Complex submission and task SSE; mandatory changed-scope gate coverage."
     },
     {
+      "path": "tests/test_task_preferences.py",
+      "domain": "memory",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Operator task preference scope, typed retrieval, and unavailable embedding coverage."
+    },
+    {
       "path": "tests/test_tasks_stream_service.py",
       "domain": "core",
       "test_type": "service_contract",

@@ -274,7 +274,10 @@ def test_direct_same_wire_durable_history_and_header_identity(studio, monkeypatc
     app, runtime, _ = studio
     identity = str(uuid4())
 
-    async def fake_service(request):
+    async def fake_service(request, *, operator_can_remember):
+        assert operator_can_remember is True
+        assert request.content == "Original prompt"
+
         async def chunks():
             yield (
                 "event: content\ndata: "

@@ -39,9 +39,12 @@ async def catalog():
 
 @router.post("/quote")
 async def quote(request: SimpleChatRequest):
+    from venom_core.services.llm_simple_service import (
+        prepare_openrouter_operator_request,
+    )
     from venom_core.services.openrouter_chat import quote as create_quote
 
-    return create_quote(request)
+    return create_quote(await prepare_openrouter_operator_request(request))
 
 
 @admitted_operation("runtime_switch", mutation=True)

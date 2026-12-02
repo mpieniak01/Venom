@@ -237,6 +237,16 @@ class EmbeddingService:
         with self._record_activity():
             return self._get_embedding_cached(text_normalized)
 
+    def get_semantic_embedding(self, text: str) -> tuple[str, list[float]] | None:
+        """Return one local model vector and its identity for semantic decisions."""
+        if self.service_type != "local":
+            return None
+        with self._record_activity():
+            vector = self._get_embedding_cached(text.strip())
+            if self._local_fallback_mode:
+                return None
+            return self._local_model_name, vector
+
     @model_operation
     def get_embeddings_batch(self, texts: List[str]) -> List[List[float]]:
         """

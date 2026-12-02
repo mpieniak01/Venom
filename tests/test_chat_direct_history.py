@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
@@ -2542,3 +2542,435 @@ async def test_personality_greeting_keeps_native_omni_route_for_hash_only_pin(
     assert await llm_simple_service.stream_simple_chat(request) is native.return_value
     native.assert_awaited_once_with(request, system_context="")
     ordinary.assert_not_called()
+
+
+@pytest.fixture
+def local_operator_preferences(tmp_path, monkeypatch):
+    from venom_core.api.routes import system_config
+    from venom_core.services import agent_personality, operator_preferences
+    from venom_core.services.config_manager import ConfigManager
+
+    manager = ConfigManager()
+    manager.env_file = tmp_path / "operator.env"
+    manager.env_file.write_text("AI_MODE=LOCAL\n", encoding="utf-8")
+    manager.env_history_dir = tmp_path
+    monkeypatch.setattr(operator_preferences, "config_manager", manager)
+    monkeypatch.setattr(agent_personality, "config_manager", manager)
+    monkeypatch.setattr(system_config, "config_manager", manager)
+    monkeypatch.setattr(operator_preferences, "_pending", {})
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: None)
+    return manager
+
+
+def test_operator_remembers_in_one_chat_and_applies_to_the_next(
+    local_operator_preferences, monkeypatch, tmp_path
+):
+    from venom_core.api.routes import system_config
+
+    app = application(SessionStore(store_path=str(tmp_path / "operator-sessions.json")))
+    app.include_router(system_config.router)
+    made_prompts = []
+
+    async def model_reply(request, *, system_context=""):
+        made_prompts.append(direct_text.simple_system_prompt(request, system_context))
+        return StreamingResponse(
+            iter([event("content", {"text": "Testowa odpowiedź"}), event("done", {})]),
+            media_type="text/event-stream",
+        )
+
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", model_reply)
+    path = "/api/v1/llm/simple/stream"
+    config_path = "/api/v1/config/runtime"
+    remember = "Zapamiętaj, że wolę krótkie odpowiedzi w punktach"
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+
+        def chat(text, session):
+            result = client.post(path, json={"content": text, "session_id": session})
+            assert result.status_code == 200
+            return result.text
+
+        assert "wyłączone" in chat(remember, "session-a")
+        set_opt_in = {"updates": {"AGENT_PERSONALITY_LEARN_FROM_CHAT": "yes"}}
+        assert client.post(config_path, json=set_opt_in).json()["status"] == "success"
+        assert (
+            client.get(config_path).json()["config"][
+                "AGENT_PERSONALITY_LEARN_FROM_CHAT"
+            ]
+            == "true"
+        )
+        assert "Zapisałem preferencję" in chat(remember, "session-a")
+        assert "Zapisałem preferencję" in chat(
+            "Zapamiętaj, że odpowiadaj po polsku", "session-a"
+        )
+        assert made_prompts == []
+        assert (
+            client.get(config_path).json()["config"]["AGENT_PERSONALITY_REPLY_FORMAT"]
+            == "bullets"
+        )
+
+        chat("Co dziś warto zaplanować?", "session-b")
+        first = made_prompts[-1]
+        assert "Use a short answer." in first
+        assert "Use bullet points." in first
+        assert "Reply in Polish." in first
+        chat("Tym razem odpowiedz szczegółowo po angielsku", "session-b")
+        assert "Use a detailed answer." in made_prompts[-1]
+        assert "Reply in English." in made_prompts[-1]
+        chat("Co jeszcze warto zaplanować?", "session-b")
+        assert "Use a short answer." in made_prompts[-1]
+
+        result = client.post(
+            config_path,
+            json={
+                "updates": {
+                    "AGENT_PERSONALITY_REPLY_LENGTH": "default",
+                    "AGENT_PERSONALITY_REPLY_FORMAT": "default",
+                    "AGENT_PERSONALITY_LANGUAGE": "auto",
+                }
+            },
+        ).json()
+        assert result["status"] == "success"
+        assert result["restart_required"] == []
+        chat("Jaki jest następny krok?", "session-c")
+        assert "Operator response defaults" not in made_prompts[-1]
+
+    with TestClient(app, client=("192.0.2.9", 50000)) as client:
+        rejected = client.post(
+            path, json={"content": remember, "session_id": "session-c"}
+        )
+        assert "lokalnego czatu" in rejected.text
+    assert (
+        local_operator_preferences.operator_preferences()[
+            "AGENT_PERSONALITY_REPLY_FORMAT"
+        ]
+        == "default"
+    )
+
+
+def test_operator_proposal_is_bounded_and_invalidated_by_changes(
+    local_operator_preferences, monkeypatch
+):
+    from venom_core.services import operator_preferences as preferences
+
+    clock = [0.0]
+    monkeypatch.setattr(preferences, "monotonic", lambda: clock[0])
+    manager = local_operator_preferences
+    manager.update_config({"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"})
+    propose = "Zwykle wolę szczegółowe odpowiedzi"
+    confirm = "Potwierdź zapis preferencji"
+    cancel = "Anuluj zapis preferencji"
+
+    def reply(text, session="origin", allowed=True):
+        return preferences.preference_reply(text, session, can_remember=allowed)
+
+    assert reply(f"Przykład: „{propose}”") is None
+    assert (
+        reply("Zapamiętaj, że wolę krótkie odpowiedzi i szczegółowe odpowiedzi") is None
+    )
+    assert reply(propose, None).startswith("Aby zapisać")
+    assert reply(propose).startswith("Czy zapisać")
+    assert "nie ma propozycji" in reply(confirm, "different")
+    assert "lokalnego czatu" in reply(confirm, allowed=False)
+    assert "Anulowałem" in reply(cancel)
+    assert "nie ma propozycji" in reply(confirm)
+
+    reply(propose)
+    clock[0] += 181
+    assert "nie ma propozycji" in reply(confirm)
+    reply(propose)
+    manager.update_config({"AGENT_PERSONALITY_REPLY_LENGTH": "short"})
+    assert "zmieniła się" in reply(confirm)
+    reply(propose)
+    assert "Zapisałem" in reply(confirm)
+
+    reply(propose)
+    manager.update_config({"AGENT_PERSONALITY_LEARN_FROM_CHAT": "false"})
+    assert "wyłączone" in reply(confirm)
+    assert (
+        manager.operator_preferences()["AGENT_PERSONALITY_REPLY_LENGTH"] == "detailed"
+    )
+
+
+@pytest.mark.asyncio
+async def test_transcribed_voice_applies_operator_defaults_without_write_authority(
+    local_operator_preferences, monkeypatch
+):
+    manager = local_operator_preferences
+    manager.update_config(
+        {
+            "AGENT_PERSONALITY_LEARN_FROM_CHAT": "true",
+            "AGENT_PERSONALITY_REPLY_FORMAT": "checklist",
+            "AGENT_PERSONALITY_LANGUAGE": "de",
+        }
+    )
+    model = AsyncMock(return_value=object())
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", model)
+    response = await llm_simple_service.stream_operator_voice_chat(
+        SimpleChatRequest(content="Jak zamknąć okno?"), voice_input_language="pl"
+    )
+    assert response is model.return_value
+    request = model.await_args.args[0]
+    assert request.content == "Jak zamknąć okno?"
+    assert "Reply in German." in request._operator_preference_hint
+    assert "Use a checklist." in request._operator_preference_hint
+    response = await llm_simple_service.stream_operator_voice_chat(
+        SimpleChatRequest(content="Tym razem odpowiedz po angielsku"),
+        voice_input_language="pl",
+    )
+    assert "Reply in English." in model.await_args.args[0]._operator_preference_hint
+    response = await llm_simple_service.stream_operator_voice_chat(
+        SimpleChatRequest(content="Zapamiętaj, że wolę ciągłym tekstem"),
+        voice_input_language="pl",
+    )
+    assert "lokalnego czatu" in await consume(response)
+    assert (
+        manager.operator_preferences()["AGENT_PERSONALITY_REPLY_FORMAT"] == "checklist"
+    )
+
+
+@pytest.mark.asyncio
+async def test_operator_task_memory_uses_supplied_store_and_preserves_static_fallback(
+    local_operator_preferences, monkeypatch
+):
+    from venom_core.memory import task_preferences
+
+    local_operator_preferences.update_config(
+        {
+            "AGENT_PERSONALITY_REPLY_LENGTH": "short",
+            "AGENT_PERSONALITY_LEARN_FROM_CHAT": "true",
+        }
+    )
+    store = object()
+    getter = AsyncMock(return_value=store)
+    saved = Mock(return_value="preference-1")
+    retrieved = Mock(return_value={"format": "checklist", "length": "detailed"})
+    monkeypatch.setattr(task_preferences, "save_task_preference", saved)
+    monkeypatch.setattr(task_preferences, "retrieve_task_preference", retrieved)
+    model = AsyncMock(return_value=object())
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", model)
+
+    async def ask(text):
+        return await llm_simple_service.stream_simple_chat(
+            SimpleChatRequest(content=text, session_id="operator-rag"),
+            operator_can_remember=True,
+            operator_vector_store=getter,
+        )
+
+    response = await ask("Zapamiętaj, że przy wdrożeniach wolę krótką checklistę")
+    assert "Zapisałem" in await consume(response)
+    saved.assert_called_once_with(
+        "przy wdrożeniach krótką checklistę",
+        {"format": "checklist", "length": "short"},
+        store=store,
+        expected=None,
+    )
+    await ask("Jak zaplanować wdrożenie Venoma?")
+    retrieved.assert_called_once_with("Jak zaplanować wdrożenie Venoma?", store=store)
+    assert (
+        "Use a detailed answer." in model.await_args.args[0]._operator_preference_hint
+    )
+
+    retrieved.return_value = {}
+    getter.side_effect = RuntimeError("unavailable")
+    await ask("Jak zaplanować wdrożenie Venoma?")
+    assert "Use a short answer." in model.await_args.args[0]._operator_preference_hint
+    saved.side_effect = RuntimeError("unavailable")
+    response = await ask("Zapamiętaj, że przy wdrożeniach wolę krótką checklistę")
+    assert "Nie udało się" in await consume(response)
+
+
+def test_task_preference_embedding_does_not_hold_the_profile_lock(
+    local_operator_preferences, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from venom_core.memory import task_preferences
+    from venom_core.services import operator_preferences
+
+    local_operator_preferences.update_config(
+        {"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"}
+    )
+    started = Event()
+    release = Event()
+
+    def save(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return "pref-1"
+
+    monkeypatch.setattr(task_preferences, "save_task_preference", save)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        saving = pool.submit(
+            operator_preferences.preference_reply,
+            "Zapamiętaj, że przy wdrożeniach wolę krótką checklistę",
+            "session",
+            can_remember=True,
+        )
+        try:
+            assert started.wait(5)
+            reader = pool.submit(local_operator_preferences.operator_preferences)
+            assert (
+                reader.result(timeout=2)["AGENT_PERSONALITY_LEARN_FROM_CHAT"] == "true"
+            )
+        finally:
+            release.set()
+        assert "Zapisałem" in saving.result(timeout=5)
+
+
+def test_openrouter_preference_commands_stay_local_and_keep_paid_quote_validation(
+    local_operator_preferences, monkeypatch, tmp_path
+):
+    manager = local_operator_preferences
+    manager.update_config({"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"})
+    monkeypatch.setattr(
+        openrouter_runtime,
+        "selection",
+        lambda: {"model": "fixture/paid", "config_hash": "fixture-config"},
+    )
+    paid = AsyncMock(return_value=StreamingResponse(iter([event("done", {})])))
+    monkeypatch.setattr(openrouter_chat, "response", paid)
+    monkeypatch.setattr(
+        openrouter_chat, "prepare", lambda request: {"content": request.content}
+    )
+    monkeypatch.setattr(openrouter_chat, "quote_hash", lambda turn: "valid-quote")
+    app = application(SessionStore(store_path=str(tmp_path / "operator-sessions.json")))
+    path = "/api/v1/llm/simple/stream"
+    command = {"content": "Zapamiętaj, że wolę w punktach", "session_id": "session"}
+    key = "AGENT_PERSONALITY_REPLY_FORMAT"
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        rejected = client.post(path, json={**command, "expected_quote_hash": "stale"})
+        assert rejected.status_code == 409
+        assert manager.operator_preferences()[key] == "default"
+        response = client.post(
+            path,
+            json={**command, "expected_quote_hash": "valid-quote"},
+            headers={"Accept-Language": "en-US"},
+        )
+        assert "I saved the preference." in response.text
+        assert manager.operator_preferences()[key] == "bullets"
+        paid.assert_not_awaited()
+        no_quote = client.post(
+            path,
+            json={"content": "Zapamiętaj, że wolę prozę", "session_id": "session"},
+            headers={"Accept-Language": "de"},
+        )
+        assert no_quote.status_code == 200
+        assert paid.await_count == 1
+        latest = client.post(
+            path,
+            json={
+                "content": "Zapamiętaj, że wolę ciągłym tekstem",
+                "session_id": "session",
+            },
+            headers={"Accept-Language": "de"},
+        )
+        assert "Ich habe die Einstellung gespeichert." in latest.text
+        assert manager.operator_preferences()[key] == "prose"
+        ordinary = client.post(
+            path, json={"content": "Jak działa Venom?", "session_id": "session"}
+        )
+        assert ordinary.status_code == 200
+        assert paid.await_count == 2
+
+
+def test_task_proposal_compares_task_fields_and_ignores_global_edits(
+    local_operator_preferences, monkeypatch
+):
+    from venom_core.memory import task_preferences
+    from venom_core.services import operator_preferences
+
+    local_operator_preferences.update_config(
+        {"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"}
+    )
+    monkeypatch.setattr(
+        task_preferences, "read_task_preference", lambda **_: {"format": "prose"}
+    )
+    saved = Mock(return_value="preference-1")
+    monkeypatch.setattr(task_preferences, "save_task_preference", saved)
+    request = "Zwykle przy wdrożeniach wolę w punktach"
+    confirmation = "Potwierdź zapis preferencji"
+    reply = operator_preferences.preference_reply
+
+    assert "Czy zapisać" in reply(request, "a", can_remember=True)
+    local_operator_preferences.update_config(
+        {"AGENT_PERSONALITY_REPLY_FORMAT": "checklist"}
+    )
+    assert "Zapisałem" in reply(confirmation, "a", can_remember=True)
+    saved.assert_called_once_with(
+        "przy wdrożeniach w punktach",
+        {"format": "bullets"},
+        store=None,
+        expected={"format": "prose"},
+    )
+
+    assert "Czy zapisać" in reply(request, "a", can_remember=True)
+    saved.side_effect = task_preferences.TaskPreferenceConflict()
+    assert "zmieniła się" in reply(confirmation, "a", can_remember=True)
+
+
+@pytest.mark.asyncio
+async def test_openrouter_quote_and_execution_include_the_same_operator_preference(
+    configured, monkeypatch, tmp_path
+):
+    from venom_core.api.routes import openrouter
+    from venom_core.services import operator_preferences
+    from venom_core.services.config_manager import ConfigManager
+
+    manager = ConfigManager()
+    manager.env_file = tmp_path / "voice-preferences.env"
+    manager.env_file.write_text("AI_MODE=CLOUD\n", encoding="utf-8")
+    manager.env_history_dir = tmp_path
+    monkeypatch.setattr(operator_preferences, "config_manager", manager)
+    manager.update_config({"AGENT_PERSONALITY_REPLY_FORMAT": "bullets"})
+    seen = []
+
+    async def stream(request, turn):
+        seen.extend(turn["payload"]["messages"])
+        yield event("content", {"text": "ordinary paid response"})
+
+    monkeypatch.setattr(openrouter_chat, "stream", stream)
+    request = openrouter_fixtures.request()
+    quote = await openrouter.quote(request)
+    request.expected_quote_hash = quote["quote_hash"]
+    response = await llm_simple_service.stream_simple_chat(
+        request, operator_can_remember=True
+    )
+    assert "ordinary paid response" in await consume(response)
+    assert seen[0]["role"] == "system"
+    assert "Use bullet points." in seen[0]["content"]
+
+    manager.update_config({"AGENT_PERSONALITY_REPLY_FORMAT": "checklist"})
+    with pytest.raises(HTTPException, match="openrouter_quote_changed"):
+        await llm_simple_service.stream_simple_chat(request, operator_can_remember=True)
+
+
+@pytest.mark.asyncio
+async def test_native_omni_keeps_ordinary_routing_after_a_local_preference_save(
+    local_operator_preferences, monkeypatch
+):
+    from venom_core.services import omni_native_text
+
+    manager = local_operator_preferences
+    manager.update_config({"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"})
+    native = AsyncMock(return_value=object())
+    monkeypatch.setattr(omni_native_text, "route_response", native)
+
+    command = SimpleChatRequest(
+        content="Zapamiętaj, że wolę w punktach", session_id="operator"
+    )
+    response = await llm_simple_service.stream_simple_chat(
+        command, operator_can_remember=True
+    )
+    assert "Zapisałem" in await consume(response)
+    assert manager.operator_preferences()["AGENT_PERSONALITY_REPLY_FORMAT"] == "bullets"
+    native.assert_not_awaited()
+
+    ordinary = SimpleChatRequest(content="Jak działa Venom?", session_id="operator")
+    assert (
+        await llm_simple_service.stream_simple_chat(
+            ordinary, operator_can_remember=True
+        )
+        is native.return_value
+    )
+    native.assert_awaited_once_with(ordinary, system_context="")

@@ -3,6 +3,7 @@
 import json
 import uuid
 from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, List, Optional, Protocol
 
 from venom_core.config import SETTINGS
@@ -72,6 +73,12 @@ MAX_EMBEDDING_DIM = 8192  # Twardy limit bezpieczeństwa dla alokacji embedding�
 MAX_DELETE_FILTER_KEY_LENGTH = 64
 MAX_DELETE_FILTER_VALUE_LENGTH = 256
 LANCEDB_NOT_INITIALIZED_ERROR = "LanceDB connection not initialized"
+_SQL_AND = " AND "
+TASK_PREFERENCE_PROFILE_KEY = "task_preference_profile"
+task_preference_mutation_lock = RLock()
+_TASK_PREFERENCE_FILTER = (
+    f"""regexp_like(metadata, '"{TASK_PREFERENCE_PROFILE_KEY}"[[:space:]]*:')"""
+)
 
 
 def _tokenize_lexical_text(value: str) -> list[str]:
@@ -360,6 +367,78 @@ class VectorStore:
         message = f"Zapisano {len(records)} fragmentów do pamięci"
         return UpsertResult(message=message, chunks_count=len(records))
 
+    def task_preference_metadata(self, entry_id: str) -> dict[str, Any]:
+        """Get metadata of a specific preference before merging a partial update."""
+        entry_id = _validate_filter_value("id", entry_id)
+        self._ensure_db_connected()
+        if self._db is None or self.collection_name not in self._db.table_names():
+            return {}
+        table = self._db.open_table(self.collection_name)
+        rows = (
+            table.search()
+            .where(f"id = '{entry_id}'")
+            .select(["metadata"])
+            .limit(1)
+            .to_list()
+        )
+        return self._parse_entry_metadata(rows[0]["metadata"]) if rows else {}
+
+    def put_task_preference(
+        self, entry_id: str, text: str, metadata: dict[str, Any]
+    ) -> None:
+        """Store one logical preference so retrying the same save updates it in place."""
+        semantic = self._semantic_embedding(text)
+        if semantic is None:
+            raise RuntimeError("Semantic embeddings are unavailable")
+        model, vector = semantic
+        table = self._get_or_create_table()
+        table.merge_insert(
+            "id"
+        ).when_matched_update_all().when_not_matched_insert_all().execute(
+            [
+                {
+                    "id": entry_id,
+                    "text": text,
+                    "metadata": json.dumps({**metadata, "embedding_model": model}),
+                    "vector": vector,
+                }
+            ]
+        )
+
+    def search_task_preferences(self, query: str, profile_id: str) -> list[dict]:
+        """Rank only preferences owned by the requested profile."""
+        profile_id = _validate_filter_value(TASK_PREFERENCE_PROFILE_KEY, profile_id)
+        self._ensure_db_connected()
+        if self._db is None or self.collection_name not in self._db.table_names():
+            return []
+        table = self._db.open_table(self.collection_name)
+        where = f"""regexp_like(metadata, '"{TASK_PREFERENCE_PROFILE_KEY}"[[:space:]]*:[[:space:]]*"{profile_id}"')"""
+        if table.count_rows(where) == 0:
+            return []
+        semantic = self._semantic_embedding(query)
+        if semantic is None:
+            return []
+        model, vector = semantic
+        results = (
+            table.search(vector, vector_column_name="vector")
+            .where(where, prefilter=True)
+            .limit(4)
+            .to_list()
+        )
+        matches = []
+        for result in results:
+            metadata = self._parse_entry_metadata(result.get("metadata"))
+            if (
+                metadata.get(TASK_PREFERENCE_PROFILE_KEY) == profile_id
+                and metadata.get("embedding_model") == model
+            ):
+                matches.append({"metadata": metadata, "score": result.get("_distance")})
+        return matches
+
+    def _semantic_embedding(self, text: str) -> tuple[str, list[float]] | None:
+        semantic = getattr(self.embedding_service, "get_semantic_embedding", None)
+        return semantic(text) if callable(semantic) else None
+
     def search(
         self,
         query: str,
@@ -406,7 +485,14 @@ class VectorStore:
         where = self._search_filter(session_scope, session_id, text_pattern)
 
         exact_lookup = bool(text_pattern and session_scope and limit > 0)
-        results = self._query_search_results(table, query, where, limit, exact_lookup)
+        memory_filter = _SQL_AND.join(
+            condition
+            for condition in (where, f"NOT COALESCE({_TASK_PREFERENCE_FILTER}, false)")
+            if condition
+        )
+        results = self._query_search_results(
+            table, query, memory_filter, limit, exact_lookup
+        )
 
         # Przetwórz wyniki
         processed_results: list[dict[str, object]] = []
@@ -466,7 +552,7 @@ class VectorStore:
             filters.append(f"regexp_like(text, '{quoted}')")
         if filters:
             filters.append("id != 'init'")
-        return " AND ".join(filters)
+        return _SQL_AND.join(filters)
 
     def _lexical_fallback_search(
         self, table: Any, query: str, limit: int
@@ -511,15 +597,9 @@ class VectorStore:
             if matched == 0:
                 continue
 
-            meta_raw = row.get("metadata") or "{}"
-            try:
-                metadata = (
-                    json.loads(meta_raw)
-                    if isinstance(meta_raw, str)
-                    else dict(meta_raw)
-                )
-            except Exception:
-                metadata = {}
+            metadata = self._parse_entry_metadata(row.get("metadata"))
+            if TASK_PREFERENCE_PROFILE_KEY in metadata:
+                continue
 
             score = matched / len(query_tokens)
             scored.append(
@@ -608,7 +688,7 @@ class VectorStore:
         if not conditions:
             raise ValueError("Brak warunków do usunięcia rekordów")
 
-        where_clause = " AND ".join(conditions)
+        where_clause = _SQL_AND.join(conditions)
 
         try:
             before_count = table.count_rows()
@@ -728,11 +808,17 @@ class VectorStore:
         if not _is_ascii_alnum_or(entry_id, "_-"):
             raise ValueError(f"entry_id zawiera niedozwolone znaki: {entry_id}")
 
-        table = self._get_or_create_table(collection_name)
-        # Podwójne escapowanie mimo walidacji (defense in depth)
-        safe_id = entry_id.replace("\\", "\\\\").replace("'", "''")
-        table.delete(where=f"id = '{safe_id}'")
-        return 1
+        col_name = collection_name or self.collection_name
+        self._ensure_db_connected()
+        if self._db is None or col_name not in self._db.table_names():
+            return 0
+        table = self._db.open_table(col_name)
+        condition = f"id = '{entry_id}'"
+        with task_preference_mutation_lock:
+            count = table.count_rows(condition)
+            if count:
+                table.delete(where=condition)
+            return count
 
     def delete_session(
         self, session_id: str, collection_name: Optional[str] = None

@@ -10,15 +10,15 @@ const originalFetch = globalThis.fetch;
 const originalDisable = process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS;
 const writes: { path: string; body: unknown }[] = [];
 const entry = { id: "core:openai", label: "OpenAI", scope: "external", kind: "api", location: "cloud", state: "configured", configuration: "configured", activation: "enabled", connectivity: "unknown", source: "configuration", reason_code: "not_probed", configuration_keys: ["OPENAI_API_KEY"], capabilities: [], access: [], resources: [], resource_count: null, active_resource_count: null };
-function setup(search = "?tab=parameters") {
+function setup(search = "?tab=parameters", save: () => Response = () => Response.json({ status: "success", message: "saved", updated_keys: [], restart_required: ["backend"] })) {
   window.history.replaceState({}, "", `/config${search}`);
   writes.length = 0;
   process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS = "true";
   globalThis.fetch = async (input, init) => {
     const path = String(input);
-    if (init?.method === "POST") { writes.push({ path, body: JSON.parse(String(init.body ?? "{}")) }); return Response.json({ success: true, message: "saved", restart_required: [] }); }
+    if (init?.method === "POST") { writes.push({ path, body: JSON.parse(String(init.body ?? "{}")) }); return save(); }
     if (path.includes("api-map")) return Response.json({ schema_version: 2, integrations: [entry], internal_connections: [], external_connections: [] });
-    if (path.includes("config/runtime")) return Response.json({ status: "success", config: { OPENAI_API_KEY: "********", LLM_MODEL_NAME: "baseline", ENABLE_IOT_BRIDGE: "false", RIDER_PI_HOST: "private-host", EXTRA_RUNTIME_KEY: "hiddenvalue" }, config_sources: {} });
+    if (path.includes("config/runtime")) return Response.json({ status: "success", config: { OPENAI_API_KEY: "********", LLM_MODEL_NAME: "baseline", AGENT_PERSONALITY_STYLE: "professional", AGENT_PERSONALITY_LANGUAGE: "pl", AGENT_PERSONALITY_PRESENCE: "face", ENABLE_IOT_BRIDGE: "false", RIDER_PI_HOST: "private-host", EXTRA_RUNTIME_KEY: "hiddenvalue" }, config_sources: {} });
     if (path.includes("runtime/status")) return Response.json({ status: "success", services: [] });
     if (path.includes("runtime/history")) return Response.json({ status: "success", history: [] });
     if (path.includes("storage")) return Response.json({ status: "success", items: [] });
@@ -46,6 +46,7 @@ it("preserves a parameter draft across tabs, saves only changed keys, and resets
   await waitFor(() => assert.equal(writes.length, 1));
   assert.deepEqual(writes[0], { path: "/api/v1/config/runtime", body: { updates: { LLM_MODEL_NAME: "edited" } } });
   await screen.findByText("saved");
+  await screen.findByText("Restart wymagany");
   fireEvent.change(screen.getByRole("textbox", { name: "LLM_MODEL_NAME" }), { target: { value: "discard" } });
   fireEvent.click(screen.getByRole("button", { name: "Resetuj" }));
   assert.equal((screen.getByRole("textbox", { name: "LLM_MODEL_NAME" }) as HTMLInputElement).value, "edited");
@@ -128,4 +129,82 @@ it("does not carry integration search into parameters and restores connection fi
   assert.equal(new URLSearchParams(window.location.search).has("q"), false);
   await screen.findByRole("button", { name: /Tryb AI Konfiguracja/ });
   assert.equal((screen.getByRole("searchbox", { name: "Szukaj parametrów" }) as HTMLInputElement).value, "");
+});
+
+it("opens the personality tab from a legacy URL and saves only the edited preference", async () => {
+  setup("?tab=parameters&parameter=AGENT_PERSONALITY_LANGUAGE");
+  render(<ConfigHome />);
+  const language = await screen.findByRole("combobox", { name: "Preferowany język" });
+  assert.equal(document.activeElement, language);
+  assert.equal(screen.getByRole("tab", { name: "Osobowość" }).getAttribute("aria-selected"), "true");
+  fireEvent.change(language, { target: { value: "de" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Parametry" }));
+  await screen.findByRole("searchbox", { name: "Szukaj parametrów" });
+  assert.equal(new URLSearchParams(window.location.search).has("parameter"), false);
+  assert.equal(screen.queryByRole("button", { name: /Osobowość Venoma/ }), null);
+  fireEvent.click(screen.getByRole("tab", { name: "Osobowość" }));
+  assert.equal((screen.getByRole("combobox", { name: "Preferowany język" }) as HTMLSelectElement).value, "de");
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz konfigurację" }));
+  await screen.findByText("Zapisano. Zmiany zaczną obowiązywać po restarcie backendu.");
+  assert.deepEqual(writes, [{ path: "/api/v1/config/runtime", body: { updates: { AGENT_PERSONALITY_LANGUAGE: "de" } } }]);
+});
+
+it("keeps the personality draft after denial or validation error and restores defaults on explicit save", async () => {
+  const responses = [
+    () => Response.json({ detail: "access denied" }, { status: 403 }),
+    () => Response.json({ status: "error", message: "validation failure", updated_keys: [] }),
+    () => Response.json({ status: "success", updated_keys: [], restart_required: ["backend"] }),
+  ];
+  setup("?tab=personality", () => responses.shift()!());
+  render(<ConfigHome />);
+  const style = await screen.findByRole("combobox", { name: "Styl odpowiedzi" }) as HTMLSelectElement;
+  fireEvent.click(screen.getByRole("button", { name: "Przywróć domyślne" }));
+  assert.equal(style.value, "off");
+  assert.equal(writes.length, 0);
+  const save = screen.getByRole("button", { name: "Zapisz konfigurację" });
+  fireEvent.click(save);
+  await screen.findByText("Zapis profilu wymaga lokalnego dostępu administracyjnego.");
+  assert.equal(style.value, "off");
+  fireEvent.click(save);
+  await screen.findByText("Nie udało się zapisać profilu. Zmiany są nadal w formularzu.");
+  assert.equal(style.value, "off");
+  fireEvent.click(save);
+  await screen.findByText("Zapisano. Zmiany zaczną obowiązywać po restarcie backendu.");
+  assert.deepEqual(writes[2].body, {
+    updates: { AGENT_PERSONALITY_STYLE: "off", AGENT_PERSONALITY_LANGUAGE: "auto", AGENT_PERSONALITY_PRESENCE: "off" },
+  });
+});
+
+it("retries a failed profile read without opening the editor or sending a write", async () => {
+  setup("?tab=personality");
+  const fixture = globalThis.fetch;
+  let loads = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/config/runtime") && !init?.method && ++loads === 1) {
+      return new Response(null, { status: 503 });
+    }
+    return fixture(input, init);
+  };
+  render(<ConfigHome />);
+  await screen.findByRole("alert");
+  assert.equal(screen.queryByRole("combobox"), null);
+  fireEvent.click(screen.getByRole("button", { name: "Ponów odczyt" }));
+  const savedLanguage = await screen.findByRole("combobox", { name: "Preferowany język" }) as HTMLSelectElement;
+  assert.equal(savedLanguage.value, "pl");
+  assert.equal(writes.length, 0);
+});
+
+it("selects the personality tab from the keyboard and restores a focused field from browser history", async () => {
+  setup();
+  render(<ConfigHome />);
+  await screen.findByRole("searchbox", { name: "Szukaj parametrów" });
+  fireEvent.keyDown(screen.getByRole("tab", { name: "Parametry" }), { key: "ArrowRight" });
+  assert.equal(new URLSearchParams(window.location.search).get("tab"), "personality");
+  await screen.findByRole("combobox", { name: "Styl odpowiedzi" });
+  act(() => {
+    window.history.replaceState({}, "", "/config?tab=parameters&parameter=AGENT_PERSONALITY_PRESENCE");
+    window.dispatchEvent(new Event("popstate"));
+  });
+  assert.equal(document.activeElement, screen.getByRole("combobox", { name: "Reakcja na obecność" }));
+  assert.equal(writes.length, 0);
 });

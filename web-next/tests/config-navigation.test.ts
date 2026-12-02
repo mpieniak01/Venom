@@ -37,3 +37,11 @@ describe("configuration navigation", () => {
   });
 
 });
+
+it("routes the old personality field URL to its new tab", () => {
+  const legacy = parseConfigNavigation("?tab=parameters&parameter=AGENT_PERSONALITY_LANGUAGE");
+  assert.equal(legacy.tab, "personality");
+  assert.equal(legacy.parameter, "AGENT_PERSONALITY_LANGUAGE");
+  assert.equal(parseConfigNavigation("?tab=personality").tab, "personality");
+  assert.equal(parseConfigNavigation("?tab=parameters&parameter=AGENT_PERSONALITY_OTHER").tab, "parameters");
+});

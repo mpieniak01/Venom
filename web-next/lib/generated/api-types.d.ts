@@ -7338,6 +7338,8 @@ export interface components {
             message: string;
             /** Updated Keys */
             updated_keys?: string[];
+            /** Restart Required */
+            restart_required?: string[];
         };
         /** Confirmation */
         Confirmation: {

@@ -16492,6 +16492,13 @@
             },
             "type": "array",
             "title": "Updated Keys"
+          },
+          "restart_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Restart Required"
           }
         },
         "type": "object",

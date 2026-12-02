@@ -2,8 +2,9 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
+import { isPersonalityKey } from "@/lib/personality-config";
 
-export type ConfigTab = "services" | "parameters" | "integrations" | "topology" | "audit" | "permissions";
+export type ConfigTab = "services" | "parameters" | "personality" | "integrations" | "topology" | "audit" | "permissions";
 export type ConfigNavigation = {
   tab: ConfigTab;
   integration: string | null;
@@ -19,7 +20,7 @@ export type ConfigNavigation = {
 };
 const CHANGE_EVENT = "venom:config-navigation";
 const TAB_ALIASES: Record<string, ConfigTab> = {
-  topology: "topology", services: "services", parameters: "parameters", integrations: "integrations",
+  topology: "topology", services: "services", parameters: "parameters", personality: "personality", integrations: "integrations",
   apiMap: "integrations", "api-map": "integrations", audit: "audit", permissions: "permissions",
 };
 
@@ -35,8 +36,9 @@ export function parseConfigNavigation(search: string): ConfigNavigation {
   const scope = params.get("scope");
   const parameter = params.get("parameter");
   const resource = params.get("resource");
+  const tab = Object.hasOwn(TAB_ALIASES, requested) ? TAB_ALIASES[requested] : "services";
   return {
-    tab: Object.hasOwn(TAB_ALIASES, requested) ? TAB_ALIASES[requested] : "services",
+    tab: tab === "parameters" && isPersonalityKey(parameter) ? "personality" : tab,
     invalidTab: !Object.hasOwn(TAB_ALIASES, requested),
     integration: params.get("integration")?.slice(0, 200) || null,
     resource: resource && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/.test(resource) ? resource : null,

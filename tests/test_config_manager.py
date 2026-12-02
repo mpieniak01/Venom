@@ -254,3 +254,59 @@ def test_get_backup_list_returns_metadata(config_manager: ConfigManager):
     backups = config_manager.get_backup_list(limit=5)
     assert len(backups) == 2
     assert backups[0]["filename"].startswith(".env-")
+
+
+def test_personality_profile_uses_validated_operator_configuration(config_manager):
+    config_manager.env_file.write_text("AI_MODE=LOCAL\n", encoding="utf-8")
+    updates = {
+        "AGENT_PERSONALITY_STYLE": "professional",
+        "AGENT_PERSONALITY_LANGUAGE": "de",
+    }
+    result = config_manager.update_config(updates)
+    assert result["success"]
+    assert result["restart_required"] == ["backend"]
+    assert all(
+        config_manager.get_config()[key] == value for key, value in updates.items()
+    )
+    assert not config_manager.update_config({"AGENT_PERSONALITY_STYLE": "invalid"})[
+        "success"
+    ]
+
+
+def test_personality_runtime_api_persists_profile_and_exposes_restart(
+    config_manager, monkeypatch
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from venom_core.api.routes import system_config
+    from venom_core.config import Settings
+    from venom_core.services import agent_personality
+
+    config_manager.env_file.write_text("AI_MODE=LOCAL\n", encoding="utf-8")
+    monkeypatch.setattr(system_config, "config_manager", config_manager)
+    app = FastAPI()
+    app.include_router(system_config.router)
+    path = "/api/v1/config/runtime"
+    style = "AGENT_PERSONALITY_STYLE"
+    updates = {"updates": {style: "professional"}}
+
+    with TestClient(app, client=("192.0.2.9", 50000)) as remote:
+        assert remote.post(path, json=updates).status_code == 403
+    with TestClient(app, client=("127.0.0.1", 50000)) as editor:
+        assert editor.get(path).json()["config"][style] == "off"
+        saved = editor.post(path, json=updates)
+        assert saved.status_code == 200
+        assert saved.json()["status"] == "success"
+        assert saved.json()["updated_keys"] == [style]
+        assert saved.json()["restart_required"] == ["backend"]
+        rejected = editor.post(path, json={"updates": {style: "invalid"}})
+        assert rejected.json()["status"] == "error"
+        assert rejected.json()["restart_required"] == []
+        assert editor.get(path).json()["config"][style] == "professional"
+
+    loaded = Settings(_env_file=config_manager.env_file)
+    monkeypatch.setattr(agent_personality, "SETTINGS", loaded)
+    assert agent_personality.current_personality().greeting("Dzień dobry!") == (
+        "Dzień dobry. W czym mogę pomóc?"
+    )

@@ -92,6 +92,7 @@ def update_runtime_config(
             return ConfigUpdateResponse(
                 status=status,
                 message=result.get("message", "Configuration updated"),
+                restart_required=result.get("restart_required", []),
                 updated_keys=(
                     result["changed_keys"]
                     if "changed_keys" in result

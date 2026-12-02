@@ -36,3 +36,13 @@ tests/test_ollama_voice_input.py sprawdza WAV, żądania i wybór ścieżki; tes
 Endpoint Ollama /v1/chat/completions steruje rozumowaniem przez reasoning_effort (none wyłącza myślenie), a natywny /api/chat przez think. Nie mieszaj tych formatów żądań. Dokumentacja: https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx.
 
 Natywne audio Ollama wymaga automatycznej trasy (VOICE_ROUTE_PROFILE=auto), profilu dekodera auto/hybrid i pustego AUDIO_DECODER_CHAIN. Profile runtime_lokalny oraz venom-agent zachowują Whisper; profil gemma4 jest przeznaczony dla osobnego demona. Jawny łańcuch i błędny kontrakt nie są nadpisywane przez metadane modelu.
+
+## Osobowość Venoma
+
+W pełnym Venomie ustawienia znajdują się w zakładce **Konfiguracja → Osobowość**. Studio korzysta z tych samych ustawień backendu. Zapis wymaga restartu backendu.
+
+- AGENT_PERSONALITY_STYLE przyjmuje off, friendly albo professional. Domyślne off zachowuje dotychczasowe zachowanie.
+- AGENT_PERSONALITY_LANGUAGE przyjmuje auto, pl, en albo de. Konkretna prośba o język w bieżącym pytaniu ma pierwszeństwo. Głos Ridera używa języka skonfigurowanego dla jego toru syntezy.
+- AGENT_PERSONALITY_PRESENCE przyjmuje off, face albo face_and_voice. Tryby obecności wymagają włączonej kamery i lokalnego detektora osób Pi. Gest korzysta z uruchomionego renderera LCD. Głos korzysta z syntezy Venoma w ustawionym języku (auto wybiera polski) i z odtwarzacza Pi. Aktywna mowa użytkownika ma pierwszeństwo.
+
+Czat Direct, lokalne Studio Normal i transkrypcja z dotychczasowego toru głosowego korzystają ze wspólnej reguły dla samodzielnych powitań w nowej rozmowie. Przy wcześniejszych wiadomościach, dodatkowej treści, własnym prompcie systemowym lub jawnym limicie odpowiedzi Venom używa zwykłej ścieżki. Żądania przypięte do natywnego runtime Omni oraz rozliczane przez OpenRouter zachowują własne kontrakty.

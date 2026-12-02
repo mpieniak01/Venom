@@ -1,5 +1,5 @@
 import os
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -89,6 +89,9 @@ EXT_DOCX = ".docx"
 
 
 DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT = "You are a helpful assistant."
+PersonalityStyle = Literal["off", "friendly", "professional"]
+PersonalityLanguage = Literal["auto", "pl", "en", "de"]
+PersonalityPresence = Literal["off", "face", "face_and_voice"]
 
 
 class Settings(BaseSettings):
@@ -164,6 +167,9 @@ class Settings(BaseSettings):
     LLM_WARMUP_MAX_TOKENS: int = 8
     LLM_KEEP_ALIVE: str = "-1"  # Domyślnie pinuj model Ollama w pamięci do zatrzymania stosu (`make stop`)
     SIMPLE_MODE_SYSTEM_PROMPT: str = DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT
+    AGENT_PERSONALITY_STYLE: PersonalityStyle = "off"
+    AGENT_PERSONALITY_LANGUAGE: PersonalityLanguage = "auto"
+    AGENT_PERSONALITY_PRESENCE: PersonalityPresence = "off"
 
     # Konfiguracja Hybrid AI Mode (Local First + Cloud Options)
     AI_MODE: str = "LOCAL"  # Opcje: "LOCAL", "HYBRID", "CLOUD"

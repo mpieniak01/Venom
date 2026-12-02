@@ -798,3 +798,29 @@ async def test_chat_draft_with_file_tools_cannot_offer_calendar_write(
         for tool in runtime.native_tools()
         if tool.name.startswith("GoogleCalendarSkill-")
     ] == ["GoogleCalendarSkill-read_agenda"]
+
+
+def test_compact_chat_prompt_uses_profile_language_without_competing_default(
+    mock_kernel, mock_chat_service, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from venom_core.agents import chat
+
+    monkeypatch.setattr(
+        chat, "get_active_llm_runtime", lambda: SimpleNamespace(provider="vllm")
+    )
+    monkeypatch.setattr(chat.SETTINGS, "VLLM_MAX_MODEL_LEN", 512)
+    monkeypatch.setattr(chat.SETTINGS, "AGENT_PERSONALITY_LANGUAGE", "de")
+    agent = ChatAgent(mock_kernel)
+    monkeypatch.setattr(agent, "_supports_system_prompt", lambda _: True)
+
+    monkeypatch.setattr(chat.SETTINGS, "AGENT_PERSONALITY_STYLE", "professional")
+    history = agent._build_chat_history_for_runtime("Test", mock_chat_service)
+    assert "respond in German" in history.messages[0].content
+    assert "po polsku" not in history.messages[0].content
+
+    monkeypatch.setattr(chat.SETTINGS, "AGENT_PERSONALITY_STYLE", "off")
+    history = agent._build_chat_history_for_runtime("Test", mock_chat_service)
+    assert "Odpowiadaj krótko i rzeczowo po polsku." in history.messages[0].content
+    assert "German" not in history.messages[0].content

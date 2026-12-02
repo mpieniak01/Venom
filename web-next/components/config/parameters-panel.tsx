@@ -9,6 +9,8 @@ import { useIntegrationInventory } from "@/lib/integration-inventory";
 import { ConfigSection } from "./config-section";
 import { ParameterInputRow } from "./parameter-input-row";
 import { getParametersSections } from "./parameters-sections";
+import { isPersonalityKey } from "@/lib/personality-config";
+import { writeRuntimeConfig } from "@/lib/runtime-config-write";
 import {
   ParametersActionBar,
   ParametersMessage,
@@ -106,18 +108,13 @@ export function ParametersPanel({ active = true, navigation }: { active?: boolea
     setSaving(true);
     setMessage(null);
     try {
-      const response = await fetch("/api/v1/config/runtime", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updates }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setMessage({ type: "success", text: data.message });
-        setRestartRequired(data.restart_required || []);
+      const result = await writeRuntimeConfig(updates);
+      if (result.ok) {
+        setMessage({ type: "success", text: result.message });
+        setRestartRequired(previous => [...new Set([...previous, ...result.restartRequired])]);
         setOriginalConfig(config);
       } else {
-        setMessage({ type: "error", text: data.message });
+        setMessage({ type: "error", text: result.message || t("config.parameters.messages.saveError") });
       }
     } catch (error) {
       setMessage({
@@ -132,7 +129,6 @@ export function ParametersPanel({ active = true, navigation }: { active?: boolea
   const handleReset = () => {
     setConfig(originalConfig);
     setMessage(null);
-    setRestartRequired([]);
   };
 
   const isSecret = (key: string) =>
@@ -145,7 +141,7 @@ export function ParametersPanel({ active = true, navigation }: { active?: boolea
     () => {
       const known = getParametersSections({ t, vllmAvailableInProfile });
       const declared = new Set(known.flatMap((section) => section.keys));
-      return [...known, { title: t("config.navigation.otherParameters"), description: t("config.navigation.otherParametersDescription"), keys: Object.keys(config).filter((key) => !declared.has(key)) }];
+      return [...known, { title: t("config.navigation.otherParameters"), description: t("config.navigation.otherParametersDescription"), keys: Object.keys(config).filter((key) => !declared.has(key) && !isPersonalityKey(key)) }];
     },
     [t, vllmAvailableInProfile, config]
   );

@@ -125,8 +125,10 @@ rule applies to the transcript in the existing voice pipeline. The selected
 language and style determine the reply, which is saved in the thread without
 calling the model. A greeting accompanied by a request, or typed during an
 existing conversation, goes through the usual reply path so the previous
-instructions stay available. Native Omni and OpenRouter keep their existing
-routing.
+instructions stay available. A request explicitly pinned to the native Omni
+text runtime follows that route. Otherwise an eligible Direct greeting can
+receive a local reply before Omni text routing. With OpenRouter selected,
+ordinary Direct greetings go to the provider.
 
 ### Calculator in Studio Normal
 

@@ -537,6 +537,10 @@ class ConfigManager:
         self._env_cache_path = None
 
     def _load_env_values(self) -> Dict[str, str]:
+        with self.update_lock:
+            return self._load_env_values_unlocked()
+
+    def _load_env_values_unlocked(self) -> Dict[str, str]:
         """Wczytuje aktywny plik env z lekkim cache opartym o mtime."""
         if not self.env_file.exists():
             self._invalidate_env_cache()
@@ -994,6 +998,10 @@ class ConfigManager:
             return []
 
     def restore_backup(self, backup_filename: str) -> Dict[str, Any]:
+        with self.update_lock:
+            return self._restore_backup_unlocked(backup_filename)
+
+    def _restore_backup_unlocked(self, backup_filename: str) -> Dict[str, Any]:
         """Przywraca aktywny plik env z backupu."""
         # SECURITY: Validate backup_filename to prevent path traversal
         # Only allow filenames matching active backup pattern: <env_file_name>-YYYYMMDD-HHMMSS

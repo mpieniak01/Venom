@@ -310,3 +310,25 @@ def test_personality_runtime_api_persists_profile_and_exposes_restart(
     assert agent_personality.current_personality().greeting("Dzień dobry!") == (
         "Dzień dobry. W czym mogę pomóc?"
     )
+
+
+def test_public_config_read_waits_for_preference_writer(config_manager):
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    from threading import Event
+
+    key = "AGENT_PERSONALITY_REPLY_FORMAT"
+    config_manager.env_file.write_text(f"{key}=default\n", encoding="utf-8")
+    started = Event()
+
+    def read():
+        started.set()
+        return config_manager.get_config()[key]
+
+    with ThreadPoolExecutor() as pool:
+        with config_manager.update_lock:
+            reader = pool.submit(read)
+            assert started.wait(5)
+            with pytest.raises(TimeoutError):
+                reader.result(timeout=0.1)
+            assert config_manager.update_config({key: "bullets"})["success"]
+        assert reader.result(timeout=5) == "bullets"

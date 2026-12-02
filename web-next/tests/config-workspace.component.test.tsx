@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ConfigHome } from "../components/config/config-home";
+import { PersonalityPanel } from "../components/config/personality-panel";
 import { IntegrationMatrix } from "../components/cockpit/integration-matrix";
 import { resetIntegrationInventory } from "../lib/integration-inventory";
 
@@ -222,6 +223,41 @@ it("refreshes preferences saved elsewhere when returning to the panel and keeps 
   await waitFor(() => assert.equal(format.value, "checklist"));
   assert.equal(length.value, "short");
   assert.equal(writes.length, 0);
+});
+
+it("keeps a successful personality save when an earlier refresh completes later", async () => {
+  setup("?tab=personality", () => Response.json({ status: "success", restart_required: [] }));
+  const fixture = globalThis.fetch;
+  let loads = 0;
+  let finishRefresh: (response: Response) => void = () => {};
+  const oldRefresh = new Promise<Response>(resolve => { finishRefresh = resolve; });
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/config/runtime") && !init?.method && ++loads === 2) {
+      return oldRefresh;
+    }
+    return fixture(input, init);
+  };
+  const panel = render(<PersonalityPanel active parameter={null} />);
+  const length = await screen.findByRole("combobox", { name: "Długość odpowiedzi" }) as HTMLSelectElement;
+  fireEvent.change(length, { target: { value: "short" } });
+  panel.rerender(<PersonalityPanel active={false} parameter={null} />);
+  panel.rerender(<PersonalityPanel active parameter={null} />);
+  await waitFor(() => assert.equal(loads, 2));
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz konfigurację" }));
+  await screen.findByText("Zapisano preferencje.");
+  await act(async () => finishRefresh(Response.json({
+    status: "success",
+    config: {
+      AGENT_PERSONALITY_STYLE: "professional",
+      AGENT_PERSONALITY_LANGUAGE: "pl",
+      AGENT_PERSONALITY_PRESENCE: "face",
+      AGENT_PERSONALITY_REPLY_LENGTH: "default",
+      AGENT_PERSONALITY_REPLY_FORMAT: "default",
+      AGENT_PERSONALITY_LEARN_FROM_CHAT: "false",
+    },
+  })));
+  assert.equal(length.value, "short");
+  assert.equal(writes.length, 1);
 });
 
 it("retries a failed profile read without opening the editor or sending a write", async () => {

@@ -77,12 +77,39 @@ def _store(store: VectorStore | None) -> VectorStore:
     return get_vector_store()
 
 
+class TaskPreferenceConflict(RuntimeError):
+    """The selected fields changed while the proposal was pending."""
+
+
+def _entry_id(profile_id: str) -> str:
+    return f"task-preference-{uuid5(NAMESPACE_URL, f'venom:{profile_id}:{_SCOPE}')}"
+
+
+def _saved_values(metadata: dict, profile_id: str) -> dict[str, str]:
+    if metadata.get(TASK_PREFERENCE_PROFILE_KEY) != profile_id:
+        return {}
+    try:
+        return _validated_preferences(metadata.get("preferences"))
+    except ValueError:
+        return {}
+
+
+def read_task_preference(
+    *, profile_id: str = "user_default", store: VectorStore | None = None
+) -> dict[str, str]:
+    """Read the exact persisted values without loading the embedding model."""
+    return _saved_values(
+        _store(store).task_preference_metadata(_entry_id(profile_id)), profile_id
+    )
+
+
 def save_task_preference(
     text: str,
     values: dict[str, str],
     *,
     profile_id: str = "user_default",
     store: VectorStore | None = None,
+    expected: dict[str, str | None] | None = None,
 ) -> str:
     """Save an explicit preference for a deployment task."""
     text = " ".join(text.split())
@@ -91,7 +118,7 @@ def save_task_preference(
     if not _PROFILE_ID_RE.fullmatch(profile_id):
         raise ValueError("Invalid preference profile")
     preferences = _validated_preferences(values)
-    entry_id = f"task-preference-{uuid5(NAMESPACE_URL, f'venom:{profile_id}:{_SCOPE}')}"
+    entry_id = _entry_id(profile_id)
     metadata = {
         "type": "task_preference",
         "scope": "global",
@@ -104,15 +131,14 @@ def save_task_preference(
     try:
         vector_store = _store(store)
         with task_preference_mutation_lock:
-            previous = vector_store.task_preference_metadata(entry_id)
-            if previous.get(TASK_PREFERENCE_PROFILE_KEY) == profile_id:
-                try:
-                    preferences = {
-                        **_validated_preferences(previous.get("preferences")),
-                        **preferences,
-                    }
-                except ValueError:
-                    pass
+            existing = _saved_values(
+                vector_store.task_preference_metadata(entry_id), profile_id
+            )
+            if expected is not None and any(
+                existing.get(key) != value for key, value in expected.items()
+            ):
+                raise TaskPreferenceConflict()
+            preferences = {**existing, **preferences}
             labels = ", ".join(
                 _LABELS[key][preferences[key]] for key in _LABELS if key in preferences
             )
@@ -121,6 +147,8 @@ def save_task_preference(
                 f"Przy wdrożeniach oprogramowania: {labels}.",
                 {**metadata, "preferences": preferences},
             )
+    except TaskPreferenceConflict:
+        raise
     except Exception as exc:
         raise RuntimeError("Task preference could not be saved") from exc
     return entry_id

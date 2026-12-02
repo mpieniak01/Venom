@@ -44,6 +44,13 @@ async def stream_simple_chat(
         if http_request is not None and is_localhost_request(http_request)
         else {}
     )
+    language = (
+        http_request.headers.get("Accept-Language")
+        if http_request is not None
+        else None
+    )
+    if language:
+        operator_context["operator_message_language"] = language
     if request.studio_normal:
         runtime = (
             getattr(http_request.app.state, "studio_runtime", None)
@@ -56,7 +63,7 @@ async def stream_simple_chat(
             request, session_store, runtime.get_vector_store
         )
         evidence = prepared._studio_public_source_evidence
-        if operator_context:
+        if operator_context.get("operator_can_remember"):
             operator_context["operator_vector_store"] = runtime.get_vector_store
         response = await stream_simple_chat_service(
             prepared, system_context=system_context, **operator_context

@@ -7,8 +7,12 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, Final
 
+from fastapi import HTTPException
+
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
+from venom_core.memory import task_preferences
 from venom_core.services.config_manager import config_manager
+from venom_core.services.operator_preference_messages import preference_message
 from venom_core.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -86,10 +90,16 @@ _MAX_PREFERENCE_TEXT = 240
 
 
 @dataclass(frozen=True)
-class Proposal:
+class PreferenceCommand:
+    action: str
     values: dict[str, str]
-    task_scope: str
-    expected: dict[str, str]
+    task_scope: str = ""
+
+
+@dataclass(frozen=True)
+class Proposal:
+    command: PreferenceCommand
+    expected: dict[str, str | None]
     expires_at: float
 
 
@@ -121,24 +131,31 @@ def _remembering(snapshot: dict[str, str]) -> bool:
 
 
 def _save(
-    values: dict[str, str], task_scope: str, vector_store: VectorStore | None
+    command: PreferenceCommand,
+    vector_store: VectorStore | None,
+    expected: dict[str, str | None] | None = None,
 ) -> str:
     try:
         ensure_data_mutation_allowed("personality.remember")
-        if task_scope:
-            from venom_core.memory.task_preferences import save_task_preference
-
-            save_task_preference(task_scope, values, store=vector_store)
+        if command.task_scope:
+            task_preferences.save_task_preference(
+                command.task_scope,
+                command.values,
+                store=vector_store,
+                expected=expected,
+            )
         else:
             result = config_manager.update_config(
-                {_FIELDS[field]: value for field, value in values.items()}
+                {_FIELDS[field]: value for field, value in command.values.items()}
             )
             if not result.get("success"):
-                return "Nie udało się zapisać preferencji."
-    except (OSError, RuntimeError, ValueError) as error:
+                return "failed"
+    except task_preferences.TaskPreferenceConflict:
+        return "conflict"
+    except (HTTPException, OSError, RuntimeError, ValueError) as error:
         logger.info("Zapis preferencji pominięty ({})", type(error).__name__)
-        return "Nie udało się zapisać preferencji."
-    return "Zapisałem preferencję."
+        return "failed"
+    return "saved"
 
 
 def _remember_proposal(session_id: str, proposal: Proposal) -> None:
@@ -151,68 +168,109 @@ def _remember_proposal(session_id: str, proposal: Proposal) -> None:
     _pending[session_id] = proposal
 
 
+def parse_preference_command(text: str) -> PreferenceCommand | None:
+    if len(text) > _MAX_PREFERENCE_TEXT:
+        return None
+    words = _preference_words(text)
+    if words in {_CONFIRM, _DECLINE}:
+        return PreferenceCommand(words, {})
+    declaration = _DECLARATION.fullmatch(words)
+    if declaration is None or not (values := _parse_values(declaration["values"])):
+        return None
+    scope = declaration["scope"] or ""
+    scope = f"{scope}{declaration['values']}" if scope else ""
+    action = "propose" if declaration["action"] == "zwykle" else "save"
+    return PreferenceCommand(action, values, scope)
+
+
+def _confirm(
+    action: str, session_id: str | None, snapshot: dict[str, str]
+) -> Proposal | str:
+    proposal = _pending.pop(session_id, None) if session_id else None
+    if proposal is None or proposal.expires_at <= monotonic():
+        return "no_proposal"
+    if action == _DECLINE:
+        return "cancelled"
+    if not proposal.command.task_scope and any(
+        snapshot[key] != value for key, value in proposal.expected.items()
+    ):
+        return "conflict"
+    return proposal
+
+
+def _resolve_command(
+    command: PreferenceCommand,
+    session_id: str | None,
+    snapshot: dict[str, str],
+    task_values: dict[str, str],
+) -> PreferenceCommand | Proposal | str:
+    if not _remembering(snapshot):
+        if session_id:
+            _pending.pop(session_id, None)
+        return "disabled"
+    if command.action in {_CONFIRM, _DECLINE}:
+        return _confirm(command.action, session_id, snapshot)
+    if command.action == "save":
+        if session_id:
+            _pending.pop(session_id, None)
+        return command
+    if not session_id:
+        return "explicit"
+    expected = (
+        {field: task_values.get(field) for field in command.values}
+        if command.task_scope
+        else {_FIELDS[field]: snapshot[_FIELDS[field]] for field in command.values}
+    )
+    _remember_proposal(
+        session_id, Proposal(command, expected, monotonic() + _CONFIRM_WINDOW_SECONDS)
+    )
+    return "confirm"
+
+
+def _command_result(
+    command: PreferenceCommand,
+    session_id: str | None,
+    vector_store: VectorStore | None,
+) -> str:
+    task_values: dict[str, str] = {}
+    if command.action == "propose" and command.task_scope and session_id:
+        if not _remembering(config_manager.operator_preferences()):
+            return "disabled"
+        try:
+            task_values = task_preferences.read_task_preference(store=vector_store)
+        except (HTTPException, OSError, RuntimeError, ValueError):
+            return "failed"
+    with config_manager.update_lock:
+        current = config_manager.operator_preferences()
+        resolved = _resolve_command(command, session_id, current, task_values)
+        if isinstance(resolved, str):
+            return resolved
+        target = resolved.command if isinstance(resolved, Proposal) else resolved
+        if not target.task_scope:
+            return _save(target, vector_store)
+    # The task store checks the expected fields while holding its own write lock.
+    expected = resolved.expected if isinstance(resolved, Proposal) else None
+    return _save(target, vector_store, expected)
+
+
 def preference_reply(
     text: str,
     session_id: str | None,
     *,
     can_remember: bool,
     vector_store: VectorStore | None = None,
+    language: str = "pl",
 ) -> str | None:
     """Handle a bounded explicit save or a session-bound confirmation."""
-    if len(text) > _MAX_PREFERENCE_TEXT:
+    command = parse_preference_command(text)
+    if command is None:
         return None
-    words = _preference_words(text)
-    declaration = _DECLARATION.fullmatch(words)
-    values = _parse_values(declaration["values"]) if declaration else {}
-    action = declaration["action"] if declaration else ""
-    if not values and words not in {_CONFIRM, _DECLINE}:
-        return None
-    if not can_remember:
-        return "Preferencje można zapisywać z lokalnego czatu w Venomie."
-    with config_manager.update_lock:
-        snapshot = config_manager.operator_preferences()
-        if not _remembering(snapshot):
-            if session_id:
-                _pending.pop(session_id, None)
-            return "Zapamiętywanie z rozmowy jest wyłączone w ustawieniach Osobowości."
-        if words in {_CONFIRM, _DECLINE}:
-            proposal = _pending.pop(session_id, None) if session_id else None
-            if proposal is None or proposal.expires_at <= monotonic():
-                return "W tej rozmowie nie ma propozycji do potwierdzenia."
-            if words == _DECLINE:
-                return "Anulowałem propozycję zapisu."
-            if any(snapshot[key] != value for key, value in proposal.expected.items()):
-                return "Preferencja zmieniła się od czasu propozycji. Poproś o zapis ponownie."
-            values, scope = proposal.values, proposal.task_scope
-        else:
-            assert declaration is not None
-            scope = (
-                f"{declaration['scope']}{declaration['values']}"
-                if declaration["scope"]
-                else ""
-            )
-            if action.startswith("zapamiętaj"):
-                if session_id:
-                    _pending.pop(session_id, None)
-            else:
-                if not session_id:
-                    return (
-                        "Aby zapisać tę preferencję, zacznij poleceniem „Zapamiętaj”."
-                    )
-                expected = {
-                    _FIELDS[field]: snapshot[_FIELDS[field]] for field in values
-                }
-                _remember_proposal(
-                    session_id,
-                    Proposal(
-                        values, scope, expected, monotonic() + _CONFIRM_WINDOW_SECONDS
-                    ),
-                )
-                return "Czy zapisać tę preferencję? Napisz „Potwierdź zapis preferencji” lub „Anuluj zapis preferencji”."
-        if not scope:
-            return _save(values, scope, vector_store)
-    # Loading a model for an accepted task note must not block profile readers.
-    return _save(values, scope, vector_store)
+    result = (
+        _command_result(command, session_id, vector_store)
+        if can_remember
+        else "local_only"
+    )
+    return preference_message(result, language)
 
 
 def preference_hint(
@@ -227,9 +285,7 @@ def preference_hint(
         for field, key in _FIELDS.items()
         if snapshot[key] in _INSTRUCTIONS[field]
     }
-    from venom_core.memory.task_preferences import retrieve_task_preference
-
-    values.update(retrieve_task_preference(text, store=vector_store))
+    values.update(task_preferences.retrieve_task_preference(text, store=vector_store))
     command = _TURN_COMMAND.match(_preference_words(text))
     if command:
         values.update(_parse_values(command["values"]))

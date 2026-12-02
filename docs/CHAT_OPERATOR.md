@@ -263,6 +263,8 @@ Use those documents for deeper technical detail. Use this document as the operat
 
 ### Backend session and memory state
 
+Enable remembering in **Configuration → Personality** in a local operator session. Enter the Polish command “Zapamiętaj, że wolę krótkie odpowiedzi w punktach” to save a preference. “Tym razem odpowiedz szczegółowo” overrides it for the current response. Edit or clear standing preferences in **Personality**. Delete task-specific entries, such as a deployment checklist preference, in **Knowledge Graph → Memory**. A deleted entry stops influencing subsequent turns.
+
 - `venom_core/core/orchestrator/session_handler.py`
 - `venom_core/services/session_store.py`
 - `data/memory/session_store.json`

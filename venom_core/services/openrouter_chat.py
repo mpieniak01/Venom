@@ -62,10 +62,14 @@ def prepare(request) -> dict[str, Any]:
     from venom_core.config import SETTINGS
 
     messages = []
-    if SETTINGS.SIMPLE_MODE_SYSTEM_PROMPT:
-        messages.append(
-            {"role": "system", "content": SETTINGS.SIMPLE_MODE_SYSTEM_PROMPT}
+    system_prompt = "\n\n".join(
+        filter(
+            None,
+            (SETTINGS.SIMPLE_MODE_SYSTEM_PROMPT, request._operator_preference_hint),
         )
+    )
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
     messages.extend(v.model_dump(exclude={"material_ids"}) for v in request.history)
     messages.append({"role": "user", "content": request.content})
     # UTF-8 bytes plus framing is deliberately conservative; this is not usage.
@@ -399,14 +403,19 @@ async def stream(request, turn):
                 _record_receipt(turn, state, settled)
 
 
+def validate_quote(request):
+    turn = prepare(request)
+    if request.expected_quote_hash != quote_hash(turn):
+        raise HTTPException(409, "openrouter_quote_changed")
+    return turn
+
+
 async def response(request):
     # Honour cancellation before capturing a quote or creating a paid stream.
     await asyncio.sleep(0)
     if _ACTIVE.locked():
         raise HTTPException(409, "openrouter_busy")
-    turn = prepare(request)
-    if request.expected_quote_hash != quote_hash(turn):
-        raise HTTPException(409, "openrouter_quote_changed")
+    turn = validate_quote(request)
     return StreamingResponse(
         stream(request, turn),
         media_type="text/event-stream",

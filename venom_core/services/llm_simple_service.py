@@ -1546,6 +1546,87 @@ async def stream_operator_voice_chat(
     return await stream_simple_chat(request, voice_input_language=voice_input_language)
 
 
+def _provider_voice_request(
+    request: SimpleChatRequest, voice_input_language: str | None
+) -> SimpleChatRequest:
+    language = {"pl": "Polish", "en": "English", "de": "German"}.get(
+        voice_input_language or ""
+    )
+    if language is None:
+        return request
+    return request.model_copy(
+        update={"content": f"Respond only in {language}.\n{request.content}"}
+    )
+
+
+async def _local_preference_reply(
+    request: SimpleChatRequest,
+    *,
+    can_remember: bool,
+    language: str,
+    openrouter_active: bool,
+    vector_store: Callable[[], Awaitable[VectorStore]] | None,
+) -> StreamingResponse | None:
+    if (
+        not _plain_text_request(request)
+        or operator_preferences.parse_preference_command(request.content) is None
+    ):
+        return None
+    if request.expected_quote_hash:
+        if not openrouter_active:
+            return None
+        from venom_core.services.openrouter_chat import validate_quote
+
+        validate_quote(request)
+    store = await _operator_task_memory(request.content, vector_store)
+    reply = await run_drainable_thread(
+        operator_preferences.preference_reply,
+        request.content,
+        request.session_id,
+        can_remember=can_remember,
+        vector_store=store,
+        language=language,
+    )
+    if reply is None:
+        return None
+    return _local_text_stream(
+        request, uuid4(), {"text": reply, "response_source": "operator_preferences"}
+    )
+
+
+async def _prepare_operator_reply(
+    request: SimpleChatRequest,
+    *,
+    voice_input_language: str | None,
+    vector_store: Callable[[], Awaitable[VectorStore]] | None,
+) -> SimpleChatRequest:
+    if not _plain_text_request(request):
+        return request
+    store = await _operator_task_memory(request.content, vector_store)
+    hint = await run_drainable_thread(
+        operator_preferences.preference_hint,
+        request.content,
+        voice_input_language=voice_input_language,
+        vector_store=store,
+    )
+    if not hint:
+        return request
+    request = request.model_copy()
+    request._operator_preference_hint = hint
+    return request
+
+
+async def prepare_openrouter_operator_request(
+    request: SimpleChatRequest,
+) -> SimpleChatRequest:
+    """Prepare an identical preference snapshot for quote and execution."""
+    if operator_preferences.parse_preference_command(request.content) is not None:
+        return request
+    return await _prepare_operator_reply(
+        request, voice_input_language=None, vector_store=None
+    )
+
+
 async def stream_simple_chat(
     request: SimpleChatRequest,
     *,
@@ -1553,57 +1634,46 @@ async def stream_simple_chat(
     operator_can_remember: bool = False,
     voice_input_language: str | None = None,
     operator_vector_store: Callable[[], Awaitable[VectorStore]] | None = None,
+    operator_message_language: str | None = None,
 ):
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 
-    native_request = request
-    if voice_input_language in {"pl", "en", "de"}:
-        language = {"pl": "Polish", "en": "English", "de": "German"}[
-            voice_input_language
-        ]
-        native_request = request.model_copy(
-            update={"content": f"Respond only in {language}.\n{request.content}"}
-        )
+    openrouter_active = openrouter_runtime.selection() is not None
+    local_reply = await _local_preference_reply(
+        request,
+        can_remember=operator_can_remember,
+        language=operator_message_language or voice_input_language or "pl",
+        openrouter_active=openrouter_active,
+        vector_store=operator_vector_store,
+    )
+    if local_reply is not None:
+        return local_reply
+    native_request = _provider_voice_request(request, voice_input_language)
     native_response = await omni_native_text.route_response(
         native_request, system_context=system_context
     )
     if native_response is not None:
         return native_response
-    if openrouter_runtime.selection() is not None:
+    if openrouter_active:
         if request.studio_normal:
             raise HTTPException(400, "studio_normal_requires_local_ollama")
         from venom_core.services.openrouter_chat import response
 
+        if operator_can_remember:
+            native_request = await prepare_openrouter_operator_request(native_request)
         return await response(native_request)
     greeting = _personality_greeting_stream(request, system_context)
     if greeting is not None:
         return greeting
-    if _plain_text_request(request) and not request.expected_quote_hash:
-        store = await _operator_task_memory(request.content, operator_vector_store)
-        reply = await run_drainable_thread(
-            operator_preferences.preference_reply,
-            request.content,
-            request.session_id,
-            can_remember=operator_can_remember,
-            vector_store=store,
+    if not request.expected_quote_hash and (
+        operator_can_remember or voice_input_language is not None
+    ):
+        request = await _prepare_operator_reply(
+            request,
+            voice_input_language=voice_input_language,
+            vector_store=operator_vector_store,
         )
-        if reply is not None:
-            return _local_text_stream(
-                request,
-                uuid4(),
-                {"text": reply, "response_source": "operator_preferences"},
-            )
-        if operator_can_remember or voice_input_language is not None:
-            hint = await run_drainable_thread(
-                operator_preferences.preference_hint,
-                request.content,
-                voice_input_language=voice_input_language,
-                vector_store=store,
-            )
-            if hint:
-                request = request.model_copy()
-                request._operator_preference_hint = hint
     return await _stream_non_openrouter_chat(request, system_context=system_context)
 
 

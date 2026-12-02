@@ -23,7 +23,8 @@ def test_task_preference_updates_one_scoped_entry_and_merges_fields(monkeypatch)
     assert entry_id == another
     saved_id, description, metadata = store.put_task_preference.call_args.args
     assert saved_id == entry_id
-    assert "krótkie odpowiedzi" in description and "lista kontrolna" in description
+    assert "krótkie odpowiedzi" in description
+    assert "lista kontrolna" in description
     assert metadata["preferences"] == {"length": "short", "format": "checklist"}
 
     other = preferences.save_task_preference(
@@ -200,3 +201,27 @@ def test_local_semantic_embedding_skips_deterministic_fallback(
     monkeypatch.setattr("sentence_transformers.SentenceTransformer", MissingModel)
     assert embedding_service.get_semantic_embedding("wdrażanie") is None
     assert len(embedding_service.get_embedding("wdrażanie")) == 384
+
+
+def test_task_preference_save_checks_expected_fields_without_overwriting_other_edits():
+    store = Mock()
+    store.task_preference_metadata.return_value = {
+        "task_preference_profile": "user_default",
+        "preferences": {"length": "short", "format": "prose"},
+    }
+    assert preferences.read_task_preference(store=store) == {
+        "length": "short",
+        "format": "prose",
+    }
+    with pytest.raises(preferences.TaskPreferenceConflict):
+        preferences.save_task_preference(
+            _SCOPE, {"format": "checklist"}, store=store, expected={"format": None}
+        )
+    store.put_task_preference.assert_not_called()
+    preferences.save_task_preference(
+        _SCOPE, {"format": "checklist"}, store=store, expected={"format": "prose"}
+    )
+    assert store.put_task_preference.call_args.args[2]["preferences"] == {
+        "length": "short",
+        "format": "checklist",
+    }

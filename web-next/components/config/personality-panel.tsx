@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import {
@@ -24,17 +24,19 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const saveGeneration = useRef(0);
 
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    const generation = saveGeneration.current;
     async function load() {
       try {
         const response = await fetch("/api/v1/config/runtime", { signal: controller.signal, cache: "no-store" });
         const result = await response.json();
         if (!response.ok || result?.status !== "success") throw new Error("personality_config_unavailable");
         const saved = readPersonality(result.config);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || generation !== saveGeneration.current) return;
         setLoadFailed(false);
         setProfile(current => {
           const draft = { ...saved };
@@ -46,7 +48,7 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
           return { saved, draft };
         });
       } catch {
-        if (!controller.signal.aborted) setLoadFailed(true);
+        if (!controller.signal.aborted && generation === saveGeneration.current) setLoadFailed(true);
       }
     }
     void load();
@@ -86,6 +88,8 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
     try {
       const result = await writeRuntimeConfig(Object.fromEntries(changed.map(key => [key, draft[key]])));
       if (result.ok) {
+        saveGeneration.current += 1;
+        setLoadFailed(false);
         setProfile({ saved: draft, draft });
         setNotice(result.restartRequired.includes("backend") ? "savedRestart" : "saved");
       } else {

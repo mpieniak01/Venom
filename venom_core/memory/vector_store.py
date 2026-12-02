@@ -73,6 +73,7 @@ MAX_EMBEDDING_DIM = 8192  # Twardy limit bezpieczeństwa dla alokacji embedding�
 MAX_DELETE_FILTER_KEY_LENGTH = 64
 MAX_DELETE_FILTER_VALUE_LENGTH = 256
 LANCEDB_NOT_INITIALIZED_ERROR = "LanceDB connection not initialized"
+_SQL_AND = " AND "
 TASK_PREFERENCE_PROFILE_KEY = "task_preference_profile"
 task_preference_mutation_lock = RLock()
 _TASK_PREFERENCE_FILTER = (
@@ -484,7 +485,7 @@ class VectorStore:
         where = self._search_filter(session_scope, session_id, text_pattern)
 
         exact_lookup = bool(text_pattern and session_scope and limit > 0)
-        memory_filter = " AND ".join(
+        memory_filter = _SQL_AND.join(
             condition
             for condition in (where, f"NOT COALESCE({_TASK_PREFERENCE_FILTER}, false)")
             if condition
@@ -551,7 +552,7 @@ class VectorStore:
             filters.append(f"regexp_like(text, '{quoted}')")
         if filters:
             filters.append("id != 'init'")
-        return " AND ".join(filters)
+        return _SQL_AND.join(filters)
 
     def _lexical_fallback_search(
         self, table: Any, query: str, limit: int
@@ -596,16 +597,7 @@ class VectorStore:
             if matched == 0:
                 continue
 
-            meta_raw = row.get("metadata") or "{}"
-            try:
-                metadata = (
-                    json.loads(meta_raw)
-                    if isinstance(meta_raw, str)
-                    else dict(meta_raw)
-                )
-            except Exception:
-                metadata = {}
-
+            metadata = self._parse_entry_metadata(row.get("metadata"))
             if TASK_PREFERENCE_PROFILE_KEY in metadata:
                 continue
 
@@ -696,7 +688,7 @@ class VectorStore:
         if not conditions:
             raise ValueError("Brak warunków do usunięcia rekordów")
 
-        where_clause = " AND ".join(conditions)
+        where_clause = _SQL_AND.join(conditions)
 
         try:
             before_count = table.count_rows()

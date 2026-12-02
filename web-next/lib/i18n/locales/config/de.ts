@@ -158,6 +158,23 @@ export const configLocale = {
           title: "Intent-Embedding-Router",
           description: "Aktivierung und Feinabstimmung des embedding-basierten Intent-Routings",
         },
+        personality: {
+          title: "Venom-Persönlichkeit",
+          description: "Standardstil und Sprache der Begrüßung.",
+          AGENT_PERSONALITY_STYLE: "Stil",
+          AGENT_PERSONALITY_LANGUAGE: "Sprache",
+          AGENT_PERSONALITY_PRESENCE: "Reaktion auf Anwesenheit",
+          options: {
+            face: "Mimik",
+            off: "Deaktiviert",
+            friendly: "Freundlich",
+            professional: "Professionell",
+            auto: "Automatisch",
+            pl: "Polnisch",
+            en: "Englisch",
+            de: "Deutsch",
+          },
+        },
         prompts: {
           title: "Prompts",
           description: "Prompt-Verzeichnisse",

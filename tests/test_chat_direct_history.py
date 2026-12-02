@@ -2286,3 +2286,125 @@ def test_coderabbit_spoken_fact_contrasts(transcript, expected):
     from venom_core.services.chat_policy.voice_facts import spoken_fact_reply
 
     assert spoken_fact_reply(transcript) == expected
+
+
+def test_personality_greeting_is_persisted_without_calling_the_model(
+    monkeypatch, tmp_path
+):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_LANGUAGE", "pl")
+    select = Mock(return_value=None)
+    monkeypatch.setattr(openrouter_runtime, "selection", select)
+    generate = AsyncMock(side_effect=AssertionError("unexpected model call"))
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", generate)
+    store = SessionStore(store_path=str(tmp_path / "sessions.json"))
+    with TestClient(application(store)) as client:
+        response = client.post(
+            "/api/v1/llm/simple/stream",
+            json={"content": " Dzień  dobry! ", "session_id": "greeting"},
+        )
+    assert response.status_code == 200
+    assert "Dzień dobry. W czym mogę pomóc?" in response.text
+    assert "personality_greeting" in response.text
+    assert "1:professional:pl:off" in response.text
+    assert [entry["role"] for entry in store.get_history("greeting")] == [
+        "user",
+        "assistant",
+    ]
+    generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_personality_applies_to_direct_voice_and_preserves_a_longer_turn(
+    monkeypatch,
+):
+    from venom_core.services import direct_voice, omni_native_text
+
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "friendly")
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_LANGUAGE", "de")
+    monkeypatch.setattr(openrouter_runtime, "selection", Mock(return_value=None))
+    monkeypatch.setattr(
+        omni_native_text, "route_response", AsyncMock(return_value=None)
+    )
+    generate = AsyncMock(return_value=object())
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", generate)
+    reply, history = await direct_voice.complete_direct_turn(
+        "Dzień dobry!", [], session_id="voice"
+    )
+    assert reply == "Hallo! Wie kann ich helfen?"
+    assert [entry.content for entry in history] == ["Dzień dobry!", reply]
+    generate.assert_not_awaited()
+
+    request = SimpleChatRequest(content="Dzień dobry, sprawdź stan baterii.")
+    assert await llm_simple_service.stream_simple_chat(request) is generate.return_value
+    generate.assert_awaited_once_with(request, system_context="")
+    assert "German" in direct_text.simple_system_prompt(request, "")
+    assert "friendly and concise" in direct_text.simple_system_prompt(request, "")
+
+
+@pytest.mark.parametrize(
+    "content,style,language,expected",
+    [
+        ("Hi!", "off", "auto", None),
+        ("Dzień dobry" * 10, "friendly", "auto", None),
+        ("„Dzień dobry”", "professional", "pl", None),
+        ("  guten Morgen. ", "professional", "auto", "Guten Tag. Wie kann ich helfen?"),
+    ],
+)
+def test_personality_only_replies_to_a_whole_greeting(
+    content, style, language, expected
+):
+    from venom_core.services.agent_personality import AgentPersonality
+
+    profile = AgentPersonality(style, language, "off")
+    assert profile.greeting(content) == expected
+
+
+def test_studio_personality_uses_the_same_rule_for_a_voice_transcript(
+    monkeypatch, tmp_path
+):
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "AGENT_PERSONALITY_STYLE", "friendly")
+    monkeypatch.setattr(openrouter_runtime, "selection", Mock(return_value=None))
+    monkeypatch.setattr(
+        llm_simple_service,
+        "get_active_llm_runtime",
+        lambda: SimpleNamespace(
+            provider="ollama", runtime_id="ollama-local", config_hash="stable"
+        ),
+    )
+    generate = AsyncMock(side_effect=AssertionError("unexpected model call"))
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", generate)
+    store = SessionStore(str(tmp_path / "studio-personality.json"))
+    app = application(store)
+    app.state.studio_runtime = SimpleNamespace(get_vector_store=AsyncMock())
+    request = {
+        "content": "Guten Tag!",
+        "session_id": "studio-voice",
+        "studio_normal": True,
+        "polish_voice": True,
+        "expected_runtime_id": "ollama-local",
+        "expected_config_hash": "stable",
+    }
+    with TestClient(app) as client:
+        response = client.post("/api/v1/llm/simple/stream", json=request)
+        assert response.status_code == 200
+        assert "Hallo! Wie kann ich helfen?" in response.text
+        request["expected_config_hash"] = "stale"
+        assert client.post("/api/v1/llm/simple/stream", json=request).status_code == 409
+    generate.assert_not_awaited()
+    assert len(store.get_history("studio-voice")) == 2
+
+
+def test_personality_has_an_explicit_presence_setting_and_output_language():
+    from venom_core.services.agent_personality import AgentPersonality
+
+    profile = AgentPersonality("friendly", "de", "face")
+    assert profile.reacts_to_presence()
+    assert (
+        profile.greeting("Hallo!", output_language="pl") == "Cześć! W czym mogę pomóc?"
+    )
+    assert not AgentPersonality("off", "auto", "face").reacts_to_presence()
+    assert not AgentPersonality("friendly", "auto", "off").reacts_to_presence()

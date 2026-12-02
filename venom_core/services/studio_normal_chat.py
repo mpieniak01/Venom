@@ -19,6 +19,7 @@ from venom_core.memory.chat_retrieval import (
     note_request_language,
     retrieve_chat_memory,
 )
+from venom_core.services.agent_personality import current_personality
 from venom_core.services.background_priority import run_drainable_thread
 from venom_core.services.chat_grounding import (
     PUBLIC_SOURCE_BLOCK,
@@ -273,7 +274,17 @@ def _normal_context_budget(request: SimpleChatRequest) -> tuple[int, int, bool]:
     use_default_language = configured_prompt in {"", DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT}
     if use_default_language:
         configured_prompt = ""
-    budget -= len(request.content) + len(configured_prompt) + 64
+    profile = current_personality()
+    personality_instructions = profile.instructions()
+    use_default_language = use_default_language and (
+        not personality_instructions or profile.language == "auto"
+    )
+    budget -= (
+        len(request.content)
+        + len(configured_prompt)
+        + len(personality_instructions)
+        + 64
+    )
     if budget < 0:
         raise HTTPException(413, {"reason_code": "studio_normal_context_limit"})
     return output_tokens, budget, use_default_language

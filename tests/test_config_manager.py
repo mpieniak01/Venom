@@ -254,3 +254,20 @@ def test_get_backup_list_returns_metadata(config_manager: ConfigManager):
     backups = config_manager.get_backup_list(limit=5)
     assert len(backups) == 2
     assert backups[0]["filename"].startswith(".env-")
+
+
+def test_personality_profile_uses_validated_operator_configuration(config_manager):
+    config_manager.env_file.write_text("AI_MODE=LOCAL\n", encoding="utf-8")
+    updates = {
+        "AGENT_PERSONALITY_STYLE": "professional",
+        "AGENT_PERSONALITY_LANGUAGE": "de",
+    }
+    result = config_manager.update_config(updates)
+    assert result["success"]
+    assert result["restart_required"] == ["backend"]
+    assert all(
+        config_manager.get_config()[key] == value for key, value in updates.items()
+    )
+    assert not config_manager.update_config({"AGENT_PERSONALITY_STYLE": "invalid"})[
+        "success"
+    ]

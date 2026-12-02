@@ -158,6 +158,23 @@ export const configLocale = {
           title: "Intent Embedding Router",
           description: "Enable and tune embedding-based intent routing",
         },
+        personality: {
+          title: "Venom personality",
+          description: "Default response style and greeting language.",
+          AGENT_PERSONALITY_STYLE: "Style",
+          AGENT_PERSONALITY_LANGUAGE: "Language",
+          AGENT_PERSONALITY_PRESENCE: "Presence reaction",
+          options: {
+            face: "Facial gesture",
+            off: "Disabled",
+            friendly: "Friendly",
+            professional: "Professional",
+            auto: "Automatic",
+            pl: "Polish",
+            en: "English",
+            de: "German",
+          },
+        },
         prompts: {
           title: "Prompts",
           description: "Prompt directories",

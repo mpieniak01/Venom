@@ -4,6 +4,12 @@ import { Eye, EyeOff } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { SelectMenu } from "@/components/ui/select-menu";
 
+const personalityFields: Readonly<Record<string, readonly string[]>> = {
+  AGENT_PERSONALITY_STYLE: ["off", "friendly", "professional"],
+  AGENT_PERSONALITY_LANGUAGE: ["auto", "pl", "en", "de"],
+  AGENT_PERSONALITY_PRESENCE: ["off", "face"],
+};
+
 export function ParameterInputRow(input: Readonly<{
   t: (key: string) => string;
   keyName: string;
@@ -38,12 +44,16 @@ export function ParameterInputRow(input: Readonly<{
     );
   };
   const isBool = isBooleanKey(keyName, value);
+  const choices = personalityFields[keyName];
+  const label = choices
+    ? t("config.parameters.sections.personality." + keyName)
+    : keyName.replaceAll(/[_-]+/g, " ").replaceAll(/\b\w/g, (m) => m.toUpperCase());
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <label htmlFor={`config-value-${keyName}`} className="text-sm font-medium text-theme-primary">
-          {keyName.replaceAll(/[_-]+/g, " ").replaceAll(/\b\w/g, (m) => m.toUpperCase())}
+          {label}
         </label>
         <div className="flex items-center gap-2">
           <span
@@ -69,7 +79,20 @@ export function ParameterInputRow(input: Readonly<{
           ) : null}
         </div>
       </div>
-      {isBool ? (
+      {choices ? (
+        <select
+          id={`config-value-${keyName}`}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="w-full rounded-lg border border-theme bg-theme-overlay px-3 py-2 text-sm text-theme-primary"
+        >
+          {choices.map((choice) => (
+            <option key={choice} value={choice}>
+              {t("config.parameters.sections.personality.options." + choice)}
+            </option>
+          ))}
+        </select>
+      ) : isBool ? (
         <SelectMenu
           ariaLabel={keyName}
           value={value.toLowerCase() === "true" ? "true" : "false"}

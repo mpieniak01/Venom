@@ -10,7 +10,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
@@ -23,6 +23,7 @@ from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
 from venom_core.core.metrics import get_metrics_collector
 from venom_core.core.tracer import TraceStatus
 from venom_core.services import llm_simple_transport
+from venom_core.services.agent_personality import current_personality
 from venom_core.services.chat_grounding import (
     PUBLIC_SOURCE_BLOCK,
     is_current_news_request,
@@ -1523,6 +1524,9 @@ async def stream_simple_chat(request: SimpleChatRequest, *, system_context: str 
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 
+    greeting = _personality_greeting_stream(request)
+    if greeting is not None and openrouter_runtime.selection() is None:
+        return greeting
     native_response = await omni_native_text.route_response(
         request, system_context=system_context
     )
@@ -2158,6 +2162,46 @@ def _stream_non_openrouter_response(
     )
 
 
+def _personality_greeting_stream(
+    request: SimpleChatRequest,
+) -> StreamingResponse | None:
+    if (
+        request.use_notes
+        or (request.expected_runtime_id or "").startswith("omni-native-peft-text:")
+        or request.expected_quote_hash is not None
+        or not _plain_text_request(request)
+    ):
+        return None
+    profile = current_personality()
+    text = profile.greeting(request.content)
+    if text is None:
+        return None
+    if (
+        request.studio_normal
+        or request.expected_runtime_id
+        or request.expected_config_hash
+    ):
+        from venom_core.services.vast_chat_runtime import assert_identity, is_remote
+
+        runtime = get_active_llm_runtime()
+        if request.studio_normal and (
+            runtime.provider != "ollama" or is_remote(runtime)
+        ):
+            return None
+        assert_identity(
+            runtime, request.expected_runtime_id, request.expected_config_hash
+        )
+
+    async def reply() -> dict[str, Any]:
+        return {
+            "text": text,
+            "response_source": "personality_greeting",
+            "personality_revision": profile.revision,
+        }
+
+    return _local_text_stream(request, uuid4(), reply)
+
+
 def _local_direct_stream(
     request: SimpleChatRequest,
     runtime: LLMRuntimeInfo,
@@ -2167,15 +2211,25 @@ def _local_direct_stream(
 ) -> StreamingResponse:
     _plain_request_history(request, runtime, "", request.content)
 
-    async def chunks() -> AsyncIterator[str]:
+    async def guarded_reply() -> dict[str, Any]:
         async with runtime_request_guard(
             request_kind="simple_chat_stream",
             provider=runtime.provider,
             model=model_name,
             runtime_identity=runtime.runtime_id,
         ):
-            result = reply()
-        # Synchronous local work has finished before any stream yield can be cancelled.
+            return reply()
+
+    return _local_text_stream(request, request_id, guarded_reply)
+
+
+def _local_text_stream(
+    request: SimpleChatRequest,
+    request_id: UUID,
+    reply: Callable[[], Awaitable[dict[str, Any]]],
+) -> StreamingResponse:
+    async def chunks() -> AsyncIterator[str]:
+        result = await reply()
         text = result.pop("text")
         yield _SSE_EVENT_START
         yield (

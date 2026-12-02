@@ -158,6 +158,23 @@ export const configLocale = {
           title: "Router embeddingów intencji",
           description: "Włączanie i strojenie routingu intencji opartego o embeddingi",
         },
+        personality: {
+          title: "Osobowość Venoma",
+          description: "Domyślny styl odpowiedzi i język powitania.",
+          AGENT_PERSONALITY_STYLE: "Styl",
+          AGENT_PERSONALITY_LANGUAGE: "Język",
+          AGENT_PERSONALITY_PRESENCE: "Reakcja na obecność",
+          options: {
+            face: "Mimika",
+            off: "Wyłączona",
+            friendly: "Przyjazny",
+            professional: "Profesjonalny",
+            auto: "Automatyczny",
+            pl: "Polski",
+            en: "Angielski",
+            de: "Niemiecki",
+          },
+        },
         prompts: {
           title: "Prompty",
           description: "Katalogi promptów",

@@ -14,11 +14,16 @@ import shutil
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, get_args
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
-from venom_core.config import SETTINGS
+from venom_core.config import (
+    SETTINGS,
+    PersonalityLanguage,
+    PersonalityPresence,
+    PersonalityStyle,
+)
 from venom_core.utils.logger import get_logger
 from venom_core.utils.url_policy import build_http_url
 
@@ -46,6 +51,9 @@ CONFIG_WHITELIST = {
     "EMBEDDING_MODEL",
     "LLM_LOCAL_API_KEY",
     "SIMPLE_MODE_SYSTEM_PROMPT",
+    "AGENT_PERSONALITY_STYLE",
+    "AGENT_PERSONALITY_LANGUAGE",
+    "AGENT_PERSONALITY_PRESENCE",
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "HYBRID_CLOUD_PROVIDER",
@@ -260,6 +268,9 @@ RESTART_REQUIREMENTS = {
     "ACTIVE_PROVIDER": ["backend"],
     "EMBEDDING_MODEL": ["backend"],
     "SIMPLE_MODE_SYSTEM_PROMPT": ["backend"],
+    "AGENT_PERSONALITY_STYLE": ["backend"],
+    "AGENT_PERSONALITY_LANGUAGE": ["backend"],
+    "AGENT_PERSONALITY_PRESENCE": ["backend"],
     "HYBRID_CLOUD_PROVIDER": ["backend"],
     "HYBRID_LOCAL_MODEL": ["backend"],
     "HYBRID_CLOUD_MODEL": ["backend"],
@@ -458,6 +469,15 @@ class ConfigUpdateRequest(BaseModel):
                 errors.append(
                     "URL_SCHEME_POLICY musi być jednym z: " + ", ".join(valid_policies)
                 )
+
+        personality_options = {
+            "AGENT_PERSONALITY_STYLE": get_args(PersonalityStyle),
+            "AGENT_PERSONALITY_LANGUAGE": get_args(PersonalityLanguage),
+            "AGENT_PERSONALITY_PRESENCE": get_args(PersonalityPresence),
+        }
+        for key, options in personality_options.items():
+            if key in updates and updates[key] not in options:
+                errors.append(f"{key}: {', '.join(options)}")
 
         if "UI_THEME_DEFAULT" in updates:
             normalized_theme = cls._normalize_theme_id(updates["UI_THEME_DEFAULT"])

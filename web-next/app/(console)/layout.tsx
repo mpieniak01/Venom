@@ -17,7 +17,7 @@ export default function ConsoleLayout({ children }: Readonly<{ children: React.R
                 <Suspense fallback={<TopBarSkeleton />}>
                   <TopBarWrapper />
                 </Suspense>
-                <main className="px-4 py-10 pb-28 sm:px-8 lg:px-10 lg:pb-32 xl:px-12">
+                <main className="px-4 pt-3 pb-6 sm:px-8 lg:px-10 lg:pt-10 lg:pb-32 xl:px-12">
                   <div className="mr-auto w-full max-w-[1320px] xl:max-w-[1536px] 2xl:max-w-[85vw] space-y-6">
                     {children}
                   </div>

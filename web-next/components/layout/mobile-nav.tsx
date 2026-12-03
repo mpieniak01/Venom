@@ -24,6 +24,7 @@ import {
 } from "@/hooks/use-api";
 import { useTelemetryFeed } from "@/hooks/use-telemetry";
 import { LanguageSwitcher } from "./language-switcher";
+import { ThemeSwitcher } from "./theme-switcher";
 import { useLanguage, useTranslation } from "@/lib/i18n";
 import { canonicalRuntimeId } from "@/lib/runtime-id";
 import { getNavigationItems } from "./sidebar-helpers";
@@ -98,7 +99,7 @@ export function MobileNav() {
   return (
     <>
       <Button
-        className="gap-2 text-sm lg:hidden"
+        className="h-11 shrink-0 gap-2 text-sm lg:hidden"
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
@@ -123,6 +124,11 @@ export function MobileNav() {
               Neonowa konsola – dostęp do modułów, telemetrii i konfiguracji kosztów/autonomii.
             </SheetDescription>
           </SheetHeader>
+
+          <div className="mb-3 flex flex-wrap gap-2" data-testid="mobile-nav-preferences">
+            <ThemeSwitcher />
+            <LanguageSwitcher />
+          </div>
 
           <Link
             href="/voice"
@@ -302,13 +308,6 @@ export function MobileNav() {
               {autonomyLoading && (
                 <p className="mt-2 text-xs text-[color:var(--text-secondary)]">{t("mobileNav.telemetry.updatingAutonomy")}</p>
               )}
-            </div>
-
-            <div className="card-shell bg-[color:var(--ui-surface)] p-3 text-center">
-              <p className="text-xs uppercase tracking-[0.35em] text-[color:var(--ui-muted)]">{t("mobileNav.telemetry.language")}</p>
-              <div className="mt-2 flex justify-center">
-                <LanguageSwitcher className="justify-center" />
-              </div>
             </div>
           </section>
 

@@ -16,8 +16,14 @@ test("the shell does not create an unused vertical scroll container around stick
   assert.match(css, /overflow-x: clip;/);
 });
 
-test("the host toolbar wraps its actions instead of clipping language and theme controls", () => {
+test("the toolbar wraps on desktop and fits one row on mobile", () => {
   const bar = readFileSync(new URL("../components/layout/top-bar.tsx", import.meta.url), "utf8");
-  assert.match(bar, /flex w-full flex-wrap/);
-  assert.match(bar, /min-w-0 flex-1 flex-wrap/);
+  const actions = bar.match(/className="(flex min-w-0 flex-1[^"]+)"/)?.[1].split(" ");
+  const row = bar.match(/className="(mr-auto flex w-full[^"]+)"/)?.[1].split(" ");
+
+  for (const classes of [row, actions]) {
+    assert.ok(classes);
+    assert.ok(classes.includes("lg:flex-wrap"));
+    assert.doesNotMatch(classes.join(" "), /(^| )flex-wrap( |$)/);
+  }
 });

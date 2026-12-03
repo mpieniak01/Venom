@@ -287,6 +287,34 @@ test.describe("Venom Next Cockpit Smoke", () => {
     }
   });
 
+  test("console chrome fits a phone without hiding settings or desktop metrics", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto("/");
+
+    const topBar = page.getByTestId("console-top-bar");
+    const footer = page.getByTestId("bottom-status-bar");
+    const preferences = page.getByTestId("mobile-nav-preferences");
+
+    await expect(topBar.getByTestId("topbar-command-center")).toBeVisible();
+    await expect(topBar.getByTestId("topbar-alerts")).toBeVisible();
+    await expect(topBar.getByTestId("topbar-theme-switcher")).toBeHidden();
+    await expect(footer.getByTestId("status-bar-version")).toBeVisible();
+    await expect(footer.getByTestId("status-bar-resources")).toBeHidden();
+    await expect(footer.getByTestId("status-bar-repo")).toBeHidden();
+    expect((await topBar.boundingBox())?.height).toBeLessThanOrEqual(56);
+    expect((await footer.boundingBox())?.height).toBeLessThanOrEqual(42);
+
+    await topBar.getByRole("button", { name: /nawig|nav|menü/i }).click();
+    await expect(preferences.getByTestId("topbar-theme-switcher")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preferences).toBeHidden();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(topBar.getByTestId("topbar-theme-switcher")).toBeVisible();
+    await expect(footer.getByTestId("status-bar-resources")).toBeVisible();
+    await expect(footer.getByTestId("status-bar-repo")).toBeVisible();
+  });
+
   test("Theme selector persists selection after reload", async ({ page }) => {
     await page.goto("/");
     const switcher = page.getByTestId("topbar-theme-switcher");

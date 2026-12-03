@@ -68,8 +68,8 @@ python scripts/export_openapi.py --profile studio \
 The first complete core refresh replaces version metadata `1.5.0` with the
 application's `1.10.0`, adds 27 previously undocumented core paths, and updates
 the optional `runtime` query parameter on model runtime capabilities.
-Nine Google Home paths move out of the core snapshot because they belong to an
-optional module. This changes documentation and generated declarations only;
-no live route is removed. The baseline contains 246 core paths.
+This refresh moved nine former Google Home Bridge paths out of the core
+snapshot. The Home Assistant-based Smart Home module owns its contract under
+`/api/v1/smart-home`. The baseline contains 246 core paths.
 
 [Polska instrukcja](PL/OPENAPI_CONTRACTS.md)

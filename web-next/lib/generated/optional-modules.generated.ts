@@ -30,79 +30,19 @@ export type OptionalModuleNavItem = {
 };
 
 const OPTIONAL_MODULES: OptionalModuleManifest[] = [
-  {
-    schemaVersion: 1,
-    moduleId: "brand_studio",
-    displayName: "Brand Studio",
-    routePath: "/brand-studio",
-    featureFlagEnv: "NEXT_PUBLIC_FEATURE_BRAND_STUDIO",
-    navLabel: "Brand Studio",
-    navLabels: {
-      pl: "Brand Studio",
-      en: "Brand Studio",
-      de: "Brand Studio",
-    },
-  },
-  {
-    schemaVersion: 1,
-    moduleId: "cooperation_lab",
-    displayName: "Cooperation Lab",
-    routePath: "/cooperation-lab",
-    featureFlagEnv: "NEXT_PUBLIC_FEATURE_COOPERATION_LAB",
-    navLabel: "Cooperation Lab",
-    navLabels: {
-      pl: "Laboratorium współpracy",
-      en: "Cooperation Lab",
-      de: "Kooperationslabor",
-    },
-  },
-  {
-    schemaVersion: 1,
-    moduleId: "google_home_bridge",
-    displayName: "Google Home",
-    routePath: "/google-home",
-    featureFlagEnv: "NEXT_PUBLIC_FEATURE_GOOGLE_HOME_BRIDGE",
-    navLabel: "Google Home",
-    navLabels: {
-      pl: "Google Home",
-      en: "Google Home",
-      de: "Google Home",
-    },
-  },
-  {
-    schemaVersion: 1,
-    moduleId: "module_example",
-    displayName: "Module Example",
-    routePath: "/module-example",
-    featureFlagEnv: "NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE",
-    navLabel: "Module Example",
-    navLabels: {
-      pl: "Moduł przykładowy",
-      en: "Module Example",
-      de: "Beispielmodul",
-    },
-  },
-  {
-    schemaVersion: 1,
-    moduleId: "rider",
-    displayName: "Rider-Pi",
-    routePath: "/rider",
-    featureFlagEnv: "NEXT_PUBLIC_FEATURE_RIDER",
-    navLabel: "Rider-Pi",
-    navLabels: {
-      pl: "Robot Rider-Pi",
-      en: "Rider-Pi robot",
-      de: "Rider-Pi Roboter",
-    },
-  }
+  {"schemaVersion":1,"moduleId":"brand_studio","displayName":"Brand Studio","routePath":"/brand-studio","featureFlagEnv":"NEXT_PUBLIC_FEATURE_BRAND_STUDIO","navLabel":"Brand Studio","navLabels":{"pl":"Brand Studio","en":"Brand Studio","de":"Brand Studio"}},
+  {"schemaVersion":1,"moduleId":"cooperation_lab","displayName":"Cooperation Lab","routePath":"/cooperation-lab","featureFlagEnv":"NEXT_PUBLIC_FEATURE_COOPERATION_LAB","navLabel":"Cooperation Lab","navLabels":{"pl":"Laboratorium współpracy","en":"Cooperation Lab","de":"Kooperationslabor"}},
+  {"schemaVersion":1,"moduleId":"module_example","displayName":"Module Example","routePath":"/module-example","featureFlagEnv":"NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE","navLabel":"Module Example","navLabels":{"pl":"Moduł przykładowy","en":"Module Example","de":"Beispielmodul"}},
+  {"schemaVersion":1,"moduleId":"rider","displayName":"Rider-Pi","routePath":"/rider","featureFlagEnv":"NEXT_PUBLIC_FEATURE_RIDER","navLabel":"Rider-Pi","navLabels":{"pl":"Robot Rider-Pi","en":"Rider-Pi robot","de":"Rider-Pi Roboter"}},
+  {"schemaVersion":1,"moduleId":"smart_home","displayName":"Smart Home","routePath":"/smart-home","featureFlagEnv":"NEXT_PUBLIC_FEATURE_SMART_HOME","navLabel":"Smart Home","navLabels":{"pl":"Smart Home","en":"Smart Home","de":"Smart Home"}}
 ];
 
 const OPTIONAL_MODULE_FLAG_GETTERS: Record<string, () => string> = {
   "brand_studio": () => process.env.NEXT_PUBLIC_FEATURE_BRAND_STUDIO ?? "",
   "cooperation_lab": () => process.env.NEXT_PUBLIC_FEATURE_COOPERATION_LAB ?? "",
-  "google_home_bridge": () => process.env.NEXT_PUBLIC_FEATURE_GOOGLE_HOME_BRIDGE ?? "",
   "module_example": () => process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE ?? "",
-  "rider": () => process.env.NEXT_PUBLIC_FEATURE_RIDER ?? ""
+  "rider": () => process.env.NEXT_PUBLIC_FEATURE_RIDER ?? "",
+  "smart_home": () => process.env.NEXT_PUBLIC_FEATURE_SMART_HOME ?? ""
 };
 
 function isFlagEnabled(raw: string): boolean {

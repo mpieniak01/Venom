@@ -5,8 +5,10 @@
 | [Venom](https://github.com/mpieniak01/Venom) | GitHub | Kod backendu, Studio, Academy, testy produktu i publiczną dokumentację. |
 | [Rider-Pi](https://github.com/mpieniak01/Rider-Pi) | GitHub | Kod uruchamiany na Raspberry Pi, obsługę sprzętu i wdrożenie na urządzeniu. |
 | [Moduł Rider](https://github.com/mpieniak01/venom-module-rider) | GitHub | Integrację Ridera po stronie Venoma. |
-| [Google Home](https://github.com/mpieniak01/venom-module-google-home), [Brand Studio](https://github.com/mpieniak01/venom-module-brand-studio), [Cooperation Lab](https://github.com/mpieniak01/venom-module-cooperation-lab) | GitHub | Kod, testy i dokumentację poszczególnych modułów opcjonalnych. |
+| [Smart Home](https://github.com/mpieniak01/venom-module-smart-home), [Brand Studio](https://github.com/mpieniak01/venom-module-brand-studio), [Cooperation Lab](https://github.com/mpieniak01/venom-module-cooperation-lab) | GitHub | Kod, testy i dokumentację poszczególnych modułów opcjonalnych. |
 | `data/training/docs/` | Lokalny Git, bez zdalnego repozytorium | Instrukcje treningu, opisy modeli, rejestr prób i zasady retencji. |
+
+Instalację i obsługę Smart Home, także przez telefon w zaufanej sieci lokalnej, opisuje [README modułu](https://github.com/mpieniak01/venom-module-smart-home#readme).
 
 Zmianę kodu wydajemy w repozytorium, które jest jej właścicielem. Kod Academy
 należy do Venoma. Robocze plany, opisy PR i prywatne notatki projektu trafiają

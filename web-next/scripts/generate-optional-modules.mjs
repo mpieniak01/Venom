@@ -126,28 +126,14 @@ function renderFile(entries) {
     'import { Settings } from "lucide-react";',
   ];
 
-  const mappedEntries = entries.map((entry) => ({ ...entry }));
-
-  const listBody = mappedEntries
-    .map((entry) => {
-      const featureFlag = entry.featureFlagEnv ? `"${entry.featureFlagEnv}"` : "null";
-      return `  {
-    schemaVersion: ${entry.schemaVersion},
-    moduleId: "${entry.moduleId}",
-    displayName: "${entry.displayName.replace(/"/g, '\\"')}",
-    routePath: "${entry.routePath}",
-    featureFlagEnv: ${featureFlag},
-    navLabel: "${entry.navLabel.replace(/"/g, '\\"')}",
-    navLabels: {
-      pl: "${entry.navLabels.pl.replace(/"/g, '\\"')}",
-      en: "${entry.navLabels.en.replace(/"/g, '\\"')}",
-      de: "${entry.navLabels.de.replace(/"/g, '\\"')}",
-    },
-  }`;
+  const listBody = entries
+    .map(({ schemaVersion, moduleId, displayName, routePath, featureFlagEnv, navLabel, navLabels }) => {
+      const manifest = { schemaVersion, moduleId, displayName, routePath, featureFlagEnv, navLabel, navLabels };
+      return "  " + JSON.stringify(manifest);
     })
     .join(",\n");
 
-  const flagMapBody = mappedEntries
+  const flagMapBody = entries
     .map((entry) => {
       if (!entry.featureFlagEnv) {
         return `  "${entry.moduleId}": () => ""`;

@@ -109,8 +109,8 @@ export function MobileNav() {
         <span suppressHydrationWarning>{t("common.menu")}</span>
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="glass-panel flex h-full max-w-md flex-col border-r border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] text-[color:var(--text-primary)]">
-          <SheetHeader className="pb-4">
+        <SheetContent className="glass-panel flex h-full max-w-md flex-col !overflow-y-auto overscroll-contain border-r border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] text-[color:var(--text-primary)]">
+          <SheetHeader className="shrink-0 pb-4 pr-8">
             <SheetTitle className="flex items-center justify-between text-lg font-semibold text-[color:var(--text-heading)]">
               <span className="flex items-center gap-3">
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-hover)] text-xl">
@@ -118,9 +118,6 @@ export function MobileNav() {
                 </span>
                 {t("mobileNav.navTitle")}
               </span>
-              <Badge tone="neutral" className="uppercase tracking-[0.3em]">
-                mobilne
-              </Badge>
             </SheetTitle>
             <SheetDescription className="text-sm text-[color:var(--text-secondary)]">
               Neonowa konsola – dostęp do modułów, telemetrii i konfiguracji kosztów/autonomii.

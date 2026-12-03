@@ -24,7 +24,7 @@
     "test:unit": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "next": "^16.2.10",
+    "next": "16.4.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "lucide-react": "^0.561.0",
@@ -44,7 +44,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^16.2.10",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5",
     "tsx": "^4.21.0"

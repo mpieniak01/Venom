@@ -47,8 +47,9 @@ zainstalowanych modułów. Eksport modułu lub Studio nie może nadpisać JSON r
 
 Pierwsza pełna synchronizacja dodaje 27 brakujących tras rdzenia, uzupełnia
 parametr `runtime` możliwości modelu i aktualizuje wersję do `1.10.0`.
-Dziewięć tras Google Home znika wyłącznie z kontraktu rdzenia, ponieważ należy
-do modułu opcjonalnego. Nie usuwa to tras działającej aplikacji.
+W tej synchronizacji wydzielono dziewięć dawnych tras Google Home Bridge.
+Moduł Smart Home oparty na Home Assistancie utrzymuje własny kontrakt
+pod prefiksem `/api/v1/smart-home`.
 Kontrakt po synchronizacji zawiera 246 ścieżek.
 
 [English instructions](../OPENAPI_CONTRACTS.md)

@@ -52,9 +52,9 @@ describe("sidebar optional modules", () => {
     assert.equal(items.some((item: { href?: string }) => item.href === "/module-example"), true);
   });
 
-  it("includes Smart Home when feature flag is enabled", async () => {
-    process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "true";
+  it("hides Smart Home when its feature flag is disabled", async () => {
+    process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "false";
     const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/smart-home"), true);
+    assert.equal(items.some((item: { href?: string }) => item.href === "/smart-home"), false);
   });
 });

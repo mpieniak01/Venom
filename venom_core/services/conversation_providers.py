@@ -83,9 +83,17 @@ def create_conversation_context(
 ) -> ConversationContext:
     now = time.monotonic()
     selected_language: Language = "pl"
-    if language == "en":
+    locale = (
+        (language or "")
+        .split(",", 1)[0]
+        .split(";", 1)[0]
+        .split("-", 1)[0]
+        .strip()
+        .lower()
+    )
+    if locale == "en":
         selected_language = "en"
-    elif language == "de":
+    elif locale == "de":
         selected_language = "de"
     return ConversationContext(
         task_id=task_id or uuid4().hex,

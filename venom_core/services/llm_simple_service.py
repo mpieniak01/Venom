@@ -1633,7 +1633,7 @@ async def prepare_openrouter_operator_request(
 
 
 async def _direct_conversation_reply(
-    request: SimpleChatRequest, operator_access: bool | None
+    request: SimpleChatRequest, operator_access: bool | None, language: str | None
 ) -> StreamingResponse | None:
     if request.studio_normal or not _plain_text_request(request):
         return None
@@ -1645,6 +1645,7 @@ async def _direct_conversation_reply(
         turn = create_conversation_context(
             "chat",
             conversation_id=request.session_id,
+            language=language,
             operator_access=operator_access,
             direct=True,
         )
@@ -1670,7 +1671,7 @@ async def stream_simple_chat(
     conversation_operator_access: bool | None = None,
 ):
     direct_reply = await _direct_conversation_reply(
-        request, conversation_operator_access
+        request, conversation_operator_access, operator_message_language
     )
     if direct_reply is not None:
         return direct_reply

@@ -1,7 +1,7 @@
 """Testy API dla endpointów tłumaczeń i news/papers."""
 
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
 from fastapi import FastAPI
@@ -59,11 +59,15 @@ class TestModelsTranslationAPI:
                 f"/api/v1/models/news?provider=huggingface&lang=pl&type={kind}"
             )
 
-        assert [
-            call.kwargs["request_timeout"] for call in translate.await_args_list
-        ] == [
-            timeout,
-            timeout,
+        translation_options = {
+            "target_lang": "pl",
+            "source_lang": "en",
+            "allow_fallback": True,
+            "request_timeout": timeout,
+        }
+        assert translate.await_args_list == [
+            call("Hello", **translation_options),
+            call("World", **translation_options),
         ]
         assert response.status_code == 200
         data = response.json()

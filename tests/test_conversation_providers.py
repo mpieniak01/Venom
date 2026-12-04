@@ -97,13 +97,14 @@ def test_direct_and_task_routes_use_verified_operator_access(monkeypatch, truste
             return text.startswith("/extension")
 
         async def handle(self, text, turn):
+            self.calls.append((text, turn))
             return "allowed" if turn.operator_access else "denied"
 
     @asynccontextmanager
     async def lifespan(app):
         registry = conversation.ConversationProviderRegistry(app)
         await registry.register("legacy", legacy)
-        await registry.register("direct", DirectProvider())
+        await registry.register("direct", direct)
         conversation.set_conversation_registry(registry)
         try:
             yield
@@ -111,6 +112,7 @@ def test_direct_and_task_routes_use_verified_operator_access(monkeypatch, truste
             assert not registry._prepared
             await registry.close()
 
+    direct = DirectProvider()
     legacy = Provider()
     legacy.prepare = AsyncMock()
     orch = SimpleNamespace(
@@ -137,11 +139,15 @@ def test_direct_and_task_routes_use_verified_operator_access(monkeypatch, truste
             "x-venom-shared-entry": "1",
         }
     with TestClient(app, base_url=base_url, client=("127.0.0.1", 1)) as client:
-        for origin, expected in (
-            (base_url, "allowed"),
-            ("https://elsewhere.invalid", "denied"),
+        for origin, expected, accept_language, locale in (
+            (base_url, "allowed", "en-US,en;q=0.9", "en"),
+            ("https://elsewhere.invalid", "denied", "de", "de"),
         ):
-            headers = {"origin": origin, **proxy_headers}
+            headers = {
+                "origin": origin,
+                "accept-language": accept_language,
+                **proxy_headers,
+            }
             body = {
                 "content": "/extension operation",
                 "_conversation_operator_access": True,
@@ -152,6 +158,7 @@ def test_direct_and_task_routes_use_verified_operator_access(monkeypatch, truste
             assert response.status_code == 200
             assert f'"text": "{expected}"' in response.text
             assert '"response_source": "conversation_provider"' in response.text
+            assert direct.calls[-1][1].language == locale
             response = client.post("/api/v1/tasks", headers=headers, json=body)
             assert response.status_code == 201
             request = orch.submit_task.call_args.args[0]

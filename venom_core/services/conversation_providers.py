@@ -32,6 +32,8 @@ class ConversationContext:
     deadline: float | None = None
     language: Language = "pl"
     target_device_id: str | None = None
+    operator_access: bool = False
+    direct: bool = False
 
     def __post_init__(self) -> None:
         if self.actor not in {"chat", "voice"} or self.language not in {
@@ -76,12 +78,22 @@ def create_conversation_context(
     conversation_id: str | None = None,
     language: str | None = None,
     timeout_s: float = 30.0,
+    operator_access: bool = False,
+    direct: bool = False,
 ) -> ConversationContext:
     now = time.monotonic()
     selected_language: Language = "pl"
-    if language == "en":
+    locale = (
+        (language or "")
+        .split(",", 1)[0]
+        .split(";", 1)[0]
+        .split("-", 1)[0]
+        .strip()
+        .lower()
+    )
+    if locale == "en":
         selected_language = "en"
-    elif language == "de":
+    elif locale == "de":
         selected_language = "de"
     return ConversationContext(
         task_id=task_id or uuid4().hex,
@@ -90,6 +102,8 @@ def create_conversation_context(
         created_at=now,
         deadline=now + timeout_s,
         language=selected_language,
+        operator_access=operator_access,
+        direct=direct,
     )
 
 
@@ -306,7 +320,11 @@ class ConversationProviderRegistry:
         await self.refresh()
         if context in self._prepared:
             return
-        providers = dict(self.providers)
+        providers = {
+            module_id: provider
+            for module_id, provider in self.providers.items()
+            if not context.direct or getattr(provider, "supports_direct", False) is True
+        }
         self._prepared[context] = providers
         with conversation_turn(context):
             for module_id, provider in providers.copy().items():
@@ -536,6 +554,23 @@ async def handle_conversation_turn(
     if registry is None:
         return None
     return await registry.handle(text, context)
+
+
+async def handle_direct_conversation_turn(
+    text: str, context: ConversationContext
+) -> str | None:
+    """Run only providers that opt into Direct, before model generation."""
+    registry = get_conversation_registry()
+    if registry is None:
+        return None
+    try:
+        await registry.prepare(text, context)
+        provider_id = registry.match(text, context)
+        if provider_id is None:
+            return None
+        return await registry.handle_selected(provider_id, text, context)
+    finally:
+        await registry.finish(context)
 
 
 async def has_voice_providers() -> bool:

@@ -21,6 +21,7 @@ from venom_core.api.schemas.tasks import (
     TaskResponse,
 )
 from venom_core.api.transport_access import (
+    allows_operator_conversation,
     is_localhost_request,
     require_operator_request,
 )
@@ -262,6 +263,7 @@ def _authorize_operator_task(
     request: TaskRequest, http_request: Request
 ) -> TaskRequest:
     """Check operator access before resolving the potentially lazy orchestrator."""
+    request._conversation_operator_access = allows_operator_conversation(http_request)
     if is_campaign_command(request.content):
         from venom_core.api.routes.academy_experiments import require_experiment_access
 

@@ -100,14 +100,28 @@ class TranslationService:
         source_hint = _LANG_LABELS.get(source_lang or "", "the source language")
         target_label = _LANG_LABELS[target_lang]
         user_prompt = f"Translate from {source_hint} to {target_label}. Text:\n{text}"
-        return {
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0.2,
-        }
+        messages = [{"role": "system", "content": system_prompt}]
+        if source_lang == "en" and target_lang == "pl":
+            # Show how to keep a project name while translating the rest of its title.
+            messages.extend(
+                [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Translate from English to Polish. Text:\n"
+                            "DriveNet: Benchmarking General Intelligence for Mobile Robots"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": (
+                            "DriveNet: Ocena ogólnej inteligencji robotów mobilnych"
+                        ),
+                    },
+                ]
+            )
+        messages.append({"role": "user", "content": user_prompt})
+        return {"model": model_name, "messages": messages, "temperature": 0.2}
 
     @staticmethod
     def _extract_message_content(data: dict[str, object], fallback_text: str) -> str:
@@ -132,6 +146,8 @@ class TranslationService:
         source_lang: Optional[str] = None,
         use_cache: bool = True,
         allow_fallback: bool = True,
+        *,
+        request_timeout: float | None = None,
     ) -> str:
         if not text:
             return text
@@ -158,15 +174,22 @@ class TranslationService:
                 model_name=model_name,
             )
 
+            provider = (
+                getattr(runtime, "provider", None)
+                or getattr(runtime, "service_type", None)
+                or "llm"
+            )
+            if provider == "ollama":
+                payload["reasoning_effort"] = "none"
+
             async with self._semaphore:
-                provider = (
-                    getattr(runtime, "provider", None)
-                    or getattr(runtime, "service_type", None)
-                    or "llm"
-                )
                 async with TrafficControlledHttpClient(
                     provider=provider,
-                    timeout=SETTINGS.OPENAI_API_TIMEOUT,
+                    timeout=(
+                        SETTINGS.OPENAI_API_TIMEOUT
+                        if request_timeout is None
+                        else min(SETTINGS.OPENAI_API_TIMEOUT, request_timeout)
+                    ),
                 ) as client:
                     response = await client.apost(
                         chat_endpoint, headers=headers, json=payload

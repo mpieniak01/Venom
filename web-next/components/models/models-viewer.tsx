@@ -32,11 +32,11 @@ function locationTab(): ModelsTab {
 const serverTab = (): ModelsTab => "news";
 
 export const ModelsViewer = () => {
-  const logic = useModelsViewerLogic();
-  const { t } = logic;
   const initialTab = useSyncExternalStore(subscribeToLocation, locationTab, serverTab);
   const [chosenTab, setChosenTab] = useState<ModelsTab | null>(null);
   const activeTab = chosenTab ?? initialTab;
+  const logic = useModelsViewerLogic(activeTab === "news");
+  const { t } = logic;
 
   return (
     <div className="space-y-6 pb-10">

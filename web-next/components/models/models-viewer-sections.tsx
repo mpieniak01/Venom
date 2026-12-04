@@ -227,10 +227,10 @@ export function NewsSection({
     const sortedPapers = newsSort === "oldest" ? [...papersHf.items].reverse() : papersHf.items;
 
     const renderNewsBody = () => {
-        if (newsHf.loading) {
+        if (newsHf.loading && !newsHf.items.length) {
             return <p className="text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</p>;
         }
-        if (newsHf.error) {
+        if (newsHf.error && !newsHf.items.length) {
             return <p className="text-xs text-amber-200/70">{newsHf.error}</p>;
         }
         if (newsHf.items.length === 0) {
@@ -239,9 +239,9 @@ export function NewsSection({
         return (
             <div className="flex flex-col">
                 {sortedNews.slice(0, 5).map((item: NewsItem) => (
-                    <div key={buildNewsItemKey(item, "news")} className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--ui-border)] py-2.5 last:border-b-0 last:pb-0 first:pt-0">
-                        <p className="min-w-0 flex-1 text-sm font-medium text-[color:var(--text-primary)] line-clamp-1">{item.title || "Nowa publikacja"}</p>
-                        <div className="flex items-center gap-4">
+                    <div key={buildNewsItemKey(item, "news")} className="flex flex-col gap-1.5 border-b border-[color:var(--ui-border)] py-2.5 last:border-b-0 last:pb-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                        <p className="line-clamp-2 min-w-0 break-words text-sm font-medium text-[color:var(--text-primary)] sm:line-clamp-1 sm:flex-1">{item.title || "Nowa publikacja"}</p>
+                        <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:gap-4">
                             <span className="text-[10px] tabular-nums text-[color:var(--ui-muted)] whitespace-nowrap">{formatDateTime(item.published_at, language, "news")}</span>
                             {item.url && <a className="rounded-full border border-[color:var(--ui-border)] px-2.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-[color:var(--ui-muted)] hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]" href={item.url} target="_blank" rel="noreferrer">{t("models.ui.view")}</a>}
                         </div>
@@ -252,10 +252,10 @@ export function NewsSection({
     };
 
     const renderPapersBody = () => {
-        if (papersHf.loading) {
+        if (papersHf.loading && !papersHf.items.length) {
             return <p className="col-span-full text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</p>;
         }
-        if (papersHf.error) {
+        if (papersHf.error && !papersHf.items.length) {
             return <p className="col-span-full text-xs text-amber-200/70">{papersHf.error}</p>;
         }
         if (papersHf.items.length === 0) {
@@ -274,8 +274,8 @@ export function NewsSection({
     };
 
     return (
-        <section className="grid gap-10">
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+        <section className="grid min-w-0 grid-cols-1 gap-10">
+            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
                 <SectionHeader
                     title={t("models.sections.news.title")}
                     subtitle={t("models.sections.news.subtitle")}
@@ -299,6 +299,12 @@ export function NewsSection({
                         </div>
                     }
                 />
+                {newsHf.loading && newsHf.items.length > 0 && (
+                    <output className="mt-2 block text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</output>
+                )}
+                {newsHf.error && newsHf.items.length > 0 && (
+                    <output className="mt-2 block text-xs text-amber-200/70">{newsHf.error}</output>
+                )}
                 {!newsCollapsed && (
                     <div className="mt-5 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                         {renderNewsBody()}
@@ -306,7 +312,7 @@ export function NewsSection({
                 )}
             </div>
 
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
                 <SectionHeader
                     title={t("models.sections.papers.title")}
                     subtitle={t("models.sections.papers.subtitle")}
@@ -317,6 +323,12 @@ export function NewsSection({
                     isCollapsed={papersCollapsed}
                     onToggle={() => setPapersCollapsed(!papersCollapsed)}
                 />
+                {papersHf.loading && papersHf.items.length > 0 && (
+                    <output className="mt-2 block text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</output>
+                )}
+                {papersHf.error && papersHf.items.length > 0 && (
+                    <output className="mt-2 block text-xs text-amber-200/70">{papersHf.error}</output>
+                )}
                 {!papersCollapsed && (
                     <div className="mt-5 grid gap-4 lg:grid-cols-3">
                         {renderPapersBody()}

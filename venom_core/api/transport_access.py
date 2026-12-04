@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
+from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from venom_core.config import SETTINGS
@@ -31,7 +32,7 @@ def is_shared_entry(request: Request | None) -> bool:
     )
 
 
-def is_localhost_request(request: Request) -> bool:
+def is_localhost_request(request: HTTPConnection) -> bool:
     return bool(
         request.client
         and request.client.host in _LOCALHOSTS
@@ -39,7 +40,7 @@ def is_localhost_request(request: Request) -> bool:
     )
 
 
-def require_operator_request(request: Request) -> None:
+def require_operator_request(request: HTTPConnection) -> None:
     """Explicit opt-in for operator routes; route tokens/mutation guards still apply."""
     if is_localhost_request(request):
         return
@@ -51,7 +52,9 @@ def require_operator_request(request: Request) -> None:
     origin = request.headers.get("origin", "").rstrip("/")
     host = request.headers.get("host", "").lower()
     allowed_hosts = {urlsplit(value).netloc.lower() for value in origins}
-    allowed_origin = origin in origins if origin else request.method in {"GET", "HEAD"}
+    allowed_origin = (
+        origin in origins if origin else request.scope.get("method") in {"GET", "HEAD"}
+    )
     if (
         SETTINGS.VENOM_OPERATOR_ACCESS == "trusted_lan"
         and request.scope.get("venom.verified_proxy", False)
@@ -62,6 +65,22 @@ def require_operator_request(request: Request) -> None:
     raise HTTPException(
         status_code=403, detail={"reason_code": "OPERATOR_ACCESS_DENIED"}
     )
+
+
+def allows_operator_conversation(connection: HTTPConnection) -> bool:
+    """Use the verified operator transport and the same origin as its panel."""
+    url = connection.url
+    schemes = {"ws": "http", "wss": "https"}
+    origin = f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
+    if connection.headers.get("origin") != origin:
+        return False
+    if is_localhost_request(connection) and url.hostname not in _LOCALHOSTS:
+        return False
+    try:
+        require_operator_request(connection)
+    except HTTPException:
+        return False
+    return True
 
 
 class TransportAccessMiddleware:

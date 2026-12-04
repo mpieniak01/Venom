@@ -444,6 +444,7 @@ async def run_task(
         task_id=str(task_id),
         conversation_id=request.session_id,
         language=request.preferred_language,
+        operator_access=request._conversation_operator_access,
     )
     with conversation_turn(turn):
         try:

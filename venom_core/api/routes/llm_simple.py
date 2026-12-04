@@ -9,8 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from venom_core.api.dependencies import get_session_store
 from venom_core.api.routes.omni_native_text import router as native_text_router
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
-from venom_core.api.transport_access import is_localhost_request
+from venom_core.api.transport_access import (
+    allows_operator_conversation,
+    is_localhost_request,
+)
 from venom_core.services.chat_history import persist_direct_response
+from venom_core.services.conversation_providers import get_conversation_registry
 from venom_core.services.llm_simple_service import release_onnx_simple_client
 from venom_core.services.llm_simple_service import (
     stream_simple_chat as stream_simple_chat_service,
@@ -44,6 +48,14 @@ async def stream_simple_chat(
         if http_request is not None and is_localhost_request(http_request)
         else {}
     )
+    if (
+        http_request is not None
+        and not request.studio_normal
+        and get_conversation_registry() is not None
+    ):
+        operator_context["conversation_operator_access"] = allows_operator_conversation(
+            http_request
+        )
     language = (
         http_request.headers.get("Accept-Language")
         if http_request is not None

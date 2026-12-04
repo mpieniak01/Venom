@@ -71,12 +71,172 @@ def test_context_is_frozen_and_identifiers_are_only_correlation():
     assert turn.actor == "chat"
     assert turn.language == "de"
     assert turn.target_device_id is None
+    assert turn.operator_access is False
     assert turn.deadline > turn.created_at
     with pytest.raises(FrozenInstanceError):
         turn.actor = "voice"
     with conversation.conversation_turn(turn):
         assert conversation.current_conversation_context() is turn
     assert conversation.current_conversation_context() is None
+
+
+@pytest.mark.parametrize("trusted_lan", [False, True])
+def test_direct_and_task_routes_use_verified_operator_access(monkeypatch, trusted_lan):
+    from venom_core.api.dependencies import get_orchestrator, get_session_store
+    from venom_core.api.routes import llm_simple, tasks
+    from venom_core.api.schemas.tasks import TaskResponse
+    from venom_core.api.transport_access import TransportAccessMiddleware
+    from venom_core.config import SETTINGS
+    from venom_core.core.models import TaskStatus
+    from venom_core.services import llm_simple_service
+
+    class DirectProvider(Provider):
+        supports_direct = True
+
+        def accepts(self, text, turn):
+            return text.startswith("/extension")
+
+        async def handle(self, text, turn):
+            self.calls.append((text, turn))
+            return "allowed" if turn.operator_access else "denied"
+
+    @asynccontextmanager
+    async def lifespan(app):
+        registry = conversation.ConversationProviderRegistry(app)
+        await registry.register("legacy", legacy)
+        await registry.register("direct", direct)
+        conversation.set_conversation_registry(registry)
+        try:
+            yield
+        finally:
+            assert not registry._prepared
+            await registry.close()
+
+    direct = DirectProvider()
+    legacy = Provider()
+    legacy.prepare = AsyncMock()
+    orch = SimpleNamespace(
+        submit_task=AsyncMock(
+            return_value=TaskResponse(task_id=uuid4(), status=TaskStatus.PENDING)
+        )
+    )
+    model = Mock(side_effect=AssertionError("local response reached model"))
+    monkeypatch.setattr(llm_simple_service, "assert_runtime_request_allowed", model)
+    app = FastAPI(lifespan=lifespan)
+    app.add_middleware(TransportAccessMiddleware)
+    app.include_router(llm_simple.router)
+    app.include_router(tasks.router)
+    app.dependency_overrides[get_orchestrator] = lambda: orch
+    app.dependency_overrides[get_session_store] = lambda: None
+    base_url = "http://192.168.1.10:3300" if trusted_lan else "http://localhost:3300"
+    proxy_headers = {}
+    if trusted_lan:
+        monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "trusted_lan")
+        monkeypatch.setattr(SETTINGS, "VENOM_LAN_ORIGINS", base_url)
+        proxy_headers = {
+            "x-venom-proxy": "1",
+            "x-venom-client-address": "192.168.1.20",
+            "x-venom-shared-entry": "1",
+        }
+    with TestClient(app, base_url=base_url, client=("127.0.0.1", 1)) as client:
+        for origin, expected, accept_language, locale in (
+            (base_url, "allowed", "en-US,en;q=0.9", "en"),
+            ("https://elsewhere.invalid", "denied", "de", "de"),
+        ):
+            headers = {
+                "origin": origin,
+                "accept-language": accept_language,
+                **proxy_headers,
+            }
+            body = {
+                "content": "/extension operation",
+                "_conversation_operator_access": True,
+            }
+            response = client.post(
+                "/api/v1/llm/simple/stream", headers=headers, json=body
+            )
+            assert response.status_code == 200
+            assert f'"text": "{expected}"' in response.text
+            assert '"response_source": "conversation_provider"' in response.text
+            assert direct.calls[-1][1].language == locale
+            response = client.post("/api/v1/tasks", headers=headers, json=body)
+            assert response.status_code == 201
+            request = orch.submit_task.call_args.args[0]
+            assert request._conversation_operator_access is (expected == "allowed")
+    model.assert_not_called()
+    legacy.prepare.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode,origin",
+    [
+        ("direct", "http://localhost:3300"),
+        ("standard", "http://localhost:3300"),
+        ("standard", "http://foreign.invalid"),
+    ],
+)
+async def test_audio_transcript_preserves_verified_socket_access(
+    monkeypatch, tmp_path, mode, origin
+):
+    from fastapi import WebSocket
+
+    from venom_core.api import audio_stream
+
+    class VoiceCommand(Provider):
+        supports_direct = True
+
+        def accepts(self, text, turn):
+            return text == "włącz lampkę"
+
+        async def handle(self, text, turn):
+            assert turn.actor == "voice"
+            return "allowed" if turn.operator_access else "denied"
+
+    registry = conversation.ConversationProviderRegistry(None)
+    await registry.register("example", VoiceCommand())
+    conversation.set_conversation_registry(registry)
+    handler = audio_stream.AudioStreamHandler()
+    socket = WebSocket(
+        {
+            "type": "websocket",
+            "scheme": "ws",
+            "path": "/ws/audio",
+            "headers": [(b"host", b"localhost:3300"), (b"origin", origin.encode())],
+            "client": ("127.0.0.1", 1),
+            "server": ("localhost", 3300),
+        },
+        AsyncMock(return_value={"type": "websocket.connect"}),
+        AsyncMock(),
+    )
+    connection_id = await handler._accept_connection(socket)
+    handler.active_connections[connection_id]["voice_mode"] = mode
+    monkeypatch.setattr(
+        audio_stream,
+        "get_session_store",
+        lambda: SimpleNamespace(
+            session_revision=lambda _: 0,
+        ),
+    )
+
+    async def process(connection_id, *_args, **_kwargs):
+        return await handler._reply_to_voice_transcript(
+            connection_id,
+            "włącz lampkę",
+            operator_agent=None,
+            runtime_metadata={},
+            session_dir=tmp_path,
+            pipeline_id="fixture",
+        )
+
+    monkeypatch.setattr(handler, "_process_audio_buffer_in_turn", process)
+    monkeypatch.setattr(handler, "_process_encoded_audio_buffer_in_turn", process)
+    expected = "allowed" if origin == "http://localhost:3300" else "denied"
+    assert await handler._process_audio_buffer(connection_id, [], None) == expected
+    assert (
+        await handler._process_encoded_audio_buffer(connection_id, [], None) == expected
+    )
+    await registry.close()
 
 
 def test_direct_authenticated_host_context_defaults_deadline_and_retains_target():
@@ -523,9 +683,12 @@ async def test_chat_turn_context_starts_before_classification_and_resets(monkeyp
 
     monkeypatch.setattr(dispatch, "_run_task", execute)
     task_id = uuid4()
-    await dispatch.run_task(None, task_id, TaskRequest(content="x", session_id="chat"))
+    request = TaskRequest(content="x", session_id="chat")
+    request._conversation_operator_access = True
+    await dispatch.run_task(None, task_id, request)
     assert seen[0].task_id == str(task_id)
     assert seen[0].actor == "chat"
+    assert seen[0].operator_access is True
     assert conversation.current_conversation_context() is None
 
 

@@ -39,13 +39,13 @@ export const SectionHeader = ({
     const { t } = useLanguage();
     return (
         <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="flex min-w-0 flex-col">
                     <p className="text-[10px] uppercase tracking-[0.35em] text-[color:var(--ui-muted)]">{title}</p>
                     {subtitle && <p className="mt-0.5 text-xs text-[color:var(--text-primary)]">{subtitle}</p>}
                     {description && <p className="mt-1 text-[11px] text-[color:var(--ui-muted)] italic">{description}</p>}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     {extra && <div className="flex items-center gap-2">{extra}</div>}
                     {actionLabel && onAction && (
                         <Button

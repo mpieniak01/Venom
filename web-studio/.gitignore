@@ -4,3 +4,6 @@ next-env.d.ts
 *.tsbuildinfo
 public/meta.json
 public/chat2-capture-worklet.js
+
+/optional-modules/
+/lib/studio-pilot.generated.ts

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { CockpitInitialData } from "@/lib/server-data";
 import { CockpitHeader } from "@/components/cockpit/cockpit-header";
 import { CockpitPrimarySection } from "@/components/cockpit/cockpit-primary-section";
@@ -23,11 +24,26 @@ export function CockpitHome({
 
 function CockpitHomeContent() {
   const { primarySectionProps, runtimeSectionProps } = useCockpitSectionProps();
+  const chatRoot = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const shell = chatRoot.current?.closest<HTMLElement>("[data-console-shell]");
+    const viewport = window.visualViewport;
+    if (!shell || !viewport) return;
+    const updateHeight = () => {
+      shell.style.setProperty("--cockpit-visible-height", `${viewport.height}px`);
+    };
+    updateHeight();
+    viewport.addEventListener("resize", updateHeight);
+    return () => {
+      viewport.removeEventListener("resize", updateHeight);
+      shell.style.removeProperty("--cockpit-visible-height");
+    };
+  }, []);
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* HEADER */}
-      <CockpitHeader />
+    <div ref={chatRoot} data-cockpit-mobile className="space-y-6 pb-10">
+      <div className="hidden lg:block"><CockpitHeader /></div>
 
       {/* SECTIONS */}
       <CockpitPrimarySection {...primarySectionProps} />

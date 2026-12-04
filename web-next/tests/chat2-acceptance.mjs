@@ -61,6 +61,7 @@ export default async function chat2Acceptance(page, baseURL) {
         { role: "assistant", content: answer, session_id: body.session_id, request_id: id, timestamp: stamp, status, pending: status === "PROCESSING" },
       ];
     };
+    let completeDeferredTurn = () => {};
     const stream = (body, signal) => {
       state.simplePosts++;
       if (state.nextMode === "reject") { state.nextMode = "complete"; state.rejected++; state.lastRejectedWire = body; save(); return json({ detail: { reason_code: "material_context_limit" } }, 413); }
@@ -84,13 +85,15 @@ export default async function chat2Acceptance(page, baseURL) {
         if (signal?.aborted) { stop(); return; }
         signal?.addEventListener("abort", stop, { once: true });
         firstTimer = setTimeout(() => { if (!settled) { emit("content", { text: partial }); remember(body, id, partial, "PROCESSING"); save(); } }, 40);
-        finalTimer = setTimeout(() => {
+        const finish = () => {
           if (settled) return; settled = true;
           emit("content", { text: " complete" });
           const cost = { state: "settled", currency: "USD", estimated_usd: "0", reserved_usd: "0", reported_usd: "0", conversation_reported_usd: "0", conversation_reserved_usd: "0", conversation_state: "settled" };
           emit("done", { requested_model: body.model, confirmed_model: body.model, confirmed_provider: state.active.active_server, generation_id: "fixture-" + count, usage_source: "upstream", usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 }, cost });
           row.status = "COMPLETED"; remember(body, id, answer, "COMPLETED"); save(); controller.close();
-        }, mode === "partial" ? 15000 : 140);
+        };
+        if (mode === "deferred") completeDeferredTurn = finish;
+        else finalTimer = setTimeout(finish, mode === "partial" ? 15000 : 140);
       }, cancel() { settled = true; clearTimeout(firstTimer); clearTimeout(finalTimer); } });
       return new Response(output, { headers: { "Content-Type": "text/event-stream", "x-request-id": id } });
     };
@@ -113,6 +116,8 @@ export default async function chat2Acceptance(page, baseURL) {
       const body = await bodyOf(input, init);
       if (path === "/api/v1/system/status") return json({ status: "ok", boot_id: "chat2-b07-boot", version: "fixture" });
       if (path === "/api/v1/config/runtime") return json({ status: "success", config: { UI_THEME_DEFAULT: "venom-dark" } });
+      if (path === "/api/v1/llm/native-text/state") return json({ selection: null, previous: null, persistent: false });
+      if (path === "/api/v1/llm/native-text/catalog") return json({ adapters: [] });
       if (path === "/api/v1/system/llm-runtime/options") return json(catalog());
       if (["/api/v1/system/llm-servers/active", "/api/v1/system/llm-runtime/active"].includes(path)) {
         if (method === "POST") {
@@ -149,6 +154,17 @@ export default async function chat2Acceptance(page, baseURL) {
       if (path === "/api/v1/memory/notes" && method === "POST") {
         state.notes.push(body); save(); return json({ status: "success" }, 201);
       }
+      if (path === "/api/v1/smart-home/activity/capabilities") return json({ enabled: true });
+      if (path === "/api/v1/smart-home/devices" && state.homeAssistantOffline) return json({ detail: "home_assistant_unreachable" }, 503);
+      if (path === "/api/v1/smart-home/devices") return json([
+        { entity_id: "light.fixture_lamp", name: "Lampka testowa", state: "on", power_control: true,
+          light: { brightness_supported: true, brightness: 128, brightness_pct: 50, member_brightness: {},
+            rgb_supported: false, rgb: null, kelvin: null, min_kelvin: null, max_kelvin: null } },
+        { entity_id: "media_player.fixture_tv", name: "Telewizor testowy", state: "on", power_control: true,
+          television: { power: { state: "on", can_turn_on: true, can_turn_off: true }, remote: true,
+            ambilight: "light.fixture_ambilight", volume_step: true, muted: false, apps: [], music: false } },
+        { entity_id: "light.fixture_ambilight", name: "Ambilight testowy", state: "on", power_control: true },
+      ]);
       if (path === "/api/v1/chat/materials/capabilities") return json({ text: true, notes: true, voice: true, document: true, image: state.active.active_server === "ollama" && url.searchParams.get("model") === "fixture-vision", audio: false, video: false, max_bytes: 8388608, max_document_chars: 64000, runtime_id: state.active.runtime_id, config_hash: state.active.config_hash, model: url.searchParams.get("model") });
       if (path === "/api/v1/chat/materials") {
         const session = url.searchParams.get("session_id");
@@ -169,6 +185,7 @@ export default async function chat2Acceptance(page, baseURL) {
         if (path.endsWith("/content")) return new Response(item.kind === "document" ? state.materialBodies[id] : new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": item.mime_type } });
         return json(item);
       }
+      if (path === "/api/v1/chat/audio/pipelines") return json({ active_model: state.active.active_model, gemma_models: [state.active.active_model], omni_model: null });
       if (path === "/api/v1/chat/audio/transcribe") { state.sttCalls++; save(); return json({ session_id: url.searchParams.get("session_id"), text: state.speechText, pipeline: "host_stt" }); }
       if (path === "/api/v1/chat/audio/speak") { state.ttsCalls++; save(); return new Response(new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } }); }
       if (path === "/api/v1/history/requests") return json(state.requests.map(item => ({ request_id: item.request_id, session_id: item.session_id, prompt: item.content, status: item.status, created_at: "2026-10-30T12:00:00Z" })));
@@ -268,7 +285,7 @@ export default async function chat2Acceptance(page, baseURL) {
       removeAttribute() { this.src = ""; }
     }
     globalThis.Audio = FakeAudio;
-    globalThis.__CHAT2_B07__ = { read, patch, completeNormal, releaseAck: () => releaseAck() };
+    globalThis.__CHAT2_B07__ = { read, patch, completeNormal, releaseAck: () => releaseAck(), finishDeferredTurn: () => completeDeferredTurn() };
     if (!unsafe) {
       if (!existingSession) { localStorage.setItem("venom-session-id", "chat2-b07-session-a"); localStorage.setItem("venom-next-build-id", "unknown"); }
       localStorage.setItem("venom-backend-boot-id", "chat2-b07-boot");
@@ -317,6 +334,7 @@ export default async function chat2Acceptance(page, baseURL) {
       "/api/v1/system/status", "/api/v1/config/runtime", "/api/v1/system/llm-runtime/options",
       "/api/v1/system/llm-servers/active", "/api/v1/chat/materials", "/api/v1/chat/materials/capabilities",
       "/api/v1/memory/session/chat2-b07-session-a",
+      "/api/v1/llm/native-text/state", "/api/v1/llm/native-text/catalog",
     ]);
     const startupPaths = state.calls.filter(call => call.method === "GET").map(call => call.path);
     const startupCount = startupPaths.length;
@@ -538,18 +556,128 @@ export default async function chat2Acceptance(page, baseURL) {
       check(true, "shell localizes controls in " + code.toUpperCase());
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const composer = page.getByRole("textbox", { name: "Wiadomość do Venoma…", exact: true });
+    const optionsTrigger = page.getByRole("button", { name: "Opcje", exact: true });
+    const materialTrigger = page.getByRole("button", { name: "Dodaj pliki", exact: true });
+    const optionsDialog = page.getByRole("dialog", { name: "Opcje", exact: true });
+    const historyTrigger = page.getByRole("button", { name: "Rozmowy", exact: true });
+    const layoutInViewport = node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; };
+    await optionsTrigger.waitFor({ state: "visible" });
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), "mobile shell does not overflow horizontally");
     check(await page.locator(".studio-materials").count() === 0, "mobile materials stay closed until requested");
-    check(await page.locator(".studio-model-line").evaluate(node => { const controls = [...node.querySelectorAll("select,button")].map(control => control.getBoundingClientRect()); return controls.every((box, i) => controls.slice(i + 1).every(other => box.right <= other.left + 1 || box.left >= other.right - 1 || box.bottom <= other.top + 1 || box.top >= other.bottom - 1)); }), "mobile model controls never overlap");
-    check(await page.locator(".studio-compose").evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }), "mobile composer stays inside the visible viewport");
-    await page.getByRole("button", { name: "Materiały", exact: true }).click();
+    check(!(await page.getByRole("combobox", { name: "Model", exact: true }).isVisible()), "mobile model controls are behind Options");
+    check(await page.locator(".studio-compose").evaluate(layoutInViewport), "mobile composer stays inside the visible viewport");
+    const messageActions = page.getByTestId("chat2-message-assistant").last().locator(".studio-message-mobile-actions");
+    await messageActions.locator("summary").click();
+    check(await messageActions.getByRole("button", { name: "Kopiuj", exact: true }).isVisible(), "mobile message menu provides copy without an always-visible footer");
+    await messageActions.locator("summary").click();
+    await page.setViewportSize({ width: 430, height: 420 });
+    await composer.focus();
+    check(await page.locator(".studio-compose").evaluate(layoutInViewport), "short mobile viewport retains the complete composer");
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await composer.fill("Szkic mobilny");
+    const thread = page.getByTestId("chat2-thread");
+    const initialThread = await thread.evaluate(node => ({ height: node.clientHeight, scroll: node.scrollTop }));
+    await optionsTrigger.click();
+    await optionsDialog.waitFor({ state: "visible" });
+    for (const name of ["Tryb pracy", "Model"]) {
+      check(await optionsDialog.getByRole("combobox", { name, exact: true }).evaluate(layoutInViewport), name + " is visible immediately in mobile Options");
+    }
+    check(await thread.evaluate((node, previous) => node.clientHeight === previous.height && node.scrollTop === previous.scroll, initialThread), "Options overlay preserves thread size and scroll");
+    await page.keyboard.press("Escape");
+    await optionsDialog.waitFor({ state: "hidden" });
+    check(await composer.inputValue() === "Szkic mobilny", "closing Options preserves the draft");
+    check(await optionsTrigger.evaluate(node => document.activeElement === node), "closing Options restores opener focus");
+
+    await historyTrigger.click();
+    const historyDialog = page.getByRole("dialog", { name: "Rozmowy", exact: true });
+    await historyDialog.waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await historyDialog.waitFor({ state: "hidden" });
+    check(await historyTrigger.evaluate(node => document.activeElement === node), "closing mobile history restores opener focus");
+
+    await materialTrigger.click();
     await page.getByRole("dialog", { name: "Materiały", exact: true }).waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await page.getByRole("dialog", { name: "Materiały", exact: true }).waitFor({ state: "hidden" });
-    check(await page.getByRole("button", { name: "Materiały", exact: true }).evaluate(node => document.activeElement === node), "Escape closes mobile materials and restores opener focus");
-    await page.getByRole("button", { name: "Zmień motyw", exact: true }).click();
+    check(await materialTrigger.evaluate(node => document.activeElement === node), "Escape closes mobile materials and restores opener focus");
+    check(await composer.inputValue() === "Szkic mobilny", "closing mobile materials preserves the draft");
+
+    await optionsTrigger.click();
+    await optionsDialog.getByText("Zaawansowane", { exact: true }).click();
+    const mobileTheme = optionsDialog.getByRole("button", { name: "Zmień motyw", exact: true });
+    await mobileTheme.click();
     check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"), "Studio uses the existing light theme contract");
-    await page.getByRole("button", { name: "Zmień motyw", exact: true }).click();
+    await mobileTheme.click();
+    await page.keyboard.press("Escape");
+    await optionsDialog.waitFor({ state: "hidden" });
+
+    const pilotLink = page.getByRole("link", { name: "Pilot", exact: true });
+    if (await pilotLink.isVisible()) {
+      check(!(await fixture()).calls.some(call => call.path.startsWith("/api/v1/smart-home/")), "Smart Life makes no requests before visiting Pilot");
+      await configure({ nextMode: "deferred" });
+      const beforePilot = await fixture();
+      await composer.fill("B07 continues while Pilot is open");
+      await composer.press("Enter");
+      const response = "Fixture partial " + (beforePilot.accepted + 1);
+      await page.getByText(response, { exact: true }).waitFor({ state: "visible" });
+      await composer.fill("Szkic po przejściu");
+      await composer.evaluate(node => { node.dataset.pilotRetentionMarker = "composer"; });
+      await thread.evaluate(node => { node.scrollTop = 264; });
+      const scrollBeforePilot = await thread.evaluate(node => node.scrollTop);
+      const pilotPosition = await pilotLink.boundingBox();
+      await pilotLink.click();
+      await page.waitForURL("**/chat2/pilot");
+      const pilot = page.getByTestId("studio-pilot");
+      await pilot.getByRole("region", { name: "Smart Life", exact: true }).waitFor({ state: "visible" });
+      await pilot.getByRole("tab", { name: "Aktywność użytkownika" }).waitFor({ state: "visible" });
+      check(await pilot.getByRole("tab", { name: "Aktywność użytkownika" }).isVisible(), "Pilot includes the existing Smart Life activity section");
+      await pilot.locator('[data-smart-home-status="online"]').waitFor({ state: "attached" });
+      check(!(await pilot.locator("[data-smart-life-header]").isVisible()) && !(await pilot.getByText("Home Assistant · online", { exact: true }).isVisible()), "mobile Pilot hides redundant heading, refresh and positive status");
+      const chatLink = page.getByRole("link", { name: "Czat", exact: true });
+      const touchHeight = node => node.getBoundingClientRect().height >= 48;
+      check(await pilotLink.evaluate(touchHeight) && await chatLink.evaluate(touchHeight), "mobile Czat and Pilot have at least 48 px touch targets");
+      const activePilotPosition = await pilotLink.boundingBox();
+      check(pilotPosition && activePilotPosition
+        && Math.abs(pilotPosition.x - activePilotPosition.x) < 1
+        && Math.abs(pilotPosition.width - activePilotPosition.width) < 1, "mobile navigation stays in place when switching to Pilot");
+      const lightCard = pilot.locator("article").filter({ has: page.getByRole("heading", { name: "Lampka testowa" }) });
+      check(await lightCard.evaluate(node => node.getBoundingClientRect().height >= 80), "mobile device cards have at least 80 px height");
+      await lightCard.getByRole("button", { name: "Lampka testowa · Sterowanie" }).click();
+      const brightness = lightCard.getByRole("slider", { name: "Lampka testowa · Jasność" });
+      check(await brightness.evaluate(touchHeight), "mobile light slider has a 48 px interaction area");
+      await pilot.getByRole("button", { name: "Telewizor testowy · Sterowanie" }).click();
+      check(await pilot.getByRole("group", { name: "Pilot TV" }).isVisible(), "Pilot exposes the existing TV remote");
+      check(await pilot.getByText("Ambilight testowy", { exact: true }).isVisible(), "Pilot exposes the existing Ambilight controls");
+      check(!(await composer.isVisible()), "Pilot hides the inactive conversation");
+      check((await fixture()).requests.at(-1).status === "PROCESSING", "the current response is still in flight in Pilot");
+      await page.evaluate(() => globalThis.__CHAT2_B07__.finishDeferredTurn());
+      await page.getByRole("link", { name: "Czat", exact: true }).click();
+      await page.waitForURL("**/chat2");
+      await page.getByText(response + " complete", { exact: true }).waitFor({ state: "visible" });
+      check(await composer.getAttribute("data-pilot-retention-marker") === "composer", "returning from Pilot retains the same composer DOM");
+      check(await composer.inputValue() === "Szkic po przejściu", "returning from Pilot retains the draft");
+      check(await thread.evaluate(node => node.scrollTop) === scrollBeforePilot, "returning from Pilot retains the scroll position");
+      check((await fixture()).streamAborts === beforePilot.streamAborts, "navigating to Pilot does not abort the stream");
+
+      await configure({ homeAssistantOffline: true });
+      await pilotLink.click();
+      const retry = pilot.getByRole("button", { name: "Odśwież", exact: true });
+      await retry.waitFor({ state: "visible" });
+      check(await pilot.getByText(/Home Assistant nie odpowiada/).isVisible(), "mobile Pilot still shows a connection issue with contextual refresh");
+      await configure({ homeAssistantOffline: false });
+      await retry.click();
+      await pilot.getByRole("heading", { name: "Telewizor testowy" }).waitFor({ state: "visible" });
+
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      check(await pilot.getByRole("heading", { name: "Smart Life", exact: true }).isVisible(), "desktop Pilot retains the Smart Life heading");
+      check(await pilot.getByRole("button", { name: "Odśwież", exact: true }).isVisible(), "desktop Pilot retains the refresh button");
+      check(await pilot.getByText("Home Assistant · online", { exact: true }).isVisible(), "desktop Pilot retains the online status");
+      check(await brightness.evaluate(node => node.getBoundingClientRect().height === 40), "desktop slider geometry remains 40 px");
+      await chatLink.click();
+      await page.waitForURL("**/chat2");
+    }
 
     await page.setViewportSize({ width: 1440, height: 1000 });
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), "desktop shell does not overflow horizontally");

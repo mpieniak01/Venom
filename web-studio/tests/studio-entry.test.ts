@@ -62,7 +62,8 @@ test("preparation shares dependencies idempotently and prepares only own metadat
     assert.equal(lstatSync(link).ino, inode);
     assert.equal(readFileSync(sharedSentinel, "utf8"), "untouched");
     assert.deepEqual(readdirSync(path.dirname(item.shared)).sort(), ["node_modules", "public", "shared-sentinel.json"]);
-    assert.deepEqual(readdirSync(item.app).sort(), ["node_modules", "package.json", "public"]);
+    assert.deepEqual(readdirSync(item.app).sort(), ["lib", "node_modules", "package.json", "public"]);
+    assert.match(readFileSync(path.join(item.app, "lib/studio-pilot.generated.ts"), "utf8"), /pilotLoader: .* = null;/);
   } finally {
     if (originalRole === undefined) delete process.env.ENVIRONMENT_ROLE;
     else process.env.ENVIRONMENT_ROLE = originalRole;
@@ -105,6 +106,42 @@ test("preparation fails before writes when the required shared worklet is absent
   } finally { rmSync(item.repository, { recursive: true, force: true }); }
 });
 
+test("preparation enables only the configured Smart Life module and removes its mirror when disabled", (t) => {
+  const item = fixture();
+  const flag = process.env.NEXT_PUBLIC_FEATURE_SMART_HOME;
+  const modules = process.env.API_OPTIONAL_MODULES;
+  t.after(() => {
+    if (flag === undefined) delete process.env.NEXT_PUBLIC_FEATURE_SMART_HOME;
+    else process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = flag;
+    if (modules === undefined) delete process.env.API_OPTIONAL_MODULES;
+    else process.env.API_OPTIONAL_MODULES = modules;
+    rmSync(item.repository, { recursive: true, force: true });
+  });
+  installFixtureTree(item.shared);
+  const smartLife = "venom-module-smart-life";
+  for (const name of [smartLife, "venom-module-rider"]) {
+    const source = path.join(item.repository, "modules", name, "web-next");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(path.join(source, "page.tsx"), "export default function Page() { return null; }");
+  }
+  process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "true";
+  process.env.API_OPTIONAL_MODULES = "manifest:modules/venom-module-rider/module.json";
+  prepareStudio(item.app);
+  const generated = path.join(item.app, "lib/studio-pilot.generated.ts");
+  assert.match(readFileSync(generated, "utf8"), /pilotLoader: .* = null;/);
+
+  process.env.API_OPTIONAL_MODULES += ",manifest:modules/venom-module-smart-life/module.json";
+  prepareStudio(item.app);
+  const mirrors = path.join(item.app, "optional-modules");
+  assert.deepEqual(readdirSync(mirrors), [smartLife]);
+  assert.match(readFileSync(generated, "utf8"), /import.*venom-module-smart-life/);
+
+  process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "false";
+  prepareStudio(item.app);
+  assert.deepEqual(readdirSync(mirrors), []);
+  assert.match(readFileSync(generated, "utf8"), /pilotLoader: .* = null;/);
+});
+
 /** Evaluate real TSX with inert boundary adapters; no fetch, media or runtime. */
 function loadTsx(file: string, imports: Record<string, unknown>) {
   const code = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
@@ -131,7 +168,12 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
   const noCall = () => { throw new Error("No runtime/transport expected during SSR"); };
   const nullComponent = () => null;
   const imports: Record<string, unknown> = {
-    "next/link": ({ children, prefetch, ...props }: React.PropsWithChildren<Record<string, unknown>>) => { void prefetch; return createElement("a", props, children); },
+    "react": { ...require("react"), useSyncExternalStore: () => true },
+    "next/link": ({ children, prefetch, scroll, onNavigate, ...props }: React.PropsWithChildren<Record<string, unknown>>) => {
+      void prefetch; void scroll; void onNavigate;
+      return createElement("a", props, children);
+    },
+    "@/components/ui/sheet": { Sheet: nullComponent, SheetContent: nullComponent, SheetTitle: nullComponent, SheetTrigger: nullComponent },
     "next/dynamic": () => nullComponent,
     "lucide-react": new Proxy({}, { get: () => nullComponent }),
     "@/lib/i18n": { useLanguage: () => ({ t: (key: string) => key, language: "pl", setLanguage: noCall }) },
@@ -182,6 +224,25 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
   return loadTsx(path.join(repositoryRoot, "web-next/components/chat/studio-shell.tsx"), {...imports, ...overrides});
 }
 
+function loadChatLayout(
+  StudioShell: React.ComponentType<import("../../web-next/components/chat/studio-shell").StudioShellProps>,
+  pilotEnabled = false,
+  pathname = "/chat2",
+) {
+  const StudioRouteShell = loadTsx(path.join(repositoryRoot, "web-next/components/chat/studio-route-shell.tsx"), {
+    "next/navigation": { usePathname: () => pathname },
+    "./studio-shell": { StudioShell },
+  }).StudioRouteShell;
+  return loadTsx(path.join(appRoot, "app/chat2/layout.tsx"), {
+    "@/components/chat/studio-route-shell": { StudioRouteShell },
+    "@/lib/studio-pilot.server": { isStudioPilotEnabled: () => pilotEnabled },
+  }).default as (props: { children?: React.ReactNode }) => React.ReactElement<{
+    lightNormal: boolean;
+    operationSimulatorEnabled: boolean;
+    operationChatProposalsEnabled: boolean;
+  }>;
+}
+
 test("standalone Studio keeps ordinary sending available without native text routes", () => {
   const unsupported = () => { throw new Error("Standalone Studio must not call native text routes"); };
   const nativeApi = {
@@ -198,9 +259,7 @@ test("standalone Studio keeps ordinary sending available without native text rou
     "./use-session-draft": { useSessionDraft: (key: string) => useState(key.startsWith("materials:") ? "" : "Gotowe") },
     "@/components/cockpit/cockpit-chat-send": { resolveEffectiveChatModelSelection: () => "fixture" },
   }).StudioShell;
-  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
-    "@/components/chat/studio-shell": { StudioShell },
-  }).default as React.ComponentType;
+  const Page = loadChatLayout(StudioShell as React.ComponentType);
 
   const html = renderToStaticMarkup(createElement(Page));
   assert.doesNotMatch(html, /chat2\.nativeText\./);
@@ -292,15 +351,13 @@ test("native overlay reaches the shared conversation controller and renders its 
   for (const feature of ["documents", "images", "voice"]) {
     assert.ok(html.includes("chat2." + feature + ": chat2.unsupported"));
   }
-  assert.match(html, /aria-label="chat2.chooseFiles" disabled=""/);
+  assert.match(html, /aria-label="chat2.chooseFiles"[^>]*disabled=""/);
   assert.doesNotMatch(html, /chat2.nativeText.ordinary/);
 });
 
 test("standalone entry renders the same shell without a dead classic link", () => {
   const StudioShell = shell();
-  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
-    "@/components/chat/studio-shell": { StudioShell },
-  }).default as React.ComponentType;
+  const Page = loadChatLayout(StudioShell as React.ComponentType);
   const html = renderToStaticMarkup(createElement(Page));
   assert.match(html, /data-testid="chat2-shell"/);
   assert.match(html, /aria-label="chat2.placeholder"/);
@@ -308,17 +365,28 @@ test("standalone entry renders the same shell without a dead classic link", () =
   assert.match(html, /chat2.send/);
 });
 
+test("Studio Pilot is optional and its shared route renders next to the retained chat", () => {
+  const disabled = renderToStaticMarkup(createElement(loadChatLayout(shell())));
+  assert.doesNotMatch(disabled, /href="\/chat2\/pilot"/);
+
+  const Layout = loadChatLayout(shell(), true, "/chat2/pilot");
+  const html = renderToStaticMarkup(createElement(Layout, null, createElement("div", null, "Smart Life")));
+  assert.match(html, /href="\/chat2"/);
+  assert.match(html, /href="\/chat2\/pilot" aria-current="page"/);
+  assert.match(html, /class="studio-chat-stage" inert=""/);
+  assert.match(html, /aria-label="chat2.placeholder"/);
+  assert.match(html, /data-testid="studio-pilot".*Smart Life/);
+});
+
 test("standalone Studio defaults to lightweight Normal", () => {
   const normal = "NEXT_PUBLIC_STUDIO_LIGHT_NORMAL";
   const previous = process.env[normal];
-  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
-    "@/components/chat/studio-shell": { StudioShell: () => null },
-  }).default as () => React.ReactElement<{ lightNormal: boolean }>;
+  const Page = loadChatLayout(() => null);
   try {
     delete process.env[normal];
-    assert.equal(Page().props.lightNormal, true);
+    assert.equal(Page({}).props.lightNormal, true);
     process.env[normal] = "0";
-    assert.equal(Page().props.lightNormal, false);
+    assert.equal(Page({}).props.lightNormal, false);
   } finally {
     if (previous === undefined) delete process.env[normal];
     else process.env[normal] = previous;
@@ -328,9 +396,7 @@ test("standalone Studio defaults to lightweight Normal", () => {
 test("standalone operation simulator is explicitly enabled and defaults to off", () => {
   const variable = "NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR";
   const previous = process.env[variable];
-  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
-    "@/components/chat/studio-shell": { StudioShell: shell() },
-  }).default as React.ComponentType;
+  const Page = loadChatLayout(shell());
   try {
     delete process.env[variable];
     assert.doesNotMatch(renderToStaticMarkup(createElement(Page)), /data-testid="operation-simulator"/);
@@ -346,24 +412,19 @@ test("standalone chat proposals require explicit opt-in apart from the simulator
   const simulator = "NEXT_PUBLIC_STUDIO_OPERATION_SIMULATOR";
   const proposals = "NEXT_PUBLIC_STUDIO_OPERATION_CHAT_PROPOSALS";
   const previous = [process.env[simulator], process.env[proposals]];
-  const Page = loadTsx(path.join(appRoot, "app/chat2/page.tsx"), {
-    "@/components/chat/studio-shell": { StudioShell: () => null },
-  }).default as () => React.ReactElement<{
-    operationSimulatorEnabled: boolean;
-    operationChatProposalsEnabled: boolean;
-  }>;
+  const Page = loadChatLayout(() => null);
   try {
     delete process.env[simulator];
     delete process.env[proposals];
-    assert.equal(Page().props.operationSimulatorEnabled, false);
-    assert.equal(Page().props.operationChatProposalsEnabled, false);
+    assert.equal(Page({}).props.operationSimulatorEnabled, false);
+    assert.equal(Page({}).props.operationChatProposalsEnabled, false);
     process.env[simulator] = "1";
-    assert.equal(Page().props.operationSimulatorEnabled, true);
-    assert.equal(Page().props.operationChatProposalsEnabled, false);
+    assert.equal(Page({}).props.operationSimulatorEnabled, true);
+    assert.equal(Page({}).props.operationChatProposalsEnabled, false);
     process.env[proposals] = "1";
-    assert.equal(Page().props.operationChatProposalsEnabled, true);
+    assert.equal(Page({}).props.operationChatProposalsEnabled, true);
     process.env[proposals] = "true";
-    assert.equal(Page().props.operationChatProposalsEnabled, false);
+    assert.equal(Page({}).props.operationChatProposalsEnabled, false);
   } finally {
     [simulator, proposals].forEach((key, index) => {
       if (previous[index] === undefined) delete process.env[key];
@@ -389,7 +450,7 @@ test("route discovery stays inside the standalone app and cannot expose Full pag
       return /^page\.(tsx?|jsx?)$/.test(entry.name) ? [path.relative(path.join(appRoot, "app"), absolute)] : [];
     });
   }
-  assert.deepEqual(pages(path.join(appRoot, "app")).sort(), ["chat2/page.tsx", "page.tsx"]);
+  assert.deepEqual(pages(path.join(appRoot, "app")).sort(), ["chat2/page.tsx", "chat2/pilot/page.tsx", "page.tsx"]);
   const config = JSON.parse(readFileSync(path.join(appRoot, "tsconfig.json"), "utf8"));
   assert.deepEqual(config.compilerOptions.paths["@/*"], ["../web-next/*"]);
   const layout = readFileSync(path.join(appRoot, "app/layout.tsx"), "utf8");
@@ -407,6 +468,7 @@ for (const command of ["dev:turbo", "dev:turbo:debug"]) {
       writeFileSync(path.join(item.app, "scripts/prepare-studio.mjs"), readFileSync(path.join(appRoot, "scripts/prepare-studio.mjs")));
       const sharedScripts = path.join(path.dirname(item.shared), "scripts");
       mkdirSync(sharedScripts);
+      writeFileSync(path.join(sharedScripts, "studio-pilot-config.mjs"), readFileSync(path.join(repositoryRoot, "web-next/scripts/studio-pilot-config.mjs")));
       const capture = path.join(item.repository, "arguments.json");
       writeFileSync(path.join(sharedScripts, "serve-with-proxy.mjs"), `
         import {writeFileSync,existsSync,realpathSync} from 'node:fs';

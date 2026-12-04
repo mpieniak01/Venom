@@ -29,7 +29,7 @@ export function CockpitSidebar({
       animate={{ opacity: 1, x: 0, width: "auto", marginRight: 0 }}
       exit={{ opacity: 0, x: -20, width: 0, marginRight: 0 }}
       transition={{ duration: 0.3, ease: "easeOut" }}
-      className="space-y-6 overflow-hidden"
+      className="hidden space-y-6 overflow-hidden lg:block"
     >
       {showReferenceSections ? referencePanel : fallbackPanels}
     </motion.div>

@@ -2,7 +2,8 @@
 
 Venom i Studio to dwa warianty aplikacji w tym samym repozytorium. Venom zachowuje
 obecne ekrany i pełne API. Studio udostępnia Chat 2.0 z własnej aplikacji Next.js
-i mniejszego punktu wejścia FastAPI. Oba używają wspólnego kodu rozmowy, adapterów
+i mniejszego punktu wejścia FastAPI. Po włączeniu Smart Life dostępny jest także
+Pilot. Oba warianty używają wspólnego kodu rozmowy, adapterów
 dostawców i danych wybranego środowiska.
 
 Instrukcja obejmuje API Studio, osobny frontend, uruchamianie/przełączanie
@@ -35,7 +36,7 @@ zatrzymaj Studio i uruchom Venoma w tym samym środowisku; bez migracji i kasowa
 | --- | --- | --- |
 | Katalog UI | `web-next` | `web-studio` |
 | Wejście ASGI | `venom_core.main:app` | `venom_core.studio_main:app` |
-| Trasy web | Dotychczasowa aplikacja | `/` przekierowuje na `/chat2`; tylko Chat 2.0 |
+| Trasy web | Dotychczasowa aplikacja, w tym opcjonalne `/chat2` i Pilot | `/` przekierowuje na `/chat2`. Pilot jest dostępny pod `/chat2/pilot` po włączeniu Smart Life |
 | Flaga Chat 2.0 | Jawny wariant ustawia `false` | Wariant włącza własne wejście rozmowy |
 | Dane serwera | Wybrane środowisko | To samo środowisko, bez drugiego katalogu danych |
 
@@ -56,6 +57,28 @@ Przed zmianą środowiska lub profilu zatrzymaj aktywnego właściciela. Dev/pre
 zachowują oddzielne konfiguracje, bazy, logi, storage, namespace cache/kolejek
 i stan dostawców. Preprod nadal działa tylko do odczytu; Studio nie zmniejsza
 tej ochrony. Prod pozostaje nieużywany. Nie kopiuj prywatnych plików ani sekretów.
+
+### Pilot Smart Life
+
+W **Czacie** (`/chat2`) menu **Pilot** otwiera `/chat2/pilot` pod tym samym
+adresem aplikacji. Panel korzysta z istniejącego Smart Life i obejmuje
+urządzenia, telewizor i Ambilight, sceny, historię domu oraz dostępną dla
+operatora aktywność. Powrót do **Czatu** przywraca bieżący wątek i szkic.
+Instalacja dev korzystająca z portu `3300` obsługuje obie trasy na tym porcie.
+
+Aby włączyć Pilot, ustaw `NEXT_PUBLIC_FEATURE_SMART_HOME=true` dla frontendu
+i dopisz do `API_OPTIONAL_MODULES` w konfiguracji tego samego środowiska
+`manifest:/ścieżka/do/venom/modules/venom-module-smart-life/module.json`.
+Użyj manifestu z modułu w tym repozytorium i zachowaj istniejące wpisy listy.
+Podczas przygotowania artefaktu do `web-studio` trafia wyłącznie frontend
+modułu Smart Life. W pełnym Venomie wejście Studio jest dostępne przy
+włączonym Chat 2.0, a Smart Life otwiera się też bezpośrednio pod `/smart-life`.
+
+Samodzielne Studio rejestruje moduł Smart Life pod `/api/v1/smart-home`.
+Odczyt i sterowanie korzystają z istniejących uprawnień operatora,
+konfiguracji Home Assistanta oraz danych aktywności środowiska. Przełączenie
+między Czatem i Pilotem nie wymaga osobnego procesu Venoma ani drugiego portu.
+[Instrukcja Smart Life](../../modules/venom-module-smart-life/README.md)
 
 ### Jedna Ollama do Studio i prób modeli
 
@@ -81,8 +104,9 @@ go po restarcie. Polecenia startowe nie powinny nadpisywać wyboru operatora.
 Studio montuje podzbiór istniejących funkcji endpointów, schematów i zależności.
 Direct, obsługiwane Normal/MAF, wybór runtime/modelu, wyceny OpenRouter,
 materiały, historia sesji, Stop rozmowy i STT/TTS zachowują wspólne reguły
-admission, origin, budżetów i anulowania. Pozostałe endpointy Full są nieobecne;
-Studio nie przekazuje ich po cichu do innego API.
+admission, origin, budżetów i anulowania. Po włączeniu Smart Life Studio
+rejestruje jego wspólny router jako opcjonalny moduł. Pozostałe endpointy Full
+są dostępne w pełnym Venomie.
 Wspólny zapis motywu nadal używa `GET`/`POST /api/v1/config/runtime` z obecną
 ochroną localhost Full; nie kopiujemy osobnego ekranu konfiguracji.
 

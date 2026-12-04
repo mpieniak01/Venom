@@ -256,6 +256,22 @@ test("Studio artifact uses its own app basename and fingerprints shared conversa
   writeFileSync(shared, "version two");
   assert.throws(() => verifyArtifact(config, env), /Stale/);
   assert.equal(config.root, studio);
+
+  const withPilot = {
+    ...env,
+    NEXT_PUBLIC_FEATURE_SMART_HOME: "true",
+    API_OPTIONAL_MODULES: "manifest:modules/venom-module-smart-life/module.json",
+  };
+  const moduleSource = path.join(f.dir, "modules/venom-module-smart-life/web-next");
+  mkdirSync(moduleSource, { recursive: true });
+  const panel = path.join(moduleSource, "page.tsx");
+  writeFileSync(panel, "pilot one");
+  buildArtifact(config, withPilot);
+  verifyArtifact(config, withPilot);
+  writeFileSync(panel, "pilot two");
+  assert.throws(() => verifyArtifact(config, withPilot), /Stale/);
+  buildArtifact(config, withPilot);
+  assert.throws(() => verifyArtifact(config, { ...withPilot, API_OPTIONAL_MODULES: "" }), /Stale/);
 });
 
 

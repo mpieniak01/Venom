@@ -65,6 +65,7 @@ export const cockpitLocale = {
       failed: "Błąd aktywacji modelu: {{message}}",
       unknownError: "nieznany błąd",
     },
+    mobile: { chat: "Czat", promptOptions: "Opcje promptu", advanced: "Zaawansowane" },
     inputPlaceholder: "Wpisz wiadomość...",
     newChat: "Nowy czat",
     status: {

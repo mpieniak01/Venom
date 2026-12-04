@@ -215,7 +215,7 @@ function renderBubbleFooter(input: {
   if (!shouldRender) return null;
 
   return (
-    <div className="mt-4 border-t border-white/10 pt-3">
+    <div data-conversation-footer className="mt-4 border-t border-white/10 pt-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
         {footerActions && (
           <span className="flex items-center gap-2">{footerActions}</span>
@@ -351,7 +351,7 @@ export function ConversationBubble({
         : "border-white/10 bg-white/5 text-zinc-100"
         } ${isSelected ? "ring-2 ring-violet-400/60" : ""} ${pending ? "cursor-wait opacity-95" : ""}`}
     >
-      <div className="flex items-center justify-between text-caption">
+      <div data-conversation-header className="flex items-center justify-between text-caption">
         <span>{isUser ? t("cockpit.chatLabels.user") : "Venom"}</span>
         <span>{timeLabel}</span>
       </div>

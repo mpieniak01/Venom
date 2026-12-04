@@ -7,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nextDistDir } from './build-paths.mjs';
+import { smartLifeModuleDirectory, studioPilotConfigured } from './studio-pilot-config.mjs';
 
 function remove(file) { if (existsSync(file)) unlinkSync(file); }
 export function alive(pid) {
@@ -57,6 +58,12 @@ export function artifactFingerprint(config, env = process.env) {
   }
   if (path.basename(config.root) === 'web-studio') {
     const shared = path.join(config.root, '../web-next');
+    const pilotConfigured = studioPilotConfigured(env);
+    hash.update(pilotConfigured ? 'studio-pilot:enabled' : 'studio-pilot:disabled');
+    if (pilotConfigured) {
+      digestFileTree(hash, path.join(config.root, '..', 'modules', smartLifeModuleDirectory), 'web-next');
+    }
+
     for (const directory of ['components', 'hooks', 'lib', 'scripts', 'app/fonts']) digestFileTree(hash, path.join(shared, directory));
     for (const file of ['app/layout.tsx', 'app/providers.tsx', 'app/globals.css', 'public/chat2-capture-worklet.js', 'package-lock.json']) {
       const source = path.join(shared, file);

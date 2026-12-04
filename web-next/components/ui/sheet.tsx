@@ -28,12 +28,13 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
 type SheetContentProps = React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> & {
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  side?: "right" | "bottom";
 };
 
 const SheetContent = forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ className, children, onOpenAutoFocus, onCloseAutoFocus, returnFocusRef, ...props }, ref) => {
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, returnFocusRef, side = "right", ...props }, ref) => {
   const capturedFocusRef = useRef<HTMLElement | null>(null);
   const t = useTranslation();
   return (
@@ -42,7 +43,10 @@ const SheetContent = forwardRef<
       <SheetPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed inset-y-0 right-0 z-50 w-full max-w-md border-l border-white/10 bg-zinc-950/95 p-6 shadow-2xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right duration-500 ease-in-out",
+          "fixed z-50 w-full border-white/10 bg-zinc-950/95 shadow-2xl data-[state=open]:animate-in data-[state=closed]:animate-out ease-in-out",
+          side === "bottom"
+            ? "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl border-t p-4 duration-200 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom"
+            : "inset-y-0 right-0 max-w-md border-l p-6 duration-500 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
           className,
         )}
         onOpenAutoFocus={(event) => {
@@ -69,7 +73,10 @@ const SheetContent = forwardRef<
       >
         <SheetPrimitive.Close
           aria-label={t("common.close")}
-          className="absolute right-6 top-4 rounded text-zinc-400 transition hover:text-white"
+          className={cn(
+            "absolute rounded text-zinc-400 transition hover:text-white",
+            side === "bottom" ? "right-2 top-1 grid size-11 place-items-center" : "right-6 top-4",
+          )}
         >
           <X className="h-4 w-4" />
         </SheetPrimitive.Close>

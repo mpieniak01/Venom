@@ -58,6 +58,7 @@ export const cockpitLocale = {
       failed: "Model activation error: {{message}}",
       unknownError: "unknown error",
     },
+    mobile: { chat: "Chat", promptOptions: "Prompt options", advanced: "Advanced" },
     inputPlaceholder: "Describe a task for Venom...",
     newChat: "New chat",
     status: {

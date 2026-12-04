@@ -16,10 +16,12 @@ skupionego na rozmowie, z zachowaniem obecnej aplikacji i danych środowiska.
 1. Zachowujemy Next.js/FastAPI. `venom` i `studio` to jawne warianty aplikacji,
    niezależne od Full/Light i dev/preprod. Przed zmianą zatrzymujemy właściciela;
    bez dwóch właścicieli wspólnych danych lub lokalnych silników.
-2. Studio używa `web-studio`, wyłącznie tras `/` i `/chat2`, własnego wykrywania
-   tras, artefaktów/cache/public i metadanych. Współdzieli komponenty Chat 2.0,
-   kontroler, providery, fonty/globalne style i zainstalowane zależności `web-next`.
-   Nie kopiujemy ekranów, logiki biznesowej, mirrorów modułów ani proxy.
+2. Studio używa `web-studio`, tras `/` i `/chat2` oraz opcjonalnego `/chat2/pilot`.
+   Ma własne wykrywanie tras, artefakty/cache/public i metadane. Współdzieli
+   komponenty Chat 2.0, kontroler, providery, fonty, style globalne i zależności
+   `web-next`. Pilot używa wspólnego komponentu Smart Life przygotowywanego
+   mechanizmem opcjonalnych modułów. Pełny Venom udostępnia ten sam Pilot
+   z opcjonalnego wejścia Chat 2.0.
    Link do klasycznego `/chat` ukrywamy tylko w osobnym Studio; domyślne zachowanie
    wspólnego komponentu w istniejącej aplikacji pozostaje.
 3. Uruchamiamy `venom_core.studio_main:app`: jawny podzbiór istniejących funkcji
@@ -27,7 +29,10 @@ skupionego na rozmowie, z zachowaniem obecnej aplikacji i danych środowiska.
    identyfikatorami żądań, historią i anulowaniem. Bez importu wejścia Full,
    duplikowania handlerów i cichego fallbacku do nieobecnych endpointów Full.
    Zapis motywu zachowuje GET/POST config/runtime z ochroną localhost Full,
-   bez kopiowania ekranu konfiguracji.
+   bez kopiowania ekranu konfiguracji. Studio dopuszcza moduł `smart_home`
+   przez rejestr opcjonalnych modułów, jeśli włączono Smart Life i
+   zarejestrowano jego manifest. Moduł zachowuje wspólny router, politykę
+   operatora i dane środowiska.
 4. Używamy konfiguracji i trwałych danych środowiska: SessionStore, katalogów
    pamięci/materiałów, stanu dostawcy i namespace kolejek/cache. Nie powstaje baza
    Studio, migracja ani druga kolejka. Izolacja dev/preprod i preprod tylko do
@@ -37,7 +42,7 @@ skupionego na rozmowie, z zachowaniem obecnej aplikacji i danych środowiska.
    obsługiwanym Normal/MAF. Zachowujemy prawdziwy ingest pamięci Direct:
    dotychczasowy VectorStore powstaje, gdy jest potrzebny. Skonfigurowane STT/TTS
    inicjalizuje się przy pierwszym użyciu, bez warmup przy starcie. Nie dodajemy
-   automatycznego RAG, treningu, ekranów ani drugiego loadera. Nadal obowiązuje
+   automatycznego RAG, treningu ani drugiego loadera. Nadal obowiązuje
    obecny wybór runtime i własność lokalnych silników.
 6. Start/stop/status wariantów używają wspólnego resolvera, serializowanego
    lifecycle i proxy. Tożsamość artefaktu obejmuje aplikację i wspólne wejścia,

@@ -4,6 +4,7 @@ Select ``venom_core.studio_main:app`` in the same environment/storage profile.
 Only the HTTP surface and startup services differ. Route handlers are shared.
 """
 
+import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -52,6 +53,15 @@ def create_app(runtime_factory: Callable[[], Any] = StudioRuntime) -> FastAPI:
     )
     application.middleware("http")(audit_http_requests)
     include_studio_routes(application)
+    if os.getenv("NEXT_PUBLIC_FEATURE_SMART_HOME", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        from venom_core.services.module_registry import include_optional_api_routers
+
+        include_optional_api_routers(application, module_ids=frozenset({"smart_home"}))
     return application
 
 

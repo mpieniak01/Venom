@@ -11,10 +11,10 @@ function selectedCatalogEntry(models: RuntimeCatalogModelInfo[], selected: strin
   return aliases.length === 1 ? aliases[0] : undefined;
 }
 
-export function StudioModelPicker({ catalog, interaction, session, activeModel, selectedModel, onApply, busy }: Readonly<{
+export function StudioModelPicker({ catalog, interaction, session, activeModel, selectedModel, onApply, busy, compact = false }: Readonly<{
   catalog: UnifiedModelCatalogResponse | null; interaction: ConversationInteraction; session: string;
   selectedModel?: string;
-  activeModel: string | null | undefined; onApply: (model: string) => Promise<boolean>; busy: boolean;
+  activeModel: string | null | undefined; onApply: (model: string) => Promise<boolean>; busy: boolean; compact?: boolean;
 }>) {
   const { t } = useLanguage();
   const { state, setters } = interaction;
@@ -34,28 +34,35 @@ export function StudioModelPicker({ catalog, interaction, session, activeModel, 
   if (runtime) {
     sourceLabel = runtime.source_type === "local-runtime" ? "chat2.local" : "chat2.remote";
   }
-  return <section className="studio-models" aria-label={t("chat2.engine")}>
-    <div className="studio-model-line">
-      <label>{t("chat2.engine")}<select aria-label={t("chat2.engine")} value={state.selectedLlmServer} disabled={busy}
+  const enginePicker = <label>{t("chat2.engine")}<select aria-label={t("chat2.engine")} value={state.selectedLlmServer} disabled={busy}
         onChange={event => setters.setSelectedLlmServer(event.target.value)}>
         {!runtime && <option value={state.selectedLlmServer}>{state.selectedLlmServer || t("chat2.unknown")}</option>}
         {catalog?.runtimes.map(item => <option key={item.runtime_id} value={item.runtime_id} disabled={!item.configured}>{item.label || item.display_name || item.runtime_id}</option>)}
-      </select></label>
-      <label className="studio-model-select">{t("chat2.model")}<select aria-label={t("chat2.model")} value={selectionValue} disabled={busy}
+      </select></label>;
+  const modelPicker = <label className="studio-model-select">{t("chat2.model")}<select aria-label={t("chat2.model")} value={selectionValue} disabled={busy}
         onChange={event => setters.setSelectedLlmModel(event.target.value)}>
         {!models.some(item => item.name === selectionValue) && <option value={selectionValue} disabled={!selectedSelectable}>{missingLocalSelection
           ? t("cockpit.models.chooseModel")
           : chatModelLabel(selectedEntry?.name || selectionValue, selectedEntry?.display_name, selectedEntry?.provider || state.selectedLlmServer, t("models.status.unresolvedVariant")) || t("chat2.unknown")}</option>}
         {models.map(item => <option key={item.id} value={item.name || item.id}>{chatModelLabel(item.name || item.id, item.display_name, item.provider, t("models.status.unresolvedVariant"))}</option>)}
-      </select></label>
-      <button type="button" className="studio-button" disabled={busy || !selectedSelectable}
-        onClick={() => { if (selectedSelectable && selectedEntry) void onApply(selectedEntry.name); }}>{t("chat2.apply")}</button>
-      <label>{t("chat2.mode")}<select aria-label={t("chat2.mode")} value={state.chatMode} disabled={busy}
+      </select></label>;
+  const applyModel = <button type="button" className="studio-button" disabled={busy || !selectedSelectable}
+        onClick={() => { if (selectedSelectable && selectedEntry) void onApply(selectedEntry.name); }}>{t("chat2.apply")}</button>;
+  const modePicker = <label>{t("chat2.mode")}<select aria-label={t("chat2.mode")} value={state.chatMode} disabled={busy}
         onChange={event => setters.setChatMode(event.target.value as "direct" | "normal" | "complex")}>
         <option value="direct">{t("chat2.direct")}</option>
         <option value="normal" disabled={remote}>{t("chat2.normal")}</option>
         <option value="complex" disabled={remote}>{t("chat2.complex")}</option>
-      </select></label>
+      </select></label>;
+
+  return <section className="studio-models" aria-label={t("chat2.engine")}>
+    <div className="studio-model-line">
+      {compact
+        ? <>{modePicker}{modelPicker}{applyModel}<details className="studio-mobile-engine">
+          <summary>{t("chat2.engine")}</summary>
+          {enginePicker}
+        </details></>
+        : <>{enginePicker}{modelPicker}{applyModel}{modePicker}</>}
     </div>
     <div className="studio-model-info">
       <span className="studio-dot" /> <span>{t(sourceLabel)}</span>

@@ -20,6 +20,7 @@ export function getCockpitPanel3DClass(fullscreen: boolean) {
 export function CockpitPanel3D({ fullscreen, children }: CockpitPanel3DProps) {
   return (
     <motion.div
+      data-cockpit-conversation-panel
       className={getCockpitPanel3DClass(fullscreen)}
       initial={false}
       layout

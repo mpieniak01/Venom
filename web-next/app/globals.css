@@ -764,6 +764,77 @@ a {
   color: var(--tone-info-text);
 }
 
+/* The legacy chat uses the console navigation and its own scrollable thread. */
+@media (width < 64rem) {
+  [data-console-shell]:has([data-cockpit-mobile]) {
+    min-height: 0;
+  }
+
+  [data-console-body]:has([data-cockpit-mobile]) {
+    height: var(--cockpit-visible-height, 100dvh);
+  }
+
+  [data-console-column]:has([data-cockpit-mobile]) {
+    min-height: 0;
+  }
+
+  [data-console-column]:has([data-cockpit-mobile]) > [data-testid="bottom-status-bar"] {
+    display: none;
+  }
+
+  [data-console-main]:has([data-cockpit-mobile]),
+  [data-console-content]:has([data-cockpit-mobile]),
+  [data-cockpit-mobile],
+  [data-cockpit-primary],
+  [data-cockpit-chat-column],
+  [data-cockpit-chat-console] {
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+  }
+
+  [data-cockpit-mobile] > *,
+  [data-cockpit-chat-column] > *,
+  [data-cockpit-chat-console] > * {
+    margin-block: 0;
+  }
+
+  [data-cockpit-mobile] [data-cockpit-conversation-panel] {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  [data-cockpit-conversation] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  [data-cockpit-conversation] .chat-history-scroll {
+    padding: 0.75rem;
+    scrollbar-gutter: auto;
+  }
+
+  [data-cockpit-desktop-options],
+  [data-cockpit-conversation] [data-conversation-footer] {
+    display: none;
+  }
+
+  [data-cockpit-composer] {
+    margin: 0;
+    padding: 0.5rem 0.75rem max(0.5rem, env(safe-area-inset-bottom));
+  }
+}
+
 .chat-history-scroll,
 .internal-scroll {
   scrollbar-gutter: stable both-edges;

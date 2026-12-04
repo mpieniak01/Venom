@@ -392,20 +392,30 @@ def _register_optional_router(
 
 
 def include_optional_api_routers(
-    app: FastAPI, settings: object = SETTINGS
+    app: FastAPI,
+    settings: object = SETTINGS,
+    *,
+    module_ids: frozenset[str] | None = None,
 ) -> list[str]:
+    """Mount configured routers within the host's optional module scope."""
     included: list[str] = []
     diagnostics = []
     seen_modules: set[str] = set()
     for item, record in module_candidates(settings):
-        diagnostics.append(record)
+        if module_ids is not None and record["module_id"] not in module_ids:
+            continue
         manifest = _candidate_manifest(item, record, seen_modules, settings)
+        if manifest is not None and module_ids is not None:
+            if manifest.module_id not in module_ids:
+                continue
+        diagnostics.append(record)
         if manifest is not None and _register_optional_router(app, manifest, record):
             included.append(manifest.module_id)
     app.state.optional_module_diagnostics = diagnostics
     if included:
         logger.info("Included optional API modules: %s", ", ".join(included))
-    _install_conversation_provider_lifespan(app, settings)
+    if module_ids is None or included:
+        _install_conversation_provider_lifespan(app, settings)
     return included
 
 

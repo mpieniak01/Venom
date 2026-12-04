@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { SelectMenu, type SelectMenuOption } from "@/components/ui/select-menu";
 import { ConversationBubble } from "@/components/cockpit/conversation-bubble";
+import { MobilePromptOptions, MobilePromptSelect } from "@/components/cockpit/mobile-prompt-options";
 import { useTranslation } from "@/lib/i18n";
 import { filterSlashSuggestions, filterAgentSuggestions } from "@/lib/slash-commands";
 import type { SlashCommand } from "@/lib/slash-commands";
@@ -85,6 +86,7 @@ type ChatComposerProps = Readonly<{
   onActivateModel?: (value: string) => Promise<boolean> | boolean;
   hasModels: boolean;
   onOpenTuning: () => void;
+  mobilePresets?: ReadonlyArray<{ id: string; category: string; prompt: string }>;
   tuningLabel: string;
   adapterDeploySupported: boolean;
   adapterDeployReason?: string | null;
@@ -643,6 +645,7 @@ export const ChatComposer = memo(
       onActivateModel,
       hasModels,
       onOpenTuning,
+      mobilePresets,
       tuningLabel,
       adapterDeploySupported,
       adapterDeployReason,
@@ -654,6 +657,7 @@ export const ChatComposer = memo(
     const t = useTranslation();
     const session = useOptionalSession();
     const [draft, setDraft] = useSessionDraft(session?.sessionId);
+    const [promptOptionsOpen, setPromptOptionsOpen] = useState(false);
     const [slashSuggestions, setSlashSuggestions] = useState<SlashCommand[]>([]);
     const [slashIndex, setSlashIndex] = useState(0);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -831,13 +835,23 @@ export const ChatComposer = memo(
       });
     }, [handleAdapterSelect]);
 
+    function handleModeChange(value: string) {
+      if (value === "direct" || value === "normal" || value === "complex") setChatMode(value);
+    }
+
+    const adapterDisabled = adapterSelectLoading
+      || adapterMutationPending
+      || adapterDeployUnsupported
+      || !selectedRuntimeId;
+
     return (
-      <div className="mt-3 shrink-0 border-t border-[color:var(--ui-border)] pt-3">
+      <div data-cockpit-composer className="mt-3 shrink-0 border-t border-[color:var(--ui-border)] pt-3">
         <div className="relative">
           <textarea
             ref={textareaRef}
             rows={2}
-            className="min-h-[64px] w-full rounded-xl box-base p-2 text-sm text-[color:var(--text-primary)] outline-none placeholder:text-[color:var(--ui-muted)] focus:border-[color:var(--accent)] 2xl:text-base"
+            className="min-h-[48px] w-full resize-none rounded-xl box-base p-2 text-base lg:min-h-[64px] lg:resize-y lg:text-sm text-[color:var(--text-primary)] outline-none placeholder:text-[color:var(--ui-muted)] focus:border-[color:var(--accent)] 2xl:text-base"
+            aria-label={t("cockpit.inputPlaceholder")}
             placeholder={t("cockpit.inputPlaceholder")}
             value={draft}
             onChange={(event) => handleDraftChange(event.target.value)}
@@ -845,7 +859,7 @@ export const ChatComposer = memo(
             data-testid="cockpit-prompt-input"
           />
           {slashSuggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] shadow-xl">
+            <div className="absolute bottom-full left-0 right-0 z-10 mb-2 max-h-[35dvh] overflow-y-auto rounded-2xl lg:bottom-auto lg:top-full lg:mb-0 lg:mt-2 lg:max-h-none lg:overflow-hidden border border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] shadow-xl">
               {slashSuggestions.map((suggestion, index) => (
                 <button
                   key={suggestion.id}
@@ -860,7 +874,105 @@ export const ChatComposer = memo(
             </div>
           )}
         </div>
-        <div className={controlsWrapperClassName}>
+        <div className="flex items-center justify-between gap-2 lg:hidden">
+          <MobilePromptOptions open={promptOptionsOpen} onOpenChange={setPromptOptionsOpen}>
+            <div className="grid gap-3">
+              <MobilePromptSelect
+                label={t("cockpit.modes.mode")}
+                value={chatMode}
+                options={chatModeOptions}
+                onChange={handleModeChange}
+              />
+              <MobilePromptSelect
+                label={t("cockpit.models.model")}
+                value={selectedLlmModel || noModelOptionValue}
+                options={llmModelOptionsWithRuntimeContext}
+                placeholder={t("cockpit.models.noModels")}
+                disabled={!hasModels || selectedRuntimeDisabled}
+                onChange={handleModelSelect}
+              />
+            </div>
+            {!!mobilePresets?.length && (
+              <section className="grid gap-2" aria-label={t("cockpit.suggestions.hint")}>
+                <h4 className="text-sm text-[color:var(--text-secondary)]">{t("cockpit.suggestions.hint")}</h4>
+                <div className="flex flex-wrap gap-2">
+                  {mobilePresets.map((preset) => (
+                    <Button
+                      key={preset.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() => {
+                        setDraft(preset.prompt);
+                        setPromptOptionsOpen(false);
+                      }}
+                    >
+                      {preset.category}
+                    </Button>
+                  ))}
+                </div>
+              </section>
+            )}
+            <details className="rounded-xl border border-[color:var(--ui-border)]">
+              <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium">
+                {t("cockpit.mobile.advanced")}
+              </summary>
+              <div className="grid gap-3 border-t border-[color:var(--ui-border)] p-3">
+                <MobilePromptSelect
+                  label={t("cockpit.models.server")}
+                  value={selectedLlmServer}
+                  options={llmServerOptions}
+                  placeholder={t("cockpit.models.chooseServer")}
+                  onChange={setSelectedLlmServer}
+                />
+                <MobilePromptSelect
+                  label={t("cockpit.models.adapter")}
+                  value={selectedAdapter}
+                  options={adapterOptions}
+                  placeholder={t("cockpit.models.loadingAdapters")}
+                  disabled={adapterDisabled}
+                  onChange={handleAdapterMenuSelect}
+                />
+                {(adapterDeployUnsupported || adapterMutationError || adapterAuditError) && (
+                  <p role="status" className="text-xs text-[color:var(--text-secondary)]">
+                    {adapterDeployUnsupported ? adapterUnsupportedReason : adapterMutationError || adapterAuditError}
+                  </p>
+                )}
+                <label className="flex min-h-11 items-center gap-2 text-sm text-[color:var(--text-secondary)]">
+                  <input type="checkbox" checked={labMode} onChange={(event) => setLabMode(event.target.checked)} />
+                  {t("cockpit.modes.labMode")}
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => {
+                    setPromptOptionsOpen(false);
+                    onOpenTuning();
+                  }}>
+                    {tuningLabel}
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => {
+                    setDraft("");
+                    setPromptOptionsOpen(false);
+                  }}>
+                    {t("cockpit.actions.clear")}
+                  </Button>
+                </div>
+              </div>
+            </details>
+          </MobilePromptOptions>
+          <Button
+            type="button"
+            variant="macro"
+            size="sm"
+            className="min-h-11"
+            onClick={handleSendClick}
+            disabled={sending}
+            data-testid="cockpit-mobile-send-button"
+          >
+            {sending ? t("cockpit.actions.sending") : t("cockpit.actions.send")}
+          </Button>
+        </div>
+        <div data-cockpit-desktop-options className={controlsWrapperClassName}>
           <div className={selectsRowClassName}>
             <div className={controlStackClassName}>
               <label className={labelClassName}>{t("cockpit.models.server")}</label>
@@ -904,12 +1016,7 @@ export const ChatComposer = memo(
                 buttonTestId="chat-adapter-select"
                 optionTestIdPrefix="chat-adapter-option"
                 placeholder={t("cockpit.models.loadingAdapters")}
-                disabled={
-                  adapterSelectLoading ||
-                  adapterMutationPending ||
-                  adapterDeployUnsupported ||
-                  !selectedRuntimeId
-                }
+                disabled={adapterDisabled}
                 buttonClassName="w-full justify-between rounded-lg border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-2.5 py-2 text-xs text-[color:var(--text-primary)] whitespace-nowrap"
                 menuClassName="w-full max-h-72 overflow-y-auto"
               />
@@ -933,11 +1040,7 @@ export const ChatComposer = memo(
               <SelectMenu
                 value={chatMode}
                 options={chatModeOptions}
-                onChange={(value) => {
-                  if (value === "direct" || value === "normal" || value === "complex") {
-                    setChatMode(value);
-                  }
-                }}
+                onChange={handleModeChange}
                 ariaLabel={t("cockpit.actions.selectMode")}
                 buttonTestId="chat-mode-select"
                 menuTestId="chat-mode-menu"
@@ -1001,7 +1104,7 @@ export const ChatComposer = memo(
                 disabled={sending}
                 size="sm"
                 variant="macro"
-                className="px-6"
+                className="hidden px-6 lg:inline-flex"
                 data-testid="cockpit-send-button"
               >
                 {sending ? t("cockpit.actions.sending") : t("cockpit.actions.send")}

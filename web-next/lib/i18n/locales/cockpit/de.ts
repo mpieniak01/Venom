@@ -268,6 +268,7 @@ export const cockpitLocale = {
       failed: "Fehler bei der Modellaktivierung: {{message}}",
       unknownError: "unbekannter Fehler",
     },
+    mobile: { chat: "Chat", promptOptions: "Prompt-Optionen", advanced: "Erweitert" },
     inputPlaceholder: "Nachricht eingeben...",
     response: {
       avg: "Durchschnitt der letzten {{count}} Antworten: {{avg}}s",

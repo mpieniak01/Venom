@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -36,7 +36,8 @@ from venom_core.services.session_store import SessionStore
 from venom_core.studio_main import create_app
 
 
-def test_subset_keeps_full_route_identity_openapi_schemas_and_security():
+def test_subset_keeps_full_route_identity_openapi_schemas_and_security(monkeypatch):
+    monkeypatch.delenv("NEXT_PUBLIC_FEATURE_SMART_HOME", raising=False)
     reference = FastAPI()
     for module in ROUTE_MODULES:
         reference.include_router(module.router)
@@ -81,6 +82,63 @@ def test_subset_keeps_full_route_identity_openapi_schemas_and_security():
         "/rider/" in path or "/knowledge/" in path for path in actual["paths"]
     )
     assert "/api/v1/vast/environments/{plan_id}/order" not in actual["paths"]
+
+
+def test_studio_pilot_mounts_only_the_enabled_smart_life_module(monkeypatch, tmp_path):
+    from venom_core.services import module_registry
+
+    manifests = []
+    for module_id in ("smart_home", "rider"):
+        path = tmp_path / f"{module_id}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "module_id": module_id,
+                    "backend": {
+                        "router_import": f"fixture_{module_id}:router",
+                        "data_policy": {
+                            "storage_mode": "core_prefixed",
+                            "mutation_guard": "core_environment_policy",
+                            "state_files": [],
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        manifests.append(f"manifest:{path}")
+
+    smart_life = APIRouter(prefix="/api/v1/smart-home")
+
+    @smart_life.get("/peek")
+    def peek():
+        return {"ok": True}
+
+    def load_router(router_import, module_root):
+        assert router_import == "fixture_smart_home:router"
+        assert module_root == str(tmp_path)
+        return smart_life
+
+    router_loader = Mock(side_effect=load_router)
+    monkeypatch.setattr(SETTINGS, "API_OPTIONAL_MODULES", ",".join(manifests))
+    monkeypatch.setattr(module_registry, "_load_router", router_loader)
+    monkeypatch.setenv("NEXT_PUBLIC_FEATURE_SMART_HOME", "false")
+    assert set(create_app().openapi()["paths"]) == set(STUDIO_ROUTES)
+    router_loader.assert_not_called()
+
+    monkeypatch.setenv("NEXT_PUBLIC_FEATURE_SMART_HOME", "yes")
+    app = create_app()
+    assert set(app.openapi()["paths"]) == set(STUDIO_ROUTES) | {
+        "/api/v1/smart-home/peek",
+    }
+    router_loader.assert_called_once()
+    assert [entry["module_id"] for entry in app.state.optional_module_diagnostics] == [
+        "smart_home"
+    ]
+
+    monkeypatch.setattr(SETTINGS, "API_OPTIONAL_MODULES", manifests[1])
+    assert set(create_app().openapi()["paths"]) == set(STUDIO_ROUTES)
+    router_loader.assert_called_once()
 
 
 def test_import_does_not_boot_full_or_training_optional_modules(tmp_path):

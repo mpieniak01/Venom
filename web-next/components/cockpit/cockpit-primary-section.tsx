@@ -83,7 +83,7 @@ export function CockpitPrimarySection({
   const historyRequestsPanel = <CockpitHistoryPanel {...historyPanelProps} />;
 
   return (
-    <section
+    <section data-cockpit-primary
       className={`grid gap-6 ${chatFullscreen
         ? "lg:grid-cols-1"
         : "lg:grid-cols-[minmax(0,360px)_1fr] xl:grid-cols-[minmax(0,440px)_1fr] 2xl:grid-cols-[minmax(0,520px)_1fr]"
@@ -105,7 +105,7 @@ export function CockpitPrimarySection({
           skipEntrance={!mounted}
         />
       </AnimatePresence>
-      <div className="space-y-6">
+      <div data-cockpit-chat-column className="space-y-6">
         <CockpitChatConsole
           chatFullscreen={chatFullscreen}
           onToggleFullscreen={() => setChatFullscreen(!chatFullscreen)}
@@ -116,7 +116,10 @@ export function CockpitPrimarySection({
           chatList={<CockpitChatThread {...chatThreadProps} />}
           chatScrollRef={chatScrollRef}
           onChatScroll={onChatScroll}
-          composer={<ChatComposer {...composerProps} />}
+          composer={<ChatComposer
+            {...composerProps}
+            mobilePresets={showArtifacts && showSharedSections ? promptPresets : undefined}
+          />}
           quickActions={(
             <CockpitActions
               open={quickActionsOpen}
@@ -130,7 +133,7 @@ export function CockpitPrimarySection({
           onSuggestionClick={onSuggestionClick}
           onNewChat={onNewChat}
         />
-        <CockpitMetrics {...metricsProps} />
+        <div className="hidden lg:block"><CockpitMetrics {...metricsProps} /></div>
       </div>
     </section>
   );

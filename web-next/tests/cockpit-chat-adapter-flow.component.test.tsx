@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 
 import { ChatComposer, type ChatMode } from "../components/cockpit/cockpit-chat-thread";
@@ -58,6 +58,7 @@ function TestHarness(params: {
         }}
         hasModels
         onOpenTuning={() => {}}
+        mobilePresets={[{ id: "example", category: "Przykład", prompt: "Napisz krótkie podsumowanie" }]}
         tuningLabel="Tune"
         adapterDeploySupported
       />
@@ -384,4 +385,31 @@ it("a delayed ACK in the existing composer preserves a newer unsent draft", asyn
   fireEvent.change(input, { target: { value: "new unsent B" } });
   await act(async () => { release(true); });
   assert.equal(input.value, "new unsent B");
+});
+
+it("keeps the message draft while changing mode or dismissing the mobile prompt options", async () => {
+  window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "pl");
+  installFetchMock({ activeAdapterId: null });
+  render(<TestHarness onSend={async () => true} />);
+  await flushEffects();
+
+  const input = screen.getByTestId("cockpit-prompt-input") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "Mój szkic" } });
+  const trigger = screen.getByRole("button", { name: "Opcje promptu" });
+  fireEvent.click(trigger);
+  const dialog = within(screen.getByRole("dialog", { name: "Opcje promptu" }));
+  const mode = dialog.getByLabelText<HTMLSelectElement>("Tryb");
+  assert.equal(mode.value, "normal");
+  assert.ok(dialog.getByLabelText("Model"));
+  assert.equal(dialog.getByText("Zaawansowane").closest("details")?.open, false);
+  fireEvent.change(mode, { target: { value: "direct" } });
+  assert.equal(mode.value, "direct");
+
+  fireEvent.click(dialog.getByRole("button", { name: "Zamknij" }));
+  assert.equal(input.value, "Mój szkic");
+  assert.equal(screen.queryByRole("dialog"), null);
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: "Przykład" }));
+  assert.equal(input.value, "Napisz krótkie podsumowanie");
+  assert.equal(screen.queryByRole("dialog"), null);
 });

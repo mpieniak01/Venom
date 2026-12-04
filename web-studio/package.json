@@ -20,6 +20,7 @@
     "postbuild": "node ../web-next/scripts/prepare-standalone.mjs",
     "start": "node ../web-next/scripts/serve-with-proxy.mjs start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --max-warnings 0",
+    "pretypecheck": "node scripts/prepare-studio.mjs",
     "typecheck": "tsc --noEmit",
     "test:unit": "node --import tsx --test tests/*.test.ts"
   },

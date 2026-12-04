@@ -300,10 +300,10 @@ export function NewsSection({
                     }
                 />
                 {newsHf.loading && newsHf.items.length > 0 && (
-                    <p role="status" className="mt-2 text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</p>
+                    <output className="mt-2 block text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</output>
                 )}
                 {newsHf.error && newsHf.items.length > 0 && (
-                    <p role="status" className="mt-2 text-xs text-amber-200/70">{newsHf.error}</p>
+                    <output className="mt-2 block text-xs text-amber-200/70">{newsHf.error}</output>
                 )}
                 {!newsCollapsed && (
                     <div className="mt-5 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
@@ -324,10 +324,10 @@ export function NewsSection({
                     onToggle={() => setPapersCollapsed(!papersCollapsed)}
                 />
                 {papersHf.loading && papersHf.items.length > 0 && (
-                    <p role="status" className="mt-2 text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</p>
+                    <output className="mt-2 block text-xs text-[color:var(--ui-muted)]">{t("models.ui.loading")}</output>
                 )}
                 {papersHf.error && papersHf.items.length > 0 && (
-                    <p role="status" className="mt-2 text-xs text-amber-200/70">{papersHf.error}</p>
+                    <output className="mt-2 block text-xs text-amber-200/70">{papersHf.error}</output>
                 )}
                 {!papersCollapsed && (
                     <div className="mt-5 grid gap-4 lg:grid-cols-3">

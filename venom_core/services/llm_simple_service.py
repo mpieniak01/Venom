@@ -1632,6 +1632,33 @@ async def prepare_openrouter_operator_request(
     )
 
 
+async def _direct_conversation_reply(
+    request: SimpleChatRequest, operator_access: bool | None
+) -> StreamingResponse | None:
+    if request.studio_normal or not _plain_text_request(request):
+        return None
+
+    parent = current_conversation_context() if request.polish_voice else None
+    if parent is not None and parent.actor == "voice":
+        turn = replace(parent, direct=True)
+    elif operator_access is not None:
+        turn = create_conversation_context(
+            "chat",
+            conversation_id=request.session_id,
+            operator_access=operator_access,
+            direct=True,
+        )
+    else:
+        return None
+
+    text = await handle_direct_conversation_turn(request.content, turn)
+    if text is None:
+        return None
+    return _local_text_stream(
+        request, uuid4(), {"text": text, "response_source": "conversation_provider"}
+    )
+
+
 async def stream_simple_chat(
     request: SimpleChatRequest,
     *,
@@ -1642,27 +1669,11 @@ async def stream_simple_chat(
     operator_message_language: str | None = None,
     conversation_operator_access: bool | None = None,
 ):
-    if not request.studio_normal and _plain_text_request(request):
-        parent = current_conversation_context() if request.polish_voice else None
-        if parent is not None and parent.actor == "voice":
-            turn = replace(parent, direct=True)
-        elif conversation_operator_access is not None:
-            turn = create_conversation_context(
-                "chat",
-                conversation_id=request.session_id,
-                operator_access=conversation_operator_access,
-                direct=True,
-            )
-        else:
-            turn = None
-        if turn is not None:
-            text = await handle_direct_conversation_turn(request.content, turn)
-            if text is not None:
-                return _local_text_stream(
-                    request,
-                    uuid4(),
-                    {"text": text, "response_source": "conversation_provider"},
-                )
+    direct_reply = await _direct_conversation_reply(
+        request, conversation_operator_access
+    )
+    if direct_reply is not None:
+        return direct_reply
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 

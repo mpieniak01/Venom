@@ -313,6 +313,7 @@ tests/test_models_registry_ops_onnx.py
 tests/test_models_remote_api.py
 tests/test_models_remote_contracts.py
 tests/test_models_switch_single_model_policy.py
+tests/test_models_translation_api.py
 tests/test_module_data_policy.py
 tests/test_module_example_data_policy_routes.py
 tests/test_module_observations.py

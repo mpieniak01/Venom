@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from venom_core.api.routes import models as models_routes
+from venom_core.config import SETTINGS
 
 
 @pytest.fixture
@@ -45,14 +46,25 @@ def _set_registry(registry):
 
 
 class TestModelsTranslationAPI:
-    def test_models_news_translates_items(self, client):
+    @pytest.mark.parametrize(("kind", "timeout"), [("blog", 1.5), ("papers", 4.0)])
+    def test_models_news_translates_items(self, client, monkeypatch, kind, timeout):
         _set_registry(DummyRegistry())
+        monkeypatch.setattr(SETTINGS, "TRANSLATION_TIMEOUT_NEWS", 1.5)
+        monkeypatch.setattr(SETTINGS, "TRANSLATION_TIMEOUT_PAPERS", 4.0)
         with patch(
             "venom_core.api.routes.models.translation_service.translate_text",
             new=AsyncMock(side_effect=["PL-Title", "PL-Summary"]),
-        ):
-            response = client.get("/api/v1/models/news?provider=huggingface&lang=pl")
+        ) as translate:
+            response = client.get(
+                f"/api/v1/models/news?provider=huggingface&lang=pl&type={kind}"
+            )
 
+        assert [
+            call.kwargs["request_timeout"] for call in translate.await_args_list
+        ] == [
+            timeout,
+            timeout,
+        ]
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True

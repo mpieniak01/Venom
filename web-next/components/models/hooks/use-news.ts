@@ -3,59 +3,83 @@ import { apiFetch } from "@/lib/api-client";
 import { useLanguage, type LanguageCode } from "@/lib/i18n";
 import { readStorageJson, writeStorageJson, readStorageItem, type NewsCachePayload } from "../models-helpers";
 
-type FeedResult = NewsCachePayload & { language: LanguageCode; revision: number };
 type FeedKind = "blog" | "papers";
+type FeedRequest = { language: LanguageCode; enabled: boolean };
+type FeedResult = NewsCachePayload & { request: FeedRequest };
 
 function useNewsFeed(kind: FeedKind, language: LanguageCode, enabled: boolean) {
-    const [feed, setFeed] = useState<FeedResult | null>(null);
-    const [revision, setRevision] = useState(0);
+    const [feeds, setFeeds] = useState<Partial<Record<LanguageCode, FeedResult>>>({});
+    const [request, setRequest] = useState<FeedRequest>({ language, enabled });
+
+    // Reopening the tab starts a fresh request while keeping its last entries.
+    if (request.language !== language || request.enabled !== enabled) {
+        setRequest({ language, enabled });
+    }
 
     useEffect(() => {
-        if (!enabled) return;
+        if (!request.enabled) return;
+        const { language } = request;
         const controller = new AbortController();
         const key = `models-${kind}-hf-${language}`;
-        const cached = readStorageJson<NewsCachePayload>(key);
 
         async function load() {
+            let payload: NewsCachePayload;
             try {
                 const limit = kind === "papers" ? 3 : 5;
                 const response = await apiFetch<Partial<NewsCachePayload>>(
                     `/api/v1/models/news?provider=huggingface&type=${kind}&lang=${language}&limit=${limit}`,
                     { signal: controller.signal },
                 );
-                if (controller.signal.aborted) return;
-                const items = response.items ?? [];
-                const payload = {
-                    items: response.error && items.length === 0 ? cached?.items ?? [] : items,
-                    stale: response.stale,
-                    error: response.error,
-                };
-                if (!response.error) writeStorageJson(key, payload);
-                setFeed({ language, revision, ...payload });
+                payload = { items: response.items ?? [], stale: response.stale, error: response.error };
             } catch (error) {
-                if (controller.signal.aborted) return;
-                setFeed({
-                    language,
-                    revision,
-                    items: cached?.items ?? [],
-                    stale: cached?.stale,
-                    error: error instanceof Error ? error.message : String(error),
+                payload = { items: [], error: error instanceof Error ? error.message : String(error) };
+            }
+            if (controller.signal.aborted) return;
+
+            if (payload.error && payload.items.length === 0) {
+                let cached: NewsCachePayload | null = null;
+                try {
+                    cached = readStorageJson<NewsCachePayload>(key);
+                } catch {
+                    // The feed can refresh with storage unavailable.
+                }
+                setFeeds((current) => {
+                    const previous = current[language] ?? cached;
+                    return {
+                        ...current,
+                        [language]: {
+                            ...payload,
+                            items: previous?.items ?? [],
+                            stale: payload.stale ?? previous?.stale,
+                            request,
+                        },
+                    };
                 });
+                return;
+            }
+
+            setFeeds((current) => ({ ...current, [language]: { ...payload, request } }));
+            if (!payload.error) {
+                try {
+                    writeStorageJson(key, payload);
+                } catch {
+                    // Storage failure does not invalidate the response.
+                }
             }
         }
 
         void load();
         return () => controller.abort();
-    }, [enabled, kind, language, revision]);
+    }, [kind, request]);
 
-    const result = feed?.language === language ? feed : null;
+    const result = feeds[language];
     const currentFeed = {
         items: result?.items ?? [],
         stale: result?.stale,
-        error: result?.revision === revision ? result.error : null,
-        loading: enabled && result?.revision !== revision,
+        error: result?.request === request ? result.error : null,
+        loading: enabled && result?.request !== request,
     };
-    return [currentFeed, () => setRevision((value) => value + 1)] as const;
+    return [currentFeed, () => setRequest({ language, enabled })] as const;
 }
 
 const subscribeToSort = (notify: () => void) => {

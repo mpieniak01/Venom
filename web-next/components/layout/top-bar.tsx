@@ -53,14 +53,14 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
   }, [setPaletteOpen]);
 
   return (
-    <div className="glass-panel allow-overflow sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[color:var(--topbar-bg)] px-4 py-4 backdrop-blur-2xl sm:px-6">
-      <div className="mr-auto flex w-full flex-wrap max-w-[1320px] items-center justify-between gap-6 2xl:max-w-[68vw]">
-        <div className="flex items-center gap-3">
-          <MobileNav />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-4">
-          <StatusPills initialData={initialStatusData} />
-          <ModelIntrospectionMechanismControl variant="compact" />
+    <div data-testid="console-top-bar" className="glass-panel allow-overflow sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[color:var(--topbar-bg)] px-4 py-1 backdrop-blur-2xl sm:px-6 lg:py-4">
+      <div className="mr-auto flex w-full max-w-[1320px] items-center justify-between gap-2 lg:flex-wrap lg:gap-6 2xl:max-w-[68vw]">
+        <MobileNav />
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 lg:flex-wrap lg:gap-4">
+          <div className="hidden items-center gap-4 lg:contents">
+            <StatusPills initialData={initialStatusData} />
+            <ModelIntrospectionMechanismControl variant="compact" />
+          </div>
           <TopBarIconAction
             icon={<BellRing className="h-4 w-4 text-amber-300" />}
             label={t("topBar.alertCenter")}
@@ -104,15 +104,19 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
             size="sm"
             onClick={() => setCommandOpen(true)}
             data-testid="topbar-command-center"
+            aria-label={t("topBar.commandCenter")}
+            className="h-11 w-11 justify-center p-0 lg:h-auto lg:w-auto lg:px-3.5 lg:py-2"
             ref={commandButtonRef}
           >
             <Sparkles className="h-4 w-4 text-violet-300" />
-            <span className="text-xs uppercase tracking-wider" suppressHydrationWarning>
+            <span className="hidden text-xs uppercase tracking-wider lg:inline-flex" suppressHydrationWarning>
               {t("topBar.commandCenter")}
             </span>
           </Button>
-          <ThemeSwitcher />
-          <LanguageSwitcher />
+          <div className="hidden lg:contents">
+            <ThemeSwitcher />
+            <LanguageSwitcher />
+          </div>
         </div>
       </div>
       {commandMounted && <CommandCenter open={commandOpen} onOpenChange={setCommandOpen} returnFocusRef={commandButtonRef} />}
@@ -157,16 +161,17 @@ function TopBarIconAction({
       type="button"
       onClick={onClick}
       data-testid={testId}
+      aria-label={label}
       ref={buttonRef}
       variant="outline"
       size="sm"
       className={cn(
-        "relative p-2.5 transition-colors hover:bg-[color:var(--button-outline-hover)]",
+        "relative h-11 w-11 justify-center p-0 transition-colors hover:bg-[color:var(--button-outline-hover)] lg:h-auto lg:w-auto lg:p-2.5",
         displayClass,
       )}
     >
       {icon}
-      <span className="hidden md:inline-flex" suppressHydrationWarning>{label}</span>
+      <span className="hidden lg:inline-flex" suppressHydrationWarning>{label}</span>
     </Button>
   );
 }

@@ -102,12 +102,12 @@ export function SystemStatusBar({ initialData }: Readonly<{ initialData?: System
   return (
     <div
       data-testid="bottom-status-bar"
-      className="pointer-events-none absolute inset-x-0 bottom-6 z-30 px-4 sm:px-8 lg:px-10 lg:pl-[calc(var(--sidebar-width)+2.5rem)] xl:px-12 xl:pl-[calc(var(--sidebar-width)+3rem)]"
+      className="pointer-events-none mt-auto px-4 pb-3 sm:px-8 lg:absolute lg:inset-x-0 lg:bottom-6 lg:z-30 lg:px-10 lg:pb-0 lg:pl-[calc(var(--sidebar-width)+2.5rem)] xl:px-12 xl:pl-[calc(var(--sidebar-width)+3rem)]"
     >
-      <div className="pointer-events-auto mr-auto w-full max-w-[1320px] xl:max-w-[1536px] 2xl:max-w-[85vw] glass-panel px-5 py-4 text-xs text-left shadow-2xl backdrop-blur-2xl">
+      <div className="pointer-events-auto mr-auto w-full max-w-[1320px] xl:max-w-[1536px] 2xl:max-w-[85vw] glass-panel px-3 py-1 text-xs text-left lg:px-5 lg:py-4 shadow-2xl backdrop-blur-2xl">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div
-            className="flex flex-wrap items-center gap-x-4 gap-y-1 text-hint"
+            className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-hint lg:flex"
             data-testid="status-bar-resources"
           >
             <span className="font-semibold text-[color:var(--text-heading)]" suppressHydrationWarning>{t("statusBar.resourcesLabel")}:</span>
@@ -118,7 +118,7 @@ export function SystemStatusBar({ initialData }: Readonly<{ initialData?: System
               </span>
             ))}
           </div>
-          <div className="flex flex-col items-start gap-0.5 text-sm text-[color:var(--text-secondary)] lg:items-end lg:text-right" aria-live="polite">
+          <div className="flex flex-col items-start gap-0.5 text-xs text-[color:var(--text-secondary)] lg:items-end lg:text-right lg:text-sm" aria-live="polite">
             <div className="flex items-center gap-2">
               <span suppressHydrationWarning>{t("statusBar.versionLabel")}:</span>
               <span data-testid="status-bar-version" className="font-semibold text-[color:var(--text-heading)]" suppressHydrationWarning>
@@ -130,7 +130,7 @@ export function SystemStatusBar({ initialData }: Readonly<{ initialData?: System
                 {environmentDisplay}
               </span>
             </div>
-            <div className="flex max-w-full items-center gap-1.5 text-[11px] text-[color:var(--ui-muted)]">
+            <div className="hidden max-w-full items-center gap-1.5 text-[11px] text-[color:var(--ui-muted)] lg:flex">
               <span suppressHydrationWarning>{t("statusBar.repoLabel")}:</span>
               <span
                 data-testid="status-bar-repo"

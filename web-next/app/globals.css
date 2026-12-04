@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+/* Optional modules are mirrored by the frontend launcher into an ignored directory. */
+@source "../optional-modules";
+
 /* These shared conversation sources also render from the standalone Studio app. */
 @source "../components/chat";
 @source "../components/cockpit/conversation-bubble.tsx";

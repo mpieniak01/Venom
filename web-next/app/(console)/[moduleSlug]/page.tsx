@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { ModuleHostFallback } from "@/components/modules/module-host-fallback";
 import { resolveOptionalModuleBySlug } from "@/lib/generated/optional-modules.generated";
@@ -24,12 +24,19 @@ function isFeatureEnabled(flagName: string | null): boolean {
 
 export default async function OptionalModulePage({ params }: Readonly<OptionalModulePageProps>) {
   const resolvedParams = await params;
-  const manifest = resolveOptionalModuleBySlug(resolvedParams.moduleSlug);
+  const legacyDestination = resolvedParams.moduleSlug === "smart-home"
+    ? resolveOptionalModuleBySlug("smart-life")
+    : null;
+  const manifest = legacyDestination ?? resolveOptionalModuleBySlug(resolvedParams.moduleSlug);
   if (!manifest) {
     notFound();
   }
   if (!isFeatureEnabled(manifest.featureFlagEnv)) {
     notFound();
+  }
+
+  if (legacyDestination) {
+    redirect(legacyDestination.routePath);
   }
 
   const ModuleComponent = await getOptionalModuleComponent(manifest.moduleId);

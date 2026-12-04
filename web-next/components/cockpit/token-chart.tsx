@@ -22,7 +22,7 @@ export function TokenChart({ history, height = 220, loadChart = loadChartModule 
   const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Chart<"line"> | null>(null);
   const chartModuleRef = useRef<ChartModule | null>(null);
   const chartLoadRef = useRef<Promise<ChartModule> | null>(null);
 

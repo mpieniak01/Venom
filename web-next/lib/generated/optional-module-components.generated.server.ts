@@ -9,5 +9,5 @@ export const OPTIONAL_MODULE_COMPONENT_LOADERS: Record<string, OptionalModuleCom
   "cooperation_lab": async () => (await import("@/optional-modules/venom-module-cooperation-lab/page")).default ?? null,
   "module_example": async () => (await import("@/optional-modules/venom-module-example/page")).default ?? null,
   "rider": async () => (await import("@/optional-modules/venom-module-rider/page")).default ?? null,
-  "smart_home": async () => (await import("@/optional-modules/venom-module-smart-home/page")).default ?? null,
+  "smart_home": async () => (await import("@/optional-modules/venom-module-smart-life/page")).default ?? null,
 };

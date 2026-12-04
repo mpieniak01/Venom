@@ -34,7 +34,7 @@ const OPTIONAL_MODULES: OptionalModuleManifest[] = [
   {"schemaVersion":1,"moduleId":"cooperation_lab","displayName":"Cooperation Lab","routePath":"/cooperation-lab","featureFlagEnv":"NEXT_PUBLIC_FEATURE_COOPERATION_LAB","navLabel":"Cooperation Lab","navLabels":{"pl":"Laboratorium współpracy","en":"Cooperation Lab","de":"Kooperationslabor"}},
   {"schemaVersion":1,"moduleId":"module_example","displayName":"Module Example","routePath":"/module-example","featureFlagEnv":"NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE","navLabel":"Module Example","navLabels":{"pl":"Moduł przykładowy","en":"Module Example","de":"Beispielmodul"}},
   {"schemaVersion":1,"moduleId":"rider","displayName":"Rider-Pi","routePath":"/rider","featureFlagEnv":"NEXT_PUBLIC_FEATURE_RIDER","navLabel":"Rider-Pi","navLabels":{"pl":"Robot Rider-Pi","en":"Rider-Pi robot","de":"Rider-Pi Roboter"}},
-  {"schemaVersion":1,"moduleId":"smart_home","displayName":"Smart Home","routePath":"/smart-home","featureFlagEnv":"NEXT_PUBLIC_FEATURE_SMART_HOME","navLabel":"Smart Home","navLabels":{"pl":"Smart Home","en":"Smart Home","de":"Smart Home"}}
+  {"schemaVersion":1,"moduleId":"smart_home","displayName":"Smart Life","routePath":"/smart-life","featureFlagEnv":"NEXT_PUBLIC_FEATURE_SMART_HOME","navLabel":"Smart Life","navLabels":{"pl":"Smart Life","en":"Smart Life","de":"Smart Life"}}
 ];
 
 const OPTIONAL_MODULE_FLAG_GETTERS: Record<string, () => string> = {

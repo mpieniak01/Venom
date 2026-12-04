@@ -72,6 +72,7 @@ class TaskRequest(BaseModel):
     """Request DTO for creating a task."""
 
     _academy_operator: bool = PrivateAttr(default=False)
+    _conversation_operator_access: bool = PrivateAttr(default=False)
 
     content: str
     agent_mode: Literal["auto", "single_model"] = Field(

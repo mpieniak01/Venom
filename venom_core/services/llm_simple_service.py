@@ -136,6 +136,11 @@ from venom_core.services.chat_policy.voice_facts import (
     missing_visual_input_reply,
     spoken_fact_reply,
 )
+from venom_core.services.conversation_providers import (
+    create_conversation_context,
+    current_conversation_context,
+    handle_direct_conversation_turn,
+)
 from venom_core.services.llm_simple_payload_service import (
     apply_optional_features_to_payload as _apply_optional_features_to_payload,
 )
@@ -1635,7 +1640,29 @@ async def stream_simple_chat(
     voice_input_language: str | None = None,
     operator_vector_store: Callable[[], Awaitable[VectorStore]] | None = None,
     operator_message_language: str | None = None,
+    conversation_operator_access: bool | None = None,
 ):
+    if not request.studio_normal and _plain_text_request(request):
+        parent = current_conversation_context() if request.polish_voice else None
+        if parent is not None and parent.actor == "voice":
+            turn = replace(parent, direct=True)
+        elif conversation_operator_access is not None:
+            turn = create_conversation_context(
+                "chat",
+                conversation_id=request.session_id,
+                operator_access=conversation_operator_access,
+                direct=True,
+            )
+        else:
+            turn = None
+        if turn is not None:
+            text = await handle_direct_conversation_turn(request.content, turn)
+            if text is not None:
+                return _local_text_stream(
+                    request,
+                    uuid4(),
+                    {"text": text, "response_source": "conversation_provider"},
+                )
     assert_runtime_request_allowed(request_kind="simple_chat")
     from venom_core.services import omni_native_text, openrouter_runtime
 

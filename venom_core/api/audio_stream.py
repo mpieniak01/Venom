@@ -30,6 +30,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from venom_core.api import omni_native_voice
 from venom_core.api.dependencies import get_session_store
 from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.api.transport_access import allows_operator_conversation
 from venom_core.config import SETTINGS
 from venom_core.core.ollama_runtime_capabilities import is_gemma4_model_name
 from venom_core.perception.audio_engine import AudioEngine
@@ -370,13 +371,17 @@ async def _voice_input_turn(
     conversation_id: str | None = None,
     language: str | None = None,
     inherit: bool = True,
+    operator_access: bool = False,
 ):
     """Bind voice safety scope before decoding or recognizing an utterance."""
     parent = current_conversation_context() if inherit else None
     owned = parent is None or parent.actor != "voice"
     context = (
         create_conversation_context(
-            "voice", conversation_id=conversation_id, language=language
+            "voice",
+            conversation_id=conversation_id,
+            language=language,
+            operator_access=operator_access,
         )
         if owned
         else parent
@@ -678,6 +683,8 @@ class AudioStreamHandler:
         connection_id = id(websocket)
         self.active_connections[connection_id] = {
             "websocket": websocket,
+            "operator_access": isinstance(websocket, WebSocket)
+            and allows_operator_conversation(websocket),
             "audio_buffer": [],
             "audio_bytes_buffer": [],
             "is_speaking": False,
@@ -2065,7 +2072,10 @@ class AudioStreamHandler:
         *,
         decoder_selected: str = "gemma_native",
     ) -> bool:
-        async with _voice_input_turn(conversation_id=session_dir.name):
+        async with _voice_input_turn(
+            conversation_id=session_dir.name,
+            operator_access=self._voice_operator_access(connection_id),
+        ):
             return await self._process_native_multi_runtime_in_turn(
                 connection_id,
                 session_dir,
@@ -2554,7 +2564,9 @@ class AudioStreamHandler:
         operator_agent,
         sample_rate: int = 16000,
     ):
-        async with _voice_input_turn(inherit=False):
+        async with _voice_input_turn(
+            inherit=False, operator_access=self._voice_operator_access(connection_id)
+        ):
             return await self._process_audio_buffer_in_turn(
                 connection_id, audio_buffer, operator_agent, sample_rate=sample_rate
             )
@@ -2719,7 +2731,9 @@ class AudioStreamHandler:
         operator_agent,
         mime_type: str = "",
     ):
-        async with _voice_input_turn(inherit=False):
+        async with _voice_input_turn(
+            inherit=False, operator_access=self._voice_operator_access(connection_id)
+        ):
             return await self._process_encoded_audio_buffer_in_turn(
                 connection_id, audio_chunks, operator_agent, mime_type=mime_type
             )
@@ -2874,6 +2888,12 @@ class AudioStreamHandler:
         except Exception as e:
             logger.error(f"Błąd podczas przetwarzania encoded audio: {e}")
             await self._send_json(connection_id, {"type": "error", "message": str(e)})
+
+    def _voice_operator_access(self, connection_id: int) -> bool:
+        return (
+            self.active_connections.get(connection_id, {}).get("operator_access")
+            is True
+        )
 
     async def _reply_to_voice_transcript(
         self,

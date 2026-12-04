@@ -21,7 +21,7 @@ export interface ModelTiming {
   requestSeconds: number;
 }
 
-type ChartInstance = import("chart.js").Chart;
+type ChartInstance = import("chart.js").Chart<"bar">;
 type BarChartConfig = import("chart.js").ChartConfiguration<"bar">;
 
 async function renderBarChart(

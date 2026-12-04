@@ -49,17 +49,23 @@ def _configure_settings(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_translate_text_uses_cache(monkeypatch):
+@pytest.mark.parametrize("provider", ["ollama", "vllm"])
+async def test_translate_text_uses_cache(monkeypatch, provider):
     _configure_settings(monkeypatch)
-    monkeypatch.setattr(translation_module, "get_active_llm_runtime", DummyRuntime)
+    monkeypatch.setattr(
+        translation_module,
+        "get_active_llm_runtime",
+        lambda: SimpleNamespace(
+            service_type="local", provider=provider, model_name="test-model"
+        ),
+    )
 
     call_count = {"value": 0}
     payload = {"choices": [{"message": {"content": "Czesc"}}]}
 
     class DummyClient:
         def __init__(self, *args, **kwargs):
-            # No-op: konstruktor tylko dla kompatybilności z TrafficControlledHttpClient
-            return None
+            assert kwargs["timeout"] == 0.75
 
         async def __aenter__(self):
             await asyncio.sleep(0)
@@ -72,6 +78,11 @@ async def test_translate_text_uses_cache(monkeypatch):
         async def apost(self, *args, **kwargs):
             await asyncio.sleep(0)
             call_count["value"] += 1
+            request_payload = kwargs["json"]
+            if provider == "ollama":
+                assert request_payload["reasoning_effort"] == "none"
+            else:
+                assert "reasoning_effort" not in request_payload
             return DummyResponse(payload)
 
     monkeypatch.setattr(
@@ -81,7 +92,9 @@ async def test_translate_text_uses_cache(monkeypatch):
     )
 
     service = translation_module.TranslationService(cache_ttl_seconds=60)
-    result_first = await service.translate_text("Hello", target_lang="pl")
+    result_first = await service.translate_text(
+        "Hello", target_lang="pl", request_timeout=0.75
+    )
     result_cached = await service.translate_text("Hello", target_lang="pl")
 
     assert result_first == "Czesc"
@@ -436,7 +449,9 @@ def test_build_translation_payload_uses_source_and_target_labels():
     )
     messages = payload["messages"]
     assert payload["model"] == "test-model"
-    assert "Translate from English to Polish." in messages[1]["content"]
+    assert messages[-2]["role"] == "assistant"
+    assert messages[-2]["content"].startswith("DriveNet: Ocena")
+    assert "Translate from English to Polish." in messages[-1]["content"]
 
 
 def test_build_translation_payload_uses_source_language_fallback():

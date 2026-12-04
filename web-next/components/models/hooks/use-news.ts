@@ -1,62 +1,84 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/api-client";
-import { useLanguage } from "@/lib/i18n";
-import { readStorageJson, writeStorageJson, readStorageItem, NewsCachePayload, NewsItem } from "../models-helpers";
+import { useLanguage, type LanguageCode } from "@/lib/i18n";
+import { readStorageJson, writeStorageJson, readStorageItem, type NewsCachePayload } from "../models-helpers";
 
-export type NewsResponse = {
-    items?: NewsItem[];
-    stale?: boolean;
-    error?: string | null;
+type FeedResult = NewsCachePayload & { language: LanguageCode; revision: number };
+type FeedKind = "blog" | "papers";
+
+function useNewsFeed(kind: FeedKind, language: LanguageCode, enabled: boolean) {
+    const [feed, setFeed] = useState<FeedResult | null>(null);
+    const [revision, setRevision] = useState(0);
+
+    useEffect(() => {
+        if (!enabled) return;
+        const controller = new AbortController();
+        const key = `models-${kind}-hf-${language}`;
+        const cached = readStorageJson<NewsCachePayload>(key);
+
+        async function load() {
+            try {
+                const limit = kind === "papers" ? 3 : 5;
+                const response = await apiFetch<Partial<NewsCachePayload>>(
+                    `/api/v1/models/news?provider=huggingface&type=${kind}&lang=${language}&limit=${limit}`,
+                    { signal: controller.signal },
+                );
+                if (controller.signal.aborted) return;
+                const items = response.items ?? [];
+                const payload = {
+                    items: response.error && items.length === 0 ? cached?.items ?? [] : items,
+                    stale: response.stale,
+                    error: response.error,
+                };
+                if (!response.error) writeStorageJson(key, payload);
+                setFeed({ language, revision, ...payload });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                setFeed({
+                    language,
+                    revision,
+                    items: cached?.items ?? [],
+                    stale: cached?.stale,
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+        }
+
+        void load();
+        return () => controller.abort();
+    }, [enabled, kind, language, revision]);
+
+    const result = feed?.language === language ? feed : null;
+    const currentFeed = {
+        items: result?.items ?? [],
+        stale: result?.stale,
+        error: result?.revision === revision ? result.error : null,
+        loading: enabled && result?.revision !== revision,
+    };
+    return [currentFeed, () => setRevision((value) => value + 1)] as const;
+}
+
+const subscribeToSort = (notify: () => void) => {
+    window.addEventListener("storage", notify);
+    return () => window.removeEventListener("storage", notify);
 };
+const readSort = () => readStorageItem("models-news-sort") === "oldest" ? "oldest" : "newest";
+const defaultSort = () => "newest" as const;
 
-export function useNews() {
+export function useNews(enabled: boolean) {
     const { language } = useLanguage();
-    const [newsHf, setNewsHf] = useState<{ items: NewsItem[]; stale?: boolean; error?: string | null; loading: boolean }>({ items: [], loading: false });
-    const [papersHf, setPapersHf] = useState<{ items: NewsItem[]; stale?: boolean; error?: string | null; loading: boolean }>({ items: [], loading: false });
-    const [newsSort, setNewsSort] = useState<"newest" | "oldest">("newest");
+    const [newsHf, refreshNews] = useNewsFeed("blog", language, enabled);
+    const [papersHf, refreshPapers] = useNewsFeed("papers", language, enabled);
+    const savedSort = useSyncExternalStore(subscribeToSort, readSort, defaultSort);
+    const [chosenSort, setChosenSort] = useState<"newest" | "oldest" | null>(null);
+    const newsSort = chosenSort ?? savedSort;
     const [newsCollapsed, setNewsCollapsed] = useState(false);
     const [papersCollapsed, setPapersCollapsed] = useState(false);
 
-    // Initial load from cache
-    useEffect(() => {
-        const cachedNews = readStorageJson<NewsCachePayload>(`models-blog-hf-${language}`);
-        const cachedPapers = readStorageJson<NewsCachePayload>(`models-papers-hf-${language}`);
-        const cachedSort = readStorageItem("models-news-sort");
-
-        if (cachedNews) setNewsHf(prev => ({ ...prev, ...cachedNews }));
-        if (cachedPapers) setPapersHf(prev => ({ ...prev, ...cachedPapers }));
-        if (cachedSort === "newest" || cachedSort === "oldest") setNewsSort(cachedSort);
-    }, [language]);
-
-    useEffect(() => {
-        if (globalThis.window !== undefined) {
-            globalThis.window.localStorage.setItem("models-news-sort", newsSort);
-        }
-    }, [newsSort]);
-
-    const refreshNews = async () => {
-        setNewsHf((prev) => ({ ...prev, loading: true, error: null }));
-        try {
-            const response = await apiFetch<NewsResponse>(`/api/v1/models/news?provider=huggingface&lang=${language}`);
-            const payload = { items: response.items ?? [], stale: response.stale, error: response.error };
-            setNewsHf({ ...payload, loading: false });
-            writeStorageJson(`models-blog-hf-${language}`, payload);
-        } catch (error) {
-            setNewsHf((prev) => ({ ...prev, loading: false, error: error instanceof Error ? error.message : "Błąd newsów" }));
-        }
-    };
-
-    const refreshPapers = async () => {
-        setPapersHf((prev) => ({ ...prev, loading: true, error: null }));
-        try {
-            const response = await apiFetch<NewsResponse>(`/api/v1/models/news?provider=huggingface&type=papers&lang=${language}&limit=3`);
-            const payload = { items: response.items ?? [], stale: response.stale, error: response.error };
-            setPapersHf({ ...payload, loading: false });
-            writeStorageJson(`models-papers-hf-${language}`, payload);
-        } catch (error) {
-            setPapersHf((prev) => ({ ...prev, loading: false, error: error instanceof Error ? error.message : "Błąd publikacji" }));
-        }
-    };
+    function setNewsSort(sort: "newest" | "oldest") {
+        setChosenSort(sort);
+        window.localStorage.setItem("models-news-sort", sort);
+    }
 
     return {
         newsHf, refreshNews,
@@ -64,6 +86,5 @@ export function useNews() {
         newsSort, setNewsSort,
         newsCollapsed, setNewsCollapsed,
         papersCollapsed, setPapersCollapsed,
-        language
     };
 }

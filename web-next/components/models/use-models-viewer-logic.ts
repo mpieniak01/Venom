@@ -6,11 +6,11 @@ import { useTrainableModels } from "./hooks/use-trainable-models";
 import { useRemoteModels } from "./hooks/use-remote-models";
 import { useLanguage } from "@/lib/i18n";
 
-export function useModelsViewerLogic() {
+export function useModelsViewerLogic(newsVisible: boolean) {
     const { t, language } = useLanguage();
 
     // Split hooks
-    const news = useNews();
+    const news = useNews(newsVisible);
     const catalog = useModelCatalog();
     const trending = useTrendingModels();
     const runtime = useRuntime();

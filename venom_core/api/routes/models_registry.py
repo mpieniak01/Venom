@@ -61,8 +61,10 @@ async def _translate_news_field(
                 target_lang=target_lang,
                 source_lang="en",
                 allow_fallback=True,
+                request_timeout=timeout_per_call,
             ),
-            timeout=timeout_per_call,
+            # Bound queue wait as well as inference when refreshes overlap.
+            timeout=2 * timeout_per_call,
         )
     except Exception:
         return text
@@ -84,7 +86,7 @@ async def _translate_news_item(
 
 
 async def _translate_news_items(
-    items: list[dict], target_lang: str
+    items: list[dict], target_lang: str, item_type: str
 ) -> tuple[list[dict], str | None]:
     if target_lang == "en" or not items:
         return items, None
@@ -94,7 +96,12 @@ async def _translate_news_items(
         return items, "translator_unavailable"
 
     try:
-        timeout_per_call = max(SETTINGS.TRANSLATION_TIMEOUT_NEWS, 0.5)
+        timeout_per_call = max(
+            SETTINGS.TRANSLATION_TIMEOUT_PAPERS
+            if item_type == "papers"
+            else SETTINGS.TRANSLATION_TIMEOUT_NEWS,
+            0.5,
+        )
         translated_items = await asyncio.gather(
             *(
                 _translate_news_item(translator, item, target_lang, timeout_per_call)
@@ -319,7 +326,7 @@ async def list_model_news(
         target_lang = _parse_target_lang(lang)
 
         _trim_papers_summaries(items, item_type=type)
-        items, translation_error = await _translate_news_items(items, target_lang)
+        items, translation_error = await _translate_news_items(items, target_lang, type)
         error_message = _merge_news_errors(result.get("error"), translation_error)
 
         return {

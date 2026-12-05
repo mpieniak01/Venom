@@ -365,7 +365,6 @@ function useChatAdapterSelection({
         }
         return false;
       }
-      setSelectedAdapter(value);
       try {
         setAdapterMutationError("");
         setAdapterMutationPending(true);
@@ -377,6 +376,7 @@ function useChatAdapterSelection({
           selectedRuntimeId,
           selectedLlmModel,
         });
+        setSelectedAdapter(value);
         await loadAdapters();
         return true;
       } catch (error) {
@@ -388,7 +388,6 @@ function useChatAdapterSelection({
         const resolved = error instanceof Error && error.message === "BASE_MODEL_ACTIVATION_FAILED"
           ? t("cockpit.engine.switchFailed")
           : resolveAcademyApiErrorMessage(error);
-        setSelectedAdapter(selectedAdapter);
         setAdapterMutationError(resolved || t("academy.common.unknownError"));
         await loadAdapters();
         return false;
@@ -403,7 +402,6 @@ function useChatAdapterSelection({
       applySelectedModel,
       baseModelAdapterValue,
       loadAdapters,
-      selectedAdapter,
       selectedLlmModel,
       selectedRuntimeId,
       t,

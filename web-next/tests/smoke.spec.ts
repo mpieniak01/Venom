@@ -298,11 +298,9 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await expect(topBar.getByTestId("topbar-command-center")).toBeVisible();
     await expect(topBar.getByTestId("topbar-alerts")).toBeVisible();
     await expect(topBar.getByTestId("topbar-theme-switcher")).toBeHidden();
-    await expect(footer.getByTestId("status-bar-version")).toBeVisible();
-    await expect(footer.getByTestId("status-bar-resources")).toBeHidden();
-    await expect(footer.getByTestId("status-bar-repo")).toBeHidden();
+    await expect(footer).toBeHidden();
+    await expect(page.getByTestId("cockpit-chat-history")).toBeVisible();
     expect((await topBar.boundingBox())?.height).toBeLessThanOrEqual(56);
-    expect((await footer.boundingBox())?.height).toBeLessThanOrEqual(42);
 
     const menuButton = topBar.getByRole("button", { name: /nawig|nav|menü/i });
     await menuButton.click();
@@ -338,6 +336,7 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(preferences).toBeHidden();
     await expect(topBar.getByTestId("topbar-theme-switcher")).toBeVisible();
+    await expect(footer.getByTestId("status-bar-version")).toBeVisible();
     await expect(footer.getByTestId("status-bar-resources")).toBeVisible();
     await expect(footer.getByTestId("status-bar-repo")).toBeVisible();
   });
@@ -608,7 +607,8 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
     await expect(groups.first()).toHaveAttribute("aria-expanded", "false");
     await sidebar.locator('a[href="/inspector"]').click();
-    await expect(page).toHaveURL(/\/inspector$/);
+    // The first navigation may compile the Inspector route on the CI dev server.
+    await expect(page).toHaveURL(/\/inspector$/, { timeout: 15_000 });
     await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
     await expect(sidebar.locator('a[href="/inspector"]')).toHaveAttribute("aria-current", "page");
 

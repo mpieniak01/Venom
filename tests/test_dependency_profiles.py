@@ -2567,14 +2567,12 @@ def test_cuda_bootstrap_rejects_cpu_namespace_before_install(
 
 @pytest.fixture
 def retired_cuda_inventory():
-    """Reconstruct the sealed predecessor inventory and retain its immutable digest."""
-    policy = profiles.load_policy()
-    installed = profiles.read_lock(
-        profiles.ROOT / policy["profiles"]["full-ci"]["lock"]
+    """Load the historical graph independently of the current application lock."""
+    snapshot = (
+        Path(__file__).parent
+        / "fixtures/dependency_profiles/retired-full-ci-cuda-inventory.json"
     )
-    installed.pop("nvidia-cuda-nvrtc-cu12")
-    installed["nvidia-cublas-cu12"] = "12.9.1.4"
-    return installed
+    return json.loads(snapshot.read_text(encoding="utf-8"))["installed"]
 
 
 @pytest.mark.parametrize("wheel", [None, "0.48.0"])

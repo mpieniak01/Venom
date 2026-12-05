@@ -301,15 +301,28 @@ def direct_tests_for_modules(
         for path in changed_files
         if path.startswith("venom_core/") and path.endswith(".py")
     }
-    if not modules:
-        return set()
     direct_names = {f"tests/test_{name.rsplit('.', 1)[-1]}.py" for name in modules}
+    dependency_inputs = {
+        "config/dependency-profiles.json",
+        "scripts/bootstrap_dependency_profile.py",
+        "scripts/dev/dependency_profiles.py",
+    }
+    if any(
+        path in dependency_inputs
+        or path.startswith(
+            ("requirements/locks/", "tests/fixtures/dependency_profiles/")
+        )
+        or (path.startswith("requirements") and path.endswith(".txt"))
+        for path in changed_files
+    ):
+        direct_names.add("tests/test_dependency_profiles.py")
     # Nested modules often have package-prefixed test names. Their actual imports
     # establish a direct dependency regardless of timing history or filename.
     return {
         path
         for path in test_files
-        if path in direct_names or modules.intersection(_imported_modules(path))
+        if path in direct_names
+        or (modules and modules.intersection(_imported_modules(path)))
     }
 
 

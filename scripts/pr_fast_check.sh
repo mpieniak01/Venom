@@ -149,7 +149,7 @@ while IFS= read -r file; do
   esac
 
   case "$file" in
-    venom_core/*|tests/*|scripts/*|config/architecture/*|config/pytest-groups/*|config/testing/*|modules/*|Makefile|make/*.mk|pytest.ini|sonar-project.properties|requirements*.txt)
+    venom_core/*|tests/*|scripts/*|config/architecture/*|config/dependency-profiles.json|config/pytest-groups/*|config/testing/*|modules/*|Makefile|make/*.mk|pytest.ini|sonar-project.properties|requirements*.txt|requirements/locks/*)
       backend_changed=1
       ;;
     *)

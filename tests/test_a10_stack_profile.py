@@ -308,6 +308,12 @@ def test_stop_drains_grandchildren_without_touching_foreign_process(root):
             "import subprocess,time; subprocess.Popen(['sleep','60']); time.sleep(60)",
         ],
         cwd=root,
+        env={
+            **os.environ,
+            "ENV_FILE": config["ENV_FILE"],
+            "PORT": config["PORT"],
+            "HOST": config.get("HOST", "0.0.0.0"),
+        },
     )
     foreign = subprocess.Popen(["sleep", "60"])
     try:

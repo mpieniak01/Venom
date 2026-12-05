@@ -5,7 +5,7 @@
  */
 
 import { ApiError, apiFetch } from "./api-client";
-import { getApiBaseUrl } from "./env";
+import { getApiBaseUrl, getLocalAdminApiBaseUrl, getLocalAdminApiUrl } from "./env";
 
 type StructuredAcademyErrorDetail = {
   message?: unknown;
@@ -182,6 +182,7 @@ export async function curateDataset(params: {
  */
 export async function startTraining(params: TrainingParams): Promise<TrainingResponse> {
   return apiFetch<TrainingResponse>("/api/v1/academy/train", {
+    localAdmin: true,
     method: "POST",
     body: JSON.stringify(params),
   });
@@ -256,6 +257,7 @@ export async function activateAdapter(params: {
     runtime_id?: string;
     chat_model?: string;
   }>("/api/v1/academy/adapters/activate", {
+    localAdmin: true,
     method: "POST",
     body: JSON.stringify(params),
   });
@@ -278,6 +280,7 @@ export async function signAdapterForChat(
     adapter_id: string;
     signature: Record<string, unknown>;
   }>(`/api/v1/academy/adapters/${encodeURIComponent(adapterId)}/sign`, {
+    localAdmin: true,
     method: "POST",
     body: JSON.stringify(params),
   });
@@ -310,6 +313,7 @@ export async function deactivateAdapter(params?: {
     runtime_id?: string;
     chat_model?: string;
   }>(url, {
+    localAdmin: true,
     method: "POST",
   });
 }
@@ -319,6 +323,7 @@ export async function deactivateAdapter(params?: {
  */
 export async function cancelTraining(jobId: string): Promise<{ success: boolean; message: string }> {
   return apiFetch<{ success: boolean; message: string }>(`/api/v1/academy/train/${jobId}`, {
+    localAdmin: true,
     method: "DELETE",
   });
 }
@@ -667,7 +672,7 @@ async function parseUploadErrorMessage(response: Response): Promise<string> {
 }
 
 const resolveMultipartApiBase = (): string => {
-  const configuredBase = getApiBaseUrl();
+  const configuredBase = getLocalAdminApiBaseUrl() || getApiBaseUrl();
   if (configuredBase) return configuredBase;
   const browserOrigin = globalThis.window?.location?.origin;
   if (browserOrigin) return browserOrigin;
@@ -736,6 +741,7 @@ export async function deleteDatasetUpload(fileId: string): Promise<{
     success: boolean;
     message: string;
   }>(`/api/v1/academy/dataset/uploads/${fileId}`, {
+    localAdmin: true,
     method: "DELETE",
   });
 }
@@ -932,13 +938,18 @@ export async function convertDatasetFile(params: {
     source_file: DatasetConversionFileInfo;
     converted_file?: DatasetConversionFileInfo;
   }>(`/api/v1/academy/dataset/conversion/files/${params.fileId}/convert`, {
+    localAdmin: true,
     method: "POST",
     body: JSON.stringify({ target_format: params.targetFormat }),
   });
 }
 
 export async function previewDatasetFile(fileId: string): Promise<DatasetFilePreviewResponse> {
-  return apiFetch<DatasetFilePreviewResponse>(`/api/v1/academy/dataset/conversion/files/${fileId}/preview`);
+  return apiFetch<DatasetFilePreviewResponse>(`/api/v1/academy/dataset/conversion/files/${fileId}/preview`, { localAdmin: true });
+}
+
+export function datasetConversionDownloadUrl(fileId: string): string {
+  return getLocalAdminApiUrl(`/api/v1/academy/dataset/conversion/files/${encodeURIComponent(fileId)}/download`);
 }
 
 export async function setDatasetConversionTrainingSelection(params: {
@@ -948,6 +959,7 @@ export async function setDatasetConversionTrainingSelection(params: {
   return apiFetch<DatasetConversionFileInfo>(
     `/api/v1/academy/dataset/conversion/files/${params.fileId}/training-selection`,
     {
+      localAdmin: true,
       method: "POST",
       body: JSON.stringify({ selected_for_training: params.selectedForTraining }),
     }

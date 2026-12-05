@@ -11,6 +11,7 @@ from venom_core.api.routes.system_config import require_localhost_request
 from venom_core.api.transport_access import (
     TransportAccessMiddleware,
     is_localhost_request,
+    local_panel_origins,
     require_operator_request,
 )
 from venom_core.config import SETTINGS
@@ -110,6 +111,23 @@ def test_windows_loopback_relay_and_forged_localhost_cannot_be_admin(app):
 def test_direct_local_api_keeps_local_administration(app):
     with TestClient(app, client=("127.0.0.1", 12000)) as client:
         assert client.get("/admin").status_code == 200
+
+
+def test_direct_api_cors_only_includes_configured_loopback_panel_origins(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "trusted_lan")
+    monkeypatch.setattr(
+        SETTINGS,
+        "VENOM_LAN_ORIGINS",
+        "http://192.168.1.1:3300,http://localhost:3300,http://127.0.0.1:3300,"
+        "https://[::1]:3443,http://localhost.evil.test:3300,http://localhost:3300/path",
+    )
+    assert local_panel_origins() == [
+        "http://localhost:3300",
+        "http://127.0.0.1:3300",
+        "https://[::1]:3443",
+    ]
+    monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "secure")
+    assert local_panel_origins() == []
 
 
 @pytest.mark.parametrize("address", ["192.168.1.44", "203.0.113.1"])

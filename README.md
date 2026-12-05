@@ -114,6 +114,12 @@ make stop-venom PROFILE=full ENVIRONMENT=dev
 
 The examples use the Full dependency set so audio can be configured later. Application choice, the Full/Light runtime profile, and the dev/preprod environment are independent. Use `dev` for local operation and `preprod` for isolated, read-only verification. [Stack profiles](docs/STACK_PROFILES.md) · [Dependency profiles](docs/DEPENDENCY_PROFILES.md)
 
+Before stopping components, check the selected profile as the same OS user who
+started the stack. Compare the planned and running Chat 2.0 and Pilot flags with
+`make stack-plan`. Run `make stack-stop-check STOP_SCOPE=all` for both
+components or set `STOP_SCOPE` to `api` or `web`. Keep the same stack
+variables for the subsequent stop command.
+
 ## Architecture and development
 
 Venom 1.10 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)

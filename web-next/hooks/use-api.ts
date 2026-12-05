@@ -1,12 +1,12 @@
 import { readOpenRouterQuote } from "@/lib/openrouter-chat";
-import { isGuardedChatRuntime } from "@/lib/remote-chat";
+import { isGuardedChatRuntime, isOpenRouterRuntime } from "@/lib/remote-chat";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
   getUnifiedModelCatalog,
   type UnifiedModelCatalogResponse,
 } from "@/lib/academy-api";
-import { getApiBaseUrl } from "@/lib/env";
+import { getApiBaseUrl, getLocalAdminApiBaseUrl } from "@/lib/env";
 import { normalizeMetricsRequired } from "@/lib/metrics-adapter";
 import {
   AutonomyLevel,
@@ -548,7 +548,7 @@ export function useModelResources() {
   );
 }
 export function releaseAllModelResources(scope: "all" | "llm" = "all") {
-  return apiFetch<ModelResourcesResult>(scope === "llm" ? "/api/v1/system/models/recover-llm" : "/api/v1/system/models/release", { method: "POST" });
+  return apiFetch<ModelResourcesResult>(scope === "llm" ? "/api/v1/system/models/recover-llm" : "/api/v1/system/models/release", { method: "POST", localAdmin: true });
 }
 
 export async function setActiveLlmServer(serverName: string, model?: string) {
@@ -647,6 +647,7 @@ export function useLessons(limit = 5, intervalMs = 20000) {
     async () => {
       const payload = await apiFetch<KnowledgeEntriesResponse>(
         `/api/v1/knowledge/entries?source=lesson&limit=${limit}`,
+        { localAdmin: true },
       );
       return mapKnowledgeEntriesToLessons(payload);
     },
@@ -901,14 +902,19 @@ export async function quoteOpenRouterChat(payload: SimpleChatStreamRequest) {
   const controller = new AbortController();
   simpleChatController = controller;
   const quote = await apiFetch<unknown>("/api/v1/openrouter/quote", {
-    method: "POST", body: JSON.stringify(buildSimpleChatApiBody({...payload, expectedQuoteHash: undefined})), signal: controller.signal,
+    method: "POST",
+    body: JSON.stringify(buildSimpleChatApiBody({...payload, expectedQuoteHash: undefined})),
+    signal: controller.signal,
+    localAdmin: true,
   });
   if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
   return readOpenRouterQuote(quote, payload.expectedConfigHash);
 }
 
 export async function sendSimpleChatStream(payload: SimpleChatStreamRequest) {
-  const baseUrl = getApiBaseUrl();
+  // OpenRouter execution uses the same operator context as its quote.
+  const openRouterRequest = isOpenRouterRuntime(payload.expectedRuntimeId) || Boolean(payload.expectedQuoteHash);
+  const baseUrl = (openRouterRequest && getLocalAdminApiBaseUrl()) || getApiBaseUrl();
   const target = baseUrl ? `${baseUrl}/api/v1/llm/simple/stream` : "/api/v1/llm/simple/stream";
   const body = buildSimpleChatApiBody(payload);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -925,7 +931,7 @@ export async function sendSimpleChatStream(payload: SimpleChatStreamRequest) {
       signal: controller.signal,
     });
   } catch (error) {
-    if (controller.signal.aborted || isGuardedChatRuntime(payload.expectedRuntimeId)) throw error;
+    if (controller.signal.aborted || openRouterRequest || isGuardedChatRuntime(payload.expectedRuntimeId)) throw error;
     if (baseUrl) {
       response = await fetch("/api/v1/llm/simple/stream", {
         method: "POST",
@@ -1015,6 +1021,7 @@ export async function sendTask({
   return apiFetch<{ task_id: string }>("/api/v1/tasks", {
     method: "POST",
     body: JSON.stringify(body),
+    localAdmin: /^[ \t]*\/academy(?:\s|$)/.test(content),
   });
 }
 

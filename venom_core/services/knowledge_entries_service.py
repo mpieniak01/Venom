@@ -280,6 +280,12 @@ def list_federated_knowledge_entries(
     graph_store: Any,
     query: KnowledgeEntriesQuery,
 ) -> list[KnowledgeEntry]:
+    if query.source == KnowledgeSourceOrigin.LESSON:
+        lesson_entries = [
+            _to_entry(record) for record in _read_lesson_records(query, lessons_store)
+        ]
+        return _filter_entries(lesson_entries, query)
+
     records: list[KnowledgeRecordV1] = []
     for session_id in _collect_session_ids(session_store, query.session_id):
         records.extend(read_session_records(session_id, session_store))

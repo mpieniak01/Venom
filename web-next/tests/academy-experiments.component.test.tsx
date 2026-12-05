@@ -72,6 +72,23 @@ describe("Academy experiments", () => {
     assert.ok(screen.getByText(/rank=4 · max_tokens=1024/));
   });
 
+  it("shows the BF16 LoRA memory estimate for Nemotron Bolt", async () => {
+    const model = "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16";
+    serve(() => [], {
+      [`GET ${prefix}/model-specs`]: () => Response.json({ models: [{
+        model, path: "remote_gemma4_operator", status: "remote_gpu_smoke_required",
+        loader: "Gemma4ForConditionalGeneration", revision: "pinned", target_families: ["q_proj"],
+        modality: "text_only_lora_or_qlora", data_contract: "native_tokenized_selected_assistant_turn_masks",
+        qualification: "pinned_snapshot_native_masks_remote_smoke_resume_reload_adapter_effect",
+        recipe_defaults: { rank: 4 }, runtime: { python: "3.14", versions: {} },
+        gpu_memory: { bf16_lora: { gpu_memory_gb: 32, qualification: "fit_unproven_remote_smoke_required" } },
+      }] }),
+    });
+    render(<ExperimentsPanel />);
+    await screen.findByText(model);
+    assert.ok(screen.getByText(/32 GB/));
+  });
+
   it("submits a profile and edited recipe, then stops the selected run", async () => {
     globalThis.FormData = window.FormData;
     let current: ExperimentRun[] = [];

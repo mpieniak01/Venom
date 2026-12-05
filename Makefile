@@ -160,6 +160,11 @@ start-prod: start-prod-confirm start
 stack-plan:
 	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py plan
 
+.PHONY: stack-stop-check
+STOP_SCOPE ?= all
+stack-stop-check:
+	@ENVIRONMENT="$(ENVIRONMENT)" PROFILE="$(PROFILE)" ENV_FILE="$(ENV_FILE)" $(stack_port_overrides) $(PYTHON_BIN) scripts/dev/stack_profile.py stop-check "$(STOP_SCOPE)"
+
 start-prod-confirm:
 	@echo "⚠️  OSTRZEŻENIE: tryb 'prod' nie jest jeszcze oficjalnie zwalidowany/rekomendowany operacyjnie."
 	@echo "⚠️  Zalecane środowiska: 'dev' (testy/prace) oraz 'preprod' (UAT + smoke read-only)."

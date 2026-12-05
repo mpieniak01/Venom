@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 from venom_core.api.schemas.knowledge import KnowledgeEntryScope, KnowledgeSourceOrigin
 from venom_core.services.knowledge_entries_service import (
     KnowledgeEntriesQuery,
@@ -75,6 +77,21 @@ class _LessonsStore:
 class _GraphStore:
     def get_graph_summary(self):
         return {"total_nodes": 5, "total_edges": 7}
+
+
+def test_lesson_entries_do_not_read_unavailable_vector_storage():
+    vector_store = Mock()
+    vector_store.list_entries.side_effect = ValueError("Table 'default' was not found")
+    entries = list_federated_knowledge_entries(
+        session_store=None,
+        lessons_store=_LessonsStore(),
+        vector_store=vector_store,
+        graph_store=None,
+        query=KnowledgeEntriesQuery(source=KnowledgeSourceOrigin.LESSON, tags=["ops"]),
+    )
+
+    assert [entry.entry_id for entry in entries] == ["lesson:lesson-1"]
+    vector_store.list_entries.assert_not_called()
 
 
 def test_list_federated_knowledge_entries_contains_graph_and_respects_scope(tmp_path):

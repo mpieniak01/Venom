@@ -93,6 +93,30 @@ describe("Remote API operator controls", () => {
     assert.deepEqual(JSON.parse(String(posts[0].init?.body)), { plan_id: "a".repeat(32) });
   });
 
+  it("routes local provider administration directly while keeping provider reads on the panel origin", async context => {
+    context.mock.property(process, "env", {
+      ...process.env,
+      NEXT_PUBLIC_TRANSPORT_PROFILE: "trusted_lan",
+      NEXT_PUBLIC_LOCAL_ADMIN_API_ORIGIN: "http://127.0.0.1:8800",
+    });
+    const posts: string[] = [];
+    const reads: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      (init?.method === "POST" ? posts : reads).push(url);
+      return Response.json(url.endsWith("/connectivity") ? { bindings: [] } : { providers: [provider] });
+    };
+    const { result } = renderHook(() => useRemoteModels());
+    await waitFor(() => assert.equal(result.current.providersLoading, false));
+    await act(async () => { await result.current.manageProvider("vast_ollama"); });
+    await act(async () => { await result.current.connectVast("a".repeat(32)); });
+    assert.deepEqual(posts, [
+      "http://localhost:8800/api/v1/models/remote/providers/vast_ollama/check",
+      "http://localhost:8800/api/v1/system/vast-chat/attach",
+    ]);
+    assert.ok(reads.length && reads.every(path => path.startsWith("/api/v1/models/remote/")));
+  });
+
   it("has matching operator-control translations in all supported languages", () => {
     const keys = Object.keys(en.models.sections.remote.controls).sort();
     for (const locale of [pl, de]) assert.deepEqual(Object.keys(locale.models.sections.remote.controls).sort(), keys);

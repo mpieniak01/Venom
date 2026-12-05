@@ -1,6 +1,6 @@
 import type { DataAudit, PassedDataAudit } from "./academy-data-audit";
 import type { QualityDecision } from "./academy-quality-api";
-import { apiFetch } from "./api-client";
+import { localAdminApiFetch } from "./api-client";
 
 const EXPERIMENTS = "/api/v1/academy/experiments";
 
@@ -28,7 +28,8 @@ export interface TrainingModelSpec {
   recipe_defaults: Record<string, string | number | boolean>;
   runtime: string | { python: string; versions: Record<string, string> };
   gpu_memory: string | {
-    shared_lora_qlora: { gpu_memory_gb: number; qualification: string };
+    shared_lora_qlora?: { gpu_memory_gb: number; qualification: string };
+    bf16_lora?: { gpu_memory_gb: number; qualification: string };
   };
 }
 
@@ -157,7 +158,7 @@ export interface DialogueJudgeResult {
 }
 
 export function evaluateExperimentDialogue(runId: string, recordId: string, checkpointStep?: number, cachedOnly = false) {
-  return apiFetch<DialogueJudgeResult>(`${runPath(runId)}/review/dialogue-judge`, {
+  return localAdminApiFetch<DialogueJudgeResult>(`${runPath(runId)}/review/dialogue-judge`, {
     method: "POST",
     body: JSON.stringify({ record_id: recordId, checkpoint_step: checkpointStep, ...(cachedOnly ? { cached_only: true } : {}) }),
   });
@@ -176,48 +177,48 @@ function runPath(runId: string) {
 }
 
 export async function listInitialAdapters(signal?: AbortSignal) {
-  return (await apiFetch<{ adapters: ExperimentInitialAdapter[] }>(`${EXPERIMENTS}/adapters`, { signal })).adapters;
+  return (await localAdminApiFetch<{ adapters: ExperimentInitialAdapter[] }>(`${EXPERIMENTS}/adapters`, { signal })).adapters;
 }
 
 export async function listExperimentProfiles(signal?: AbortSignal) {
-  return (await apiFetch<{ profiles: ExperimentProfile[] }>(`${EXPERIMENTS}/profiles`, { signal })).profiles;
+  return (await localAdminApiFetch<{ profiles: ExperimentProfile[] }>(`${EXPERIMENTS}/profiles`, { signal })).profiles;
 }
 
 export async function listTrainingModelSpecs(signal?: AbortSignal) {
-  return (await apiFetch<{ models: TrainingModelSpec[] }>(`${EXPERIMENTS}/model-specs`, { signal })).models;
+  return (await localAdminApiFetch<{ models: TrainingModelSpec[] }>(`${EXPERIMENTS}/model-specs`, { signal })).models;
 }
 
 export async function listExperimentRuns(signal?: AbortSignal) {
-  return (await apiFetch<{ runs: ExperimentRun[] }>(`${EXPERIMENTS}/runs`, { signal })).runs;
+  return (await localAdminApiFetch<{ runs: ExperimentRun[] }>(`${EXPERIMENTS}/runs`, { signal })).runs;
 }
 
 export function startExperiment(request: ExperimentStartRequest) {
-  return apiFetch<ExperimentRun>(`${EXPERIMENTS}/runs`, {
+  return localAdminApiFetch<ExperimentRun>(`${EXPERIMENTS}/runs`, {
     method: "POST",
     body: JSON.stringify(request),
   });
 }
 
 export function updateExperiment(runId: string, action: ExperimentAction) {
-  return apiFetch<ExperimentRun>(`${runPath(runId)}/${action}`, { method: "POST" });
+  return localAdminApiFetch<ExperimentRun>(`${runPath(runId)}/${action}`, { method: "POST" });
 }
 
 export function getExperimentLogs(runId: string, signal?: AbortSignal) {
-  return apiFetch<{ logs: string }>(`${runPath(runId)}/logs`, { signal });
+  return localAdminApiFetch<{ logs: string }>(`${runPath(runId)}/logs`, { signal });
 }
 
 export function getExperimentReport(runId: string, signal?: AbortSignal) {
-  return apiFetch<ExperimentReport>(`${runPath(runId)}/report`, { signal });
+  return localAdminApiFetch<ExperimentReport>(`${runPath(runId)}/report`, { signal });
 }
 
 export function getExperimentReview(runId: string, signal?: AbortSignal) {
-  return apiFetch<ExperimentReview>(`${runPath(runId)}/review`, { signal });
+  return localAdminApiFetch<ExperimentReview>(`${runPath(runId)}/review`, { signal });
 }
 
 export function submitExperimentJudgments(
   runId: string, judgments: Record<string, unknown>[], checkpointStep?: number,
 ) {
-  return apiFetch<ExperimentRun>(`${runPath(runId)}/judgments`, {
+  return localAdminApiFetch<ExperimentRun>(`${runPath(runId)}/judgments`, {
     method: "POST",
     body: JSON.stringify({ judgments, checkpoint_step: checkpointStep }),
   });

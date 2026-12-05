@@ -4,10 +4,16 @@ Venom to aplikacja AI z backendem FastAPI, frontendami Next.js i niezależnymi m
 
 ## Kolejność pracy
 
-1. Ustal właściwe repozytorium i worktree. Sprawdź `git rev-parse --show-toplevel`, `git status --short --branch` i zakres zadania. Na lokalnej instalacji uruchamiaj polecenia projektu jawnie w Ubuntu-Venom, w bieżącym worktree.
+1. Ustal właściwe repozytorium i worktree. Sprawdź `git rev-parse --show-toplevel`, `git status --short --branch` i zakres zadania. Na lokalnej instalacji z Windows używaj `wsl.exe -d Ubuntu-Venom -u ubuntu --cd /home/ubuntu/venom --exec <polecenie>`, podstawiając sprawdzony katalog worktree. W powłoce WSL sprawdź `id -un` przed zmianami w działającym stosie.
 2. Przeczytaj sekcję przewodnika właściwą dla zadania. Wprowadzaj małe zmiany i zacznij walidację od testu zmienionego obszaru. Polecenia Pythona uruchamiaj z katalogu głównego bieżącego worktree przez `.venv/bin/python`, np. `.venv/bin/python -m pytest -q tests/test_nazwa.py`. Użyj rzeczywistej ścieżki testu.
 3. Dla zmian spoza Markdowna przed zakończeniem uruchom `make pr-fast`. Audyt odczytowy i zmiany wyłącznie w plikach `*.md` mogą pominąć bramkę. Przy błędzie najpierw sprawdź przyczynę i powtórz test celowany. Potwierdzony bloker środowiskowy zgłoś zgodnie z przewodnikiem.
 4. W raporcie podaj wykonane polecenia, wyniki, pokrycie zmienionych linii z bramki lub `N/A` z uzasadnieniem oraz znane pominięcia i ryzyka.
+
+## Lokalny stos Venoma
+
+Przez `/usr/local/bin/venom-full` uruchom `status`, `stack-plan` i `stack-stop-check STOP_SCOPE=api|web|all` przed zatrzymaniem odpowiedniego komponentu. Te kontrole są odczytowe. `stack-plan` porównuje flagi Chat 2.0 i Pilota z uruchomionym frontendem. `stack-stop-check` weryfikuje użytkownika, katalog, plik środowiska i właściciela listenera. Rozbieżność ustal przed wywołaniem `api-stop`, `web-stop` lub `stop`.
+
+Zachowaj działający wariant i jego konfigurację. Jawne `VENOM_VARIANT=venom` wyłącza Chat 2.0, również gdy `.env.dev` włącza go w domyślnym profilu. Po wdrożeniu sprawdź zmieniony panel i jego API oraz `/chat2` i `/chat2/pilot`, jeżeli były dostępne przed zmianą.
 
 ## Gdzie szukać szczegółów
 

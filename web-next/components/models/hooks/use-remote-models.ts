@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { getLocalAdminApiBaseUrl } from "@/lib/env";
 
 export interface RemoteProviderStatus {
   provider: string;
@@ -140,7 +141,7 @@ export function useRemoteModels() {
     setProviderActions((current) => ({ ...current, [provider]: true }));
     setProviderActionError(null);
     try {
-      const response = await fetch(path, {
+      const response = await fetch(`${getLocalAdminApiBaseUrl()}${path}`, {
         method: "POST",
         ...(body === undefined ? {} : {
           headers: { "Content-Type": "application/json" },

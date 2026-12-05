@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Gemma4RuntimeControl } from "@/components/gemma4/gemma4-runtime-control";
 import type { VoiceStatusUpdate } from "@/components/voice/voice-command-center";
+import { getLocalAdminApiUrl } from "@/lib/env";
 import { useTranslation } from "@/lib/i18n";
 import { canonicalRuntimeId, isMultiRuntime } from "@/lib/runtime-id";
 import {
@@ -252,7 +253,7 @@ function RuntimeSwitchCard({
         if (loadedVoiceRouteProfile === "chat_tekstowy") {
           const fallbackVoiceRouteProfile = "auto";
           setVoiceRouteProfile(fallbackVoiceRouteProfile);
-          await fetch("/api/v1/audio/routes/profile", {
+          await fetch(getLocalAdminApiUrl("/api/v1/audio/routes/profile"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -302,7 +303,7 @@ function RuntimeSwitchCard({
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean);
-      const response = await fetch("/api/v1/audio/routes/profile", {
+      const response = await fetch(getLocalAdminApiUrl("/api/v1/audio/routes/profile"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

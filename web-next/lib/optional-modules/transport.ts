@@ -1,4 +1,6 @@
 /** Public, browser-only transport helpers for optional modules (ABI 1.x). */
+export { getLocalAdminApiUrl } from "../env";
+
 export function createBrowserUuid(webCrypto: Crypto = globalThis.crypto): string {
   if (typeof webCrypto?.randomUUID === "function") {
     return webCrypto.randomUUID();

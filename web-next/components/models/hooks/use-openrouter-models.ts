@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getLocalAdminApiBaseUrl } from "@/lib/env";
 
 export type OpenRouterPurpose = "chat" | "tasks" | "programming";
 export interface OpenRouterModel {
@@ -11,7 +12,7 @@ export interface OpenRouterSearchResult {
   models: OpenRouterModel[]; total: number; count: number; offset: number; limit: number;
   next_offset: number | null; fetched_at: string; source: string;
 }
-const base = "/api/v1/openrouter/models";
+const base = () => `${getLocalAdminApiBaseUrl()}/api/v1/openrouter/models`;
 async function responseJson(response: Response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
@@ -38,7 +39,7 @@ export function useOpenRouterModels(onChanged?: () => Promise<unknown>) {
     const sequence = ++connectedSequence.current;
     setConnectedLoading(true);
     try {
-      const data = await responseJson(await fetch(`${base}/connected`));
+      const data = await responseJson(await fetch(`${base()}/connected`));
       if (mounted.current && sequence === connectedSequence.current) setConnected(data.models || []);
     } catch (e) {
       if (mounted.current && sequence === connectedSequence.current) setError(e instanceof Error ? e.message : "Request failed");
@@ -65,7 +66,7 @@ export function useOpenRouterModels(onChanged?: () => Promise<unknown>) {
     if (categoryState) params.set("category", categoryState);
     if (freeOnlyState) params.set("free_only", "true");
     try {
-      const data = await responseJson(await fetch(`${base}/search?${params}`));
+      const data = await responseJson(await fetch(`${base()}/search?${params}`));
       if (mounted.current && sequence === searchSequence.current) setResults(data);
     } catch (e) {
       if (mounted.current && sequence === searchSequence.current) setError(e instanceof Error ? e.message : "Request failed");
@@ -77,7 +78,7 @@ export function useOpenRouterModels(onChanged?: () => Promise<unknown>) {
     if (operations.current.has(id)) return;
     operations.current.add(id); setPending(current => ({ ...current, [id]: true })); setError(null);
     try {
-      await responseJson(await fetch(`${base}/${connect ? "connect" : "disconnect"}`, {
+      await responseJson(await fetch(`${base()}/${connect ? "connect" : "disconnect"}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_id: id }),
       }));
       if (!mounted.current) return;

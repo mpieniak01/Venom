@@ -21,6 +21,27 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; });
 
 describe("VAST environment management", () => {
+  it("routes the local overview, offer search and billing through the loopback API in trusted LAN mode", async context => {
+    context.mock.property(process, "env", {
+      ...process.env,
+      NEXT_PUBLIC_TRANSPORT_PROFILE: "trusted_lan",
+      NEXT_PUBLIC_LOCAL_ADMIN_API_ORIGIN: "http://127.0.0.1:8800",
+    });
+    const calls: string[] = [];
+    globalThis.fetch = async input => {
+      const path = String(input);
+      calls.push(path);
+      if (path.endsWith("/search")) return Response.json({ offers: [offer] });
+      return Response.json(status());
+    };
+    const { result } = renderHook(() => useVastEnvironments());
+    await waitFor(() => assert.equal(result.current.loading, false));
+    await act(async () => { await result.current.search(30); });
+    await act(async () => { await result.current.syncBilling(); });
+    const direct = `http://localhost:8800${base}`;
+    assert.deepEqual(calls, [direct, `${direct}/search`, direct, `${direct}/billing/sync`, direct]);
+  });
+
   it("requires an offer, reviewed plan and explicit paid-order confirmation", async () => {
     const posts: { path: string; body: unknown }[] = [];
     let environments: VastEnvironment[] = [];

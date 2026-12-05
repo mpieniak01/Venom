@@ -364,6 +364,7 @@ tests/test_orchestrator_council.py
 tests/test_orchestrator_council_integration.py
 tests/test_orchestrator_decision_gates.py
 tests/test_orchestrator_flows_regression.py
+tests/test_orchestrator_intent.py
 tests/test_parallel_skill.py
 tests/test_permission_guard.py
 tests/test_persona_factory.py
@@ -456,6 +457,7 @@ tests/test_sonar_route_selection.py
 tests/test_sonar_runtime_regressions.py
 tests/test_source_distributions.py
 tests/test_stack_stability_audit.py
+tests/test_state_and_orchestrator.py
 tests/test_strategist_agent.py
 tests/test_strategy_and_routes_regression.py
 tests/test_studio_api.py

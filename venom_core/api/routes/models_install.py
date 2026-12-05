@@ -32,6 +32,7 @@ from venom_core.services.feedback_loop_policy import (
     is_feedback_loop_alias,
     resolve_feedback_loop_model,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_runtime_inventory import (
     annotate_runtime_models,
     runtime_inventory,
@@ -43,11 +44,7 @@ from venom_core.services.runtime_switch_telemetry import (
     assert_runtime_switch_source_allowed,
     emit_runtime_model_event,
 )
-from venom_core.utils.llm_runtime import (
-    compute_llm_config_hash,
-    get_active_llm_runtime,
-    probe_runtime_status,
-)
+from venom_core.utils.llm_runtime import compute_llm_config_hash, probe_runtime_status
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

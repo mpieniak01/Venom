@@ -78,10 +78,8 @@ def run_validations() -> None:
     )
 
     # --- llm_runtime resolution ---
-    from venom_core.utils.llm_runtime import (
-        get_active_llm_runtime,
-        infer_local_provider,
-    )
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
+    from venom_core.utils.llm_runtime import infer_local_provider
 
     check(
         "infer_local_provider(8014 port) == 'multi_runtime'",

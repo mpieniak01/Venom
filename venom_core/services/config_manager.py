@@ -649,7 +649,7 @@ class ConfigManager:
         To jest preferowany interfejs dla miejsc, które muszą znać aktualny model
         i jednocześnie odczytać zapisany stan konfiguracji.
         """
-        from venom_core.utils.llm_runtime import get_active_llm_runtime
+        from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
         runtime = get_active_llm_runtime()
         config, sources = self.get_effective_config_with_sources(

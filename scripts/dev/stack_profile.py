@@ -1006,7 +1006,7 @@ def main() -> None:
                         [
                             sys.executable,
                             "-c",
-                            "from venom_core.utils.llm_runtime import get_startup_local_server; print(get_startup_local_server())",
+                            "from venom_core.services.llm_runtime_selection import get_startup_local_server; print(get_startup_local_server())",
                         ],
                         env=values,
                         text=True,

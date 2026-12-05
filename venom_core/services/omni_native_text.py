@@ -35,6 +35,7 @@ from venom_core.services.chat_policy.direct_invitations import (
     exchange_title_context,
     invitation_context,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import model_operation
 from venom_core.services.remote_training.paths import operator_path
 from venom_core.services.runtime_switch_gate import runtime_request_guard
@@ -43,7 +44,6 @@ from venom_core.services.training_experiments.adapters import (
     resolve_adapter,
 )
 from venom_core.services.training_experiments.profiles import read_json, stable_hash
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 
 RUNTIME = "omni-native-peft-text"
 _LOCK = asyncio.Lock()

@@ -11,10 +11,13 @@ from typing import Any, Optional
 
 import anyio
 
+from venom_core.services.llm_runtime_selection import (
+    detect_runtime_drift,
+    get_active_llm_runtime,
+)
 from venom_core.services.model_introspection_probe_service import (
     build_probe_health_payload,
 )
-from venom_core.utils.llm_runtime import detect_runtime_drift, get_active_llm_runtime
 
 _INTROSPECTION_PACKAGES: tuple[tuple[str, str], ...] = (
     ("transformer_lens", "transformer-lens"),

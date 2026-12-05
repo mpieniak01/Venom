@@ -168,17 +168,14 @@ from venom_core.memory.vector_store import VectorStore
 from venom_core.perception.audio_engine import AudioEngine
 from venom_core.perception.watcher import FileWatcher
 from venom_core.services.audit_stream import get_audit_stream
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.module_registry import include_optional_api_routers
 from venom_core.services.ollama_audio import allows_native_route
 from venom_core.services.runtime_switch_gate import get_runtime_switch_gate_status
 from venom_core.services.runtime_switch_telemetry import get_last_runtime_switch_event
 from venom_core.services.session_store import SessionStore
 from venom_core.utils.helpers import extract_secret_value
-from venom_core.utils.llm_runtime import (
-    get_active_llm_runtime,
-    probe_runtime_status,
-    warmup_local_runtime,
-)
+from venom_core.utils.llm_runtime import probe_runtime_status, warmup_local_runtime
 from venom_core.utils.logger import get_logger, set_event_broadcaster
 from venom_core.utils.runtime_names import is_multi_runtime
 from venom_core.version import APP_VERSION

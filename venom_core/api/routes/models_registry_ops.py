@@ -187,10 +187,8 @@ async def activate_model_endpoint(request: ModelActivateRequest):
 
         if success:
             # po aktywacji spróbuj zwrócić status health runtime
-            from venom_core.utils.llm_runtime import (
-                get_active_llm_runtime,
-                probe_runtime_status,
-            )
+            from venom_core.services.llm_runtime_selection import get_active_llm_runtime
+            from venom_core.utils.llm_runtime import probe_runtime_status
 
             runtime_info = get_active_llm_runtime()
             runtime_status, runtime_error = await probe_runtime_status(runtime_info)

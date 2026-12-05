@@ -80,7 +80,7 @@ def assert_enabled(provider: str) -> None:
 
 def _legacy_metadata(provider: str) -> dict[str, Any]:
     from venom_core.config import SETTINGS
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     key = SETTINGS.OPENAI_API_KEY if provider == "openai" else SETTINGS.GOOGLE_API_KEY
     from venom_core.services.remote_models_service import is_api_key_configured

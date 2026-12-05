@@ -192,7 +192,7 @@ trap 'exit 143' TERM
 active_server=""
 # Persisted OpenRouter/Vast selection must take precedence over dotenv defaults,
 # exactly as it does for API requests. Resolution is offline, never a model call.
-active_server="$(run_with_env_file "$PYTHON_BIN" -c 'from venom_core.utils.llm_runtime import get_startup_local_server; print(get_startup_local_server())')"
+active_server="$(run_with_env_file "$PYTHON_BIN" -c 'from venom_core.services.llm_runtime_selection import get_startup_local_server; print(get_startup_local_server())')"
 active_server="$(printf '%s' "$active_server" | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
 [[ -z "$active_server" ]] && active_server="ollama"
 

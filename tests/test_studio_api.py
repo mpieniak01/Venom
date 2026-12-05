@@ -802,13 +802,14 @@ async def test_studio_process_embedding_owner_uses_shared_memory_path(
 async def test_studio_preloads_only_the_resident_loopback_model(
     monkeypatch, active_server, provider, host_local, endpoint, keep_alive, send
 ):
+    from venom_core.services import llm_runtime_selection
     from venom_core.utils import llm_runtime
 
     monkeypatch.setattr(SETTINGS, "ACTIVE_LLM_SERVER", active_server)
     monkeypatch.setattr(SETTINGS, "LLM_KEEP_ALIVE", keep_alive)
     monkeypatch.setattr(SETTINGS, "OLLAMA_CONTEXT_LENGTH", 4096)
     monkeypatch.setattr(
-        llm_runtime,
+        llm_runtime_selection,
         "get_active_llm_runtime",
         lambda: llm_runtime.LLMRuntimeInfo(
             provider=provider,

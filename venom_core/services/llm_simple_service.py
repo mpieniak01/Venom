@@ -141,6 +141,7 @@ from venom_core.services.conversation_providers import (
     current_conversation_context,
     handle_direct_conversation_turn,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.llm_simple_payload_service import (
     apply_optional_features_to_payload as _apply_optional_features_to_payload,
 )
@@ -220,11 +221,7 @@ from venom_core.services.runtime_switch_gate import (
     assert_runtime_request_allowed,
     runtime_request_guard,
 )
-from venom_core.utils.llm_runtime import (
-    LLMRuntimeInfo,
-    _build_chat_completions_url,
-    get_active_llm_runtime,
-)
+from venom_core.utils.llm_runtime import LLMRuntimeInfo, _build_chat_completions_url
 from venom_core.utils.logger import get_logger
 from venom_core.utils.ollama_tuning import (
     build_ollama_runtime_options,

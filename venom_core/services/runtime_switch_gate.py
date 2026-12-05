@@ -166,8 +166,8 @@ def assert_runtime_request_allowed(*, request_kind: str) -> None:
 
     if openrouter_selection() is not None and request_kind != "simple_chat":
         raise HTTPException(status_code=409, detail="openrouter_direct_only")
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
     from venom_core.services.remote_provider_control import assert_enabled
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
 
     provider = get_active_llm_runtime().provider
     if provider in {"openai", "google"}:
@@ -363,8 +363,10 @@ async def runtime_request_guard(
 
             await preflight()
             if expected_runtime_id is not None or expected_config_hash is not None:
+                from venom_core.services.llm_runtime_selection import (
+                    get_active_llm_runtime,
+                )
                 from venom_core.services.vast_chat_runtime import assert_identity
-                from venom_core.utils.llm_runtime import get_active_llm_runtime
 
                 assert_identity(
                     get_active_llm_runtime(), expected_runtime_id, expected_config_hash

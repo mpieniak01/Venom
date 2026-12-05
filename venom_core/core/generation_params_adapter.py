@@ -133,7 +133,9 @@ class GenerationParamsAdapter:
         elif provider_lower == "local":
             # Dla lokalnego providera spróbuj wykryć z runtime info
             try:
-                from venom_core.utils.llm_runtime import get_active_llm_runtime
+                from venom_core.services.llm_runtime_selection import (
+                    get_active_llm_runtime,
+                )
 
                 runtime = get_active_llm_runtime()
                 detected = runtime.provider.lower()

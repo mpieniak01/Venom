@@ -283,7 +283,7 @@ PAMIĘTAJ: Jesteś BADACZEM, nie programistą. Dostarczasz wiedzę, nie piszesz 
             chat_service: Any = self.kernel.get_service()
 
             # Lokalny endpoint (vLLM/Ollama) nie wspiera jeszcze narzędzi w naszej konfiguracji.
-            from venom_core.utils.llm_runtime import get_active_llm_runtime
+            from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
             runtime = get_active_llm_runtime()
             use_google_grounding = runtime.provider in {"google", "google-gemini"}

@@ -14,8 +14,8 @@ from venom_core.core.orchestrator.constants import (
 )
 from venom_core.core.retrieval_policy import get_policy_manager
 from venom_core.core.slash_commands import parse_slash_command, resolve_forced_intent
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.helpers import get_utc_now_iso
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 from venom_core.utils.text import trim_to_char_limit
 

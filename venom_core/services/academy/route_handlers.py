@@ -30,7 +30,7 @@ from venom_core.api.schemas.academy import (
 from venom_core.services.academy.adapter_metadata_service import (
     ADAPTER_NOT_FOUND_DETAIL,
 )
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
 _RUNTIME_UNAVAILABLE_REASON_CODES = {"ADAPTER_RUNTIME_SERVICE_UNAVAILABLE"}
 

@@ -17,7 +17,7 @@ from venom_core.execution.maf_runtime import AgentRuntime as Kernel
 from venom_core.execution.skills.google_calendar_skill import GoogleCalendarSkill
 from venom_core.memory.memory_skill import MemorySkill
 from venom_core.services.agent_personality import current_personality
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

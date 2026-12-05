@@ -13,8 +13,9 @@ from venom_core.execution.agent_contracts import (
 from venom_core.execution.agent_contracts import ConversationHistory as ChatHistory
 from venom_core.execution.maf_runtime import AgentRuntime as Kernel
 from venom_core.infrastructure.hardware_pi import HardwareBridge
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.runtime_admission import admitted_operation
-from venom_core.utils.llm_runtime import get_active_llm_runtime, infer_local_provider
+from venom_core.utils.llm_runtime import infer_local_provider
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

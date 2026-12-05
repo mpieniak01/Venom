@@ -16,7 +16,7 @@ from venom_core.api.schemas.system import (
 from venom_core.config import SETTINGS
 from venom_core.services.integration_catalog import DEFINITIONS, core_catalog
 from venom_core.services.integration_overview import integration_overview
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 

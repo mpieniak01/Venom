@@ -104,7 +104,7 @@ def test_vllm_controller_health_and_inference_share_endpoint_policy(
     monkeypatch, policy, scheme
 ):
     from venom_core.config import SETTINGS
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     monkeypatch.setattr(SETTINGS, "URL_SCHEME_POLICY", policy)
     settings = _dummy_settings(

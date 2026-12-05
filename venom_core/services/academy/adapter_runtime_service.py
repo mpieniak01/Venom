@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Mapping
 
 from venom_core.services.config_manager import config_manager
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.system_llm_service import previous_model_key_for_server
-from venom_core.utils.llm_runtime import compute_llm_config_hash, get_active_llm_runtime
+from venom_core.utils.llm_runtime import compute_llm_config_hash
 from venom_core.utils.logger import get_logger
 from venom_core.utils.url_policy import build_http_url
 

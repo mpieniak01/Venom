@@ -45,13 +45,13 @@ from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
     plan_studio_source,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.ollama_audio import is_host_ollama
 from venom_core.services.public_source_evidence import (
     PublicSourceContext,
     PublicSourceEvidence,
 )
 from venom_core.services.session_store import SessionStore
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 
 _NORMAL_HISTORY_POLICY = (
     "Use the conversation history to answer follow-up questions. "

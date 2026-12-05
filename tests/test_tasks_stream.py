@@ -79,7 +79,7 @@ def test_onnx_task_submission_preserves_orchestrator_contract(
     from venom_core.api.routes import tasks as routes
     from venom_core.api.schemas.tasks import TaskResponse
     from venom_core.config import SETTINGS
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     monkeypatch.setattr(SETTINGS, "LLM_SERVICE_TYPE", "onnx")
     monkeypatch.setattr(SETTINGS, "ACTIVE_LLM_SERVER", "onnx")

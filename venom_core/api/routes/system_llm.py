@@ -48,6 +48,10 @@ from venom_core.services.feedback_loop_policy import (
     is_feedback_loop_ready,
     resolve_feedback_loop_model,
 )
+from venom_core.services.llm_runtime_selection import (
+    detect_runtime_drift,
+    get_active_llm_runtime,
+)
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.ollama_model_identity import merge_catalog_model_aliases
 from venom_core.services.ollama_runtime_policy import enforce_single_loaded_ollama_model
@@ -75,8 +79,6 @@ from venom_core.services.runtime_switch_telemetry import (
 from venom_core.utils.llm_runtime import (
     LifecycleStep,
     compute_llm_config_hash,
-    detect_runtime_drift,
-    get_active_llm_runtime,
     is_onnx_worker_health_ready,
 )
 from venom_core.utils.logger import get_logger

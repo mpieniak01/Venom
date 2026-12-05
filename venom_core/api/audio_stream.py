@@ -52,6 +52,7 @@ from venom_core.services.conversation_providers import (
     prepare_conversation_turn,
     urgent_conversation_turn,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import ModelWorkNotDrained, model_operation
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.omni_native_dialogue import NativeDialogueError, NativeMode
@@ -65,7 +66,7 @@ from venom_core.services.runtime_switch_gate import (
     runtime_request_guard,
 )
 from venom_core.services.session_store import SessionRevision
-from venom_core.utils.llm_runtime import LLMRuntimeInfo, get_active_llm_runtime
+from venom_core.utils.llm_runtime import LLMRuntimeInfo
 from venom_core.utils.logger import get_logger
 from venom_core.utils.mode_contracts import (
     VOICE_EXECUTION_CONTEXT,

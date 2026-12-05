@@ -2,7 +2,6 @@ import asyncio
 
 import pytest
 
-import venom_core.utils.llm_runtime as llm_runtime
 from tests.helpers.url_fixtures import (
     LOCALHOST_8000,
     LOCALHOST_8001,
@@ -10,6 +9,8 @@ from tests.helpers.url_fixtures import (
     LOCALHOST_11434,
     http_url,
 )
+from venom_core.services import llm_runtime_selection
+from venom_core.utils import llm_runtime
 
 
 class DummySettings:
@@ -67,19 +68,62 @@ def test_runtime_hash_and_id_are_stable():
     assert llm_runtime.compute_runtime_id(None, None) == "local@local"
 
 
+def test_runtime_overrides_use_openrouter_then_vast_then_configured(monkeypatch):
+    from unittest.mock import Mock
+
+    from venom_core.services import openrouter_runtime, vast_chat_runtime
+
+    settings = DummySettings(endpoint=LOCALHOST_11434, active_server="ollama")
+    monkeypatch.setattr(llm_runtime_selection, "SETTINGS", settings)
+    configured = llm_runtime.get_configured_llm_runtime(settings)
+    openrouter = llm_runtime.LLMRuntimeInfo(
+        provider="openrouter",
+        model_name="paid",
+        endpoint=None,
+        service_type="openrouter",
+        mode="CLOUD",
+    )
+    vast = llm_runtime.LLMRuntimeInfo(
+        provider="vast_ollama",
+        model_name="remote",
+        endpoint=None,
+        service_type="local",
+        mode="LOCAL",
+        host_local=False,
+    )
+    openrouter_override = Mock(return_value=openrouter)
+    vast_override = Mock(return_value=vast)
+    monkeypatch.setattr(openrouter_runtime, "runtime_override", openrouter_override)
+    monkeypatch.setattr(vast_chat_runtime, "runtime_override", vast_override)
+
+    assert llm_runtime_selection.get_active_llm_runtime() is openrouter
+    vast_override.assert_not_called()
+    openrouter_override.return_value = None
+    assert llm_runtime_selection.get_active_llm_runtime(settings) is vast
+    assert llm_runtime_selection.get_startup_local_server() == "none"
+    openrouter_override.reset_mock()
+    vast_override.reset_mock()
+    explicit_settings = DummySettings(endpoint=LOCALHOST_11434, active_server="ollama")
+    assert llm_runtime_selection.get_active_llm_runtime(explicit_settings) == configured
+    openrouter_override.assert_not_called()
+    vast_override.assert_not_called()
+    vast_override.return_value = None
+    assert llm_runtime_selection.get_active_llm_runtime() == configured
+
+
 def test_get_active_llm_runtime_variants():
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="openai", endpoint=None)
     )
     assert runtime.provider == "openai"
     assert runtime.endpoint.endswith("/v1")
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="google", endpoint=None)
     )
     assert runtime.provider == "google-gemini"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="azure", endpoint=None, azure_endpoint="https://azure.example"
         )
@@ -87,12 +131,12 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "azure-openai"
     assert runtime.endpoint == "https://azure.example"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="local", endpoint=LOCALHOST_11434)
     )
     assert runtime.provider == "ollama"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="local",
             endpoint="http://localhost:8014/v1",
@@ -102,7 +146,7 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "ollama"
     assert runtime.endpoint.endswith("/v1")
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="local",
             endpoint=LOCALHOST_11434,
@@ -112,7 +156,7 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "multi_runtime"
     assert runtime.endpoint == "http://localhost:8014/v1"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="local",
             endpoint="localhost:8001/v1",
@@ -122,7 +166,7 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "vllm"
     assert runtime.endpoint == "http://localhost:8001/v1"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="local",
             endpoint="http://localhost:8014/v1",
@@ -132,7 +176,7 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "ollama"
     assert runtime.endpoint == "http://localhost:11434/v1"
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(
             service_type="local",
             endpoint="http://localhost:11434/v1",
@@ -142,7 +186,7 @@ def test_get_active_llm_runtime_variants():
     assert runtime.provider == "onnx"
     assert runtime.endpoint is None
 
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="onnx", endpoint=None)
     )
     assert runtime.provider == "onnx"
@@ -525,13 +569,13 @@ async def test_warmup_local_runtime_status_paths(monkeypatch):
 
 def test_runtime_drift_helper_branches(monkeypatch):
     assert (
-        llm_runtime._build_multi_runtime_daemon_status_url(  # noqa: SLF001
+        llm_runtime_selection._build_multi_runtime_daemon_status_url(  # noqa: SLF001
             DummySettings(endpoint="", gemma4_endpoint="")
         )
         is None
     )
     assert (
-        llm_runtime._build_inferred_provider(  # noqa: SLF001
+        llm_runtime_selection._build_inferred_provider(  # noqa: SLF001
             service_type="openai",
             endpoint="http://ignored",
         )
@@ -539,7 +583,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
     )
 
     assert (
-        llm_runtime._collect_endpoint_provider_issue(  # noqa: SLF001
+        llm_runtime_selection._collect_endpoint_provider_issue(  # noqa: SLF001
             service_type="local",
             active_server="onnx",
             endpoint="http://localhost:8001/v1",
@@ -548,7 +592,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
         is None
     )
     assert (
-        llm_runtime._collect_endpoint_provider_issue(  # noqa: SLF001
+        llm_runtime_selection._collect_endpoint_provider_issue(  # noqa: SLF001
             service_type="local",
             active_server="ollama",
             endpoint="http://custom.local",
@@ -557,7 +601,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
         is None
     )
     assert (
-        llm_runtime._build_multi_runtime_daemon_status_url(  # noqa: SLF001
+        llm_runtime_selection._build_multi_runtime_daemon_status_url(  # noqa: SLF001
             DummySettings(
                 endpoint="http://localhost:8014/v1",
                 gemma4_endpoint="http://localhost:8014/v1",
@@ -566,7 +610,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
         == "http://localhost:8014/v1/daemon/status"
     )
     assert (
-        llm_runtime._collect_runtime_provider_issue(  # noqa: SLF001
+        llm_runtime_selection._collect_runtime_provider_issue(  # noqa: SLF001
             service_type="local",
             active_server="local",
             runtime_provider="vllm",
@@ -574,7 +618,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
         is None
     )
     assert (
-        llm_runtime._collect_runtime_provider_issue(  # noqa: SLF001
+        llm_runtime_selection._collect_runtime_provider_issue(  # noqa: SLF001
             service_type="local",
             active_server="vllm",
             runtime_provider="ollama",
@@ -585,7 +629,7 @@ def test_runtime_drift_helper_branches(monkeypatch):
 
 def test_reconcile_runtime_model_with_daemon_target_preserves_runtime_on_mismatch():
     issues: list[str] = []
-    resolved = llm_runtime._reconcile_runtime_model_with_daemon_target(  # noqa: SLF001
+    resolved = llm_runtime_selection._reconcile_runtime_model_with_daemon_target(  # noqa: SLF001
         runtime_active_model_id="runtime-model",
         daemon_target_model="daemon-model",
         issues=issues,
@@ -622,12 +666,12 @@ def test_resolve_multi_runtime_target_model_edges(monkeypatch):
 
     settings = DummySettings(active_server="gemma4_audio")
     monkeypatch.setattr(
-        llm_runtime.httpx,
+        llm_runtime_selection.httpx,
         "Client",
         lambda timeout=0.4: DummyClient(DummyBadJsonResponse()),
     )
     assert (
-        llm_runtime._resolve_multi_runtime_target_model(  # noqa: SLF001
+        llm_runtime_selection._resolve_multi_runtime_target_model(  # noqa: SLF001
             active_server="gemma4_audio",
             runtime_provider="multi_runtime",
             settings=settings,
@@ -636,12 +680,12 @@ def test_resolve_multi_runtime_target_model_edges(monkeypatch):
     )
 
     monkeypatch.setattr(
-        llm_runtime.httpx,
+        llm_runtime_selection.httpx,
         "Client",
         lambda timeout=0.4: DummyClient(DummyErrResponse()),
     )
     assert (
-        llm_runtime._resolve_multi_runtime_target_model(  # noqa: SLF001
+        llm_runtime_selection._resolve_multi_runtime_target_model(  # noqa: SLF001
             active_server="gemma4_audio",
             runtime_provider="multi_runtime",
             settings=settings,
@@ -654,7 +698,7 @@ def test_resolve_multi_runtime_target_model_edges(monkeypatch):
     "endpoint", ["http://127.0.0.1:11666/v1", "http://custom.local:12666/v1"]
 )
 def test_explicit_ollama_preserves_a_valid_custom_endpoint(endpoint):
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(endpoint=endpoint, active_server="ollama")
     )
     assert runtime.provider == "ollama"
@@ -663,7 +707,7 @@ def test_explicit_ollama_preserves_a_valid_custom_endpoint(endpoint):
 
 
 def test_explicit_ollama_without_an_endpoint_retains_default():
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(endpoint=None, active_server="ollama")
     )
     assert runtime.endpoint == "http://localhost:11434/v1"
@@ -692,7 +736,7 @@ def test_simple_url_reaches_the_configured_private_ollama_listener():
     thread.start()
     try:
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
-        runtime = llm_runtime.get_active_llm_runtime(
+        runtime = llm_runtime_selection.get_active_llm_runtime(
             DummySettings(endpoint=endpoint, active_server="ollama")
         )
         url = llm_runtime._build_chat_completions_url(runtime)
@@ -714,7 +758,7 @@ def test_onnx_runtime_requires_explicit_component_endpoint(service_type, active_
         active_server=active_server,
         onnx_endpoint="http://localhost:18083/v1",
     )
-    runtime = llm_runtime.get_active_llm_runtime(settings)
+    runtime = llm_runtime_selection.get_active_llm_runtime(settings)
     assert runtime.provider == "onnx"
     assert runtime.endpoint == settings.ONNX_LLM_ENDPOINT
     assert llm_runtime._build_health_url(runtime) == "http://localhost:18083/health"
@@ -752,7 +796,7 @@ async def test_onnx_health_checks_actual_worker_device(monkeypatch, payload, exp
             return Response()
 
     monkeypatch.setattr(llm_runtime.httpx, "AsyncClient", Client)
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="onnx", onnx_endpoint="http://localhost:18083/v1")
     )
     status, error = await llm_runtime.probe_runtime_status(runtime)
@@ -787,7 +831,7 @@ def test_onnx_active_runtime_and_health_use_same_url_policy(
     from venom_core.config import SETTINGS
 
     monkeypatch.setattr(SETTINGS, "URL_SCHEME_POLICY", policy)
-    runtime = llm_runtime.get_active_llm_runtime(
+    runtime = llm_runtime_selection.get_active_llm_runtime(
         DummySettings(service_type="onnx", onnx_endpoint="http://127.0.0.1:8068/v1/")
     )
     assert runtime.endpoint == f"{scheme}://127.0.0.1:8068/v1"
@@ -821,8 +865,8 @@ def test_startup_server_uses_effective_selection(
         selected.append(value)
         return runtime
 
-    monkeypatch.setattr(llm_runtime, "get_active_llm_runtime", resolve)
-    assert llm_runtime.get_startup_local_server(settings) == expected
+    monkeypatch.setattr(llm_runtime_selection, "get_active_llm_runtime", resolve)
+    assert llm_runtime_selection.get_startup_local_server(settings) == expected
     assert selected == [settings]
 
 
@@ -833,8 +877,8 @@ def test_llm_off_startup_does_not_resolve_or_probe(monkeypatch):
     def unexpected(_settings):
         raise AssertionError("llm_off must not resolve a model")
 
-    monkeypatch.setattr(llm_runtime, "get_active_llm_runtime", unexpected)
-    assert llm_runtime.get_startup_local_server(settings) == "none"
+    monkeypatch.setattr(llm_runtime_selection, "get_active_llm_runtime", unexpected)
+    assert llm_runtime_selection.get_startup_local_server(settings) == "none"
 
 
 @pytest.mark.asyncio
@@ -848,9 +892,9 @@ async def test_remote_ollama_never_starts_host_or_runs_startup_generation(monkey
         host_local=False,
     )
     monkeypatch.setattr(
-        llm_runtime, "get_active_llm_runtime", lambda _settings=None: runtime
+        llm_runtime_selection, "get_active_llm_runtime", lambda _settings=None: runtime
     )
-    assert llm_runtime.get_startup_local_server(DummySettings()) == "none"
+    assert llm_runtime_selection.get_startup_local_server(DummySettings()) == "none"
 
     def unexpected_http(*_args, **_kwargs):
         raise AssertionError("startup must never call a remote provider")
@@ -870,5 +914,5 @@ def test_explicit_none_startup_never_resolves_or_starts_local_runtime(
     def unexpected(_settings):
         raise AssertionError("explicit none must not resolve a local model")
 
-    monkeypatch.setattr(llm_runtime, "get_active_llm_runtime", unexpected)
-    assert llm_runtime.get_startup_local_server(settings) == "none"
+    monkeypatch.setattr(llm_runtime_selection, "get_active_llm_runtime", unexpected)
+    assert llm_runtime_selection.get_startup_local_server(settings) == "none"

@@ -15,6 +15,8 @@ Użytkownik udzielił stałej zgody na zatrzymywanie, uruchamianie, restartowani
 
 Przez `/usr/local/bin/venom-full` uruchom `status`, `stack-plan` i `stack-stop-check STOP_SCOPE=api|web|all` przed zatrzymaniem odpowiedniego komponentu. Te kontrole są odczytowe. `stack-plan` porównuje flagi Chat 2.0 i Pilota z uruchomionym frontendem. `stack-stop-check` weryfikuje użytkownika, katalog, plik środowiska i właściciela listenera. Rozbieżność ustal przed wywołaniem `api-stop`, `web-stop` lub `stop`.
 
+Lokalne `make pr-fast` w WSL obejmuje workery i ich potomków jednym limitem 4 GiB RAM, bez swapu, z limitem dwóch rdzeni i 15 minut. Druga bramka dla tego samego użytkownika nie wystartuje równolegle. Ścieżka do logu w `test-results/local-fast/` jest wypisywana na początku. Przed testem wymagającym własnego Webu zatrzymaj działający frontend przez sprawdzoną procedurę albo użyj istniejącego Webu. Standardowe lokalne E2E korzysta z istniejącego stosu.
+
 Zachowaj działający wariant i jego konfigurację. Jawne `VENOM_VARIANT=venom` wyłącza Chat 2.0, również gdy `.env.dev` włącza go w domyślnym profilu. Po wdrożeniu sprawdź zmieniony panel i jego API oraz `/chat2` i `/chat2/pilot`, jeżeli były dostępne przed zmianą.
 
 ## Gdzie szukać szczegółów

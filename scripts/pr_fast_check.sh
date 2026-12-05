@@ -2,8 +2,8 @@
 set -euo pipefail
 export VENOM_CODE_QUALITY_GATE=1
 
-# A surviving WSL VM can retain an old OOM counter across distro restarts.
-# systemd may then stop init.scope and kill every gate process after 90 seconds.
+# A surviving WSL VM can replay an old OOM after a distro restart.
+# When systemd stops init.scope, WSL interrupts sessions even in user scopes.
 if [[ -n "${WSL_DISTRO_NAME:-}" ]] && command -v systemctl >/dev/null 2>&1; then
   init_scope_status="$(systemctl show init.scope -p ActiveState -p SubState -p Result 2>/dev/null || true)"
   if grep -Eq '^ActiveState=(deactivating|failed)$' <<<"$init_scope_status"; then
@@ -12,6 +12,65 @@ if [[ -n "${WSL_DISTRO_NAME:-}" ]] && command -v systemctl >/dev/null 2>&1; then
     echo "Save work in all WSL distributions, run 'wsl --shutdown' from Windows, then reopen WSL and rerun make pr-fast." >&2
     exit 2
   fi
+fi
+
+# Keep test workers, compiler processes and their children inside one WSL budget.
+if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+  if [[ -z "${VENOM_PR_FAST_SCOPE:-}" ]]; then
+    lock="${XDG_RUNTIME_DIR:-/run/user/$UID}/venom-pr-fast.lock"
+    exec 9>"$lock"
+    if ! flock -n 9; then
+      echo "ERROR: A local pr-fast gate is already running." >&2
+      exit 2
+    fi
+
+    mkdir -p test-results/local-fast
+    log="$(mktemp "$PWD/test-results/local-fast/pr-fast-XXXXXXXX.log")"
+    scope="venom-pr-fast-$BASHPID.scope"
+    cleanup_scope() {
+      systemctl --user stop "$scope" >/dev/null 2>&1 || true
+      systemctl --user reset-failed "$scope" >/dev/null 2>&1 || true
+    }
+    trap cleanup_scope EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+
+    printf 'pr-fast WSL: 4 GiB RAM, no swap, 2 CPUs, 15 min\nLog: %s\n' "$log" | tee "$log"
+    if systemd-run --user --scope --quiet --unit="$scope" \
+      -p MemoryMax=4G -p MemorySwapMax=0 -p OOMPolicy=kill \
+      -p CPUQuota=200% -p RuntimeMaxSec=15min -p TimeoutStopSec=5s \
+      -- env VENOM_PR_FAST_SCOPE="$scope" bash "$0" 2>&1 | tee -a "$log"; then
+      exit 0
+    else
+      status=$?
+    fi
+    result="$(systemctl --user show "$scope" -p Result --value 2>/dev/null || true)"
+    case "$result" in
+      oom-kill)
+        printf 'ERROR: pr-fast exceeded 4 GiB RAM. See %s\n' "$log" | tee -a "$log" >&2
+        exit 137
+        ;;
+      timeout)
+        printf 'ERROR: pr-fast exceeded 15 minutes. See %s\n' "$log" | tee -a "$log" >&2
+        exit 124
+        ;;
+    esac
+    exit "$status"
+  fi
+
+  group="$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)"
+  cgroup="/sys/fs/cgroup$group"
+  if [[ "$group" != */"$VENOM_PR_FAST_SCOPE" ]] ||
+    ! { read -r memory < "$cgroup/memory.max" &&
+        read -r swap < "$cgroup/memory.swap.max" &&
+        read -r oom_group < "$cgroup/memory.oom.group"; } ||
+    [[ "$memory" != 4294967296 || "$swap" != 0 || "$oom_group" != 1 ]]; then
+    echo "ERROR: pr-fast could not verify its WSL resource limits." >&2
+    exit 2
+  fi
+  export NEW_CODE_PYTEST_WORKERS="${NEW_CODE_PYTEST_WORKERS:-2}"
+  export PYTHONUNBUFFERED=1
 fi
 
 BASE_REF="${PR_BASE_REF:-origin/main}"

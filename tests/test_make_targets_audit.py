@@ -165,27 +165,42 @@ def test_prepush_gate_isolates_git_context_before_running_tests(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("distribution", "scope_state", "expected_code"),
+    ("distribution", "scope_state", "scope_result", "expected_code"),
     [
-        ("Ubuntu-Venom", "deactivating", 2),
-        ("Ubuntu-Venom", "failed", 2),
-        ("Ubuntu-Venom", "active", 73),
-        ("", "deactivating", 73),
+        ("Ubuntu-Venom", "deactivating", "", 2),
+        ("Ubuntu-Venom", "failed", "", 2),
+        ("Ubuntu-Venom", "active", "exit-code", 73),
+        ("Ubuntu-Venom", "active", "oom-kill", 137),
+        ("Ubuntu-Venom", "active", "timeout", 124),
+        ("", "deactivating", "", 73),
     ],
 )
-def test_pr_fast_checks_wsl_shutdown_before_starting_gates(
-    tmp_path: Path, distribution: str, scope_state: str, expected_code: int
+def test_pr_fast_uses_limits_in_healthy_wsl(
+    tmp_path: Path,
+    distribution: str,
+    scope_state: str,
+    scope_result: str,
+    expected_code: int,
 ):
-    """Keep the gate from reading Git state when the WSL session is stopping."""
+    """Stop before Git on an unhealthy host and keep WSL gate errors diagnosable."""
     source = Path(__file__).resolve().parents[1]
     binary = tmp_path / "bin"
     binary.mkdir()
     git_called = tmp_path / "git-called"
+    scope_args = tmp_path / "scope-args"
     systemctl = binary / "systemctl"
     systemctl.write_text(
-        f"#!{sys.executable}\nprint('ActiveState={scope_state}\\nResult=oom-kill')\n"
+        f"#!{sys.executable}\nimport sys\n"
+        f"if 'init.scope' in sys.argv: print('ActiveState={scope_state}')\n"
+        f"elif '--value' in sys.argv: print({scope_result!r})\n"
     )
     systemctl.chmod(0o700)
+    systemd_run = binary / "systemd-run"
+    systemd_run.write_text(
+        f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n"
+        f"Path({str(scope_args)!r}).write_text('\\n'.join(sys.argv[1:]))\nraise SystemExit(73)\n"
+    )
+    systemd_run.chmod(0o700)
     git = binary / "git"
     git.write_text(
         f"#!{sys.executable}\nfrom pathlib import Path\n"
@@ -195,6 +210,8 @@ def test_pr_fast_checks_wsl_shutdown_before_starting_gates(
     environment = {
         **os.environ,
         "WSL_DISTRO_NAME": distribution,
+        "VENOM_PR_FAST_SCOPE": "",
+        "XDG_RUNTIME_DIR": str(tmp_path),
         "PATH": str(binary) + os.pathsep + os.environ["PATH"],
     }
     result = subprocess.run(
@@ -206,7 +223,22 @@ def test_pr_fast_checks_wsl_shutdown_before_starting_gates(
         timeout=10,
     )
     assert result.returncode == expected_code, result.stdout + result.stderr
-    assert git_called.exists() == (expected_code == 73)
+    assert git_called.exists() == (not distribution)
+    assert scope_args.exists() == bool(distribution and scope_state == "active")
     if expected_code == 2:
         assert "wsl --shutdown" in result.stderr
         assert f"ActiveState={scope_state}" in result.stderr
+    if scope_args.exists():
+        assert {
+            "MemoryMax=4G",
+            "MemorySwapMax=0",
+            "OOMPolicy=kill",
+            "CPUQuota=200%",
+            "RuntimeMaxSec=15min",
+        } <= set(scope_args.read_text().splitlines())
+        (log,) = (tmp_path / "test-results/local-fast").glob("pr-fast-*.log")
+        assert str(log) in log.read_text()
+        if expected_code == 137:
+            assert "exceeded 4 GiB RAM" in log.read_text()
+        if expected_code == 124:
+            assert "exceeded 15 minutes" in log.read_text()

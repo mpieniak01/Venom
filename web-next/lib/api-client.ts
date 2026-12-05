@@ -54,13 +54,18 @@ const parseApiResponse = async <T>(response: Response): Promise<T> => {
   return json as T;
 };
 
+function resolveApiTarget(path: string, { skipBaseUrl, localAdmin }: ApiOptions): string {
+  if (skipBaseUrl) return path;
+  const baseUrl = (localAdmin && getLocalAdminApiBaseUrl()) || getApiBaseUrl();
+  return `${baseUrl}${path}`;
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
   const { skipBaseUrl, localAdmin, headers, cache, ...rest } = options;
-  const baseUrl = skipBaseUrl ? "" : (localAdmin && getLocalAdminApiBaseUrl()) || getApiBaseUrl();
-  const target = baseUrl ? `${baseUrl}${path}` : path;
+  const target = resolveApiTarget(path, { skipBaseUrl, localAdmin });
   const requestHeaders = buildRequestHeaders(headers);
   const method = (rest.method ?? "GET").toUpperCase();
   let attempt = 0;

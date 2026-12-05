@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { CircleAlert, CirclePause } from "lucide-react";
 import { useActiveLlmServer, useQueueStatus } from "@/hooks/use-api";
+import type { ActiveLlmServerResponse, QueueStatus } from "@/lib/types";
 import { useTranslation } from "@/lib/i18n";
 import { canonicalRuntimeId } from "@/lib/runtime-id";
 import { cn } from "@/lib/utils";
@@ -14,10 +15,44 @@ const indicatorClasses = {
   neutral: "bg-[color:var(--ui-muted)]",
 };
 
-function StatusIndicator({ tone }: Readonly<{ tone: keyof typeof indicatorClasses | "paused" | "danger" }>) {
+type StatusTone = keyof typeof indicatorClasses | "paused" | "danger";
+type Status = { hint: string; tone: StatusTone };
+type Translate = ReturnType<typeof useTranslation>;
+
+function StatusIndicator({ tone }: Readonly<{ tone: StatusTone }>) {
   if (tone === "danger") return <CircleAlert aria-hidden="true" className="size-3 shrink-0 text-rose-400" />;
   if (tone === "paused") return <CirclePause aria-hidden="true" className="size-3 shrink-0 text-amber-400" />;
   return <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", indicatorClasses[tone])} />;
+}
+
+function apiStatus(queue: QueueStatus | null | undefined, error: string | null, t: Translate): Status {
+  if (error) return { hint: t("systemStatus.hints.apiUnavailable"), tone: "danger" };
+  if (queue) return { hint: t("systemStatus.hints.apiReady"), tone: "success" };
+  return { hint: t("systemStatus.hints.waiting"), tone: "neutral" };
+}
+
+function queueStatus(queue: QueueStatus | null | undefined, error: string | null, t: Translate): Status {
+  if (!queue) return { hint: t("systemStatus.hints.queueEmpty"), tone: "neutral" };
+  if (queue.paused) return { hint: t("systemStatus.hints.queuePaused"), tone: error ? "neutral" : "paused" };
+  return {
+    hint: t("systemStatus.hints.queueDetails", { active: queue.active ?? "—", pending: queue.pending ?? "—" }),
+    tone: error ? "neutral" : "success",
+  };
+}
+
+function llmStatus(llm: ActiveLlmServerResponse | null | undefined, error: string | null, t: Translate): Status {
+  if (error) return { hint: t("systemStatus.hints.llmUnavailable"), tone: "danger" };
+  if (!llm) return { hint: t("systemStatus.hints.waiting"), tone: "neutral" };
+  if (!llm.active_server && !llm.active_model) {
+    return { hint: t("systemStatus.hints.llmNone"), tone: "warning" };
+  }
+  return {
+    hint: t("systemStatus.hints.llmDetails", {
+      server: canonicalRuntimeId(llm.active_server ?? "") || t("systemStatus.hints.unknown"),
+      model: llm.active_model ?? t("systemStatus.hints.unknown"),
+    }),
+    tone: "success",
+  };
 }
 
 export function SystemStatusPanel({
@@ -29,37 +64,11 @@ export function SystemStatusPanel({
   const { data: llmActive, error: llmError } = useActiveLlmServer(10000);
   const t = useTranslation();
   const title = t("systemStatus.title");
-  const waiting = t("systemStatus.hints.waiting");
-  const apiUnavailable = t("systemStatus.hints.apiUnavailable");
-  const hasLlm = Boolean(llmActive?.active_server || llmActive?.active_model);
-  const llmHint = hasLlm
-    ? t("systemStatus.hints.llmDetails", {
-      server: canonicalRuntimeId(llmActive?.active_server ?? "") || t("systemStatus.hints.unknown"),
-      model: llmActive?.active_model ?? t("systemStatus.hints.unknown"),
-    })
-    : t("systemStatus.hints.llmNone");
   const statuses = [
-    {
-      id: "api",
-      label: t("systemStatus.api"),
-      hint: queueError ? apiUnavailable : queue ? t("systemStatus.hints.apiReady") : waiting,
-      tone: queueError ? "danger" : queue ? "success" : "neutral",
-    },
-    {
-      id: "queue",
-      label: t("systemStatus.queue"),
-      hint: queue?.paused ? t("systemStatus.hints.queuePaused") :
-        queue ? t("systemStatus.hints.queueDetails", { active: queue.active ?? "—", pending: queue.pending ?? "—" }) :
-          t("systemStatus.hints.queueEmpty"),
-      tone: queueError ? "neutral" : queue?.paused ? "paused" : queue ? "success" : "neutral",
-    },
-    {
-      id: "llm",
-      label: t("systemStatus.llm"),
-      hint: llmError ? t("systemStatus.hints.llmUnavailable") : llmActive ? llmHint : waiting,
-      tone: llmError ? "danger" : hasLlm ? "success" : llmActive ? "warning" : "neutral",
-    },
-  ] as const;
+    { id: "api", label: t("systemStatus.api"), ...apiStatus(queue, queueError, t) },
+    { id: "queue", label: t("systemStatus.queue"), ...queueStatus(queue, queueError, t) },
+    { id: "llm", label: t("systemStatus.llm"), ...llmStatus(llmActive, llmError, t) },
+  ];
   const summary = statuses.map(({ label, hint }) => `${label} · ${hint}`).join(". ");
 
   return (

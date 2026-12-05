@@ -8,6 +8,7 @@ import type {
   GenerationParams,
   ContextUsed,
   LlmRuntimeModelOption,
+  LlmRuntimeTargetOption,
 } from "@/lib/types";
 import type { LogEntryType } from "@/lib/logs";
 import { CockpitHiddenPromptsPanel } from "@/components/cockpit/cockpit-hidden-prompts-panel";
@@ -59,6 +60,28 @@ export function formatRuntimeModelOptionLabel(
   return baseLabel;
 }
 
+
+function getAdapterDeployReason(
+  target: Pick<LlmRuntimeTargetOption,
+    "status" | "adapter_deploy_reason" | "adapter_deploy_supported" | "supports_adapter_runtime_apply"
+  > | null,
+  runtimeDisabled: boolean,
+  runtimeId: string,
+  t: ReturnType<typeof useTranslation>,
+) {
+  const reason = target?.adapter_deploy_reason;
+  if (reason === "academy_disabled") return t("cockpit.models.academyDisabled");
+  if (reason === "academy_not_ready") return t("cockpit.models.academyUnavailable");
+  if (runtimeDisabled) return t("cockpit.models.runtimeUnavailable");
+  const runtime = runtimeId || "unknown";
+  if (reason === "runtime_offline" || String(target?.status || "").trim().toLowerCase() === "offline") {
+    return t("cockpit.models.adapterRuntimeOffline", { runtime });
+  }
+  if (!(target?.adapter_deploy_supported ?? target?.supports_adapter_runtime_apply)) {
+    return t("cockpit.models.adapterRuntimeNotSupported", { runtime });
+  }
+  return null;
+}
 
 export function useCockpitSectionProps() {
   const { data, interactive, layout, logic, chatScrollRef } = useCockpitContext();
@@ -205,33 +228,10 @@ export function useCockpitSectionProps() {
     ), selectedLlmModel || activeRuntimeModel);
   }, [resolvedServerId, runtimeTargets, selectedLlmModel, activeRuntimeModel]);
   const runtimeSelectionDisabled = isCockpitRuntimeDisabled(selectedRuntimeTarget);
-  const adapterDeployCapability = selectedRuntimeTarget?.adapter_deploy_supported ?? selectedRuntimeTarget?.supports_adapter_runtime_apply;
-  const runtimeStatus = String(selectedRuntimeTarget?.status || "")
-    .trim()
-    .toLowerCase();
-  const runtimeOfflineForAdapterDeploy = runtimeStatus === "offline";
   const adapterDeploySupported = isCockpitAdapterDeployAvailable(selectedRuntimeTarget);
-  let adapterDeployReason: string | null = null;
-  if (!adapterDeploySupported) {
-    if (selectedRuntimeTarget?.adapter_deploy_reason === "academy_disabled") {
-      adapterDeployReason = t("cockpit.models.academyDisabled");
-    } else if (selectedRuntimeTarget?.adapter_deploy_reason === "academy_not_ready") {
-      adapterDeployReason = t("cockpit.models.academyUnavailable");
-    } else if (runtimeSelectionDisabled) {
-      adapterDeployReason = t("cockpit.models.runtimeUnavailable");
-    } else if (
-      selectedRuntimeTarget?.adapter_deploy_reason === "runtime_offline" ||
-      runtimeOfflineForAdapterDeploy
-    ) {
-      adapterDeployReason = t("cockpit.models.adapterRuntimeOffline", {
-        runtime: resolvedServerId || "unknown",
-      });
-    } else if (!adapterDeployCapability) {
-      adapterDeployReason = t("cockpit.models.adapterRuntimeNotSupported", {
-        runtime: resolvedServerId || "unknown",
-      });
-    }
-  }
+  const adapterDeployReason = adapterDeploySupported
+    ? null
+    : getAdapterDeployReason(selectedRuntimeTarget, runtimeSelectionDisabled, resolvedServerId, t);
   const modelAuditIssuesCount = Number(
     data.unifiedModelCatalog?.model_audit?.issues_count ?? 0,
   );

@@ -80,8 +80,8 @@ export function SidebarStatusDock({
 
 function StatusFeedback({ message }: Readonly<{ message: string | null }>) {
   return (
-    <p className="empty:hidden text-xs text-[color:var(--text-secondary)]" data-testid="sidebar-status-message" role="status">
+    <output className="block empty:hidden text-xs text-[color:var(--text-secondary)]" data-testid="sidebar-status-message">
       {message}
-    </p>
+    </output>
   );
 }

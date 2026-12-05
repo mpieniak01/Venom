@@ -49,8 +49,9 @@ def local_panel_origins() -> list[str]:
         origin
         for value in SETTINGS.VENOM_LAN_ORIGINS.split(",")
         if re.fullmatch(
-            r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?",
+            r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?",
             origin := value.strip(),
+            flags=re.ASCII,
         )
     ]
 

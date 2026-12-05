@@ -612,6 +612,30 @@ function ActiveAdapterRuntimeCard({
   );
 }
 
+function useComposerRuntimeChange(runtimeSwitching: boolean, sending: boolean) {
+  const runtimeChange = useRef(false);
+  const [changingRuntime, setChangingRuntime] = useState(false);
+  const [runtimeError, setRuntimeError] = useState(false);
+  const runRuntimeChange = useCallback(async (action: () => Promise<unknown>) => {
+    if (runtimeChange.current || runtimeSwitching || sending) return;
+    runtimeChange.current = true;
+    setChangingRuntime(true);
+    setRuntimeError(false);
+    try {
+      await action();
+    } catch (error) {
+      console.error("Chat runtime change failed:", error);
+      setRuntimeError(true);
+    } finally {
+      runtimeChange.current = false;
+      setChangingRuntime(false);
+    }
+  }, [runtimeSwitching, sending]);
+  const isRuntimeChanging = useCallback(() => runtimeChange.current, []);
+  const runtimeBusy = changingRuntime || runtimeSwitching;
+  return { isRuntimeChanging, runtimeBusy, runtimeError, setRuntimeError, runRuntimeChange };
+}
+
 export const ChatComposer = memo(
   forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer(
     {
@@ -653,25 +677,8 @@ export const ChatComposer = memo(
     const [slashSuggestions, setSlashSuggestions] = useState<SlashCommand[]>([]);
     const [slashIndex, setSlashIndex] = useState(0);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-    const runtimeChange = useRef(false);
-    const [changingRuntime, setChangingRuntime] = useState(false);
-    const [runtimeError, setRuntimeError] = useState(false);
-    const runRuntimeChange = useCallback(async (action: () => Promise<unknown>) => {
-      if (runtimeChange.current || runtimeSwitching || sending) return;
-      runtimeChange.current = true;
-      setChangingRuntime(true);
-      setRuntimeError(false);
-      try {
-        await action();
-      } catch (error) {
-        console.error("Chat runtime change failed:", error);
-        setRuntimeError(true);
-      } finally {
-        runtimeChange.current = false;
-        setChangingRuntime(false);
-      }
-    }, [runtimeSwitching, sending]);
-    const runtimeBusy = changingRuntime || runtimeSwitching;
+    const { isRuntimeChanging, runtimeBusy, runtimeError, setRuntimeError, runRuntimeChange } =
+      useComposerRuntimeChange(runtimeSwitching, sending);
 
     const chatModeOptions: SelectMenuOption[] = [
       { value: "direct", label: t("cockpit.modes.directLabel") },
@@ -728,12 +735,12 @@ export const ChatComposer = memo(
     }));
 
     const handleSendClick = useCallback(async () => {
-      if (sending || runtimeChange.current || runtimeSwitching) return;
+      if (sending || isRuntimeChanging() || runtimeSwitching) return;
       const ok = await onSend(draft);
       if (ok) {
         setDraft(current => current === draft ? "" : current);
       }
-    }, [draft, onSend, runtimeSwitching, sending, setDraft]);
+    }, [draft, onSend, isRuntimeChanging, runtimeSwitching, sending, setDraft]);
 
     const applySlashSuggestion = useCallback((suggestion: SlashCommand) => {
       setDraft((current) => {
@@ -816,7 +823,7 @@ export const ChatComposer = memo(
     };
 
     const handleServerSelect = (value: string) => {
-      if (runtimeChange.current || runtimeSwitching || sending) return;
+      if (isRuntimeChanging() || runtimeSwitching || sending) return;
       setRuntimeError(false);
       setSelectedLlmServer(value);
     };
@@ -922,9 +929,9 @@ export const ChatComposer = memo(
                   onChange={handleAdapterMenuSelect}
                 />
                 {(adapterDeployUnsupported || adapterMutationError || adapterAuditError) && (
-                  <p role="status" className="text-xs text-[color:var(--text-secondary)]">
+                  <output className="block text-xs text-[color:var(--text-secondary)]">
                     {adapterDeployUnsupported ? adapterUnsupportedReason : adapterMutationError || adapterAuditError}
-                  </p>
+                  </output>
                 )}
                 <label className="flex min-h-11 items-center gap-2 text-sm text-[color:var(--text-secondary)]">
                   <input type="checkbox" checked={labMode} onChange={(event) => setLabMode(event.target.checked)} />
@@ -1088,17 +1095,17 @@ export const ChatComposer = memo(
           </div>
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <div className="min-w-0 flex-1 text-[11px] text-hint" role="status" data-testid="cockpit-runtime-status">
+          <output className="min-w-0 flex-1 text-[11px] text-hint" data-testid="cockpit-runtime-status">
             {runtimeBusy ? t("cockpit.engine.switching") : (
               (activeRuntimeServer || activeRuntimeModelValue) && (
-                <p className="truncate" title={[activeRuntimeServer, activeRuntimeModelValue].filter(Boolean).join(" · ")}>
+                <span className="block truncate" title={[activeRuntimeServer, activeRuntimeModelValue].filter(Boolean).join(" · ")}>
                   {t("cockpit.engine.active")} · {[activeRuntimeServer, activeRuntimeModelValue].filter(Boolean).join(" · ")}
-                </p>
+                </span>
               )
             )}
-            {runtimeError && <p className="text-red-300">{t("cockpit.engine.switchFailed")}</p>}
-            {awaitingModel && !runtimeBusy && <p>{t("cockpit.engine.chooseModel")}</p>}
-          </div>
+            {runtimeError && <span className="block text-red-300">{t("cockpit.engine.switchFailed")}</span>}
+            {awaitingModel && !runtimeBusy && <span className="block">{t("cockpit.engine.chooseModel")}</span>}
+          </output>
           {onStartServer && (
             <Button type="button" size="xs" variant="outline" className="min-h-11 lg:min-h-8" disabled={sending || runtimeBusy} onClick={() => void runRuntimeChange(onStartServer)}>
               {t("cockpit.engine.startServer")}

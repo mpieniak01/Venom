@@ -199,8 +199,9 @@ def test_stop_check_rejects_live_process_from_a_different_profile(
     )
     monkeypatch.setattr(os, "readlink", lambda _path: str(root))
     monkeypatch.setattr(stack, "_process_env", lambda *_args: {setting: "different"})
+    targets = [("PID_FILE", os.getpid())]
     with pytest.raises(ValueError, match=f"different {setting}"):
-        stack._validate_stop_targets(root, config, [("PID_FILE", os.getpid())])
+        stack._validate_stop_targets(root, config, targets)
 
 
 def test_stack_plan_compares_running_flags_with_explicit_variant(root, monkeypatch):

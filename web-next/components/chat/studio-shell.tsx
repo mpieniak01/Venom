@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperclip, Plus, Send, Settings, Square, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
@@ -104,6 +104,48 @@ export function StudioShell({
     operationChatProposalsEnabled={operationSimulatorEnabled && operationChatProposalsEnabled} native={native}
     pilotEnabled={pilotEnabled} pilotActive={pilotActive} pilotContent={pilotContent} />;
 }
+function useStudioPanels(shellRef: RefObject<HTMLDivElement | null>, desktop: boolean) {
+  const [materialsOverride, setMaterialsOverride] = useState<boolean | null>(null);
+  const materialsOpen = materialsOverride ?? desktop;
+  const materialsLayer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (desktop || !materialsOpen) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    materialsLayer.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => { if (opener?.isConnected) opener.focus(); };
+  }, [desktop, materialsOpen]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const shell = shellRef.current;
+    if (desktop || !viewport || !shell) return;
+    const updateViewport = () => {
+      shell.style.setProperty("--studio-viewport-height", `${viewport.height}px`);
+      shell.style.setProperty("--studio-viewport-top", `${viewport.offsetTop}px`);
+    };
+    updateViewport();
+    viewport.addEventListener("resize", updateViewport);
+    viewport.addEventListener("scroll", updateViewport);
+    return () => {
+      viewport.removeEventListener("resize", updateViewport);
+      viewport.removeEventListener("scroll", updateViewport);
+      shell.style.removeProperty("--studio-viewport-height");
+      shell.style.removeProperty("--studio-viewport-top");
+    };
+  }, [desktop, shellRef]);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const query = window.matchMedia(compactQuery);
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (!event.matches) setOptionsOpen(false);
+    };
+    query.addEventListener("change", closeOnDesktop);
+    return () => query.removeEventListener("change", closeOnDesktop);
+  }, [optionsOpen]);
+  return { materialsOpen, setMaterialsOverride, materialsLayer, historyOpen, setHistoryOpen, optionsOpen, setOptionsOpen };
+}
+
 /** Render the conversation and keep its draft, materials and controls scoped to the session. */
 function StudioConversation({
   showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, operationChatProposalsEnabled, native,
@@ -136,44 +178,9 @@ function StudioConversation({
   const [selectedJson, setSelectedJson] = useSessionDraft(sessionId ? "materials:" + sessionId : "");
   const selected = useMemo(() => materialSelection(selectedJson), [selectedJson]);
   const desktop = useSyncExternalStore(subscribeCompact, desktopSnapshot, serverDesktopSnapshot);
-  const [materialsOverride, setMaterialsOverride] = useState<boolean | null>(null);
-  const materialsOpen = materialsOverride ?? desktop;
-  const materialsLayer = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (desktop || !materialsOpen) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    materialsLayer.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    return () => { if (opener?.isConnected) opener.focus(); };
-  }, [desktop, materialsOpen]);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    const shell = shellRef.current;
-    if (desktop || !viewport || !shell) return;
-    const updateViewport = () => {
-      shell.style.setProperty("--studio-viewport-height", `${viewport.height}px`);
-      shell.style.setProperty("--studio-viewport-top", `${viewport.offsetTop}px`);
-    };
-    updateViewport();
-    viewport.addEventListener("resize", updateViewport);
-    viewport.addEventListener("scroll", updateViewport);
-    return () => {
-      viewport.removeEventListener("resize", updateViewport);
-      viewport.removeEventListener("scroll", updateViewport);
-      shell.style.removeProperty("--studio-viewport-height");
-      shell.style.removeProperty("--studio-viewport-top");
-    };
-  }, [desktop]);
-  useEffect(() => {
-    if (!optionsOpen) return;
-    const query = window.matchMedia(compactQuery);
-    const closeOnDesktop = (event: MediaQueryListEvent) => {
-      if (!event.matches) setOptionsOpen(false);
-    };
-    query.addEventListener("change", closeOnDesktop);
-    return () => query.removeEventListener("change", closeOnDesktop);
-  }, [optionsOpen]);
+  const {
+    materialsOpen, setMaterialsOverride, materialsLayer, historyOpen, setHistoryOpen, optionsOpen, setOptionsOpen,
+  } = useStudioPanels(shellRef, desktop);
   const [stopRevision, setStopRevision] = useState(0);
   const [useNotes, setUseNotes] = useState(false);
   const [voice, setVoice] = useState<"dictation" | "conversation" | null>(null);
@@ -278,7 +285,7 @@ function StudioConversation({
     };
     shell.addEventListener("keydown", closeContext);
     return () => shell.removeEventListener("keydown", closeContext);
-  }, [desktop, historyOpen, materialsOpen]);
+  }, [desktop, historyOpen, materialsOpen, setHistoryOpen, setMaterialsOverride]);
   const toggleTheme = () => setTheme(theme === "venom-light" ? "venom-dark" : "venom-light");
   const languagePicker = <label className="studio-language"><span className="sr-only">{t("chat2.language")}</span><select aria-label={t("chat2.language")} value={language} onChange={event => setLanguage(event.target.value as "pl" | "en" | "de")}><option value="pl">PL</option><option value="en">EN</option><option value="de">DE</option></select></label>;
   const historyList = sessions.map(item => <button type="button" key={item.id} className="studio-session" disabled={active} aria-current={item.id === sessionId ? "true" : undefined} onClick={() => chooseSession(item.id)}>{item.title || t("chat2.newChat")}<small>{item.updatedAt.slice(0, 10)}</small></button>);

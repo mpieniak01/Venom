@@ -246,14 +246,14 @@
       "version": "3.12"
     },
     "pydantic": {
-      "sha256": "45a282cde31d808236fd7ea9d919b128653c8b38b393d1c4ab335c62924d9aba",
-      "url": "https://files.pythonhosted.org/packages/fd/7b/122376b1fd3c62c1ed9dc80c931ace4844b3c55407b6fb2d199377c9736f/pydantic-2.13.4-py3-none-any.whl",
-      "version": "2.13.4"
+      "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+      "url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+      "version": "2.14.4"
     },
     "pydantic-core": {
-      "sha256": "7a5f930472650a82629163023e630d160863fce524c616f4e5186e5de9d9a49b",
-      "url": "https://files.pythonhosted.org/packages/89/1d/8eff589b45bb8190a9d12c49cfad0f176a5cbd1534908a6b5125e2886239/pydantic_core-2.46.4-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-      "version": "2.46.4"
+      "sha256": "88b543705849d0c59343f97c38296dbf59eb7b3c9565bd4fe1ed638ba38da5ed",
+      "url": "https://files.pythonhosted.org/packages/79/e3/df03dc4e10c460d37dad8921ec9c6f177bc33d4f2da808d5ae4d8f11acfe/pydantic_core-2.50.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "version": "2.50.5"
     },
     "pydantic-settings": {
       "sha256": "7e73acf7f61936a15e5a3b6eedaea29f133357faf7272f2607ba479b049dd7f2",
@@ -401,15 +401,15 @@
       "version": "17.4"
     }
   },
-  "lock_sha256": "10b8d9261c6900288d212c72b86f06c9c80aece9974035b21f15bedd6a8accc7",
+  "lock_sha256": "045270e086e68667f9a2f48bc7526e45070b358b4cc6c78b00c59b95a1564edc",
   "platform": {
     "machine": "x86_64",
     "python": "3.14",
     "system": "Linux"
   },
-  "policy_sha256": "4e31d998d41e6f570f87bfe12c3d85438979bcd010cd3a91dfc347ff720e2033",
+  "policy_sha256": "ccec1e3852e410ece9f89c002e7bd2c97109fc572d944e2c389c633e5ece3cdf",
   "profile": "multi-runtime-cuda",
-  "profile_policy_sha256": "50941d897f333eba27e9f951d3315e9263ddc5652f8ba587fbf74cc78b46d8ee",
+  "profile_policy_sha256": "d0a6213e29af5a5f4a9593e07c471c0531d4e82536be84ad1a0cb7cb2b078eff",
   "qualification": "RESOLVED_ONLY",
   "resolver": {
     "name": "pip",

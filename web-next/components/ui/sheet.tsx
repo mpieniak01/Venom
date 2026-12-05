@@ -29,12 +29,13 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 type SheetContentProps = React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> & {
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   side?: "right" | "bottom";
+  closeClassName?: string;
 };
 
 const SheetContent = forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ className, children, onOpenAutoFocus, onCloseAutoFocus, returnFocusRef, side = "right", ...props }, ref) => {
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, returnFocusRef, closeClassName, side = "right", ...props }, ref) => {
   const capturedFocusRef = useRef<HTMLElement | null>(null);
   const t = useTranslation();
   return (
@@ -76,6 +77,7 @@ const SheetContent = forwardRef<
           className={cn(
             "absolute rounded text-zinc-400 transition hover:text-white",
             side === "bottom" ? "right-2 top-1 grid size-11 place-items-center" : "right-6 top-4",
+            closeClassName,
           )}
         >
           <X className="h-4 w-4" />

@@ -6,7 +6,9 @@ test.describe("Chat 2.0 Studio — fake API and audio acceptance", () => {
 
   test("isolated shell retains history, materials, Stop and shared voice context", async ({ page, baseURL }) => {
     test.setTimeout(180_000);
-    const result = await runChat2Acceptance(page, baseURL || "http://127.0.0.1:3300");
+    const result = await runChat2Acceptance(page, baseURL || "http://127.0.0.1:3300", {
+      localAdminOrigin: process.env.E2E_CHAT2_LOCAL_ADMIN_ORIGIN,
+    });
     expect(result.fakeAPI).toBe(true);
     expect(result.realProviderCalls).toBe(0);
     expect(result.realMicrophoneCalls).toBe(0);

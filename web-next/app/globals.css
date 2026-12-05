@@ -911,6 +911,26 @@ nav.glass-panel::after {
   display: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-group-content[data-state="open"] {
+    animation: sidebar-group-expand 180ms ease-out;
+  }
+
+  .sidebar-group-content[data-state="closed"] {
+    animation: sidebar-group-collapse 160ms ease-in;
+  }
+}
+
+@keyframes sidebar-group-expand {
+  from { height: 0; }
+  to { height: var(--radix-accordion-content-height); }
+}
+
+@keyframes sidebar-group-collapse {
+  from { height: var(--radix-accordion-content-height); }
+  to { height: 0; }
+}
+
 
 
 /* Reszta nagłówków w panelach -> Biała */

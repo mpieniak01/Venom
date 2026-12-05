@@ -1,5 +1,6 @@
 export const mobileNav = {
   navTitle: "Venom Center",
+  navDescription: "Navigate modules and view system status.",
   menuButton: "Menu",
   voiceTitle: "Voice chat",
   voiceDescription: "Dedicated screen for speech control and analysis modes.",

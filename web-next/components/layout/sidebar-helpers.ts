@@ -9,6 +9,10 @@ import {
     GraduationCap,
     Settings,
     Radio,
+    MessagesSquare,
+    FlaskConical,
+    Bot,
+    HousePlug,
     type LucideIcon,
 } from "lucide-react";
 import { getEnabledOptionalModuleNavItems } from "@/lib/generated/optional-modules.generated";
@@ -36,12 +40,20 @@ export const coreNavItems: NavItem[] = [
     { href: "/config", label: "Konfiguracja", labelKey: "sidebar.nav.config", icon: Settings },
 ];
 
+const optionalIcons: Record<string, LucideIcon> = {
+    "/cooperation-lab": FlaskConical,
+    "/rider": Bot,
+    "/smart-life": HousePlug,
+};
+
+const chatItem: NavItem = { href: "/chat2", label: "Chat 2.0", labelKey: "sidebar.nav.chat", icon: MessagesSquare };
+
 function optionalNavItems(): NavItem[] {
     return getEnabledOptionalModuleNavItems().map((item) => ({
         href: item.href,
         label: item.label,
         labels: item.labels,
-        icon: item.icon ?? Settings,
+        icon: optionalIcons[item.href] ?? item.icon ?? Settings,
         featureFlagEnv: item.featureFlagEnv,
     }));
 }
@@ -52,6 +64,38 @@ export function getNavigationItems(language: LanguageCode = "pl"): NavItem[] {
         label: item.labels?.[language] ?? item.label,
     }));
     return [...coreNavItems, ...localizedOptional];
+}
+
+const sidebarGroups = [
+    { id: "models", icon: Layers, routes: ["/models", "/academy", "/benchmark", "/cooperation-lab"] },
+    { id: "analysis", icon: Radar, routes: ["/inspector", "/inspector/model-introspection", "/brain"] },
+    { id: "automation", icon: Workflow, routes: ["/workflow-control", "/rider", "/smart-life"] },
+] as const;
+
+export function getSidebarNavigation(language: LanguageCode) {
+    const items = getNavigationItems(language);
+    const byRoute = new Map(items.map(item => [item.href, item]));
+    const select = (routes: readonly string[]) => routes.flatMap(route => byRoute.get(route) ?? []);
+    const primary = select(["/", "/voice"]);
+    if (process.env.NEXT_PUBLIC_FEATURE_CHAT2 === "true") primary.unshift(chatItem);
+    const settings = byRoute.get("/config");
+    const assigned = new Set(["/", "/voice", "/config", ...sidebarGroups.flatMap(group => [...group.routes])]);
+    const remaining = items.filter(item => !assigned.has(item.href));
+    const groups = sidebarGroups.map(({ id, icon, routes }) => ({
+        id,
+        icon,
+        items: [...select(routes), ...(id === "automation" ? remaining : [])],
+    }));
+    return { primary, groups, settings };
+}
+
+export function activeSidebarRoute(pathname: string, items: NavItem[]): string | undefined {
+    if (items.some(item => item.href === pathname)) return pathname;
+    return items.reduce<string | undefined>((current, item) => (
+        item.href !== "/" && pathname.startsWith(`${item.href}/`) && item.href.length > (current?.length ?? 0)
+            ? item.href
+            : current
+    ), undefined);
 }
 
 export const AUTONOMY_LEVELS = [0, 10, 20, 30, 40];

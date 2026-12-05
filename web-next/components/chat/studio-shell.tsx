@@ -177,6 +177,7 @@ function StudioConversation({
   const [stopRevision, setStopRevision] = useState(0);
   const [useNotes, setUseNotes] = useState(false);
   const [voice, setVoice] = useState<"dictation" | "conversation" | null>(null);
+  if (pilotActive && voice !== null) setVoice(null);
   const [multimodalBusy, setMultimodalBusy] = useState(false);
   const conversation = useConversationController({
     data: source.data, interactive: interaction, layout, chatScrollRef: scrollRef,
@@ -343,7 +344,7 @@ function StudioConversation({
     {source.error && <div className="studio-error" role="alert">{t("chat2.offline")}<button type="button" className="studio-button" onClick={() => { void source.refresh(); }}>{t("chat2.retry")}</button></div>}
     <div className={"studio-workspace" + (materialsOpen ? " studio-with-materials" : "")}><div className="studio-conversation">
       <StudioThread key={sessionId} messages={conversation.historyMessages} details={interaction.optimistic.simpleRequestDetails} scrollRef={scrollRef} onScroll={conversation.chatUi.handleChatScroll} loading={source.loading || !sessionId} onError={setters.setMessage} noteSession={notesAvailable ? sessionId : undefined} />
-      {(voice === "conversation" || (voice === "dictation" && voiceAvailable)) && <StudioVoice
+      {!pilotActive && (voice === "conversation" || (voice === "dictation" && voiceAvailable)) && <StudioVoice
         key={sessionId + voice} session={sessionId} mode={voice}
         recordingAvailable={voice === "dictation" ? voiceAvailable : conversationVoiceAvailable}
         stopRevision={stopRevision} busy={chatActive} messages={conversation.historyMessages}

@@ -4,7 +4,18 @@
  * No real provider, microphone, audio device, model, robot or account is contacted.
  * Self-contained: the same default function can be embedded in Playwright CLI run-code.
  */
-export default async function chat2Acceptance(page, baseURL) {
+export default async function chat2Acceptance(page, baseURL, { localAdminOrigin } = {}) {
+  const panel = new URL(baseURL);
+  const admin = localAdminOrigin ? new URL(localAdminOrigin) : null;
+  if (admin && (
+    !["http:", "https:"].includes(admin.protocol) ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(admin.hostname) ||
+    admin.hostname !== panel.hostname ||
+    admin.username || admin.password || admin.pathname !== "/" || admin.search || admin.hash
+  )) {
+    throw new Error("Chat2 fake acceptance requires a loopback admin origin on the panel host");
+  }
+
   const assertions = [];
   const failures = [];
   const pageErrors = [];
@@ -19,7 +30,7 @@ export default async function chat2Acceptance(page, baseURL) {
   };
   page.on("pageerror", errorListener);
   page.on("console", consoleListener);
-  await page.addInitScript(() => {
+  await page.addInitScript(mockAdminOrigin => {
     const key = "venom-chat2-b07-fake-state";
     const nativeFetch = globalThis.fetch.bind(globalThis);
     const NativeWebSocket = globalThis.WebSocket;
@@ -106,7 +117,14 @@ export default async function chat2Acceptance(page, baseURL) {
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(input instanceof URL ? input.href : typeof input === "string" ? input : input.url, location.href);
       const method = (init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-      if (url.origin !== location.origin) { state.externalAttempts++; save(); return json({ detail: "external_network_disabled" }, 403); }
+      const mockThemePersistence = url.origin === mockAdminOrigin &&
+        url.pathname === "/api/v1/config/runtime" && !url.search && !url.hash &&
+        !url.username && !url.password && (method === "GET" || method === "POST");
+      if (url.origin !== location.origin && !mockThemePersistence) {
+        state.externalAttempts++;
+        save();
+        return json({ detail: "external_network_disabled" }, 403);
+      }
       if (!url.pathname.startsWith("/api/")) {
         return nativeFetch(input, init);
       }
@@ -293,7 +311,8 @@ export default async function chat2Acceptance(page, baseURL) {
       document.cookie = "venom-language=pl; Path=/; SameSite=Lax";
     }
     save();
-  });  const fixture = () => page.evaluate(() => globalThis.__CHAT2_B07__.read());
+  }, admin?.origin ?? "");
+  const fixture = () => page.evaluate(() => globalThis.__CHAT2_B07__.read());
   const configure = changes => page.evaluate(value => globalThis.__CHAT2_B07__.patch(value), changes);
   const waitFixture = predicate => page.waitForFunction(predicate, undefined, { timeout: 20000 });
   const input = page.locator(".studio-compose textarea");
@@ -616,6 +635,27 @@ export default async function chat2Acceptance(page, baseURL) {
     const pilotLink = page.getByRole("link", { name: "Pilot", exact: true });
     if (await pilotLink.isVisible()) {
       check(!(await fixture()).calls.some(call => call.path.startsWith("/api/v1/smart-home/")), "Smart Life makes no requests before visiting Pilot");
+
+      const beforePilotVoice = await fixture();
+      await optionsTrigger.click();
+      await optionsDialog.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
+      const studioVoice = page.locator(".studio-voice");
+      await studioVoice.getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
+      await studioVoice.getByRole("button", { name: "Zakończ turę", exact: true }).waitFor({ state: "visible" });
+      check((await fixture()).tracksCreated === beforePilotVoice.tracksCreated + 1, "the fake microphone starts before entering Pilot");
+      await pilotLink.click();
+      await page.waitForURL("**/chat2/pilot");
+      await studioVoice.waitFor({ state: "detached" });
+      await page.waitForFunction(() => {
+        const fixture = globalThis.__CHAT2_B07__.read();
+        return fixture.tracksStopped === fixture.tracksCreated && fixture.contextsClosed === fixture.contextsCreated;
+      });
+      check((await fixture()).sttCalls === beforePilotVoice.sttCalls, "entering Pilot releases the microphone without transcribing");
+      await page.goBack();
+      await page.waitForURL("**/chat2");
+      await composer.waitFor({ state: "visible" });
+      check(await studioVoice.count() === 0, "returning from Pilot leaves the voice controls closed");
+
       await configure({ nextMode: "deferred" });
       const beforePilot = await fixture();
       await composer.fill("B07 continues while Pilot is open");

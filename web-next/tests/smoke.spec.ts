@@ -304,12 +304,39 @@ test.describe("Venom Next Cockpit Smoke", () => {
     expect((await topBar.boundingBox())?.height).toBeLessThanOrEqual(56);
     expect((await footer.boundingBox())?.height).toBeLessThanOrEqual(42);
 
-    await topBar.getByRole("button", { name: /nawig|nav|menü/i }).click();
+    const menuButton = topBar.getByRole("button", { name: /nawig|nav|menü/i });
+    await menuButton.click();
     await expect(preferences.getByTestId("topbar-theme-switcher")).toBeVisible();
+
+    const drawer = page.getByRole("dialog");
+    const groups = drawer.getByRole("navigation").getByRole("button");
+    await expect(groups).toHaveCount(3);
+    await expect(groups.first()).toHaveAttribute("aria-expanded", "true");
+    const navScroll = drawer.getByTestId("mobile-navigation-scroll");
+    expect(await navScroll.evaluate((nav) => nav.scrollHeight - nav.clientHeight)).toBeLessThanOrEqual(1);
+
+    const mobileTheme = preferences.getByTestId("topbar-theme-switcher");
+    await mobileTheme.press("Enter");
+    await expect(drawer.getByRole("listbox").getByRole("option").first()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(drawer.getByRole("listbox")).toBeHidden();
+    await expect(mobileTheme).toBeFocused();
+    const status = drawer.getByTestId("system-status-panel");
+    await expect(status).toBeInViewport({ ratio: 1 });
+    await status.click();
+    const telemetry = page.getByRole("dialog").filter({ hasText: /Mini terminal|Mini-Terminal/i });
+    await expect(telemetry).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(telemetry).toBeHidden();
+    await expect(status).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(preferences).toBeHidden();
+    await expect(menuButton).toBeFocused();
 
+    await menuButton.click();
+    await expect(preferences).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(preferences).toBeHidden();
     await expect(topBar.getByTestId("topbar-theme-switcher")).toBeVisible();
     await expect(footer.getByTestId("status-bar-resources")).toBeVisible();
     await expect(footer.getByTestId("status-bar-repo")).toBeVisible();
@@ -551,17 +578,45 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await expect(page.getByTestId("hygiene-tab")).toBeVisible();
   });
 
-  test("Sidebar system status panel is visible", async ({ page }) => {
+  test("Sidebar groups and status fit a short desktop window", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto("/");
-    await expect(page.getByTestId("system-status-panel")).toBeVisible();
+    const sidebar = page.getByTestId("sidebar");
+    const groups = sidebar.getByRole("navigation").getByRole("button");
+    await expect(groups).toHaveCount(3);
+    await expect(groups.first()).toHaveAttribute("aria-expanded", "true");
+    await expect(sidebar.getByTestId("system-status-panel")).toBeInViewport({ ratio: 1 });
     for (const id of ["system-status-api", "system-status-queue", "system-status-llm"]) {
-      await expect(page.getByTestId(id)).toBeVisible();
+      await expect(sidebar.getByTestId(id)).toBeVisible();
     }
+    const navScroll = sidebar.getByTestId("sidebar-navigation-scroll");
+    expect(await navScroll.evaluate((nav) => nav.scrollHeight - nav.clientHeight)).toBeLessThanOrEqual(1);
+
+    await groups.nth(1).click();
+    await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
+    await expect(groups.first()).toHaveAttribute("aria-expanded", "false");
+    await sidebar.locator('a[href="/inspector"]').click();
+    await expect(page).toHaveURL(/\/inspector$/);
+    await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
+    await expect(sidebar.locator('a[href="/inspector"]')).toHaveAttribute("aria-current", "page");
+
+    const toggle = sidebar.getByTestId("sidebar-toggle");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
+    await expect(sidebar.locator('a[href="/inspector"] svg')).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
-  test("Sidebar cost and autonomy controls render", async ({ page }) => {
+  test("Sidebar cost and autonomy controls open from the status dock", async ({ page }) => {
     await page.goto("/");
+    await page.getByTestId("sidebar-cost-trigger").click();
     await expect(page.getByTestId("sidebar-cost-mode")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("sidebar-cost-mode")).toBeHidden();
+    await page.getByTestId("sidebar-autonomy-trigger").click();
     await expect(page.getByTestId("sidebar-autonomy")).toBeVisible();
     await expect(page.getByTestId("sidebar-autonomy-select")).toBeVisible();
   });

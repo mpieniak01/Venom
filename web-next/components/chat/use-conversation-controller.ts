@@ -27,7 +27,7 @@ const taskUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$
 
 type CockpitData = ReturnType<typeof useCockpitData>;
 export type ConversationData = Pick<CockpitData, "history" | "tasks" | "activeServerInfo" | "unifiedModelCatalog" | "models"> & {
-  refresh: Pick<CockpitData["refresh"], "history" | "tasks" | "queue" | "activeServer">;
+  refresh: Pick<CockpitData["refresh"], "history" | "tasks" | "queue" | "activeServer"> & Partial<Pick<CockpitData["refresh"], "llmServers">>;
 };
 export type ConversationInteraction = ReturnType<typeof useCockpitInteractiveState>;
 type ConversationLayout = Pick<ReturnType<typeof useCockpitLayout>, "labMode" | "setTuningOpen" | "setExportingPinned">;
@@ -56,6 +56,7 @@ export function useConversationController({ data, interactive, layout, chatScrol
         setMessage: interactive.setters.setMessage,
         setMemoryAction: interactive.setters.setMemoryAction,
         pushToast,
+        t,
     });
 
     // Session History State (merged)
@@ -324,7 +325,7 @@ export function useConversationController({ data, interactive, layout, chatScrol
         if (runtimeModels.length === 0) {
             const modelUpdate = resolveCockpitEmptyRuntimeModelUpdate(
                 effectiveServer,
-                activeModelFromRuntime,
+                effectiveServer === normalizeRuntimeId(activeServer) ? activeModelFromRuntime : "",
                 interactive.state.selectedLlmModel || "",
             );
             if (modelUpdate !== null) {
@@ -386,10 +387,8 @@ export function useConversationController({ data, interactive, layout, chatScrol
     const sessionTitle = historyMessages.find(message => message.role === "user")?.text;
     useEffect(() => { rememberChatSession(sessionId, sessionTitle); }, [sessionId, sessionTitle]);
 
-    const refreshActiveServerSafe = useCallback(() => {
-        Promise.resolve(data.refresh.activeServer()).catch((error) => {
-            console.error("Failed to refresh active server:", error);
-        });
+    const refreshActiveServerSafe = useCallback(async () => {
+        await Promise.allSettled([data.refresh.activeServer(), data.refresh.llmServers?.()]);
     }, [data.refresh]);
 
     const { handleActivateModel } = useCockpitModelActivation({

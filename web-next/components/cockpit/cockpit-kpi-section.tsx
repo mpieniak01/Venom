@@ -69,9 +69,9 @@ const getTasksSummaryLabel = (
   t: (key: string) => string,
 ): string => {
   if (tasksCreated > 0) {
-    return `${tasksCreated.toLocaleString("pl-PL")} ${t("cockpit.metrics.queue.tasksSuffix")}`;
+    return `${tasksCreated.toLocaleString("pl-PL")} ${t("cockpit.insights.queue.tasksSuffix")}`;
   }
-  return t("cockpit.metrics.queue.noTasks");
+  return t("cockpit.insights.queue.noTasks");
 };
 
 const getUptimeLabel = (metrics: Metrics | null): string => {
@@ -89,7 +89,7 @@ const getTokenSplits = (
   t: (key: string) => string,
 ) => {
   if (tokenSplits.length > 0) return tokenSplits;
-  return [{ label: t("cockpit.metrics.tokens.noData"), value: 0 }];
+  return [{ label: t("cockpit.insights.tokens.noData"), value: 0 }];
 };
 
 export function CockpitKpiSection({
@@ -156,16 +156,16 @@ export function CockpitKpiSection({
       {showReferenceSections && (
         <div className="grid gap-6">
           <Panel
-            eyebrow={t("cockpit.metrics.queue.eyebrow")}
-            title={t("cockpit.metrics.queue.title")}
-            description={t("cockpit.metrics.queue.description")}
+            eyebrow={t("cockpit.insights.queue.eyebrow")}
+            title={t("cockpit.insights.queue.title")}
+            description={t("cockpit.insights.queue.description")}
             className="kpi-panel"
           >
             {(() => {
               if (metricsLoading && !metrics) {
                 return (
                   <div className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
-                    {t("cockpit.metrics.queue.loading")}
+                    {t("cockpit.insights.queue.loading")}
                   </div>
                 );
               }
@@ -173,8 +173,8 @@ export function CockpitKpiSection({
                 return (
                   <EmptyState
                     icon={<Bot className="h-4 w-4" />}
-                    title={t("cockpit.metrics.queue.emptyTitle")}
-                    description={t("cockpit.metrics.queue.emptyDescription")}
+                    title={t("cockpit.insights.queue.emptyTitle")}
+                    description={t("cockpit.insights.queue.emptyDescription")}
                   />
                 );
               }
@@ -189,14 +189,14 @@ export function CockpitKpiSection({
             })()}
           </Panel>
           <Panel
-            eyebrow={t("cockpit.metrics.tokens.eyebrow")}
-            title={t("cockpit.metrics.tokens.title")}
-            description={t("cockpit.metrics.tokens.description")}
+            eyebrow={t("cockpit.insights.tokens.eyebrow")}
+            title={t("cockpit.insights.tokens.title")}
+            description={t("cockpit.insights.tokens.description")}
             className="kpi-panel"
           >
             {tokenMetricsLoading ? (
               <div className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
-                {t("cockpit.metrics.tokens.loading")}
+                {t("cockpit.insights.tokens.loading")}
               </div>
             ) : (
               <CockpitTokenCard
@@ -205,18 +205,18 @@ export function CockpitKpiSection({
                 chartSlot={
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <p className="text-caption">{t("cockpit.metrics.tokens.trend")}</p>
+                      <p className="text-caption">{t("cockpit.insights.tokens.trend")}</p>
                       <Badge tone={tokenTrendTone}>
                         {tokenTrendLabel}
                       </Badge>
                     </div>
                     {tokenHistory.length < 2 ? (
                       <p className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
-                        {t("cockpit.metrics.tokens.insufficientData")}
+                        {t("cockpit.insights.tokens.insufficientData")}
                       </p>
                     ) : (
                       <div className="rounded-2xl box-subtle p-4">
-                        <p className="text-caption">{t("cockpit.metrics.tokens.history")}</p>
+                        <p className="text-caption">{t("cockpit.insights.tokens.history")}</p>
                         <div className="mt-3 h-32">
                           <TokenChart history={tokenHistory} height={128} />
                         </div>

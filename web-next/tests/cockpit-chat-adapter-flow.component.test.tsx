@@ -12,11 +12,13 @@ const LANGUAGE_STORAGE_KEY = "venom-language";
 type CatalogState = {
   activeAdapterId: string | null;
   catalogActiveAdapterId?: string | null;
+  rejectDeactivation?: boolean;
 };
 
 function TestHarness(params: {
   onSend: (payload: string) => Promise<boolean>;
   onActivateModelCall?: (value: string) => void;
+  waitForActivation?: () => Promise<boolean>;
 }) {
   const [selectedLlmServer, setSelectedLlmServer] = useState("vllm");
   const [selectedLlmModel, setSelectedLlmModel] = useState("phi3-mini");
@@ -29,7 +31,10 @@ function TestHarness(params: {
   ];
   const llmModelOptions =
     selectedLlmServer === "ollama"
-      ? [{ value: "gemma3:latest", label: "gemma3:latest" }]
+      ? [
+        { value: "gemma3:latest", label: "gemma3:latest" },
+        { value: "qwen3:4b", label: "qwen3:4b" },
+      ]
       : [{ value: "phi3-mini", label: "phi3-mini" }];
 
   return (
@@ -51,8 +56,9 @@ function TestHarness(params: {
           "phi3-mini": { canonical_model_id: "unsloth/phi-3-mini-4k-instruct" },
         }}
         setSelectedLlmModel={setSelectedLlmModel}
-        onActivateModel={(value) => {
+        onActivateModel={async (value) => {
           params.onActivateModelCall?.(value);
+          if (params.waitForActivation && !(await params.waitForActivation())) return false;
           setSelectedLlmModel(value);
           return true;
         }}
@@ -219,8 +225,11 @@ function installFetchMock(state: CatalogState) {
     }
 
     if (url.includes("/api/v1/academy/adapters/deactivate")) {
-      state.activeAdapterId = null;
       deactivationCount += 1;
+      if (state.rejectDeactivation) {
+        return Response.json({ detail: "Adapter is busy" }, { status: 409 });
+      }
+      state.activeAdapterId = null;
       const search = new URL(url, window.location.origin).searchParams;
       deactivationUsedExplicitNoDeploy =
         deactivationUsedExplicitNoDeploy ||
@@ -413,3 +422,69 @@ it("keeps the message draft while changing mode or dismissing the mobile prompt 
   assert.equal(input.value, "Napisz krótkie podsumowanie");
   assert.equal(screen.queryByRole("dialog"), null);
 });
+
+it("keeps runtime switching and chat sends mutually exclusive until activation completes", async () => {
+  installFetchMock({ activeAdapterId: null });
+  const activationCalls: string[] = [];
+  const sendCalls: string[] = [];
+  let finishActivation!: (ok: boolean) => void;
+  render(
+    <TestHarness
+      onSend={async (text) => { sendCalls.push(text); return true; }}
+      onActivateModelCall={(value) => activationCalls.push(value)}
+      waitForActivation={() => new Promise((resolve) => { finishActivation = resolve; })}
+    />,
+  );
+  await flushEffects();
+
+  fireEvent.click(screen.getByTestId("llm-server-select"));
+  fireEvent.click(screen.getByText("OLLAMA"));
+  fireEvent.click(screen.getByTestId("llm-model-select"));
+  fireEvent.click(screen.getByText("gemma3:latest"));
+
+  const input = screen.getByTestId("cockpit-prompt-input") as HTMLTextAreaElement;
+  const send = screen.getByTestId("cockpit-send-button") as HTMLButtonElement;
+  fireEvent.change(input, { target: { value: "zachowaj wersję roboczą" } });
+  assert.equal(send.disabled, true);
+  assert.equal((screen.getByTestId("llm-server-select") as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByTestId("llm-model-select") as HTMLButtonElement).disabled, true);
+  await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+  assert.deepEqual(sendCalls, []);
+  assert.deepEqual(activationCalls, ["gemma3:latest"]);
+
+  await act(async () => { finishActivation(true); });
+  assert.equal(send.disabled, false);
+  assert.equal(input.value, "zachowaj wersję roboczą");
+  await act(async () => { fireEvent.click(send); });
+  assert.deepEqual(sendCalls, ["zachowaj wersję roboczą"]);
+});
+
+for (const rejectDeactivation of [false, true]) {
+  const name = rejectDeactivation
+    ? "keeps the previous model when adapter removal is rejected"
+    : "removes the adapter and activates the new model without reactivating the previous model";
+  it(name, async () => {
+    const activated: string[] = [];
+    const fixture = installFetchMock({ activeAdapterId: null, rejectDeactivation });
+    render(<TestHarness onSend={async () => true} onActivateModelCall={(value) => activated.push(value)} />);
+    await flushEffects();
+
+    fireEvent.click(screen.getByTestId("llm-server-select"));
+    fireEvent.click(screen.getByText("OLLAMA"));
+    fireEvent.click(screen.getByTestId("llm-model-select"));
+    fireEvent.click(screen.getByText("gemma3:latest"));
+    await flushEffects();
+
+    fireEvent.click(screen.getByTestId("chat-adapter-select"));
+    fireEvent.click(screen.getByRole("option", { name: /adapter-gemma/i }));
+    await flushEffects();
+
+    fireEvent.click(screen.getByTestId("llm-model-select"));
+    fireEvent.click(screen.getByText("qwen3:4b"));
+    await flushEffects();
+
+    assert.equal(fixture.getDeactivationCount(), 1);
+    assert.deepEqual(activated, rejectDeactivation ? ["gemma3:latest"] : ["gemma3:latest", "qwen3:4b"]);
+    assert.match(screen.getByTestId("llm-model-select").textContent || "", rejectDeactivation ? /gemma3:latest/ : /qwen3:4b/);
+  });
+}

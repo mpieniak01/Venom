@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { SelectMenu, type SelectMenuOption } from "@/components/ui/select-menu";
@@ -80,6 +80,11 @@ type ChatComposerProps = Readonly<{
   setSelectedLlmServer: (value: string) => void;
   selectedLlmModel: string;
   activeRuntimeModel?: string;
+  activeRuntimeServer?: string;
+  activeRuntimeId?: string;
+  runtimeSwitching?: boolean;
+  onStartServer?: () => Promise<void>;
+  runtimeTools?: ReactNode;
   llmModelOptions: SelectMenuOption[];
   llmModelMetadata?: Record<string, { canonical_model_id?: string | null }>;
   setSelectedLlmModel: (value: string) => void;
@@ -152,8 +157,8 @@ async function switchCockpitAdapterSelection({
 }): Promise<{ chatModel: string | null }> {
   if (value === baseModelAdapterValue) {
     await deactivateAdapter({ deploy_to_chat_runtime: false });
-    if (applySelectedModel) {
-      await applySelectedModel();
+    if (applySelectedModel && !(await applySelectedModel())) {
+      throw new Error("BASE_MODEL_ACTIVATION_FAILED");
     }
     return { chatModel: null };
   }
@@ -257,10 +262,13 @@ function useChatAdapterSelection({
 
   const activeAdapterBlocked = isBlockedCockpitAdapterAudit(activeAdapterAudit);
 
+  const adaptersRequest = useRef(0);
   const loadAdapters = useCallback(async () => {
+    const request = ++adaptersRequest.current;
     try {
       setAdapterSelectLoading(true);
       const catalog = await getUnifiedModelCatalog();
+      if (request !== adaptersRequest.current) return;
       const selectedCanonical = hasExplicitBaseModelSelection
         ? resolveSelectedCanonicalModel(selectedLlmModel, llmModelMetadata)
         : "";
@@ -269,9 +277,11 @@ function useChatAdapterSelection({
       const active = next.find((adapter) => adapter.is_active);
       setSelectedAdapter(active?.adapter_id ?? baseModelAdapterValue);
     } catch (error) {
-      console.error("Failed to load Academy adapters for chat selector:", error);
+      if (request === adaptersRequest.current) {
+        console.error("Failed to load Academy adapters for chat selector:", error);
+      }
     } finally {
-      setAdapterSelectLoading(false);
+      if (request === adaptersRequest.current) setAdapterSelectLoading(false);
     }
   }, [
     baseModelAdapterValue,
@@ -285,6 +295,7 @@ function useChatAdapterSelection({
     loadAdapters().catch((error) => {
       console.error("Failed to initialize adapter selector dependencies:", error);
     });
+    return () => { adaptersRequest.current += 1; };
   }, [loadAdapters]);
 
   useEffect(() => {
@@ -345,14 +356,14 @@ function useChatAdapterSelection({
   }, [adapterOptions, baseModelAdapterValue, selectedAdapter]);
 
   const handleAdapterSelect = useCallback(
-    async (value: string) => {
+    async (value: string, restoreBaseModel = true) => {
       const option = adapterOptions.find((entry) => entry.value === value);
       if (option?.disabled) {
         const blockedAudit = adapterAuditById[value];
         if (isBlockedCockpitAdapterAudit(blockedAudit)) {
           setAdapterMutationError(blockedAudit?.message || t("cockpit.models.adapterBlocked"));
         }
-        return;
+        return false;
       }
       setSelectedAdapter(value);
       try {
@@ -362,20 +373,25 @@ function useChatAdapterSelection({
           value,
           baseModelAdapterValue,
           adapters,
-          applySelectedModel,
+          applySelectedModel: restoreBaseModel ? applySelectedModel : undefined,
           selectedRuntimeId,
           selectedLlmModel,
         });
         await loadAdapters();
+        return true;
       } catch (error) {
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
           console.warn("Adapter switch rejected by API contract:", error);
         } else {
           console.error("Failed to switch Academy adapter from chat selector:", error);
         }
-        const resolved = resolveAcademyApiErrorMessage(error);
+        const resolved = error instanceof Error && error.message === "BASE_MODEL_ACTIVATION_FAILED"
+          ? t("cockpit.engine.switchFailed")
+          : resolveAcademyApiErrorMessage(error);
+        setSelectedAdapter(selectedAdapter);
         setAdapterMutationError(resolved || t("academy.common.unknownError"));
         await loadAdapters();
+        return false;
       } finally {
         setAdapterMutationPending(false);
       }
@@ -387,6 +403,7 @@ function useChatAdapterSelection({
       applySelectedModel,
       baseModelAdapterValue,
       loadAdapters,
+      selectedAdapter,
       selectedLlmModel,
       selectedRuntimeId,
       t,
@@ -458,20 +475,18 @@ async function applyModelSelectionChange({
   selectedLlmModel: string;
   selectedAdapter: string;
   baseModelAdapterValue: string;
-  handleAdapterSelect: (value: string) => Promise<void>;
+  handleAdapterSelect: (value: string, restoreBaseModel: boolean) => Promise<boolean>;
   onActivateModel?: (value: string) => Promise<boolean> | boolean;
   setSelectedLlmModel: (value: string) => void;
 }) {
   const normalizedValue = value === noModelOptionValue ? "" : value;
-  if (normalizedValue === selectedLlmModel) {
-    return;
-  }
+  if (!normalizedValue && !selectedLlmModel) return;
   if (!normalizedValue) {
     setSelectedLlmModel("");
     return;
   }
-  if (selectedAdapter !== baseModelAdapterValue) {
-    await handleAdapterSelect(baseModelAdapterValue);
+  if (selectedAdapter !== baseModelAdapterValue && !(await handleAdapterSelect(baseModelAdapterValue, false))) {
+    return;
   }
   if (!onActivateModel) {
     setSelectedLlmModel(normalizedValue);
@@ -485,32 +500,6 @@ function suggestionOptionClassName(isActive: boolean): string {
     return "flex w-full items-center justify-between px-3 py-2 text-left text-xs transition bg-[color:var(--ui-menu-item-active)] text-[color:var(--text-primary)]";
   }
   return "flex w-full items-center justify-between px-3 py-2 text-left text-xs transition text-[color:var(--text-secondary)] hover:bg-[color:var(--ui-surface-hover)]";
-}
-
-function withRuntimeModelContextOption({
-  options,
-  selectedBaseModelValue,
-  activeRuntimeModelValue,
-  noModelOptionValue,
-  noModelLabel,
-  activeRuntimeModelLabel,
-}: {
-  options: SelectMenuOption[];
-  selectedBaseModelValue: string;
-  activeRuntimeModelValue: string;
-  noModelOptionValue: string;
-  noModelLabel: string;
-  activeRuntimeModelLabel: string;
-}): SelectMenuOption[] {
-  if (selectedBaseModelValue || !activeRuntimeModelValue) {
-    return options;
-  }
-  const noSelectionLabel = `${noModelLabel} · ${activeRuntimeModelLabel}: ${activeRuntimeModelValue}`;
-  return options.map((option) =>
-    option.value === noModelOptionValue
-      ? { ...option, label: noSelectionLabel }
-      : option,
-  );
 }
 
 function resolveApplySelectedModelCallback({
@@ -639,6 +628,11 @@ export const ChatComposer = memo(
       setSelectedLlmServer,
       selectedLlmModel,
       activeRuntimeModel,
+      activeRuntimeServer,
+      activeRuntimeId,
+      runtimeSwitching = false,
+      onStartServer,
+      runtimeTools,
       llmModelOptions,
       llmModelMetadata,
       setSelectedLlmModel,
@@ -661,6 +655,26 @@ export const ChatComposer = memo(
     const [slashSuggestions, setSlashSuggestions] = useState<SlashCommand[]>([]);
     const [slashIndex, setSlashIndex] = useState(0);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const runtimeChange = useRef(false);
+    const [changingRuntime, setChangingRuntime] = useState(false);
+    const [runtimeError, setRuntimeError] = useState(false);
+    const runRuntimeChange = useCallback(async (action: () => Promise<unknown>) => {
+      if (runtimeChange.current || runtimeSwitching || sending) return;
+      runtimeChange.current = true;
+      setChangingRuntime(true);
+      setRuntimeError(false);
+      try {
+        await action();
+      } catch (error) {
+        console.error("Chat runtime change failed:", error);
+        setRuntimeError(true);
+      } finally {
+        runtimeChange.current = false;
+        setChangingRuntime(false);
+      }
+    }, [runtimeSwitching, sending]);
+    const runtimeBusy = changingRuntime || runtimeSwitching;
+
     const chatModeOptions: SelectMenuOption[] = [
       { value: "direct", label: t("cockpit.modes.directLabel") },
       { value: "normal", label: t("cockpit.modes.normalLabel") },
@@ -716,11 +730,12 @@ export const ChatComposer = memo(
     }));
 
     const handleSendClick = useCallback(async () => {
+      if (sending || runtimeChange.current || runtimeSwitching) return;
       const ok = await onSend(draft);
       if (ok) {
         setDraft(current => current === draft ? "" : current);
       }
-    }, [draft, onSend, setDraft]);
+    }, [draft, onSend, runtimeSwitching, sending, setDraft]);
 
     const applySlashSuggestion = useCallback((suggestion: SlashCommand) => {
       setDraft((current) => {
@@ -775,37 +790,18 @@ export const ChatComposer = memo(
       adapterDeploySupported && selectedRuntimeId && hasExplicitBaseModelSelection,
     );
     const activeRuntimeModelValue = (activeRuntimeModel || "").trim();
-    const selectedBaseModelValue = hasExplicitBaseModelSelection
-      ? (selectedLlmModel || "").trim()
-      : "";
-    const showActiveRuntimeModelContext = Boolean(activeRuntimeModelValue);
-    const llmModelOptionsWithRuntimeContext = useMemo(
-      () =>
-        withRuntimeModelContextOption({
-          options: llmModelOptions,
-          selectedBaseModelValue,
-          activeRuntimeModelValue,
-          noModelOptionValue,
-          noModelLabel: t("cockpit.models.noneSelected"),
-          activeRuntimeModelLabel: t("cockpit.models.activeRuntimeModelLabel"),
-        }),
-      [
-        selectedBaseModelValue,
-        activeRuntimeModelValue,
-        llmModelOptions,
-        noModelOptionValue,
-        t,
-      ],
-    );
+    const awaitingModel = Boolean(selectedRuntimeId && activeRuntimeId && selectedRuntimeId !== activeRuntimeId && !selectedLlmModel && hasModels);
     const adapterUnsupportedReason = adapterDeployReason
       || t("cockpit.models.adapterRuntimeNotSupported", { runtime: selectedLlmServer });
     const adapterSelectionHint = selectedAdapter === baseModelAdapterValue
       ? t("cockpit.models.adapterSelectionBaseHint")
       : t("cockpit.models.adapterSelectionAdapterHint");
 
-    const handleModelSelect = useCallback((value: string) => {
+    const handleModelSelect = (value: string) => {
       if (!hasModels || selectedRuntimeDisabled) return;
-      applyModelSelectionChange({
+      if (value === selectedLlmModel && value === activeRuntimeModelValue
+        && (!activeRuntimeId || selectedRuntimeId === activeRuntimeId)) return;
+      void runRuntimeChange(() => applyModelSelectionChange({
         value,
         noModelOptionValue,
         selectedLlmModel,
@@ -814,32 +810,24 @@ export const ChatComposer = memo(
         handleAdapterSelect,
         onActivateModel,
         setSelectedLlmModel,
-      }).catch((error) => {
-        console.error("Model activation action failed:", error);
-      });
-    }, [
-      baseModelAdapterValue,
-      handleAdapterSelect,
-      hasModels,
-      noModelOptionValue,
-      onActivateModel,
-      selectedAdapter,
-      selectedLlmModel,
-      selectedRuntimeDisabled,
-      setSelectedLlmModel,
-    ]);
+      }));
+    };
 
-    const handleAdapterMenuSelect = useCallback((value: string) => {
-      handleAdapterSelect(value).catch((error) => {
-        console.error("Adapter switch action failed:", error);
-      });
-    }, [handleAdapterSelect]);
+    const handleAdapterMenuSelect = (value: string) => {
+      void runRuntimeChange(() => handleAdapterSelect(value));
+    };
+
+    const handleServerSelect = (value: string) => {
+      if (runtimeChange.current || runtimeSwitching || sending) return;
+      setRuntimeError(false);
+      setSelectedLlmServer(value);
+    };
 
     function handleModeChange(value: string) {
       if (value === "direct" || value === "normal" || value === "complex") setChatMode(value);
     }
 
-    const adapterDisabled = adapterSelectLoading
+    const adapterDisabled = sending || runtimeBusy || adapterSelectLoading
       || adapterMutationPending
       || adapterDeployUnsupported
       || !selectedRuntimeId;
@@ -885,10 +873,10 @@ export const ChatComposer = memo(
               />
               <MobilePromptSelect
                 label={t("cockpit.models.model")}
-                value={selectedLlmModel || noModelOptionValue}
-                options={llmModelOptionsWithRuntimeContext}
+                value={hasModels ? selectedLlmModel || noModelOptionValue : ""}
+                options={llmModelOptions}
                 placeholder={t("cockpit.models.noModels")}
-                disabled={!hasModels || selectedRuntimeDisabled}
+                disabled={sending || runtimeBusy || !hasModels || selectedRuntimeDisabled}
                 onChange={handleModelSelect}
               />
             </div>
@@ -924,7 +912,8 @@ export const ChatComposer = memo(
                   value={selectedLlmServer}
                   options={llmServerOptions}
                   placeholder={t("cockpit.models.chooseServer")}
-                  onChange={setSelectedLlmServer}
+                  disabled={sending || runtimeBusy || llmServerOptions.length === 0}
+                onChange={handleServerSelect}
                 />
                 <MobilePromptSelect
                   label={t("cockpit.models.adapter")}
@@ -966,7 +955,7 @@ export const ChatComposer = memo(
             size="sm"
             className="min-h-11"
             onClick={handleSendClick}
-            disabled={sending}
+            disabled={sending || runtimeBusy}
             data-testid="cockpit-mobile-send-button"
           >
             {sending ? t("cockpit.actions.sending") : t("cockpit.actions.send")}
@@ -979,7 +968,8 @@ export const ChatComposer = memo(
               <SelectMenu
                 value={selectedLlmServer}
                 options={llmServerOptions}
-                onChange={setSelectedLlmServer}
+                disabled={sending || runtimeBusy || llmServerOptions.length === 0}
+                onChange={handleServerSelect}
                 ariaLabel={t("cockpit.actions.selectServer")}
                 buttonTestId="llm-server-select"
                 optionTestIdPrefix="llm-server-option"
@@ -993,14 +983,14 @@ export const ChatComposer = memo(
             >
               <label className={labelClassName}>{t("cockpit.models.model")}</label>
               <SelectMenu
-                value={selectedLlmModel || noModelOptionValue}
-                options={llmModelOptionsWithRuntimeContext}
+                value={hasModels ? selectedLlmModel || noModelOptionValue : ""}
+                options={llmModelOptions}
                 onChange={handleModelSelect}
                 ariaLabel={t("cockpit.actions.selectModel")}
                 buttonTestId="llm-model-select"
                 optionTestIdPrefix="llm-model-option"
                 placeholder={t("cockpit.models.noModels")}
-                disabled={!hasModels || selectedRuntimeDisabled}
+                disabled={sending || runtimeBusy || !hasModels || selectedRuntimeDisabled}
                 menuWidth="content"
                 buttonClassName="w-full justify-between rounded-lg border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-2.5 py-2 text-xs text-[color:var(--text-primary)] whitespace-nowrap overflow-hidden text-ellipsis"
                 menuClassName="w-full max-h-72 overflow-y-auto"
@@ -1052,19 +1042,6 @@ export const ChatComposer = memo(
           </div>
           <div className={secondaryRowClassName}>
             {adapterAuditError ? <output className="block text-[11px] text-amber-300">{adapterAuditError}</output> : null}
-            {showActiveRuntimeModelContext ? (
-              <p className="text-[11px] text-hint">
-                <span className="font-medium">{t("cockpit.models.activeRuntimeModelLabel")}:</span>{" "}
-                <span className="font-mono text-[color:var(--text-primary)]">{activeRuntimeModelValue}</span>
-                {selectedBaseModelValue ? (
-                  <>
-                    {" "}
-                    <span className="font-medium">{t("cockpit.models.selectedBaseModelLabel")}:</span>{" "}
-                    <span className="font-mono text-[color:var(--text-primary)]">{selectedBaseModelValue}</span>
-                  </>
-                ) : null}
-              </p>
-            ) : null}
             {modelAuditIssuesCount > 0 ? (
               <p className="text-[11px] text-amber-300">
                 {t("cockpit.models.runtimeModelAuditWarning", {
@@ -1101,7 +1078,7 @@ export const ChatComposer = memo(
               </Button>
               <Button
                 onClick={handleSendClick}
-                disabled={sending}
+                disabled={sending || runtimeBusy}
                 size="sm"
                 variant="macro"
                 className="hidden px-6 lg:inline-flex"
@@ -1111,6 +1088,25 @@ export const ChatComposer = memo(
               </Button>
             </div>
           </div>
+        </div>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <div className="min-w-0 flex-1 text-[11px] text-hint" role="status" data-testid="cockpit-runtime-status">
+            {runtimeBusy ? t("cockpit.engine.switching") : (
+              (activeRuntimeServer || activeRuntimeModelValue) && (
+                <p className="truncate" title={[activeRuntimeServer, activeRuntimeModelValue].filter(Boolean).join(" · ")}>
+                  {t("cockpit.engine.active")} · {[activeRuntimeServer, activeRuntimeModelValue].filter(Boolean).join(" · ")}
+                </p>
+              )
+            )}
+            {runtimeError && <p className="text-red-300">{t("cockpit.engine.switchFailed")}</p>}
+            {awaitingModel && !runtimeBusy && <p>{t("cockpit.engine.chooseModel")}</p>}
+          </div>
+          {onStartServer && (
+            <Button type="button" size="xs" variant="outline" className="min-h-11 lg:min-h-8" disabled={sending || runtimeBusy} onClick={() => void runRuntimeChange(onStartServer)}>
+              {t("cockpit.engine.startServer")}
+            </Button>
+          )}
+          {runtimeTools}
         </div>
       </div>
     );

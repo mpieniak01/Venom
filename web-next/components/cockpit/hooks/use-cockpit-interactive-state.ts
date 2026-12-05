@@ -16,9 +16,6 @@ export function useCockpitInteractiveState(initialChatMode: ChatMode = "normal")
     const [chatMode, setChatMode] = useState<ChatMode>(initialChatMode);
     const [sending, setSending] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
-    const [llmActionPending, setLlmActionPending] = useState<string | null>(
-        null,
-    );
     const [selectedLlmServer, setSelectedLlmServer] = useState("");
     const [selectedLlmModel, setSelectedLlmModel] = useState("");
 
@@ -83,7 +80,6 @@ export function useCockpitInteractiveState(initialChatMode: ChatMode = "normal")
             chatMode,
             sending,
             message,
-            llmActionPending,
             selectedLlmServer,
             selectedLlmModel,
             historyDetail,
@@ -109,7 +105,6 @@ export function useCockpitInteractiveState(initialChatMode: ChatMode = "normal")
             setChatMode,
             setSending,
             setMessage,
-            setLlmActionPending,
             setSelectedLlmServer,
             setSelectedLlmModel,
             setHistoryDetail,

@@ -43,8 +43,8 @@ export function CockpitLogs({
   return (
     <>
       <Panel
-        title={t("cockpit.logs.title")}
-        description={t("cockpit.logs.description")}
+        title={t("logs.title")}
+        description={t("logs.description")}
         action={
           <Badge tone={connected ? "success" : "warning"}>
             {connected ? t("topBar.connected") : t("topBar.offline")}
@@ -54,13 +54,14 @@ export function CockpitLogs({
         <div className="space-y-4">
           <input
             className="w-full rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm text-white outline-none placeholder:text-zinc-500"
-            placeholder={t("cockpit.logs.filterPlaceholder")}
+            aria-label={t("logs.filterPlaceholder")}
+            placeholder={t("logs.filterPlaceholder")}
             value={logFilter}
             onChange={(event) => onLogFilterChange(event.target.value)}
           />
           <div className="terminal internal-scroll h-64 overflow-y-auto rounded-2xl border border-emerald-500/15 p-4 text-xs shadow-inner shadow-emerald-400/10">
             {logEntries.length === 0 && (
-              <p className="text-emerald-200/70">{t("cockpit.logs.waiting")}</p>
+              <p className="text-emerald-200/70">{t("logs.waiting")}</p>
             )}
             {logEntries
               .filter((entry) => {
@@ -86,10 +87,10 @@ export function CockpitLogs({
               <div className="flex flex-wrap items-center gap-3">
                 <div>
                   <p className="text-caption text-emerald-200/80">
-                    {t("cockpit.logs.pinned.title")}
+                    {t("logs.pinned.title")}
                   </p>
                   <p className="text-sm text-emerald-100/80">
-                    {t("cockpit.logs.pinned.description")}
+                    {t("logs.pinned.description")}
                   </p>
                 </div>
                 <div className="ml-auto flex flex-wrap gap-2">
@@ -100,7 +101,7 @@ export function CockpitLogs({
                     disabled={exportingPinned}
                     onClick={onExportPinnedLogs}
                   >
-                    {exportingPinned ? t("cockpit.logs.pinned.exporting") : t("cockpit.logs.pinned.export")}
+                    {exportingPinned ? t("logs.pinned.exporting") : t("logs.pinned.export")}
                   </Button>
                   <Button
                     variant="danger"
@@ -108,7 +109,7 @@ export function CockpitLogs({
                     className="px-3"
                     onClick={onClearPinnedLogs}
                   >
-                    {t("cockpit.logs.pinned.clear")}
+                    {t("logs.pinned.clear")}
                   </Button>
                 </div>
               </div>
@@ -126,15 +127,15 @@ export function CockpitLogs({
         </div>
       </Panel>
       <Panel
-        title={t("cockpit.tasks.title")}
-        description={t("cockpit.tasks.description")}
+        title={t("tasks.title")}
+        description={t("tasks.description")}
       >
         <div className="space-y-3">
           {tasksPreview.length === 0 && (
             <EmptyState
               icon={<Inbox className="h-4 w-4" />}
-              title={t("cockpit.tasks.emptyTitle")}
-              description={t("cockpit.tasks.emptyDescription")}
+              title={t("tasks.emptyTitle")}
+              description={t("tasks.emptyDescription")}
             />
           )}
           {tasksPreview.map((task, index) => (

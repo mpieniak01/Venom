@@ -120,42 +120,43 @@ export function SelectMenu({
         });
         return;
       }
+      const menuRect = menuRef.current?.getBoundingClientRect();
       const menuHeight = Math.min(
-        menuRef.current?.getBoundingClientRect().height ?? 0,
+        menuRect?.height ?? 0,
         Math.max(0, globalThis.window.innerHeight - margin * 2),
       );
       const below = rect.bottom + margin;
       const top = below + menuHeight <= globalThis.window.innerHeight - margin
         ? below
         : Math.max(margin, rect.top - margin - menuHeight);
-      setMenuStyle(
-        menuWidth === "content"
-          ? {
-            position: "fixed",
-            top,
-            left: rect.left,
-            minWidth: rect.width,
-            maxWidth: "90vw",
-            width: "max-content",
-            maxHeight: "calc(100vh - 16px)",
-            overflowY: "auto",
-            zIndex: 80,
-          }
-          : {
-            position: "fixed",
-            top,
-            left: rect.left,
-            width: rect.width,
-            maxHeight: "calc(100vh - 16px)",
-            overflowY: "auto",
-            zIndex: 80,
-          },
-      );
+      const viewportWidth = document.documentElement.clientWidth || globalThis.window.innerWidth;
+      const availableWidth = Math.max(0, viewportWidth - margin * 2);
+      const contentWidth = Math.min(viewportWidth * 0.9, availableWidth);
+      const width = menuWidth === "content"
+        ? Math.min(contentWidth, Math.max(rect.width, menuRect?.width ?? 0))
+        : Math.min(availableWidth, rect.width);
+      setMenuStyle({
+        position: "fixed",
+        top,
+        left: Math.max(margin, Math.min(rect.left, viewportWidth - margin - width)),
+        width: menuWidth === "content" ? "max-content" : width,
+        minWidth: Math.min(rect.width, width),
+        maxWidth: menuWidth === "content" ? contentWidth : availableWidth,
+        maxHeight: "calc(100vh - 16px)",
+        overflowY: "auto",
+        zIndex: 80,
+      });
     };
     updatePosition();
+    const menu = menuRef.current;
+    const observer = !portalContainer && menu && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(updatePosition)
+      : null;
+    if (observer && menu) observer.observe(menu);
     globalThis.window.addEventListener("resize", updatePosition);
     globalThis.window.addEventListener("scroll", updatePosition, true);
     return () => {
+      observer?.disconnect();
       globalThis.window.removeEventListener("resize", updatePosition);
       globalThis.window.removeEventListener("scroll", updatePosition, true);
     };

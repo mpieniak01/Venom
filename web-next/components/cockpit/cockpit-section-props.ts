@@ -17,6 +17,10 @@ import { useTranslation } from "@/lib/i18n";
 import { useCockpitContext } from "@/components/cockpit/cockpit-context";
 import { mapTelemetryTone, type TelemetryFeedEntry } from "@/components/cockpit/cockpit-utils";
 import { setActiveLlmServer } from "@/hooks/use-api";
+import { CockpitChatTools } from "./cockpit-chat-tools";
+import { OpenRouterModelStatus, useOpenRouterCatalog } from "./openrouter-model-status";
+import { moneyText } from "@/lib/openrouter-chat";
+import { runtimeControlErrorHint } from "@/lib/runtime-control-error";
 import { filterRuntimeBaseModels } from "@/lib/runtime-model-filters";
 import {
   isCockpitAdapterDeployAvailable,
@@ -82,7 +86,6 @@ export function useCockpitSectionProps() {
       chatMode,
       sending,
       message,
-      llmActionPending,
       selectedLlmServer,
       selectedLlmModel,
       historyDetail,
@@ -178,6 +181,11 @@ export function useCockpitSectionProps() {
     () => runtimeTargets.filter(isCockpitRuntimeVisible).map((runtime) => ({ label: runtime.label || runtime.display_name || (runtime.runtime_id === "vast_ollama" ? "Ollama · Vast" : runtime.runtime_id), value: runtime.runtime_id, disabled: isCockpitRuntimeDisabled(runtime) })),
     [runtimeTargets],
   );
+  const activeServerId = normalizeRuntimeId(data.activeServerInfo?.active_server || data.unifiedModelCatalog?.active?.runtime_id);
+  const activeRuntimeServer = llmServerOptions.find((option) => normalizeRuntimeId(option.value) === activeServerId)?.label ?? activeServerId;
+  const runtimeSwitching = data.activeServerInfo?.runtime_switch_gate?.in_progress === true;
+  const openRouterSelected = resolvedServerId === "openrouter";
+  const openRouterCatalog = useOpenRouterCatalog(openRouterSelected);
   const activeRuntimeModel = useMemo(
     () =>
       (
@@ -229,14 +237,22 @@ export function useCockpitSectionProps() {
   );
   const llmModelOptions = useMemo(
     () => {
-      const options = selectedRuntimeModels.map((model) => ({
-        label: formatRuntimeModelOptionLabel(model, t),
-        value: model.name,
-        disabled: runtimeSelectionDisabled,
-      }));
+      const options = selectedRuntimeModels.map((model) => {
+        const price = openRouterCatalog.result?.catalog.models.find((item) => item.id === model.name);
+        return {
+          label: formatRuntimeModelOptionLabel(model, t),
+          value: model.name,
+          disabled: runtimeSelectionDisabled,
+          description: price ? t("cockpit.openrouter.prices", {
+            input: moneyText(price.input_price_per_million) ?? t("cockpit.openrouter.unknown"),
+            output: moneyText(price.output_price_per_million) ?? t("cockpit.openrouter.unknown"),
+          }) : undefined,
+        };
+      });
       options.unshift({
         label: t("cockpit.models.noneSelected"),
         value: "__none__",
+        description: undefined,
         disabled: false,
       });
       const selected = (selectedLlmModel || "").trim();
@@ -244,12 +260,13 @@ export function useCockpitSectionProps() {
         options.unshift({
           label: selected,
           value: selected,
+          description: undefined,
           disabled: runtimeSelectionDisabled,
         });
       }
       return options;
     },
-    [runtimeSelectionDisabled, selectedLlmModel, selectedRuntimeModels, t],
+    [openRouterCatalog.result, runtimeSelectionDisabled, selectedLlmModel, selectedRuntimeModels, t],
   );
   const llmModelMetadata = useMemo(
     () => {
@@ -267,109 +284,53 @@ export function useCockpitSectionProps() {
     },
     [selectedLlmModel, selectedRuntimeModels],
   );
-  const hasModels = useMemo(
-    () => !runtimeSelectionDisabled && llmModelOptions.length > 0,
-    [llmModelOptions, runtimeSelectionDisabled],
-  );
-
+  const hasModels = !runtimeSelectionDisabled && selectedRuntimeModels.length > 0;
   const onOpenTuning = logic.chatUi.handleOpenTuning;
   const tuningLabel = t("common.tuning");
-
   const onSuggestionClick = logic.chatUi.handleSuggestionClick;
   const onNewChat = logic.sessionActions.handleServerSessionReset;
 
-  const llmServersLoading = data.loading.llmServers;
-  const llmServers = useMemo(() => data.llmServers || [], [data.llmServers]);
-  const llmServerOptionsPanel = llmServerOptions;
-  const llmModelOptionsPanel = llmModelOptions;
-
-  const availableModelsForServer = useMemo(
-    () => runtimeSelectionDisabled ? [] : selectedRuntimeModels.map((model) => ({ name: model.name, provider: model.provider, display_name: model.display_name, aliases: model.aliases })),
-    [runtimeSelectionDisabled, selectedRuntimeModels],
+  const canStartServerOnly = Boolean(
+    selectedRuntimeTarget
+    && !runtimeSelectionDisabled
+    && selectedRuntimeTarget.source_type === "local-runtime"
+    && selectedRuntimeTarget.models?.length === 0
+    && resolvedServerId !== activeServerId,
   );
-
-  const selectedServerEntry = useMemo(
-    () =>
-      data.llmServers?.find(
-        (s) => normalizeRuntimeId(s.name) === resolvedServerId,
-      ) || null,
-    [data.llmServers, resolvedServerId],
-  );
-
-  const resolveServerStatus = useCallback((name?: string, fallback?: string | null) => {
-    const runtimeMatch = runtimeTargets.find(
-      (runtime) => normalizeRuntimeId(runtime.runtime_id) === normalizeRuntimeId(name),
-    );
-    if (runtimeMatch?.status) return runtimeMatch.status;
-    const s = data.llmServers.find(
-      (server) => normalizeRuntimeId(server.name) === normalizeRuntimeId(name),
-    );
-    return s?.status || fallback || "unknown";
-  }, [data.llmServers, runtimeTargets]);
-
-  const sessionId = logic.sessionId || "";
-  const memoryAction = interactive.state.memoryAction;
-
-  const onSessionReset = logic.sessionActions.handleSessionReset;
-  const onServerSessionReset = logic.sessionActions.handleServerSessionReset;
-  const onClearSessionMemory = logic.sessionActions.handleClearSessionMemory;
-  const onClearGlobalMemory = logic.sessionActions.handleClearGlobalMemory;
-
-  const activeServerInfo = data.activeServerInfo;
-  const activeServerName = data.activeServerInfo?.active_server || "unknown";
-
-  const onActivateServer = useCallback(() => {
-    const selectedServer = (selectedRuntimeTarget?.runtime_id || interactive.state.selectedLlmServer || "").trim();
-    const selectedModel = interactive.state.selectedLlmModel;
-    if (!selectedServer) return;
-    if (isCockpitRuntimeDisabled(selectedRuntimeTarget)) {
-      interactive.setters.setMessage(t("cockpit.models.runtimeUnavailable"));
-      return;
+  const onStartServer = useCallback(async () => {
+    if (!selectedRuntimeTarget || !canStartServerOnly) return;
+    try {
+      await setActiveLlmServer(selectedRuntimeTarget.runtime_id);
+      interactive.setters.setMessage(t("cockpit.engine.serverStarted", { server: selectedRuntimeTarget.label || selectedRuntimeTarget.runtime_id }));
+    } catch (error) {
+      interactive.setters.setMessage(runtimeControlErrorHint(error, t) ?? t("cockpit.engine.serverFailed"));
+    } finally {
+      await Promise.allSettled([data.refresh.llmServers(), data.refresh.activeServer(), data.refresh.models()]);
     }
-    if (availableModelsForServer.length > 0 && !selectedModel) {
-      interactive.setters.setMessage(t("cockpit.chatMessages.modelSelectionRequired"));
-      return;
-    }
+  }, [canStartServerOnly, data.refresh, interactive.setters, selectedRuntimeTarget, t]);
 
-    if (selectedModel) {
-      handleActivateModel(selectedModel).catch((error) => {
-        const message =
-          error instanceof Error ? error.message : "Nie udało się aktywować modelu.";
-        interactive.setters.setMessage(message);
-      });
-      return;
-    }
+  const gemmaDetails = selectedRuntimeTarget as {
+    assistant_models?: string[];
+    log_path?: string;
+    pid_path?: string;
+  } | null;
+  const openRouterStatus = openRouterSelected ? createElement(OpenRouterModelStatus, {
+    selection: openRouterCatalog,
+    model: selectedLlmModel || (activeServerId === resolvedServerId ? activeRuntimeModel : ""),
+    session: logic.sessionId || "",
+  }) : null;
 
-    const activateServerOnly = async () => {
-      try {
-        interactive.setters.setLlmActionPending(`activate:${selectedServer}`);
-        await setActiveLlmServer(selectedServer);
-        interactive.setters.setMessage(`Aktywowano serwer ${selectedServer}.`);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Nie udało się aktywować serwera.";
-        interactive.setters.setMessage(message);
-      } finally {
-        interactive.setters.setLlmActionPending(null);
-        data.refresh.llmServers();
-        data.refresh.activeServer();
-        data.refresh.models();
-      }
-    };
-    activateServerOnly().catch((error) => {
-      const message =
-        error instanceof Error ? error.message : "Nie udało się aktywować serwera.";
-      interactive.setters.setMessage(message);
-    });
-  }, [
-    availableModelsForServer.length,
-    data.refresh,
-    handleActivateModel,
-    interactive.state.selectedLlmModel,
-    interactive.state.selectedLlmServer,
-    interactive.setters,
-    selectedRuntimeTarget,
-    t,
-  ]);
+  const runtimeTools = createElement(CockpitChatTools, {
+    sessionId: logic.sessionId || "",
+    memoryBusy: interactive.state.memoryAction !== null,
+    onResetContext: logic.sessionActions.handleSessionReset,
+    onClearSession: logic.sessionActions.handleClearSessionMemory,
+    onClearGlobal: logic.sessionActions.handleClearGlobalMemory,
+    showGemmaControls: resolvedServerId === "multi_runtime" && !runtimeSelectionDisabled,
+    assistantModels: gemmaDetails?.assistant_models,
+    runtimeLogPath: gemmaDetails?.log_path,
+    runtimePidPath: gemmaDetails?.pid_path,
+  }, openRouterStatus);
 
   const connected = logic.telemetry.connected;
 
@@ -548,7 +509,7 @@ export function useCockpitSectionProps() {
     selectedRequestId,
   ]);
 
-  const composerProps = useMemo(() => ({
+  const composerProps = {
     ref: composerRef,
     onSend,
     sending,
@@ -561,6 +522,11 @@ export function useCockpitSectionProps() {
     setSelectedLlmServer: handleSelectLlmServer,
     selectedLlmModel,
     activeRuntimeModel,
+    activeRuntimeServer,
+    activeRuntimeId: activeServerId,
+    runtimeSwitching,
+    runtimeTools,
+    onStartServer: canStartServerOnly ? onStartServer : undefined,
     llmModelOptions,
     llmModelMetadata,
     setSelectedLlmModel,
@@ -572,70 +538,9 @@ export function useCockpitSectionProps() {
     adapterDeployReason,
     modelAuditIssuesCount,
     compactControls: chatFullscreen,
-  }), [
-    adapterDeployReason,
-    adapterDeploySupported,
-    modelAuditIssuesCount,
-    chatFullscreen,
-    chatMode,
-    composerRef,
-    hasModels,
-    labMode,
-    llmModelOptions,
-    llmModelMetadata,
-    llmServerOptions,
-    onActivateModel,
-    onOpenTuning,
-    onSend,
-    handleSelectLlmServer,
-    selectedLlmModel,
-    activeRuntimeModel,
-    resolvedServerId,
-    sending,
-    setChatMode,
-    setLabMode,
-    setSelectedLlmModel,
-    tuningLabel,
-  ]);
+  };
 
-  const gemma4AudioRuntimeInfo = useMemo(() => {
-    const target = runtimeTargets.find((rt) => rt.runtime_id === "multi_runtime");
-    if (!target) return null;
-    const runtimeTarget = target as Record<string, unknown>;
-    return {
-      supports_text_input: runtimeTarget.supports_text_input as boolean | undefined,
-      supports_audio_input: runtimeTarget.supports_audio_input as boolean | undefined,
-      supports_text_output: runtimeTarget.supports_text_output as boolean | undefined,
-      supports_image_input: runtimeTarget.supports_image_input as boolean | undefined,
-      assistant_models: runtimeTarget.assistant_models as string[] | undefined,
-      log_path: runtimeTarget.log_path as string | undefined,
-      pid_path: runtimeTarget.pid_path as string | undefined,
-    };
-  }, [runtimeTargets]);
-
-  const llmOpsPanelProps = useMemo(() => ({
-    llmServersLoading,
-    llmServers,
-    selectedLlmServer: resolvedServerId,
-    llmServerOptions: llmServerOptionsPanel,
-    onSelectLlmServer: handleSelectLlmServer,
-    selectedLlmModel,
-    llmModelOptions: llmModelOptionsPanel,
-    onSelectLlmModel: setSelectedLlmModel,
-    availableModelsForServer,
-    selectedServerEntry,
-    resolveServerStatus,
-    sessionId,
-    memoryAction,
-    onSessionReset,
-    onServerSessionReset,
-    onClearSessionMemory,
-    onClearGlobalMemory,
-    activeServerInfo,
-    activeServerName,
-    llmActionPending,
-    onActivateServer,
-    gemma4AudioRuntimeInfo,
+  const logsProps = {
     connected,
     logFilter,
     onLogFilterChange,
@@ -646,40 +551,7 @@ export function useCockpitSectionProps() {
     onExportPinnedLogs,
     onClearPinnedLogs,
     tasksPreview,
-  }), [
-    activeServerInfo,
-    activeServerName,
-    availableModelsForServer,
-    connected,
-    exportingPinned,
-    gemma4AudioRuntimeInfo,
-    llmActionPending,
-    llmModelOptionsPanel,
-    llmServerOptionsPanel,
-    llmServers,
-    llmServersLoading,
-    logEntries,
-    logFilter,
-    memoryAction,
-    onActivateServer,
-    onClearGlobalMemory,
-    onClearSessionMemory,
-    onExportPinnedLogs,
-    onLogFilterChange,
-    onSessionReset,
-    onServerSessionReset,
-    onTogglePin,
-    onClearPinnedLogs,
-    pinnedLogs,
-    resolveServerStatus,
-    handleSelectLlmServer,
-    selectedLlmModel,
-    resolvedServerId,
-    selectedServerEntry,
-    setSelectedLlmModel,
-    sessionId,
-    tasksPreview,
-  ]);
+  };
 
   const hiddenPromptsPanelProps = useMemo(() => ({
     hiddenScoreFilter,
@@ -853,7 +725,7 @@ export function useCockpitSectionProps() {
     },
   });
 
-  const primarySectionProps = useMemo(() => ({
+  const primarySectionProps = {
     chatFullscreen,
     setChatFullscreen,
     showArtifacts,
@@ -873,35 +745,11 @@ export function useCockpitSectionProps() {
     promptPresets,
     onSuggestionClick,
     onNewChat,
-    llmOpsPanelProps,
+    logsProps,
     hiddenPromptsPanelProps,
     historyPanelProps,
     metricsProps,
-  }), [
-    chatFullscreen,
-    chatScrollRef,
-    chatThreadProps,
-    composerProps,
-    hiddenPromptsPanelProps,
-    historyPanelProps,
-    labMode,
-    llmOpsPanelProps,
-    message,
-    metricsProps,
-    onChatScroll,
-    onNewChat,
-    onSuggestionClick,
-    promptPresets,
-    quickActionsOpen,
-    responseBadgeText,
-    responseBadgeTitle,
-    responseBadgeTone,
-    setChatFullscreen,
-    setQuickActionsOpen,
-    showArtifacts,
-    showReferenceSections,
-    showSharedSections,
-  ]);
+  };
 
   return { primarySectionProps, runtimeSectionProps };
 }

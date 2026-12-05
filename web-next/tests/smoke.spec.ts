@@ -448,11 +448,16 @@ test.describe("Venom Next Cockpit Smoke", () => {
       .toBe("ok");
   });
 
-  test("LLM panel shows server and model selectors", async ({ page }) => {
+  test("Cockpit keeps desktop LLM selectors at the composer and localizes the log panel", async ({ page }) => {
     await page.goto("/chat");
-    await expect(page.getByRole("heading", { name: /Serwery LLM/i })).toBeVisible();
-    await expect(page.getByLabel("Wybierz serwer LLM").first()).toBeVisible();
-    await expect(page.getByLabel("Wybierz model LLM").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Serwery LLM/i })).toHaveCount(0);
+    const composer = page.locator("[data-cockpit-composer]");
+    await expect(composer.getByTestId("llm-server-select")).toBeVisible();
+    await expect(composer.getByTestId("llm-model-select")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Logi na żywo" })).toBeVisible();
+    await expect(page.getByPlaceholder("Filtruj logi...")).toBeVisible();
+    await composer.getByTestId("cockpit-chat-tools").click();
+    await expect(page.getByRole("dialog", { name: "Narzędzia sesji i silnika" })).toBeVisible();
   });
 
   test("KPI Panel displays operational status section", async ({ page }) => {
@@ -461,7 +466,7 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await expect(page.getByText("Zadania").first()).toBeVisible();
   });
 
-  test("LLM Model and Activate button are present and enabled", async ({ page }) => {
+  test("The model selector shows the active engine and does not duplicate activation", async ({ page }) => {
     await registerRuntimeContractRoutes(page, { runtimeId: "vllm", modelName: "phi3" });
     await page.route("**/api/v1/system/llm-servers/active", async (route) => {
       await route.fulfill({
@@ -499,12 +504,19 @@ test.describe("Venom Next Cockpit Smoke", () => {
     });
 
     await page.goto("/chat");
-    const modelSelector = page.getByLabel("Wybierz model LLM").first();
+    const modelSelector = page.getByTestId("llm-model-select");
     await expect(modelSelector).toBeVisible();
     await expect(modelSelector).toBeEnabled();
-    const activateButton = page.getByRole("button", { name: /Aktywuj/i });
-    await expect(activateButton).toBeVisible();
-    await expect(activateButton).toBeEnabled();
+    await expect(page.getByTestId("cockpit-runtime-status")).toContainText("phi3");
+    await expect(page.getByRole("button", { name: /Aktywuj serwer|Aktywuj model|Uruchom sam serwer/i })).toHaveCount(0);
+    await page.setViewportSize({ width: 1070, height: 760 });
+    await modelSelector.click();
+    const modelOptions = page.getByRole("listbox");
+    await expect(modelOptions.getByRole("option").first()).toBeVisible();
+    await expect.poll(() => modelOptions.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth;
+    })).toBe(true);
   });
 
   test("Feedback controls are accessible via UI", async ({ page }) => {

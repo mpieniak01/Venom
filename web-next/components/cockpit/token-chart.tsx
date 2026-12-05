@@ -77,7 +77,7 @@ export function TokenChart({ history, height = 220, loadChart = loadChartModule 
       if (chartRef.current) {
         chartRef.current.data.labels = labels;
         chartRef.current.data.datasets[0].data = dataPoints;
-        chartRef.current.data.datasets[0].label = t("cockpit.metrics.tokens.title");
+        chartRef.current.data.datasets[0].label = t("cockpit.insights.tokens.title");
         chartRef.current.update();
         return;
       }
@@ -88,7 +88,7 @@ export function TokenChart({ history, height = 220, loadChart = loadChartModule 
           labels,
           datasets: [
             {
-              label: t("cockpit.metrics.tokens.title"),
+              label: t("cockpit.insights.tokens.title"),
               data: dataPoints,
               borderColor: "#8b5cf6",
               backgroundColor: "rgba(139,92,246,0.2)",
@@ -135,7 +135,7 @@ export function TokenChart({ history, height = 220, loadChart = loadChartModule 
   if (failed) {
     return (
       <div className="overflow-auto text-xs text-theme-muted" style={{ height }}>
-        <ul aria-label={t("cockpit.metrics.tokens.history")}>
+        <ul aria-label={t("cockpit.insights.tokens.history")}>
           {history.map((sample, index) => (
             <li key={`${sample.timestamp}-${index}`}>{sample.timestamp}: {sample.value}</li>
           ))}

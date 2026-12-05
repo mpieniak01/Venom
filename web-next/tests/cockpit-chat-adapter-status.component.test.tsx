@@ -39,6 +39,7 @@ function ComposerHarness(params: ComposerParams) {
         setSelectedLlmServer={() => {}}
         selectedLlmModel={selectedModel}
         activeRuntimeModel={activeRuntimeModel}
+        activeRuntimeServer={selectedServer.toUpperCase()}
         llmModelOptions={[
           { value: "__none__", label: "Not selected" },
           { value: "gemma3:latest", label: "gemma3:latest" },
@@ -293,10 +294,8 @@ describe("ChatComposer adapter status", () => {
     renderComposer();
     await flushEffects();
 
-    assert.ok(screen.getByText("Active runtime model:"));
-    assert.ok(screen.getByText("venom-adapter-training_1234"));
-    assert.ok(screen.getByText("Selected base model:"));
-    assert.equal(screen.getAllByText("gemma3:latest").length >= 1, true);
+    assert.equal(screen.getByTestId("cockpit-runtime-status").textContent, "Active engine · OLLAMA · venom-adapter-training_1234");
+    assert.equal(screen.getByTestId("llm-model-select").textContent, "gemma3:latest");
     assert.ok(screen.getByText("Active adapter"));
     assert.equal(screen.getAllByText("adapter-gemma").length >= 1, true);
     assert.ok(
@@ -356,7 +355,7 @@ describe("ChatComposer adapter status", () => {
     );
   });
 
-  it("shows runtime-model context in model selector when base model is not selected", async () => {
+  it("shows runtime-model context beside the selector when a base model is not selected", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
     installFetchMock({
       auditCategory: "compatible",
@@ -371,11 +370,8 @@ describe("ChatComposer adapter status", () => {
     });
     await flushEffects();
 
-    assert.ok(
-      screen.getByText(
-        "Not selected · Active runtime model: /runtime/onnx/venom-adapter-1234",
-      ),
-    );
+    assert.equal(screen.getByTestId("llm-model-select").textContent, "Not selected");
+    assert.equal(screen.getByTestId("cockpit-runtime-status").textContent, "Active engine · ONNX · /runtime/onnx/venom-adapter-1234");
   });
 
   it("does not mark adapter as blocked when base model is not explicitly selected", async () => {

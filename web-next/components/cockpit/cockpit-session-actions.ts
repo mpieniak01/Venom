@@ -9,6 +9,7 @@ type CockpitSessionActionsParams = {
   clearGlobalMemory: () => Promise<{ deleted_vectors: number }>;
   setMessage: React.Dispatch<React.SetStateAction<string | null>>;
   setMemoryAction: React.Dispatch<React.SetStateAction<null | "session" | "global">>;
+  t: (key: string, values?: Record<string, string | number>) => string;
   pushToast: (message: string, tone?: "success" | "warning" | "error" | "info") => void;
 };
 
@@ -20,6 +21,7 @@ export function useCockpitSessionActions({
   setMessage,
   setMemoryAction,
   pushToast,
+  t,
 }: CockpitSessionActionsParams) {
   const handleSessionReset = useCallback(() => {
     const newSession = resetSession();
@@ -30,8 +32,8 @@ export function useCockpitSessionActions({
         }),
       );
     }
-    setMessage(`Nowa sesja chat: ${newSession}`);
-  }, [resetSession, setMessage]);
+    setMessage(t("cockpit.engine.newSession"));
+  }, [resetSession, setMessage, t]);
 
   const handleServerSessionReset = useCallback(async () => {
     const previousSession = sessionId;
@@ -43,7 +45,7 @@ export function useCockpitSessionActions({
         }),
       );
     }
-    setMessage(`Nowa sesja chat: ${newSession}`);
+    setMessage(t("cockpit.engine.newSession"));
     if (!previousSession) return;
     setMemoryAction("session");
     try {
@@ -52,39 +54,39 @@ export function useCockpitSessionActions({
       const msg =
         err instanceof Error
           ? err.message
-          : "Nie udało się zresetować sesji serwera";
+          : t("cockpit.engine.serverResetFailed");
       pushToast(msg, "warning");
     } finally {
       setMemoryAction(null);
     }
-  }, [clearSessionMemory, resetSession, sessionId, setMemoryAction, setMessage, pushToast]);
+  }, [clearSessionMemory, resetSession, sessionId, setMemoryAction, setMessage, pushToast, t]);
 
   const handleClearSessionMemory = useCallback(async () => {
     if (!sessionId) return;
     setMemoryAction("session");
     try {
       const resp = await clearSessionMemory(sessionId);
-      pushToast(`Wyczyszczono pamięć sesji (${resp.deleted_vectors} wpisów)`, "success");
+      pushToast(t("cockpit.engine.sessionCleared", { count: resp.deleted_vectors }), "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Nie udało się wyczyścić pamięci sesji";
+      const msg = err instanceof Error ? err.message : t("cockpit.engine.sessionClearFailed");
       setMessage(msg);
     } finally {
       setMemoryAction(null);
     }
-  }, [clearSessionMemory, pushToast, sessionId, setMemoryAction, setMessage]);
+  }, [clearSessionMemory, pushToast, sessionId, setMemoryAction, setMessage, t]);
 
   const handleClearGlobalMemory = useCallback(async () => {
     setMemoryAction("global");
     try {
       const resp = await clearGlobalMemory();
-      pushToast(`Wyczyszczono pamięć globalną (${resp.deleted_vectors} wpisów)`, "success");
+      pushToast(t("cockpit.engine.globalCleared", { count: resp.deleted_vectors }), "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Nie udało się wyczyścić pamięci globalnej";
+      const msg = err instanceof Error ? err.message : t("cockpit.engine.globalClearFailed");
       setMessage(msg);
     } finally {
       setMemoryAction(null);
     }
-  }, [clearGlobalMemory, pushToast, setMemoryAction, setMessage]);
+  }, [clearGlobalMemory, pushToast, setMemoryAction, setMessage, t]);
 
   return {
     handleClearGlobalMemory,

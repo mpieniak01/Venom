@@ -11,13 +11,13 @@ import {
 import { CockpitChatConsole } from "@/components/cockpit/cockpit-chat-console";
 import { CockpitHiddenPromptsPanel } from "@/components/cockpit/cockpit-hidden-prompts-panel";
 import { CockpitHistoryPanel } from "@/components/cockpit/cockpit-history-panel";
-import { CockpitLlmOpsPanel } from "@/components/cockpit/cockpit-llm-ops-panel";
+import { CockpitLogs } from "@/components/cockpit/cockpit-logs";
 import { CockpitMetrics } from "@/components/cockpit/cockpit-metrics";
 import { CockpitSidebar } from "@/components/cockpit/cockpit-sidebar";
 
 type ChatThreadProps = ComponentProps<typeof CockpitChatThread>;
 type ChatComposerProps = ComponentPropsWithRef<typeof ChatComposer>;
-type LlmOpsPanelProps = ComponentProps<typeof CockpitLlmOpsPanel>;
+type LogsProps = ComponentProps<typeof CockpitLogs>;
 type HiddenPromptsPanelProps = ComponentProps<typeof CockpitHiddenPromptsPanel>;
 type HistoryPanelProps = ComponentProps<typeof CockpitHistoryPanel>;
 type CockpitMetricsProps = ComponentProps<typeof CockpitMetrics>;
@@ -42,7 +42,7 @@ type CockpitPrimarySectionProps = Readonly<{
   promptPresets: ReadonlyArray<{ id: string; category: string; description: string; prompt: string; icon: string }>;
   onSuggestionClick: (prompt: string) => void;
   onNewChat: () => void;
-  llmOpsPanelProps: LlmOpsPanelProps;
+  logsProps: LogsProps;
   hiddenPromptsPanelProps: HiddenPromptsPanelProps;
   historyPanelProps: HistoryPanelProps;
   metricsProps: CockpitMetricsProps;
@@ -68,7 +68,7 @@ export function CockpitPrimarySection({
   promptPresets,
   onSuggestionClick,
   onNewChat,
-  llmOpsPanelProps,
+  logsProps,
   hiddenPromptsPanelProps,
   historyPanelProps,
   metricsProps,
@@ -95,7 +95,7 @@ export function CockpitPrimarySection({
           chatFullscreen={chatFullscreen}
           showArtifacts={showArtifacts}
           showReferenceSections={showReferenceSections}
-          referencePanel={<CockpitLlmOpsPanel {...llmOpsPanelProps} />}
+          referencePanel={<CockpitLogs {...logsProps} />}
           fallbackPanels={(
             <>
               {historyRequestsPanel}

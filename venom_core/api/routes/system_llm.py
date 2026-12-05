@@ -8,7 +8,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable
 from uuid import UUID
 
 import httpx
@@ -300,51 +300,6 @@ def _ensure_server_allowed(server_name: str) -> None:
             detail=(
                 f"Serwer LLM '{server_name}' nie jest zainstalowany w tym środowisku."
             ),
-        )
-
-
-async def _stop_other_servers(
-    llm_controller, servers: list[dict], server_name: str
-) -> dict:
-    stop_results: dict[str, dict[str, Any]] = {}
-    for server in servers:
-        if server["name"] == server_name:
-            continue
-        if not server.get("supports", {}).get("stop"):
-            continue
-        try:
-            result = await llm_controller.run_action(server["name"], "stop")
-            stop_results[server["name"]] = {
-                "ok": result.ok,
-                "exit_code": result.exit_code,
-            }
-        except Exception as exc:
-            stop_results[server["name"]] = {"ok": False, "error": str(exc)}
-    return stop_results
-
-
-async def _start_server_if_supported(
-    llm_controller, server_name: str, target: dict
-) -> Optional[dict]:
-    if not target.get("supports", {}).get("start"):
-        return None
-    try:
-        result = await llm_controller.run_action(server_name, "start")
-        return {"ok": result.ok, "exit_code": result.exit_code}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
-def _assert_stop_results_clean(stop_results: dict[str, dict[str, Any]]) -> None:
-    failures = [
-        server
-        for server, result in stop_results.items()
-        if not bool(result.get("ok", False))
-    ]
-    if failures:
-        logger.warning(
-            "Nie udało się zatrzymać poprzednich serwerów LLM: {}",
-            ", ".join(sorted(failures)),
         )
 
 
@@ -665,15 +620,6 @@ def _get_llm_controller_or_503():
     if llm_controller is None:
         raise HTTPException(status_code=503, detail=LLM_CONTROLLER_UNAVAILABLE)
     return llm_controller
-
-
-def _find_target_server(server_name: str, servers: list[dict]) -> dict:
-    target = next((s for s in servers if s["name"] == server_name), None)
-    if not target:
-        raise HTTPException(
-            status_code=404, detail="Nie znaleziono konfiguracji serwera"
-        )
-    return target
 
 
 def _trace_switch(
@@ -2939,54 +2885,6 @@ async def _resolve_ollama_selected_model(
         selected_model=selected_model,
         available_models=available_models,
     )
-
-
-async def _collect_shutdown_results_for_switch(
-    *, servers: list[dict[str, Any]], target_server_name: str
-) -> dict[str, dict[str, Any]]:
-    shutdown_results: dict[str, dict[str, Any]] = {}
-    for server in servers:
-        other_server_name = str(server.get("name") or "").strip().lower()
-        if not other_server_name or other_server_name == target_server_name:
-            continue
-        if not server.get("supports", {}).get("stop"):
-            continue
-        health_url = str(server.get("health_url") or "").strip()
-        if not health_url:
-            continue
-        shutdown_ok = await _await_server_shutdown(other_server_name, health_url)
-        shutdown_results[other_server_name] = {
-            "ok": shutdown_ok,
-            "health_url": health_url,
-        }
-        if not shutdown_ok:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Serwer LLM '{other_server_name}' nie zwolnił zasobów po "
-                    "zatrzymaniu."
-                ),
-            )
-    return shutdown_results
-
-
-async def _start_server_and_check_health(
-    *,
-    llm_controller: Any,
-    server_name: str,
-    target: dict[str, Any],
-) -> dict[str, Any]:
-    start_result = await _start_server_if_supported(llm_controller, server_name, target)
-    if start_result is None:
-        return {"ok": True, "skipped": True}
-    if start_result and start_result.get("ok"):
-        health_url = target.get("health_url")
-        if health_url and not await _await_server_health(server_name, health_url):
-            return {
-                "ok": False,
-                "error": "Health check timeout - serwer nie odpowiada",
-            }
-    return start_result
 
 
 async def _resolve_switch_model_selection(

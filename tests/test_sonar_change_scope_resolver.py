@@ -779,3 +779,40 @@ def test_direct_import_requires_exact_module_and_readable_source(tmp_path):
         )
         == set()
     )
+
+
+@pytest.mark.parametrize(
+    "changed_path",
+    [
+        "config/dependency-profiles.json",
+        "requirements/locks/full-ci-linux-py314.txt",
+        "requirements-ci-lite.txt",
+    ],
+)
+def test_dependency_inputs_require_profile_contract_under_budget(
+    monkeypatch, tmp_path, changed_path
+):
+    module = _load_module()
+    monkeypatch.chdir(tmp_path)
+    Path("tests").mkdir()
+    profile_test = "tests/test_dependency_profiles.py"
+    optional_test = "tests/test_other.py"
+    files = [profile_test, optional_test]
+    for test_file in files:
+        Path(test_file).write_text("def test_example(): pass\n")
+    new_code = Path("new-code")
+    new_code.write_text(f"{optional_test}\n")
+    monkeypatch.setattr(module, "git_changed_files", lambda _base: [changed_path])
+    monkeypatch.setattr(module, "coverage_floor_anchor_tests", lambda *_a, **_kw: set())
+    monkeypatch.setattr(
+        module, "load_junit_timings", lambda _xml: {profile_test: 120, optional_test: 1}
+    )
+
+    assert module.resolve_tests(
+        baseline_group=Path("absent-baseline"),
+        new_code_group=new_code,
+        include_baseline=False,
+        diff_base="origin/main",
+        time_budget_sec=1,
+        max_tests=1,
+    ) == [profile_test]

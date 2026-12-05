@@ -11,16 +11,20 @@ import {
 import { CockpitChatConsole } from "@/components/cockpit/cockpit-chat-console";
 import { CockpitHiddenPromptsPanel } from "@/components/cockpit/cockpit-hidden-prompts-panel";
 import { CockpitHistoryPanel } from "@/components/cockpit/cockpit-history-panel";
-import { CockpitLlmOpsPanel } from "@/components/cockpit/cockpit-llm-ops-panel";
-import { CockpitMetrics } from "@/components/cockpit/cockpit-metrics";
+import { CockpitLogs } from "@/components/cockpit/cockpit-logs";
+import { CockpitKpiSection, CockpitQueueKpi, CockpitTokenMetrics } from "@/components/cockpit/cockpit-kpi-section";
+import { CockpitTelemetryPanel } from "@/components/cockpit/cockpit-telemetry-panel";
 import { CockpitSidebar } from "@/components/cockpit/cockpit-sidebar";
 
 type ChatThreadProps = ComponentProps<typeof CockpitChatThread>;
 type ChatComposerProps = ComponentPropsWithRef<typeof ChatComposer>;
-type LlmOpsPanelProps = ComponentProps<typeof CockpitLlmOpsPanel>;
+type LogsProps = ComponentProps<typeof CockpitLogs>;
 type HiddenPromptsPanelProps = ComponentProps<typeof CockpitHiddenPromptsPanel>;
 type HistoryPanelProps = ComponentProps<typeof CockpitHistoryPanel>;
-type CockpitMetricsProps = ComponentProps<typeof CockpitMetrics>;
+type CockpitMetricsProps = ComponentProps<typeof CockpitKpiSection>
+  & ComponentProps<typeof CockpitQueueKpi>
+  & ComponentProps<typeof CockpitTokenMetrics>
+  & ComponentProps<typeof CockpitTelemetryPanel>;
 
 type CockpitPrimarySectionProps = Readonly<{
   chatFullscreen: boolean;
@@ -42,7 +46,7 @@ type CockpitPrimarySectionProps = Readonly<{
   promptPresets: ReadonlyArray<{ id: string; category: string; description: string; prompt: string; icon: string }>;
   onSuggestionClick: (prompt: string) => void;
   onNewChat: () => void;
-  llmOpsPanelProps: LlmOpsPanelProps;
+  logsProps: LogsProps;
   hiddenPromptsPanelProps: HiddenPromptsPanelProps;
   historyPanelProps: HistoryPanelProps;
   metricsProps: CockpitMetricsProps;
@@ -68,7 +72,7 @@ export function CockpitPrimarySection({
   promptPresets,
   onSuggestionClick,
   onNewChat,
-  llmOpsPanelProps,
+  logsProps,
   hiddenPromptsPanelProps,
   historyPanelProps,
   metricsProps,
@@ -82,30 +86,24 @@ export function CockpitPrimarySection({
   const hiddenPromptsPanel = <CockpitHiddenPromptsPanel {...hiddenPromptsPanelProps} />;
   const historyRequestsPanel = <CockpitHistoryPanel {...historyPanelProps} />;
 
+  const showDashboard = showArtifacts && !chatFullscreen;
+  const systemStatus = <CockpitKpiSection {...metricsProps} />;
+
   return (
     <section
-      className={`grid gap-6 ${chatFullscreen
-        ? "lg:grid-cols-1"
-        : "lg:grid-cols-[minmax(0,360px)_1fr] xl:grid-cols-[minmax(0,440px)_1fr] 2xl:grid-cols-[minmax(0,520px)_1fr]"
+      data-cockpit-primary
+      className={`grid min-w-0 gap-6 lg:items-start ${showDashboard
+        ? "@min-[54rem]/cockpit:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+        : ""
         }`}
     >
-      <AnimatePresence initial={false}>
-        <CockpitSidebar
-          key="cockpit-sidebar"
-          chatFullscreen={chatFullscreen}
-          showArtifacts={showArtifacts}
-          showReferenceSections={showReferenceSections}
-          referencePanel={<CockpitLlmOpsPanel {...llmOpsPanelProps} />}
-          fallbackPanels={(
-            <>
-              {historyRequestsPanel}
-              {hiddenPromptsPanel}
-            </>
-          )}
-          skipEntrance={!mounted}
-        />
-      </AnimatePresence>
-      <div className="space-y-6">
+      <div
+        data-cockpit-chat-column
+        className={`min-w-0 space-y-6 ${showDashboard
+          ? "@min-[54rem]/cockpit:col-start-2 @min-[54rem]/cockpit:row-start-1"
+          : ""
+          }`}
+      >
         <CockpitChatConsole
           chatFullscreen={chatFullscreen}
           onToggleFullscreen={() => setChatFullscreen(!chatFullscreen)}
@@ -116,7 +114,10 @@ export function CockpitPrimarySection({
           chatList={<CockpitChatThread {...chatThreadProps} />}
           chatScrollRef={chatScrollRef}
           onChatScroll={onChatScroll}
-          composer={<ChatComposer {...composerProps} />}
+          composer={<ChatComposer
+            {...composerProps}
+            mobilePresets={showArtifacts && showSharedSections ? promptPresets : undefined}
+          />}
           quickActions={(
             <CockpitActions
               open={quickActionsOpen}
@@ -130,8 +131,39 @@ export function CockpitPrimarySection({
           onSuggestionClick={onSuggestionClick}
           onNewChat={onNewChat}
         />
-        <CockpitMetrics {...metricsProps} />
+        {showDashboard && (
+          <div className="hidden lg:block">
+            {showReferenceSections ? <CockpitTokenMetrics {...metricsProps} /> : systemStatus}
+          </div>
+        )}
       </div>
+      <AnimatePresence initial={false}>
+        <CockpitSidebar
+          key="cockpit-sidebar"
+          chatFullscreen={chatFullscreen}
+          showArtifacts={showArtifacts}
+          showReferenceSections={showReferenceSections}
+          referencePanel={(
+            <>
+              {systemStatus}
+              <CockpitLogs {...logsProps} />
+              <CockpitQueueKpi {...metricsProps} />
+            </>
+          )}
+          fallbackPanels={(
+            <>
+              {historyRequestsPanel}
+              {hiddenPromptsPanel}
+            </>
+          )}
+          skipEntrance={!mounted}
+        />
+      </AnimatePresence>
+      {showDashboard && showReferenceSections && (
+        <div className="hidden min-w-0 lg:block @min-[54rem]/cockpit:col-span-2">
+          <CockpitTelemetryPanel telemetryFeed={metricsProps.telemetryFeed} />
+        </div>
+      )}
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { pl } from "../lib/i18n/locales/pl";
@@ -68,6 +69,20 @@ describe("navigation i18n keys", () => {
       for (const key of REQUIRED_NAVIGATION_KEYS) {
         const value = resolvePath(locale, key);
         assert.equal(typeof value, "string", `Missing key ${key} in locale ${name}`);
+      }
+    }
+  });
+
+  it("resolves literal cockpit translation keys in all supported languages", () => {
+    const directory = new URL("../components/cockpit/", import.meta.url);
+    const files = readdirSync(directory, { recursive: true, encoding: "utf8" });
+    for (const file of files.filter((name) => /\.tsx?$/.test(name))) {
+      const source = readFileSync(new URL(file, directory), "utf8");
+      const keys = new Set(Array.from(source.matchAll(/\bt\(\s*["']([a-z][\w.]+)["'](?=\s*[,)])/g), (match) => match[1]));
+      for (const key of keys) {
+        for (const [language, locale] of Object.entries({ pl, en, de })) {
+          assert.equal(typeof resolvePath(locale, key), "string", `${file}: missing ${key} in ${language}`);
+        }
       }
     }
   });

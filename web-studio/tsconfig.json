@@ -26,6 +26,9 @@
     "paths": {
       "@/*": [
         "../web-next/*"
+      ],
+      "@/lib/studio-pilot.server": [
+        "./lib/studio-pilot.server.ts"
       ]
     }
   },

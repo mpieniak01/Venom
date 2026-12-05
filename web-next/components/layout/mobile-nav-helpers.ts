@@ -2,14 +2,6 @@ import type { Metrics, QueueStatus } from "@/lib/types";
 
 export type TelemetryTab = "queue" | "tasks" | "ws";
 
-export const AUTONOMY_LEVELS = [
-    { value: 0, label: "Start" },
-    { value: 10, label: "Monitor" },
-    { value: 20, label: "Asystent" },
-    { value: 30, label: "Hybryda" },
-    { value: 40, label: "Pełny" },
-];
-
 export function formatUptime(totalSeconds: number) {
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);

@@ -123,6 +123,22 @@ export const getApiBaseUrl = (): string => {
   return sanitizeBase(fallback);
 };
 
+export const getLocalAdminApiBaseUrl = (): string => {
+  const hostname = getBrowserWindow()?.location.hostname;
+  const configuredOrigin = process.env.NEXT_PUBLIC_LOCAL_ADMIN_API_ORIGIN;
+  if (!isTrustedLanBrowser() || !configuredOrigin || !hostname) return "";
+
+  const target = new URL(configuredOrigin);
+  if (hostname === "localhost" || (hostname === "127.0.0.1" && target.hostname === "localhost")) {
+    // Keep requests same-site for the local operator origin guard.
+    target.hostname = hostname;
+  }
+  if (hostname !== target.hostname || !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) return "";
+  return target.origin;
+};
+
+export const getLocalAdminApiUrl = (path: string): string => `${getLocalAdminApiBaseUrl()}${path}`;
+
 export const getWsBaseUrl = (): string => {
   if (isTrustedLanBrowser()) return resolveBrowserWsBase();
   const explicit = getEnv("NEXT_PUBLIC_WS_BASE");

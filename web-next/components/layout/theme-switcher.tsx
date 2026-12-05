@@ -7,7 +7,15 @@ import { useTheme } from "@/lib/theme";
 import { useTranslation } from "@/lib/i18n";
 import { DEFAULT_THEME, THEME_REGISTRY, isThemeId } from "@/lib/theme-registry";
 
-export function ThemeSwitcher({ className }: Readonly<{ className?: string }>) {
+export function ThemeSwitcher({
+  className,
+  compact = false,
+  portalContainer,
+}: Readonly<{
+  className?: string;
+  compact?: boolean;
+  portalContainer?: HTMLElement | null;
+}>) {
   const { theme, setTheme, availableThemes } = useTheme();
   const t = useTranslation();
   const mounted = useSyncExternalStore(
@@ -45,14 +53,20 @@ export function ThemeSwitcher({ className }: Readonly<{ className?: string }>) {
       }}
       ariaLabel={t("common.switchTheme")}
       className={className}
+      portalContainer={portalContainer}
       buttonTestId="topbar-theme-switcher"
       optionTestIdPrefix="theme-option"
       menuWidth="content"
+      buttonClassName={compact ? "size-11 justify-center gap-1 px-0" : undefined}
       renderButton={() => (
         <>
           <Palette className="h-4 w-4 text-[color:var(--accent)]" aria-hidden />
-          <span className="hidden md:inline-flex">{t("theme.label")}</span>
-          <span>{current?.label}</span>
+          {!compact && (
+            <>
+              <span className="hidden md:inline-flex">{t("theme.label")}</span>
+              <span>{current?.label}</span>
+            </>
+          )}
         </>
       )}
       renderOption={(option) => (

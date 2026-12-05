@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getLocalAdminApiBaseUrl } from "@/lib/env";
 
 export interface OpenRouterBillingState {
   configured: boolean; enabled: boolean; available_usd: string | null;
@@ -12,7 +13,7 @@ export interface OpenRouterBillingState {
   period_usd: string | null;
 }
 export type BillingPeriod = "7d" | "30d" | "month" | "all";
-const base = "/api/v1/openrouter/billing";
+const base = () => `${getLocalAdminApiBaseUrl()}/api/v1/openrouter/billing`;
 export const OPENROUTER_BILLING_INTERVAL = 300_000;
 async function jsonResponse(response: Response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -38,7 +39,7 @@ export function useOpenRouterBilling() {
     if (from) query.set("from_utc", from);
     if (to) query.set("to_utc", to);
     try {
-      const value = await jsonResponse(await fetch(`${base}?${query}`));
+      const value = await jsonResponse(await fetch(`${base()}?${query}`));
       if (mounted.current && id === sequence.current && typeof value.configured === "boolean") {
         setState(value); setError(false);
       }
@@ -58,7 +59,7 @@ export function useOpenRouterBilling() {
     busy.current = true;
     setPending(true);
     try {
-      await jsonResponse(await fetch(`${base}/sync`, { method: "POST" }));
+      await jsonResponse(await fetch(`${base()}/sync`, { method: "POST" }));
       if (mounted.current) setSyncError(false);
     } catch {
       if (mounted.current) setSyncError(true);

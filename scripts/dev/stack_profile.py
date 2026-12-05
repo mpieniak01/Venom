@@ -6,6 +6,8 @@ import argparse
 import fcntl
 import json
 import os
+import pwd
+import re
 import shlex
 import socket
 import stat
@@ -49,6 +51,16 @@ LEGACY = {
     "api": "light",
     "cloud": "light",
     "llm_off": "light",
+}
+
+_PANEL_ENV_KEYS = (
+    "NEXT_PUBLIC_FEATURE_CHAT2",
+    "NEXT_PUBLIC_FEATURE_SMART_HOME",
+    "API_OPTIONAL_MODULES",
+)
+_STOP_BINDINGS = {
+    "PID_FILE": ("PORT", "HOST"),
+    "WEB_PID_FILE": ("WEB_PORT", "WEB_HOST"),
 }
 
 
@@ -329,7 +341,7 @@ def owned_pid(
         return None
     try:
         pid = int(path.read_text().strip())
-        if not Path(f"/proc/{pid}").exists():
+        if not running(pid):
             return None
         identity = json.loads(Path(str(path) + ".identity.json").read_text())
         stamp, uid = process_stamp(pid)
@@ -343,11 +355,12 @@ def owned_pid(
                 port=int(values["WEB_PORT"]),
                 host=values.get("WEB_HOST", "0.0.0.0"),
             )
-            valid = (
-                identity.get("pid") == pid
-                and identity.get("ticks") == stamp
-                and all(nested.get(k) == v for k, v in expected.items())
-            )
+            observed = {
+                **nested,
+                "pid": identity.get("pid"),
+                "ticks": identity.get("ticks"),
+            }
+            expected.update(pid=pid, ticks=stamp)
         else:
             expected = dict(
                 pid=pid,
@@ -357,7 +370,7 @@ def owned_pid(
                 role=values["ENVIRONMENT"],
                 env_file=values["ENV_FILE"],
             )
-            valid = all(identity.get(k) == v for k, v in expected.items())
+            observed = identity
             if identity.get("variant", "venom") != values.get("VENOM_VARIANT", "venom"):
                 raise ValueError(
                     "Different application variant owns API; stop its owning variant first"
@@ -366,8 +379,13 @@ def owned_pid(
                 raise ValueError(
                     "Different profile already running; stop this environment before restart"
                 )
-        if not valid:
-            raise ValueError("PID identity differs; refusing to reuse or stop")
+        mismatches = [
+            field for field, value in expected.items() if observed.get(field) != value
+        ]
+        if mismatches:
+            raise ValueError(
+                f"{key} PID identity differs ({', '.join(mismatches)}); refusing to reuse or stop"
+            )
         return pid
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("Cannot verify PID ownership; no automatic adoption") from exc
@@ -473,13 +491,185 @@ def _assert_expected_stop_owner(
         )
 
 
-def stop(
+def require_stack_user(root: Path, values: Mapping[str, str]) -> None:
+    uid = os.geteuid()
+    expected_user = values.get("VENOM_EXPECTED_USER")
+    if expected_user and pwd.getpwuid(uid).pw_name != expected_user:
+        raise ValueError(f"Run Venom lifecycle commands as {expected_user}")
+    if uid == 0 and root.stat().st_uid != 0:
+        owner = pwd.getpwuid(root.stat().st_uid).pw_name
+        raise ValueError(f"Run Venom lifecycle commands as checkout owner {owner}")
+
+
+def _process_env(pid: int, keys: tuple[str, ...]) -> dict[str, str]:
+    result = {}
+    for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+        raw_key, sep, value = entry.partition(b"=")
+        key = raw_key.decode(errors="replace")
+        if sep and key in keys:
+            result[key] = os.fsdecode(value)
+    return result
+
+
+def _panel_features(values: Mapping[str, str]) -> dict[str, bool | None]:
+    chat2_value = values.get(_PANEL_ENV_KEYS[0])
+    pilot_value = values.get(_PANEL_ENV_KEYS[1])
+    chat2 = None if chat2_value is None else chat2_value == "true"
+    pilot_flag = (
+        None
+        if pilot_value is None
+        else pilot_value.strip().lower() in {"1", "true", "yes", "on"}
+    )
+    # Match the configuration predicate in web-next/scripts/studio-pilot-config.mjs.
+    manifests = (
+        value.strip().removeprefix("manifest:").replace("\\", "/")
+        for value in values.get("API_OPTIONAL_MODULES", "").split(",")
+    )
+    smart_life = "venom-module-smart-life/module.json"
+    module_selected = any(
+        path == smart_life or path.endswith("/" + smart_life) for path in manifests
+    )
+    manifest_flag = module_selected if "API_OPTIONAL_MODULES" in values else None
+    pilot_requirements = (chat2, pilot_flag, manifest_flag)
+    pilot = (
+        False
+        if False in pilot_requirements
+        else None
+        if None in pilot_requirements
+        else True
+    )
+    return {"chat2": chat2, "pilot_flag": pilot_flag, "pilot_configured": pilot}
+
+
+def _running_panel_features(
+    root: Path, values: Mapping[str, str]
+) -> tuple[str, int | None, dict[str, bool | None]]:
+    path = Path(values["WEB_PID_FILE"])
+    try:
+        pair = tuple(
+            (item, _stop_receipt(item))
+            for item in (path, Path(str(path) + ".identity.json"))
+        )
+        pid_receipt, identity_receipt = (receipt for _, receipt in pair)
+        if pid_receipt is None:
+            return ("stopped" if identity_receipt is None else "unverified", None, {})
+        pid = int(pid_receipt.payload)
+        if not running(pid):
+            return "stopped", None, {}
+        if identity_receipt is None:
+            return "unverified", None, {}
+        record = json.loads(identity_receipt.payload)
+        launch = json.loads(record["identity"])
+        stamp, uid = process_stamp(pid)
+        cwd = Path(launch["root"])
+        if (
+            record["pid"] != pid
+            or record["ticks"] != stamp
+            or uid != os.geteuid()
+            or launch["role"] != values["ENVIRONMENT"]
+            or not cwd.is_relative_to(root.resolve())
+            or os.readlink(f"/proc/{pid}/cwd") != str(cwd)
+        ):
+            return "unverified", None, {}
+        current = _process_env(pid, (*_PANEL_ENV_KEYS, "ENV_FILE"))
+        if current.get("ENV_FILE") != values["ENV_FILE"]:
+            return "unverified", None, {}
+        _assert_stop_receipts(pair)
+        if process_stamp(pid) == (stamp, uid):
+            return "verified", pid, _panel_features(current)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return "unverified", None, {}
+
+
+def stack_plan(root: Path, values: Mapping[str, str]) -> dict:
+    state, pid, current = _running_panel_features(root, values)
+    planned = _panel_features(values)
+    return {
+        **public_plan(values),
+        "panel_features": {
+            "running_status": state,
+            "running_pid": pid,
+            "running": current or None,
+            "planned": planned,
+            "changed": [
+                key
+                for key, value in planned.items()
+                if current.get(key) is not None
+                and value is not None
+                and current[key] != value
+            ],
+        },
+    }
+
+
+def _matching_bind(actual: str, expected: str) -> bool:
+    actual = actual.strip("[]")
+    expected = expected.strip("[]")
+    if expected == "localhost":
+        return actual in {"127.0.0.1", "::1", "0.0.0.0", "::", "*"}
+    return (
+        actual == expected
+        or actual in {"*", "::"}
+        or expected in {"*", "::"}
+        or (actual == "0.0.0.0" and ":" not in expected)
+        or (expected == "0.0.0.0" and ":" not in actual)
+    )
+
+
+def _validate_stop_targets(
+    root: Path, values: Mapping[str, str], owners: list[tuple[str, int | None]]
+) -> None:
+    try:
+        listeners = subprocess.run(
+            ["ss", "-H", "-ltnp"], capture_output=True, text=True, check=True, timeout=5
+        ).stdout.splitlines()
+        for key, pid in owners:
+            port_key, host_key = _STOP_BINDINGS[key]
+            host = values.get(host_key, "0.0.0.0")
+            port = values[port_key]
+            owned: set[int] = set()
+            if pid is not None:
+                process = Path(f"/proc/{pid}")
+                if process.stat().st_uid != os.geteuid():
+                    raise ValueError(f"{key} PID {pid} belongs to another OS user")
+                cwd = (
+                    absolute(root, values.get("WEB_DIR", "web-next"))
+                    if key == "WEB_PID_FILE"
+                    else str(root.resolve())
+                )
+                if os.readlink(process / "cwd") != cwd:
+                    raise ValueError(f"{key} PID {pid} belongs to a different checkout")
+                current = _process_env(pid, ("ENV_FILE", port_key, host_key))
+                for setting, planned in (
+                    ("ENV_FILE", values["ENV_FILE"]),
+                    (port_key, port),
+                    (host_key, host),
+                ):
+                    if setting in current and current[setting] != planned:
+                        raise ValueError(f"{key} PID {pid} has a different {setting}")
+                owned.update([pid, *descendants(pid)])
+            for line in listeners:
+                fields = line.split()
+                if len(fields) < 4:
+                    continue
+                address, _, local_port = fields[3].rpartition(":")
+                if local_port != port or not _matching_bind(address, host):
+                    continue
+                pids = {int(item) for item in re.findall(r"pid=(\d+)", line)}
+                if not pids or not pids.issubset(owned):
+                    raise ValueError(f"{key} port {port} has an unverified listener")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot verify stop targets and listeners") from exc
+
+
+def _prepare_stop(
     root: Path,
     values: Mapping[str, str],
-    keys: tuple[str, ...] = ("WEB_PID_FILE", "PID_FILE"),
-    *,
-    expected: Mapping[str, tuple[int, str]] | None = None,
-) -> None:
+    keys: tuple[str, ...],
+    expected: Mapping[str, tuple[int, str]] | None,
+):
+    require_stack_user(root, values)
     receipts = {
         key: tuple(
             (path, _stop_receipt(path))
@@ -495,6 +685,20 @@ def stop(
     for key, pid in owners:
         if expected is not None and key in expected:
             _assert_expected_stop_owner(receipts[key], pid, expected[key])
+    _validate_stop_targets(root, values, owners)
+    for captured in receipts.values():
+        _assert_stop_receipts(captured)
+    return receipts, owners
+
+
+def stop(
+    root: Path,
+    values: Mapping[str, str],
+    keys: tuple[str, ...] = ("WEB_PID_FILE", "PID_FILE"),
+    *,
+    expected: Mapping[str, tuple[int, str]] | None = None,
+) -> None:
+    receipts, owners = _prepare_stop(root, values, keys, expected)
     for key, pid in owners:
         captured = receipts[key]
         _assert_stop_receipts(captured)
@@ -739,6 +943,7 @@ def main() -> None:
         choices=(
             "start",
             "stop",
+            "stop-check",
             "status",
             "plan",
             "record-api",
@@ -756,8 +961,37 @@ def main() -> None:
             allow_example=args.action == "component"
             and args.component_name == "web-build",
         )
+        if args.action not in {"plan", "status", "stop-check"}:
+            require_stack_user(ROOT, values)
         if args.action == "plan":
-            print(json.dumps(public_plan(values), indent=2))
+            print(json.dumps(stack_plan(ROOT, values), indent=2))
+        elif args.action == "stop-check":
+            scopes = {
+                "all": ("WEB_PID_FILE", "PID_FILE"),
+                "api": ("PID_FILE",),
+                "web": ("WEB_PID_FILE",),
+            }
+            scope = args.component_name or "all"
+            if scope not in scopes:
+                raise ValueError("STOP_SCOPE must be all, api or web")
+            _, owners = _prepare_stop(ROOT, values, scopes[scope], None)
+            print(
+                json.dumps(
+                    {
+                        "scope": scope,
+                        "user": pwd.getpwuid(os.geteuid()).pw_name,
+                        "targets": [
+                            {
+                                "pid_file": key,
+                                "pid": pid,
+                                "port": int(values[_STOP_BINDINGS[key][0]]),
+                            }
+                            for key, pid in owners
+                        ],
+                    },
+                    indent=2,
+                )
+            )
         elif args.action == "runtime-check":
             check_shared_runtime(ROOT, values)
             check_kept_ollama_compatibility(ROOT, values)

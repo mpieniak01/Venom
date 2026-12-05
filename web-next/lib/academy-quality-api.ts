@@ -1,4 +1,4 @@
-import { apiFetch } from "./api-client";
+import { localAdminApiFetch } from "./api-client";
 
 const QUALITY = "/api/v1/academy/experiments/campaigns/quality";
 
@@ -98,10 +98,10 @@ export interface QualityCampaignDraft {
 }
 
 export function listQualityRecords(signal?: AbortSignal) {
-  return apiFetch<QualityListing>(QUALITY, { signal });
+  return localAdminApiFetch<QualityListing>(QUALITY, { signal });
 }
 
 export function getQualityAnalysis(recordId: string, referenceId: string, signal?: AbortSignal) {
   const query = referenceId ? `?reference_id=${encodeURIComponent(referenceId)}` : "";
-  return apiFetch<QualityAnalysis>(`${QUALITY}/${encodeURIComponent(recordId)}/analysis${query}`, { signal });
+  return localAdminApiFetch<QualityAnalysis>(`${QUALITY}/${encodeURIComponent(recordId)}/analysis${query}`, { signal });
 }

@@ -6,19 +6,24 @@ import { SelectMenu } from "../components/ui/select-menu";
 
 const originalRect = HTMLElement.prototype.getBoundingClientRect;
 const originalHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+const originalWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
 let triggerTop = 100;
+let triggerLeft = 100;
 let menuHeight = 100;
+let menuWidth = 150;
 
 beforeEach(() => {
   triggerTop = 100;
+  triggerLeft = 100;
   menuHeight = 100;
+  menuWidth = 150;
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 720 });
   HTMLElement.prototype.getBoundingClientRect = function () {
     if (this.classList.contains("test-select-trigger")) {
-      return { top: triggerTop, bottom: triggerTop + 34, left: 100, right: 250, width: 150, height: 34, x: 100, y: triggerTop, toJSON() {} };
+      return { top: triggerTop, bottom: triggerTop + 34, left: triggerLeft, right: triggerLeft + 150, width: 150, height: 34, x: triggerLeft, y: triggerTop, toJSON() {} };
     }
     if (this.getAttribute("data-testid") === "test-select-menu") {
-      return { top: 0, bottom: menuHeight, left: 0, right: 150, width: 150, height: menuHeight, x: 0, y: 0, toJSON() {} };
+      return { top: 0, bottom: menuHeight, left: 0, right: menuWidth, width: menuWidth, height: menuHeight, x: 0, y: 0, toJSON() {} };
     }
     return originalRect.call(this);
   };
@@ -28,6 +33,7 @@ afterEach(() => {
   cleanup();
   HTMLElement.prototype.getBoundingClientRect = originalRect;
   if (originalHeight) Object.defineProperty(window, "innerHeight", originalHeight);
+  if (originalWidth) Object.defineProperty(window, "innerWidth", originalWidth);
 });
 
 function renderSelect(onChange: (value: string) => void = () => {}) {
@@ -67,8 +73,11 @@ describe("SelectMenu viewport and keyboard behavior", () => {
     assert.equal(menu.style.top, "8px");
   });
 
-  it("places content-width menus above the lower edge and focuses the first enabled option when none is selected", () => {
+  it("keeps content-width menus within the viewport and focuses the first enabled option when none is selected", () => {
     triggerTop = 686;
+    triggerLeft = 700;
+    menuWidth = 650;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
     render(<SelectMenu
       value="unknown"
       options={[{ value: "first", label: "First" }]}
@@ -83,6 +92,7 @@ describe("SelectMenu viewport and keyboard behavior", () => {
     const menu = screen.getByTestId("test-select-menu");
     assert.equal(menu.style.top, "578px");
     assert.equal(menu.style.width, "max-content");
+    assert.equal(menu.style.left, "342px");
     assert.equal(menu.style.overflowY, "auto");
     assert.equal(document.activeElement, screen.getByTestId("test-option-first"));
   });

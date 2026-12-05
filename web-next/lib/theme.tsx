@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { getLocalAdminApiUrl } from "./env";
 import {
   DEFAULT_THEME,
   THEME_IDS,
@@ -78,7 +79,7 @@ async function fetchBackendDefaultTheme(): Promise<ThemeId | null> {
 
 async function syncBackendThemePreference(theme: ThemeId): Promise<void> {
   try {
-    await fetch(RUNTIME_CONFIG_ENDPOINT, {
+    await fetch(getLocalAdminApiUrl(RUNTIME_CONFIG_ENDPOINT), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ updates: { [BACKEND_THEME_KEY]: theme } }),

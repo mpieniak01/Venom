@@ -101,6 +101,7 @@ from venom_core.api.stream import EventType, connection_manager, event_broadcast
 from venom_core.api.transport_access import (
     TransportAccessMiddleware,
     is_localhost_request,
+    local_panel_origins,
 )
 from venom_core.bootstrap.agents import initialize_academy, initialize_calendar_skill
 from venom_core.bootstrap.model_services import initialize_model_services
@@ -1740,6 +1741,7 @@ app.add_middleware(
         "https://127.0.0.1:3000",
         "https://localhost:3100",
         "https://127.0.0.1:3100",
+        *local_panel_origins(),
     ],
     allow_credentials=True,
     allow_methods=["*"],

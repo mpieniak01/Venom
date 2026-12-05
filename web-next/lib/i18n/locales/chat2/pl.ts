@@ -1,4 +1,6 @@
 export const chat2 = {
+  sections: { chat: "Czat", pilot: "Pilot" },
+  mobile: { options: "Opcje", messageActions: "Akcje wiadomości", advanced: "Zaawansowane" },
   operationSimulator: {
     "clarify": "Podaj jedną liczbę całkowitą od 1 do 10000 w centymetrach dla wpisu ST-01.",
     "unsupported": "Pilot obsługuje tylko wpis testowy ST-01.",

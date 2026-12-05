@@ -151,13 +151,13 @@ export function CockpitChatConsole({
   }, [runtimeStatus, t]);
 
   return (
-    <div className="space-y-6">
+    <div data-cockpit-chat-console className="space-y-6">
       <CockpitPanel3D fullscreen={chatFullscreen}>
         <IconButton
           label={chatFullscreen ? t("cockpit.fullscreen.off") : t("cockpit.fullscreen.on")}
           size="xs"
           variant="outline"
-          className="absolute right-6 top-6 z-20 border-[color:var(--ui-border)] text-[color:var(--text-primary)] pointer-events-auto"
+          className="absolute right-6 top-6 hidden lg:inline-flex z-20 border-[color:var(--ui-border)] text-[color:var(--text-primary)] pointer-events-auto"
           icon={
             chatFullscreen ? (
               <Minimize2 className="h-3.5 w-3.5" />
@@ -167,42 +167,50 @@ export function CockpitChatConsole({
           }
           onClick={onToggleFullscreen}
         />
-        <SectionHeading
-          eyebrow={t("cockpit.header.eyebrow")}
-          title={t("cockpit.header.title")}
-          description={t("cockpit.header.description")}
-          as="h2"
-          size="md"
-          className="items-center"
-          rightSlot={
-            <div className="flex flex-wrap items-center gap-2 pr-10">
-              <Button
-                asChild
-                variant="outline"
-                size="xs"
-              >
-                <Link href="/voice">
-                  {t("sidebar.nav.voice")}
-                </Link>
-              </Button>
-              <Button
-                variant="amber"
-                size="xs"
-                onClick={onNewChat}
-              >
-                <RefreshCw className="mr-1.5 h-3 w-3" />
-                {t("cockpit.newChat")}
-              </Button>
-              <Badge tone={labMode ? "warning" : "success"}>
-                {labMode ? t("cockpit.status.lab") : t("cockpit.status.prod")}
-              </Badge>
-              <Badge tone={responseBadgeTone} title={responseBadgeTitle}>
-                {t("cockpit.responseLabel", { text: responseBadgeText })}
-              </Badge>
-            </div>
-          }
-        />
-        <div className="grid-overlay relative mt-5 flex-1 min-h-0 rounded-3xl box-muted p-6 !overflow-hidden pb-10 flex flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-[color:var(--ui-border)] px-3 py-1 lg:hidden">
+          <h1 className="text-sm font-semibold">{t("cockpit.mobile.chat")}</h1>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={onNewChat}>
+            {t("cockpit.newChat")}
+          </Button>
+        </div>
+        <div className="hidden lg:block">
+          <SectionHeading
+            eyebrow={t("cockpit.header.eyebrow")}
+            title={t("cockpit.header.title")}
+            description={t("cockpit.header.description")}
+            as="h2"
+            size="md"
+            className="items-center"
+            rightSlot={
+              <div className="flex flex-wrap items-center gap-2 pr-10">
+                <Button
+                  asChild
+                  variant="outline"
+                  size="xs"
+                >
+                  <Link href="/voice">
+                    {t("sidebar.nav.voice")}
+                  </Link>
+                </Button>
+                <Button
+                  variant="amber"
+                  size="xs"
+                  onClick={onNewChat}
+                >
+                  <RefreshCw className="mr-1.5 h-3 w-3" />
+                  {t("cockpit.newChat")}
+                </Button>
+                <Badge tone={labMode ? "warning" : "success"}>
+                  {labMode ? t("cockpit.status.lab") : t("cockpit.status.prod")}
+                </Badge>
+                <Badge tone={responseBadgeTone} title={responseBadgeTitle}>
+                  {t("cockpit.responseLabel", { text: responseBadgeText })}
+                </Badge>
+              </div>
+            }
+          />
+        </div>
+        <div data-cockpit-conversation className="grid-overlay relative mt-5 flex-1 min-h-0 rounded-3xl box-muted p-6 !overflow-hidden pb-10 flex flex-col">
           <div className="flex flex-1 min-h-0 flex-col">
             <div
               className="chat-history-scroll flex-1 min-h-0 space-y-4 overflow-x-hidden overflow-y-scroll pr-4 overscroll-contain"
@@ -222,17 +230,19 @@ export function CockpitChatConsole({
           </div>
         </div>
       </CockpitPanel3D>
-      <RuntimeDiagnosticsPanel
-        title={t("runtime.diagnostics.title")}
-        description={t("runtime.diagnostics.description")}
-        summaryItems={runtimeSummary}
-        componentSnapshot={runtimeStatus?.component_snapshot ?? []}
-        degradationReasons={runtimeDegradations}
-        emptyStateTitle={runtimeEmptyStateTitle}
-        emptyStateDescription={runtimeEmptyStateDescription}
-      />
+      <div className="hidden lg:block">
+        <RuntimeDiagnosticsPanel
+          title={t("runtime.diagnostics.title")}
+          description={t("runtime.diagnostics.description")}
+          summaryItems={runtimeSummary}
+          componentSnapshot={runtimeStatus?.component_snapshot ?? []}
+          degradationReasons={runtimeDegradations}
+          emptyStateTitle={runtimeEmptyStateTitle}
+          emptyStateDescription={runtimeEmptyStateDescription}
+        />
+      </div>
       {!chatFullscreen && showSharedSections && showArtifacts && (
-        <div className="mt-4 space-y-3 rounded-2xl box-base px-4 py-4 text-sm text-[color:var(--text-secondary)]">
+        <div className="mt-4 hidden space-y-3 rounded-2xl box-base lg:block px-4 py-4 text-sm text-[color:var(--text-secondary)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-caption">{t("cockpit.suggestions.eyebrow")}</p>
             <span className="text-caption text-[color:var(--ui-muted)]">

@@ -5,7 +5,13 @@ export const sidebar = {
   modulesTitle: "Modules",
   collapse: "Collapse menu",
   expand: "Expand menu",
+  groups: {
+    models: "Models and experiments",
+    analysis: "Analysis",
+    automation: "Automation and devices",
+  },
   nav: {
+    chat: "Chat 2.0",
     cockpit: "Cockpit",
     brain: "Knowledge Graph",
     inspector: "Inspector",
@@ -22,6 +28,7 @@ export const sidebar = {
   cost: {
     title: "Cost mode",
     pro: "Pro (paid)",
+    proCompact: "Pro",
     eco: "Eco",
     switching: "Switching...",
     switchToPro: "Switch to Pro",
@@ -31,6 +38,7 @@ export const sidebar = {
     createdBy: "Created by",
   },
   autonomy: {
+    summary: "Level {{level}} • {{risk}}",
     title: "Autonomy Level",
     selectLabel: "Select permission level",
     levels: {

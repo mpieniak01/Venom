@@ -13,17 +13,43 @@ import {
     AutonomySnapshot
 } from "./sidebar-helpers";
 
-export function useSidebarLogic(t: (key: string, options?: Record<string, string | number>) => string) {
+export function useSidebarWidth() {
+    const [collapsed, setCollapsed] = useState<boolean | null>(null);
+    const [isSynced, setIsSynced] = useState(false);
+
+    useEffect(() => {
+        const frame = globalThis.requestAnimationFrame(() => {
+            const { collapsed: storedCollapsed } = readSidebarStoredState();
+            setCollapsed((value) => value ?? storedCollapsed ?? false);
+        });
+        const timer = setTimeout(() => setIsSynced(true), 100);
+        return () => {
+            globalThis.cancelAnimationFrame(frame);
+            clearTimeout(timer);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (collapsed !== null) persistSidebarWidth(collapsed);
+    }, [collapsed]);
+
+    return {
+        collapsed: collapsed ?? false,
+        isSynced,
+        toggleCollapsed: () => setCollapsed((value) => !value),
+    };
+}
+
+export function useSidebarControls(t: (key: string, options?: Record<string, string | number>) => string) {
     const { data: costMode, refresh: refreshCost } = useCostMode(15000);
     const { data: autonomy, refresh: refreshAutonomy } = useAutonomyLevel(20000);
 
     const [costLoading, setCostLoading] = useState(false);
     const [autonomyLoading, setAutonomyLoading] = useState<number | null>(null);
-    const [statusMessage, setStatusMessage] = useState<string | null>(null);
+    const [costMessage, setCostMessage] = useState<string | null>(null);
+    const [autonomyMessage, setAutonomyMessage] = useState<string | null>(null);
     const [selectedAutonomy, setSelectedAutonomy] = useState<string>("");
     const [localAutonomy, setLocalAutonomy] = useState<AutonomySnapshot | null>(null);
-    const [collapsed, setCollapsed] = useState(false);
-    const [isSynced, setIsSynced] = useState(false);
 
     const resolveAutonomyDetails = useCallback(
         (level: number | null) => {
@@ -69,21 +95,21 @@ export function useSidebarLogic(t: (key: string, options?: Record<string, string
             globalThis.window !== undefined &&
             !globalThis.window.confirm(t("sidebar.messages.costConfirm"))
         ) {
-            setStatusMessage(t("sidebar.messages.costCancelled"));
+            setCostMessage(t("sidebar.messages.costCancelled"));
             return;
         }
         setCostLoading(true);
-        setStatusMessage(null);
+        setCostMessage(null);
         try {
             await apiSetCostMode(targetState);
             void refreshCost();
-            setStatusMessage(
+            setCostMessage(
                 t("sidebar.messages.costSuccess", {
                     mode: targetState ? t("sidebar.cost.pro") : t("sidebar.cost.eco"),
                 }),
             );
         } catch (error) {
-            setStatusMessage(error instanceof Error ? error.message : t("sidebar.messages.costError"));
+            setCostMessage(error instanceof Error ? error.message : t("sidebar.messages.costError"));
         } finally {
             setCostLoading(false);
         }
@@ -94,11 +120,11 @@ export function useSidebarLogic(t: (key: string, options?: Record<string, string
         const prevLevel = selectedAutonomy;
         setSelectedAutonomy(String(level));
         setAutonomyLoading(level);
-        setStatusMessage(null);
+        setAutonomyMessage(null);
         try {
             await apiSetAutonomy(level);
             void refreshAutonomy();
-            setStatusMessage(t("sidebar.messages.autonomySuccess", { level }));
+            setAutonomyMessage(t("sidebar.messages.autonomySuccess", { level }));
         } catch (error) {
             setSelectedAutonomy(prevLevel);
             const fallback = resolveAutonomyDetails(level);
@@ -106,7 +132,7 @@ export function useSidebarLogic(t: (key: string, options?: Record<string, string
                 setLocalAutonomy(fallback);
                 persistAutonomySnapshot(fallback);
             }
-            setStatusMessage(error instanceof Error ? error.message : t("sidebar.messages.autonomyError"));
+            setAutonomyMessage(error instanceof Error ? error.message : t("sidebar.messages.autonomyError"));
         } finally {
             setAutonomyLoading(null);
         }
@@ -114,18 +140,11 @@ export function useSidebarLogic(t: (key: string, options?: Record<string, string
 
     useEffect(() => {
         const storedState = readSidebarStoredState();
-        if (storedState.collapsed !== null) setCollapsed(storedState.collapsed);
         if (storedState.autonomySnapshot) {
             setLocalAutonomy(storedState.autonomySnapshot);
             setSelectedAutonomy(String(storedState.autonomySnapshot.level));
         }
-        const timer = setTimeout(() => setIsSynced(true), 100);
-        return () => clearTimeout(timer);
     }, []);
-
-    useEffect(() => {
-        persistSidebarWidth(collapsed);
-    }, [collapsed]);
 
     useEffect(() => {
         if (!autonomy) return;
@@ -142,17 +161,14 @@ export function useSidebarLogic(t: (key: string, options?: Record<string, string
     }, [autonomy, resolveAutonomyDetails]);
 
     return {
-        collapsed,
-        setCollapsed,
-        isSynced,
         costMode,
         costLoading,
         handleCostToggle,
         autonomyInfo,
         selectedAutonomy,
-        setSelectedAutonomy,
         autonomyLoading,
         handleAutonomyChange,
-        statusMessage,
+        costMessage,
+        autonomyMessage,
     };
 }

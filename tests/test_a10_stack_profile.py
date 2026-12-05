@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -159,6 +161,105 @@ def test_stop_validates_all_owners_before_signalling(root, monkeypatch):
     kill.assert_not_called()
 
 
+def test_stop_rejects_wrong_user_before_reading_receipts(root, monkeypatch):
+    config = stack.resolve(root, {"VENOM_EXPECTED_USER": "ubuntu"})
+    monkeypatch.setattr(
+        stack.pwd, "getpwuid", lambda _uid: SimpleNamespace(pw_name="root")
+    )
+    receipt = Mock()
+    monkeypatch.setattr(stack, "_stop_receipt", receipt)
+    with pytest.raises(ValueError, match="as ubuntu"):
+        stack.stop(root, config)
+    receipt.assert_not_called()
+
+
+def test_stop_check_rejects_an_unverified_listener_before_stop(root, monkeypatch):
+    config = stack.resolve(root, {"PORT": "18800", "HOST": "127.0.0.1"})
+    command = Mock(
+        return_value=SimpleNamespace(
+            stdout='LISTEN 0 128 127.0.0.1:18800 0.0.0.0:* users:(("foreign",pid=70,fd=1))\n'
+        )
+    )
+    monkeypatch.setattr(stack.subprocess, "run", command)
+    kill = Mock()
+    monkeypatch.setattr(os, "kill", kill)
+    with pytest.raises(ValueError, match="port 18800 has an unverified listener"):
+        stack.stop(root, config, ("PID_FILE",))
+    assert command.call_args.args[0] == ["ss", "-H", "-ltnp"]
+    kill.assert_not_called()
+
+
+@pytest.mark.parametrize("setting", ["ENV_FILE", "PORT"])
+def test_stop_check_rejects_live_process_from_a_different_profile(
+    root, monkeypatch, setting
+):
+    config = stack.resolve(root, {"PORT": "18800"})
+    monkeypatch.setattr(
+        stack.subprocess, "run", Mock(return_value=SimpleNamespace(stdout=""))
+    )
+    monkeypatch.setattr(os, "readlink", lambda _path: str(root))
+    monkeypatch.setattr(stack, "_process_env", lambda *_args: {setting: "different"})
+    targets = [("PID_FILE", os.getpid())]
+    with pytest.raises(ValueError, match=f"different {setting}"):
+        stack._validate_stop_targets(root, config, targets)
+
+
+def test_stack_plan_compares_running_flags_with_explicit_variant(root, monkeypatch):
+    flags = {
+        "NEXT_PUBLIC_FEATURE_CHAT2": "true",
+        "NEXT_PUBLIC_FEATURE_SMART_HOME": "yes",
+        "API_OPTIONAL_MODULES": "manifest:/installed/venom-module-smart-life/module.json",
+    }
+    config = stack.resolve(root, {**flags, "VENOM_VARIANT": "venom"})
+    cwd = root / "web-next"
+    pid = os.getpid()
+    stamp, _ = stack.process_stamp(pid)
+    path = Path(config["WEB_PID_FILE"])
+    path.write_text(str(pid))
+    Path(str(path) + ".identity.json").write_text(
+        json.dumps(
+            {
+                "pid": pid,
+                "ticks": stamp,
+                "identity": json.dumps({"role": "dev", "root": str(cwd)}),
+            }
+        )
+    )
+    monkeypatch.setattr(os, "readlink", lambda _path: str(cwd))
+    monkeypatch.setattr(
+        stack, "_process_env", lambda *_args: {**flags, "ENV_FILE": config["ENV_FILE"]}
+    )
+    plan = stack.stack_plan(root, config)["panel_features"]
+    assert plan["running_status"] == "verified"
+    assert plan["running"] == {
+        "chat2": True,
+        "pilot_flag": True,
+        "pilot_configured": True,
+    }
+    assert plan["planned"] == {
+        "chat2": False,
+        "pilot_flag": True,
+        "pilot_configured": False,
+    }
+    assert plan["changed"] == ["chat2", "pilot_configured"]
+
+
+def test_stack_plan_only_reports_public_flags_without_a_running_frontend(root):
+    config = stack.resolve(root, {"OPENROUTER_API_KEY": "secret-for-test"})
+    plan = stack.stack_plan(root, config)
+    assert plan["panel_features"]["running_status"] == "stopped"
+    assert plan["panel_features"]["running"] is None
+    assert plan["panel_features"]["changed"] == []
+    assert "secret-for-test" not in str(plan)
+
+
+def test_pilot_report_distinguishes_unset_flags_from_an_absent_manifest():
+    assert stack._panel_features({})["pilot_configured"] is None
+    assert (
+        stack._panel_features({"API_OPTIONAL_MODULES": ""})["pilot_configured"] is False
+    )
+
+
 def test_stale_pid_file_has_no_live_owner(root):
     config = stack.resolve(root, {})
     Path(config["PID_FILE"]).write_text("99999999")
@@ -206,7 +307,14 @@ def test_stop_drains_grandchildren_without_touching_foreign_process(root):
             sys.executable,
             "-c",
             "import subprocess,time; subprocess.Popen(['sleep','60']); time.sleep(60)",
-        ]
+        ],
+        cwd=root,
+        env={
+            **os.environ,
+            "ENV_FILE": config["ENV_FILE"],
+            "PORT": config["PORT"],
+            "HOST": config.get("HOST", "0.0.0.0"),
+        },
     )
     foreign = subprocess.Popen(["sleep", "60"])
     try:
@@ -559,6 +667,7 @@ def stop_receipts(root, monkeypatch):
     pid_path.write_text("1234\n")
     receipt.write_text(json.dumps({"pid": 1234, "stamp": "original"}))
     monkeypatch.setattr(stack, "owned_pid", lambda *_args: 1234)
+    monkeypatch.setattr(stack, "_validate_stop_targets", lambda *_args: None)
     monkeypatch.setattr(
         qualification_process, "identity", lambda _pid: {"start_ticks": "original"}
     )

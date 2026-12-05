@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import { nextDistDir } from "./scripts/build-paths.mjs";
-import { trustedLanDevOrigins } from "./scripts/transport-config.mjs";
+import { localAdminApiOrigin, trustedLanDevOrigins } from "./scripts/transport-config.mjs";
 
 const TURBOPACK_ROOT = __dirname;
 const WATCH_POLL_INTERVAL_MS = Number(process.env.NEXT_WATCH_POLL_INTERVAL_MS || "1000");
@@ -8,7 +8,10 @@ const WATCH_POLL_INTERVAL_MS = Number(process.env.NEXT_WATCH_POLL_INTERVAL_MS ||
 const nextConfig: NextConfig = {
   distDir: nextDistDir(),
   allowedDevOrigins: trustedLanDevOrigins(),
-  env: { NEXT_PUBLIC_TRANSPORT_PROFILE: process.env.VENOM_OPERATOR_ACCESS || "secure" },
+  env: {
+    NEXT_PUBLIC_TRANSPORT_PROFILE: process.env.VENOM_OPERATOR_ACCESS || "secure",
+    NEXT_PUBLIC_LOCAL_ADMIN_API_ORIGIN: localAdminApiOrigin(),
+  },
   // Ułatwia deployment produkcyjny (docker / serverless)
   output: "standalone",
   // Tracing i watcher dev muszą pracować na tym samym workspace root,

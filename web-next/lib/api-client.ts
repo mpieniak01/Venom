@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "./env";
+import { getApiBaseUrl, getLocalAdminApiBaseUrl } from "./env";
 
 export class ApiError extends Error {
   status: number;
@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-type ApiOptions = RequestInit & { skipBaseUrl?: boolean };
+type ApiOptions = RequestInit & { skipBaseUrl?: boolean; localAdmin?: boolean };
 
 const RETRYABLE_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [200, 500] as const;
@@ -54,13 +54,18 @@ const parseApiResponse = async <T>(response: Response): Promise<T> => {
   return json as T;
 };
 
+function resolveApiTarget(path: string, { skipBaseUrl, localAdmin }: ApiOptions): string {
+  if (skipBaseUrl) return path;
+  const baseUrl = (localAdmin && getLocalAdminApiBaseUrl()) || getApiBaseUrl();
+  return `${baseUrl}${path}`;
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
-  const { skipBaseUrl, headers, cache, ...rest } = options;
-  const baseUrl = skipBaseUrl ? "" : getApiBaseUrl();
-  const target = baseUrl ? `${baseUrl}${path}` : path;
+  const { skipBaseUrl, localAdmin, headers, cache, ...rest } = options;
+  const target = resolveApiTarget(path, { skipBaseUrl, localAdmin });
   const requestHeaders = buildRequestHeaders(headers);
   const method = (rest.method ?? "GET").toUpperCase();
   let attempt = 0;
@@ -113,3 +118,7 @@ const safeParseJson = (payload: string) => {
     return payload;
   }
 };
+
+export function localAdminApiFetch<T = unknown>(path: string, options?: RequestInit): Promise<T> {
+  return apiFetch<T>(path, { ...options, localAdmin: true });
+}

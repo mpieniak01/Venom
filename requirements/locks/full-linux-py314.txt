@@ -1,7 +1,7 @@
 # Frozen release artifacts validated against official PyPI dependency metadata.
 # Profile: full; target: Linux x86_64 / Python 3.14.8
-# Profile policy SHA256: 8d5ee2af2369efaeda2796a0012da552dca52b5f7b0bd0c25733d663cf547604
-# Policy SHA256: 35c5428793fda0f4b7e95ac2a004262a81afa1a7470c9dbb00dd172a9abe1823
+# Profile policy SHA256: c684cf2a4606d3fe0b824946fc55c87ad65a5c4187317fbf92ddec1e120ae413
+# Policy SHA256: ccec1e3852e410ece9f89c002e7bd2c97109fc572d944e2c389c633e5ece3cdf
 # Artifact hashes pin this platform; other platforms need separate qualification.
 --index-url https://pypi.org/simple
 accelerate==1.15.0 \
@@ -276,10 +276,10 @@ pyautogui==0.9.54 \
     --hash=sha256:dd1d29e8fd118941cb193f74df57e5c6ff8e9253b99c7b04f39cfc69f3ae04b2
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
-pydantic==2.13.4 \
-    --hash=sha256:45a282cde31d808236fd7ea9d919b128653c8b38b393d1c4ab335c62924d9aba
-pydantic-core==2.46.4 \
-    --hash=sha256:7a5f930472650a82629163023e630d160863fce524c616f4e5186e5de9d9a49b
+pydantic==2.14.4 \
+    --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc
+pydantic-core==2.50.5 \
+    --hash=sha256:88b543705849d0c59343f97c38296dbf59eb7b3c9565bd4fe1ed638ba38da5ed
 pydantic-settings==2.16.0 \
     --hash=sha256:7e73acf7f61936a15e5a3b6eedaea29f133357faf7272f2607ba479b049dd7f2
 pygetwindow==0.0.9 \

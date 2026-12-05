@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getLocalAdminApiBaseUrl } from "@/lib/env";
 
 export interface VastEnvironment {
   plan_id: string; model: string; state: string; phase: string;
@@ -30,7 +31,7 @@ export interface VastEnvironmentsState {
   history?: VastEnvironment[];
   billing?: VastAccountBilling;
 }
-const base = "/api/v1/vast/environments";
+const base = () => `${getLocalAdminApiBaseUrl()}/api/v1/vast/environments`;
 const activePhases = new Set(["queued", "creating", "waiting", "provisioning", "connecting", "stop_requested", "destroy_requested"]);
 export const VAST_POLL_INTERVAL = 5000;
 
@@ -72,7 +73,7 @@ export function useVastEnvironments(onChanged?: () => Promise<unknown>) {
     reading.current = true;
     const sequence = ++readSequence.current;
     try {
-      const value: VastEnvironmentsState = await jsonResponse(await fetch(base));
+      const value: VastEnvironmentsState = await jsonResponse(await fetch(base()));
       if (!mounted.current || sequence !== readSequence.current) return;
       setState(value);
       const connected = [...value.environments, ...(value.history ?? [])].filter(row => row.connected).map(row => row.plan_id);
@@ -97,7 +98,7 @@ export function useVastEnvironments(onChanged?: () => Promise<unknown>) {
     billingBusy.current = true;
     setBillingPending(true);
     try {
-      await jsonResponse(await fetch(base + "/billing/sync", {
+      await jsonResponse(await fetch(`${base()}/billing/sync`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reconcile }),
       }));
@@ -137,7 +138,7 @@ export function useVastEnvironments(onChanged?: () => Promise<unknown>) {
     ++readSequence.current;
     setPending(true); setError(null);
     try {
-      const result = await jsonResponse(await fetch(base + path, {
+      const result = await jsonResponse(await fetch(`${base()}${path}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       }));
       if (mounted.current) accept(result);

@@ -11,7 +11,7 @@ export function useCockpitModelActivation(input: {
   setSelectedLlmModel: (model: string) => void;
   setActiveLlmRuntimeFn: (provider: string, model: string) => Promise<unknown>;
   setActiveLlmServerFn: (provider: string, model?: string) => Promise<unknown>;
-  refreshActiveServer: () => void;
+  refreshActiveServer: () => void | Promise<void>;
   pushToast: (message: string, type?: "success" | "error" | "warning") => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }) {
@@ -50,9 +50,6 @@ export function useCockpitModelActivation(input: {
         await setActiveLlmServerFn(provider, model);
       }
 
-      pushToast(t("cockpit.modelActivation.activated", { model }), "success");
-      refreshActiveServer();
-      return true;
     } catch (err) {
       const message =
         runtimeControlErrorHint(err, t) ?? (err instanceof Error ? err.message : t("cockpit.modelActivation.unknownError"));
@@ -60,6 +57,12 @@ export function useCockpitModelActivation(input: {
       setSelectedLlmModel(previousModel);
       return false;
     }
+
+    pushToast(t("cockpit.modelActivation.activated", { model }), "success");
+    await Promise.resolve().then(refreshActiveServer).catch((error) => {
+      console.error("Failed to refresh active runtime:", error);
+    });
+    return true;
   };
 
   return { handleActivateModel };

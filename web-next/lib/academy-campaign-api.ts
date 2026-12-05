@@ -1,6 +1,6 @@
 import type { PassedDataAudit } from "./academy-data-audit";
-import { apiFetch } from "./api-client";
-import { getApiBaseUrl } from "./env";
+import { localAdminApiFetch } from "./api-client";
+import { getApiBaseUrl, getLocalAdminApiBaseUrl, getLocalAdminApiUrl } from "./env";
 import type { ExperimentInitialAdapter, ExperimentRecipe } from "./academy-experiments-api";
 import type { CampaignQualityPolicy, TrialQualityGuard } from "./academy-quality-api";
 
@@ -138,7 +138,7 @@ function pathFor(campaignId: string) {
 }
 
 export function campaignReportUrl(campaignId: string) {
-  return `${pathFor(campaignId)}/report`;
+  return getLocalAdminApiUrl(`${pathFor(campaignId)}/report`);
 }
 
 interface CampaignListing {
@@ -168,13 +168,13 @@ export interface RemoteTextCampaign {
 }
 
 export function listRemoteTextCampaigns(signal?: AbortSignal) {
-  return apiFetch<{ campaigns: RemoteTextCampaign[] }>(REMOTE_TEXT, { signal });
+  return localAdminApiFetch<{ campaigns: RemoteTextCampaign[] }>(REMOTE_TEXT, { signal });
 }
 
 export function planRemoteTextCampaign(
   campaign: CampaignRequest, planId: string, budget: number, testHash: string, calibrationHash: string,
 ) {
-  return apiFetch<RemoteTextCampaign>(`${REMOTE_TEXT}/plan`, {
+  return localAdminApiFetch<RemoteTextCampaign>(`${REMOTE_TEXT}/plan`, {
     method: "POST",
     body: JSON.stringify({
       campaign,
@@ -187,48 +187,48 @@ export function planRemoteTextCampaign(
 }
 
 export function controlRemoteTextCampaign(campaign: RemoteTextCampaign, action: "start" | "stop") {
-  return apiFetch<RemoteTextCampaign>(
+  return localAdminApiFetch<RemoteTextCampaign>(
     `${REMOTE_TEXT}/${encodeURIComponent(campaign.campaign_id)}/${action}`,
     { method: "POST", body: action === "start" ? JSON.stringify({ plan_sha256: campaign.plan_sha256 }) : undefined },
   );
 }
 
 export function remoteTextEvidenceUrl(campaignId: string, runId: string) {
-  return `${getApiBaseUrl()}${REMOTE_TEXT}/${encodeURIComponent(campaignId)}/evidence/${encodeURIComponent(runId)}`;
+  return `${getLocalAdminApiBaseUrl() || getApiBaseUrl()}${REMOTE_TEXT}/${encodeURIComponent(campaignId)}/evidence/${encodeURIComponent(runId)}`;
 }
 
 export function listCampaignFinalInputs(signal?: AbortSignal) {
-  return apiFetch<{ inputs: CampaignFinalInputs[] }>(`${CAMPAIGNS}/final-inputs`, { signal });
+  return localAdminApiFetch<{ inputs: CampaignFinalInputs[] }>(`${CAMPAIGNS}/final-inputs`, { signal });
 }
 
 export function listCampaigns(signal?: AbortSignal) {
-  return apiFetch<CampaignListing>(CAMPAIGNS, { signal });
+  return localAdminApiFetch<CampaignListing>(CAMPAIGNS, { signal });
 }
 
 export function planCampaign(request: CampaignRequest) {
-  return apiFetch<Campaign>(`${CAMPAIGNS}/plan`, {
+  return localAdminApiFetch<Campaign>(`${CAMPAIGNS}/plan`, {
     method: "POST",
     body: JSON.stringify(request),
   });
 }
 
 export function startCampaign(campaignId: string, planSha256: string) {
-  return apiFetch<Campaign>(`${pathFor(campaignId)}/start`, {
+  return localAdminApiFetch<Campaign>(`${pathFor(campaignId)}/start`, {
     method: "POST",
     body: JSON.stringify({ plan_sha256: planSha256 }),
   });
 }
 
 export function updateCampaign(campaignId: string, action: "stop" | "resume") {
-  return apiFetch<Campaign>(`${pathFor(campaignId)}/${action}`, { method: "POST" });
+  return localAdminApiFetch<Campaign>(`${pathFor(campaignId)}/${action}`, { method: "POST" });
 }
 
 export function getCampaignRetentionPlan(campaignId: string) {
-  return apiFetch<CampaignRetentionPlan>(`${pathFor(campaignId)}/retention`);
+  return localAdminApiFetch<CampaignRetentionPlan>(`${pathFor(campaignId)}/retention`);
 }
 
 export function applyCampaignRetention(campaignId: string, planSha256: string) {
-  return apiFetch<{ removed_bytes: number }>(`${pathFor(campaignId)}/retention`, {
+  return localAdminApiFetch<{ removed_bytes: number }>(`${pathFor(campaignId)}/retention`, {
     method: "POST",
     body: JSON.stringify({ plan_sha256: planSha256 }),
   });

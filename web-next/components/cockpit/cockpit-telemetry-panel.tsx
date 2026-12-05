@@ -18,13 +18,13 @@ export function CockpitTelemetryPanel({ telemetryFeed }: CockpitTelemetryPanelPr
       {telemetryFeed.length === 0 ? (
         <p className="text-hint">Brak zdarzeń – czekam na telemetrię.</p>
       ) : (
-        <div className="space-y-2">
+        <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {telemetryFeed.map((event) => (
             <div
               key={event.id}
-              className="list-row items-start gap-3 text-sm text-white"
+              className="list-row min-w-0 items-start gap-3 text-sm text-white"
             >
-              <div>
+              <div className="min-w-0 break-words">
                 <p className="font-semibold">{event.type}</p>
                 <p className="text-hint">{event.message}</p>
               </div>

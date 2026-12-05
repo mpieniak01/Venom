@@ -24,7 +24,7 @@ export async function evaluateE2ePreflight({ nextBase, apiBase, requireModel = f
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetcher(url, { method: "GET", signal: controller.signal, redirect: "error" });
+      return await fetcher(url, { method: "GET", signal: controller.signal, redirect: "error", cache: "no-store" });
     } finally {
       clearTimeout(timeout);
     }
@@ -50,10 +50,11 @@ export async function evaluateE2ePreflight({ nextBase, apiBase, requireModel = f
 
   if (!requireModel) return { ok: true, reasonCode: "ready", message: "Panel i API Venoma są dostępne." };
 
+  let active;
   try {
     const activeResponse = await request(`${apiBase}/api/v1/system/llm-servers/active`);
     if (!activeResponse.ok) return unavailable("stack_degraded", "Nie można odczytać aktywnego runtime.");
-    const active = await activeResponse.json();
+    active = await activeResponse.json();
     if (!String(active?.active_server || "").trim() || !String(active?.active_model || "").trim()) {
       return unavailable("runtime_model_unavailable", "Brak aktywnego modelu; preflight go nie uruchamia.");
     }
@@ -67,10 +68,36 @@ export async function evaluateE2ePreflight({ nextBase, apiBase, requireModel = f
     if (runtime.status !== "available" || runtime.owner || Number(runtime.active_operations || 0) > 0) {
       return unavailable("runtime_busy", "Runtime jest zajęty lub wymaga odzyskania.");
     }
-    return unavailable("proxy_identity_unverified", "Nie można potwierdzić, że panel używa sprawdzonego API; fizyczna generacja jest pominięta.");
   } catch {
     return unavailable("stack_degraded", "Nie można odczytać stanu runtime.");
   }
+
+  const identityFailure = unavailable(
+    "proxy_identity_unverified",
+    "Panel nie potwierdził połączenia z tą samą instancją API Venoma.",
+  );
+  const statusPath = "/api/v1/system/status";
+  try {
+    const [direct, proxied] = await Promise.all([
+      request(new URL(statusPath, apiBase).href),
+      request(new URL(statusPath, nextBase).href),
+    ]);
+    if (!direct.ok || !proxied.ok) return identityFailure;
+    const [apiStatus, panelStatus] = await Promise.all([direct.json(), proxied.json()]);
+    const bootId = apiStatus?.boot_id;
+    if (apiStatus?.status !== "success" || panelStatus?.status !== "success" ||
+        typeof bootId !== "string" || !/^[0-9a-f]{32}$/.test(bootId) ||
+        panelStatus.boot_id !== bootId) {
+      return identityFailure;
+    }
+  } catch {
+    return identityFailure;
+  }
+
+  if (!isLoopbackUrl(active.active_endpoint)) {
+    return unavailable("runtime_not_local", "Test generacji wymaga aktywnego modelu na lokalnym runtime.");
+  }
+  return { ok: true, reasonCode: "ready", message: "Panel używa sprawdzonego API, a lokalny runtime jest gotowy." };
 }
 
 async function main() {

@@ -14,6 +14,8 @@ function fakeFetch(options: {
   panel?: boolean;
   active?: FakePayload;
   runtime?: FakePayload;
+  directStatus?: FakePayload;
+  proxiedStatus?: FakePayload;
 }) {
   const calls: Array<{ url: string; method: string }> = [];
   const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -28,6 +30,10 @@ function fakeFetch(options: {
     }
     if (address.endsWith("/api/v1/system/models/resources")) {
       return Response.json({ runtime: options.runtime ?? { status: "available", active_operations: 0 } });
+    }
+    if (address.endsWith("/api/v1/system/status")) {
+      const status = address.startsWith(bases.apiBase) ? options.directStatus : options.proxiedStatus;
+      return Response.json(status ?? {});
     }
     if (options.panel === false) throw new Error("connection refused");
     return new Response("<html>Venom</html>", { status: 200 });
@@ -84,6 +90,40 @@ test("gotowy runtime bez dowodu powiązania i nieznany stan pozostają zablokowa
   const unknown = fakeFetch({ runtime: { status: "disabled" } });
   assert.equal((await evaluateE2ePreflight({ ...bases, requireModel: true, fetcher: unknown.fetcher })).reasonCode, "stack_degraded");
   assert.equal(ready.calls.every((call) => call.method === "GET"), true);
+});
+
+test("zgodny identyfikator procesu API dopuszcza wyłącznie lokalny runtime", async () => {
+  const status = { status: "success", boot_id: "a".repeat(32) };
+  const active = { active_server: "ollama", active_model: "model", active_endpoint: "http://127.0.0.1:11434/v1" };
+  const same = fakeFetch({ active, directStatus: status, proxiedStatus: status });
+  const result = await evaluateE2ePreflight({ ...bases, requireModel: true, fetcher: same.fetcher });
+  assert.equal(result.reasonCode, "ready");
+  assert.equal(same.calls.every((call) => call.method === "GET"), true);
+  assert.deepEqual(same.calls.slice(-2).map((call) => call.url), [
+    `${bases.apiBase}/api/v1/system/status`,
+    `${bases.nextBase}/api/v1/system/status`,
+  ]);
+
+  const remote = fakeFetch({
+    active: { ...active, active_endpoint: "https://runtime.example/v1" },
+    directStatus: status,
+    proxiedStatus: status,
+  });
+  assert.equal(
+    (await evaluateE2ePreflight({ ...bases, requireModel: true, fetcher: remote.fetcher })).reasonCode,
+    "runtime_not_local",
+  );
+});
+
+test("inny proces API pod proxy blokuje test generacji", async () => {
+  const fake = fakeFetch({
+    directStatus: { status: "success", boot_id: "a".repeat(32) },
+    proxiedStatus: { status: "success", boot_id: "b".repeat(32) },
+  });
+  assert.equal(
+    (await evaluateE2ePreflight({ ...bases, requireModel: true, fetcher: fake.fetcher })).reasonCode,
+    "proxy_identity_unverified",
+  );
 });
 
 function inspectPlaywrightConfig(env: Record<string, string | undefined>) {

@@ -13,8 +13,8 @@ export function useOpenRouterCatalog(enabled: boolean) {
     if (!enabled) return;
     const controller = new AbortController();
     void Promise.all([
-      apiFetch<OpenRouterStatus>("/api/v1/openrouter/status", {signal: controller.signal}),
-      apiFetch<OpenRouterCatalog>("/api/v1/openrouter/catalog", {signal: controller.signal}),
+      apiFetch<OpenRouterStatus>("/api/v1/openrouter/status", {signal: controller.signal, localAdmin: true}),
+      apiFetch<OpenRouterCatalog>("/api/v1/openrouter/catalog", {signal: controller.signal, localAdmin: true}),
     ]).then(([status, catalog]) => {
       if (!controller.signal.aborted) { setResult({status, catalog}); setFailed(false); }
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });

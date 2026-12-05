@@ -4,6 +4,8 @@ export const systemStatus = {
   queue: "Queue",
   llm: "LLM",
   hints: {
+    apiUnavailable: "API nicht erreichbar",
+    llmUnavailable: "LLM-Status konnte nicht abgerufen werden",
     waiting: "Warte auf Antwort...",
     apiReady: "API verfügbar",
     queueDetails: "Aktiv {{active}} • Ausstehend {{pending}}",

@@ -1,3 +1,5 @@
+import { getLocalAdminApiUrl } from "./env";
+
 type RuntimeConfigReply = {
   status?: string;
   message?: string;
@@ -9,7 +11,7 @@ export type RuntimeConfigSave =
   | { ok: false; message: string; status: number };
 
 export async function writeRuntimeConfig(updates: Record<string, string>): Promise<RuntimeConfigSave> {
-  const response = await fetch("/api/v1/config/runtime", {
+  const response = await fetch(getLocalAdminApiUrl("/api/v1/config/runtime"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ updates }),

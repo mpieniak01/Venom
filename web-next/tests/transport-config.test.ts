@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { configuredLanOrigins, trustedLanDevOrigins } from "../scripts/transport-config.mjs";
+import { configuredLanOrigins, localAdminApiOrigin, trustedLanDevOrigins } from "../scripts/transport-config.mjs";
 
 describe("Next trusted LAN development origins", () => {
   it("keeps the secure default closed", () => {
@@ -17,6 +17,13 @@ describe("Next trusted LAN development origins", () => {
     for (const value of ["http://*.test:3300", "http://user:pass@venom.test:3300", "http://venom.test:3300/path", "*"]) {
       assert.throws(() => configuredLanOrigins({ VENOM_LAN_ORIGINS: value }));
     }
+  });
+  it("publishes only a loopback API origin for local administration in trusted LAN mode", () => {
+    assert.equal(localAdminApiOrigin({}), "");
+    const config = { VENOM_OPERATOR_ACCESS: "trusted_lan" };
+    assert.equal(localAdminApiOrigin({ ...config, API_PROXY_TARGET: "http://127.0.0.1:8810" }), "http://127.0.0.1:8810");
+    assert.equal(localAdminApiOrigin({ ...config, API_PROXY_TARGET: "http://backend:8800" }), "");
+    assert.equal(localAdminApiOrigin({ ...config, API_PROXY_TARGET: "http://user:pass@127.0.0.1:8800" }), "");
   });
   it("wires the hostnames to Next allowedDevOrigins in trusted LAN", async () => {
     const originalAccess = process.env.VENOM_OPERATOR_ACCESS;

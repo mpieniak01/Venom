@@ -22,7 +22,7 @@ export function CockpitRuntimeSection({
 }: CockpitRuntimeSectionProps) {
   return (
     <>
-      <CockpitRuntime {...runtimeProps} />
+      <div className="hidden lg:block"><CockpitRuntime {...runtimeProps} /></div>
       <CockpitRequestDetailDrawer {...requestDetailProps} />
       <CockpitTuningDrawer {...tuningDrawerProps} />
     </>

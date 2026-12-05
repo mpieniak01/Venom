@@ -211,7 +211,9 @@ export async function fetchBrainInitialData(): Promise<BrainInitialData> {
   const [summary, knowledgeGraph, lessonsEntries, lessonsStats] = await Promise.all([
     fetchJson<GraphSummary>("/api/v1/graph/summary"),
     fetchJson<KnowledgeGraph>(`/api/v1/knowledge/graph?limit=${KNOWLEDGE_GRAPH_LIMIT}`),
-    fetchJson<KnowledgeEntriesResponse>("/api/v1/knowledge/entries?source=lesson&limit=5"),
+    process.env.VENOM_OPERATOR_ACCESS === "trusted_lan"
+      ? null
+      : fetchJson<KnowledgeEntriesResponse>("/api/v1/knowledge/entries?source=lesson&limit=5"),
     fetchJson<LessonsStats>("/api/v1/lessons/stats"),
   ]);
 

@@ -67,6 +67,11 @@ It cannot use configuration, backups or other localhost-only administration.
 Use the unexposed local API for administration. Host/Origin spoofing and a supplied
 `X-Forwarded-For: 127.0.0.1` never turn the shared entry into an administrator.
 
+When the panel is opened on a configured loopback origin, selected administration
+requests go directly to a loopback `API_PROXY_TARGET` while the shared entry
+continues to apply its operator policy. Include the exact local panel origin in
+`VENOM_LAN_ORIGINS` for CORS. Keep the local API port off the LAN.
+
 Optional modules can import
 `venom_core.api.transport_access.require_operator_request(request)` for explicit
 operator admission. Keep their existing token and environment mutation guards.

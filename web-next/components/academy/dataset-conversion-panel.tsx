@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import {
   convertDatasetFile,
+  datasetConversionDownloadUrl,
   listDatasetConversionFiles,
   previewDatasetFile,
   setDatasetConversionTrainingSelection,
@@ -210,7 +211,7 @@ export function DatasetConversionPanel() {
             </Button>
           ) : null}
           <a
-            href={`/api/v1/academy/dataset/conversion/files/${file.file_id}/download`}
+            href={datasetConversionDownloadUrl(file.file_id)}
             className="inline-flex items-center rounded-md border border-[color:var(--ui-border)] px-2 py-1 text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--ui-surface-hover)]"
           >
             {t("academy.conversion.download")}

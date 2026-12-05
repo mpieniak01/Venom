@@ -4,6 +4,8 @@ export const systemStatus = {
   queue: "Kolejka",
   llm: "LLM",
   hints: {
+    apiUnavailable: "API niedostępne",
+    llmUnavailable: "Nie udało się odczytać stanu LLM",
     waiting: "Oczekiwanie na odpowiedź...",
     apiReady: "API dostępne",
     queueDetails: "Aktywne {{active}} • Oczekujące {{pending}}",

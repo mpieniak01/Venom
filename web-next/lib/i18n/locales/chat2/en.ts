@@ -1,4 +1,6 @@
 export const chat2 = {
+  sections: { chat: "Chat", pilot: "Remote" },
+  mobile: { options: "Options", messageActions: "Message actions", advanced: "Advanced" },
   operationSimulator: {
     "clarify": "Enter one whole number from 1 to 10000 in centimetres for the ST-01 entry.",
     "unsupported": "The pilot supports only the ST-01 test entry.",

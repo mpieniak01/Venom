@@ -29,6 +29,7 @@ type SelectMenuProps = Readonly<{
   optionClassName?: string;
   disabled?: boolean;
   menuWidth?: "trigger" | "content";
+  portalContainer?: HTMLElement | null;
   renderButton?: (option: SelectMenuOption | null) => ReactNode;
   renderOption?: (option: SelectMenuOption, active: boolean) => ReactNode;
 }>;
@@ -48,6 +49,7 @@ export function SelectMenu({
   optionClassName,
   disabled,
   menuWidth = "trigger",
+  portalContainer,
   renderButton,
   renderOption,
 }: SelectMenuProps) {
@@ -102,51 +104,68 @@ export function SelectMenu({
       if (!triggerRef.current) return;
       const rect = triggerRef.current.getBoundingClientRect();
       const margin = 8;
+      if (portalContainer) {
+        const containerRect = portalContainer.getBoundingClientRect();
+        const top = rect.bottom - containerRect.top - portalContainer.clientTop + margin;
+        setMenuStyle({
+          position: "absolute",
+          top,
+          right: margin,
+          width: "max-content",
+          minWidth: rect.width,
+          maxWidth: portalContainer.clientWidth - margin * 2,
+          maxHeight: Math.max(0, portalContainer.clientHeight - top - margin),
+          overflowY: "auto",
+          zIndex: 80,
+        });
+        return;
+      }
+      const menuRect = menuRef.current?.getBoundingClientRect();
       const menuHeight = Math.min(
-        menuRef.current?.getBoundingClientRect().height ?? 0,
+        menuRect?.height ?? 0,
         Math.max(0, globalThis.window.innerHeight - margin * 2),
       );
       const below = rect.bottom + margin;
       const top = below + menuHeight <= globalThis.window.innerHeight - margin
         ? below
         : Math.max(margin, rect.top - margin - menuHeight);
-      setMenuStyle(
-        menuWidth === "content"
-          ? {
-            position: "fixed",
-            top,
-            left: rect.left,
-            minWidth: rect.width,
-            maxWidth: "90vw",
-            width: "max-content",
-            maxHeight: "calc(100vh - 16px)",
-            overflowY: "auto",
-            zIndex: 80,
-          }
-          : {
-            position: "fixed",
-            top,
-            left: rect.left,
-            width: rect.width,
-            maxHeight: "calc(100vh - 16px)",
-            overflowY: "auto",
-            zIndex: 80,
-          },
-      );
+      const viewportWidth = document.documentElement.clientWidth || globalThis.window.innerWidth;
+      const availableWidth = Math.max(0, viewportWidth - margin * 2);
+      const contentWidth = Math.min(viewportWidth * 0.9, availableWidth);
+      const width = menuWidth === "content"
+        ? Math.min(contentWidth, Math.max(rect.width, menuRect?.width ?? 0))
+        : Math.min(availableWidth, rect.width);
+      setMenuStyle({
+        position: "fixed",
+        top,
+        left: Math.max(margin, Math.min(rect.left, viewportWidth - margin - width)),
+        width: menuWidth === "content" ? "max-content" : width,
+        minWidth: Math.min(rect.width, width),
+        maxWidth: menuWidth === "content" ? contentWidth : availableWidth,
+        maxHeight: "calc(100vh - 16px)",
+        overflowY: "auto",
+        zIndex: 80,
+      });
     };
     updatePosition();
+    const menu = menuRef.current;
+    const observer = !portalContainer && menu && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(updatePosition)
+      : null;
+    if (observer && menu) observer.observe(menu);
     globalThis.window.addEventListener("resize", updatePosition);
     globalThis.window.addEventListener("scroll", updatePosition, true);
     return () => {
+      observer?.disconnect();
       globalThis.window.removeEventListener("resize", updatePosition);
       globalThis.window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, menuWidth]);
+  }, [open, menuWidth, portalContainer]);
 
   // Focus only after the constrained, fixed-position menu is rendered so the
   // browser scrolls the menu itself to the selected option.
   useEffect(() => {
-    if (!open || menuStyle.position !== "fixed" || !focusMenuOnOpen.current) return;
+    if (!open || !menuStyle.position || !focusMenuOnOpen.current) return;
     const selected = menuRef.current?.querySelector<HTMLButtonElement>('button[aria-selected="true"]:not(:disabled)');
     (selected ?? menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
     focusMenuOnOpen.current = false;
@@ -274,7 +293,7 @@ export function SelectMenu({
               })
             )}
           </div>,
-          document.body,
+          portalContainer ?? document.body,
         )}
     </div>
   );

@@ -33,9 +33,16 @@ export function ModelTrainingSpecs() {
       <div className="grid gap-3 lg:grid-cols-3">
         {models.map((model) => {
           const status = STATUSES[model.status];
-          const memory = typeof model.gpu_memory === "string"
-            ? t("academy.experiments.modelSpecs.measured")
-            : `${model.gpu_memory.shared_lora_qlora.gpu_memory_gb} GB (${t("academy.experiments.modelSpecs.estimate")})`;
+          const gpuMemory = model.gpu_memory;
+          const estimate = typeof gpuMemory === "object"
+            ? (gpuMemory.shared_lora_qlora ?? gpuMemory.bf16_lora)?.gpu_memory_gb
+            : undefined;
+          let memory = "—";
+          if (typeof gpuMemory === "string") {
+            memory = t("academy.experiments.modelSpecs.measured");
+          } else if (typeof estimate === "number") {
+            memory = `${estimate} GB (${t("academy.experiments.modelSpecs.estimate")})`;
+          }
           const runtime = typeof model.runtime === "string"
             ? t("academy.experiments.modelSpecs.localRuntime")
             : `Python ${model.runtime.python} · ${Object.entries(model.runtime.versions).map((entry) => entry.join(" ")).join(" · ")}`;

@@ -103,7 +103,7 @@ it("uses inventory identities in cockpit instead of guessing integrations from s
   setup(); render(<IntegrationMatrix services={[{ name: "mysterious daemon", status: "online" }]} events={[]} />);
   const open = await screen.findByRole("link", { name: /OpenAI/ });
   assert.ok(open.getAttribute("href")?.includes("integration=core%3Aopenai"));
-  assert.equal(screen.queryByText("mysterious daemon"), null);
+  assert.ok(!screen.queryByText("mysterious daemon"), "Unknown services should stay hidden");
   assert.equal(writes.length, 0);
 });
 
@@ -140,13 +140,13 @@ it("opens the personality tab from a legacy URL and saves only the edited prefer
   setup("?tab=parameters&parameter=AGENT_PERSONALITY_LANGUAGE");
   render(<ConfigHome />);
   const language = await screen.findByRole("combobox", { name: "Preferowany język" });
-  assert.equal(document.activeElement, language);
+  assert.ok(document.activeElement === language, "The language selector should receive focus");
   assert.equal(screen.getByRole("tab", { name: "Osobowość" }).getAttribute("aria-selected"), "true");
   fireEvent.change(language, { target: { value: "de" } });
   fireEvent.click(screen.getByRole("tab", { name: "Parametry" }));
   await screen.findByRole("searchbox", { name: "Szukaj parametrów" });
   assert.equal(new URLSearchParams(window.location.search).has("parameter"), false);
-  assert.equal(screen.queryByRole("button", { name: /Osobowość Venoma/ }), null);
+  assert.ok(!screen.queryByRole("button", { name: /Osobowość Venoma/ }), "Personality controls should stay in their tab");
   fireEvent.click(screen.getByRole("tab", { name: "Osobowość" }));
   assert.equal((screen.getByRole("combobox", { name: "Preferowany język" }) as HTMLSelectElement).value, "de");
   fireEvent.click(screen.getByRole("button", { name: "Zapisz konfigurację" }));
@@ -272,7 +272,7 @@ it("retries a failed profile read without opening the editor or sending a write"
   };
   render(<ConfigHome />);
   await screen.findByRole("alert");
-  assert.equal(screen.queryByRole("combobox"), null);
+  assert.ok(!screen.queryByRole("combobox"), "The editor should stay closed until the read succeeds");
   fireEvent.click(screen.getByRole("button", { name: "Ponów odczyt" }));
   const savedLanguage = await screen.findByRole("combobox", { name: "Preferowany język" }) as HTMLSelectElement;
   assert.equal(savedLanguage.value, "pl");
@@ -290,6 +290,7 @@ it("selects the personality tab from the keyboard and restores a focused field f
     window.history.replaceState({}, "", "/config?tab=parameters&parameter=AGENT_PERSONALITY_PRESENCE");
     window.dispatchEvent(new Event("popstate"));
   });
-  assert.equal(document.activeElement, screen.getByRole("combobox", { name: "Reakcja na obecność" }));
+  const presence = screen.getByRole("combobox", { name: "Reakcja na obecność" });
+  assert.ok(document.activeElement === presence, "Browser history should restore focus to the presence selector");
   assert.equal(writes.length, 0);
 });

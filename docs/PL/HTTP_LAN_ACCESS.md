@@ -67,6 +67,12 @@ backupy i inna administracja localhost pozostają niedostępne z tego wejścia.
 Do administracji służy niewystawione lokalne API. Fałszywy Host/Origin i
 `X-Forwarded-For: 127.0.0.1` nie nadają praw administratora.
 
+Gdy panel jest otwarty pod skonfigurowanym adresem loopback, wybrane żądania
+administracyjne trafiają bezpośrednio do lokalnego `API_PROXY_TARGET`.
+Wspólne wejście nadal stosuje politykę operatora. Dodaj dokładny lokalny
+origin panelu do `VENOM_LAN_ORIGINS` dla CORS. Port lokalnego API pozostaw
+niedostępny z LAN.
+
 Moduł może jawnie korzystać z
 `venom_core.api.transport_access.require_operator_request(request)`, zachowując
 własne tokeny i guard mutacji środowiska. Niemigrowane operacje localhost

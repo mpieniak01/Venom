@@ -1,6 +1,6 @@
 "use client";
 import { memo, useState } from "react";
-import { Bookmark, Copy, Check } from "lucide-react";
+import { Bookmark, Copy, Check, Ellipsis } from "lucide-react";
 import { saveChatNote } from "@/lib/chat-materials";
 import { ConversationBubble } from "@/components/cockpit/conversation-bubble";
 import { OpenRouterCost } from "@/components/cockpit/openrouter-cost";
@@ -40,15 +40,23 @@ const Message = memo(function StudioMessage({ message, detail, onError, noteSess
     }
     catch { onError(t("chat2.copyFailed")); }
   };
+  const messageActions = <>
+    <button type="button" className="studio-copy" onClick={() => { void copy(); }}>{copied ? <Check size={14} /> : <Copy size={14} />}{t(copied ? "chat2.copied" : "chat2.copy")}</button>
+    {canSave && <button type="button" className="studio-copy" disabled={note !== "idle"} onClick={() => { void save(); }}>
+      <Bookmark size={14} />{t(noteLabel[note])}
+    </button>}
+  </>;
+  const turnCost = message.role === "assistant" && detail?.openrouter_cost;
   return <article className={"studio-message studio-message-" + message.role} data-testid={"chat2-message-" + message.role}>
-    <ConversationBubble {...message} requestId={message.requestId ?? undefined} text={message.text}
-      footerActions={<><button type="button" className="studio-copy" onClick={() => { void copy(); }}>{copied ? <Check size={14} /> : <Copy size={14} />}{t(copied ? "chat2.copied" : "chat2.copy")}</button>
-        {canSave && <button type="button" className="studio-copy" disabled={note !== "idle"} onClick={() => { void save(); }}>
-          <Bookmark size={14} />{t(noteLabel[note])}
-        </button>}</>} />
-    {message.role === "assistant" && (detail?.model_identity ?? message.modelIdentity) && <p className="studio-muted" data-testid="native-turn-identity">{t("chat2.nativeText.usedWeights")}: {(detail?.model_identity ?? message.modelIdentity)!.adapter_id} · {(detail?.model_identity ?? message.modelIdentity)!.weights_sha256}</p>}
-    {!!message.materialIds?.length && <p className="studio-muted">{t("chat2.materials")}: {message.materialIds.length}</p>}
-    {message.role === "assistant" && detail?.openrouter_cost && <details className="studio-turn-cost"><summary>{t("chat2.costs")}</summary><OpenRouterCost cost={detail.openrouter_cost} t={t} /></details>}
+    <ConversationBubble {...message} requestId={message.requestId ?? undefined} text={message.text} footerActions={messageActions} />
+    {message.role === "assistant" && (detail?.model_identity ?? message.modelIdentity) && <p className="studio-message-meta studio-muted" data-testid="native-turn-identity">{t("chat2.nativeText.usedWeights")}: {(detail?.model_identity ?? message.modelIdentity)!.adapter_id} · {(detail?.model_identity ?? message.modelIdentity)!.weights_sha256}</p>}
+    {!!message.materialIds?.length && <p className="studio-message-meta studio-muted">{t("chat2.materials")}: {message.materialIds.length}</p>}
+    {turnCost && <details className="studio-message-meta studio-turn-cost"><summary>{t("chat2.costs")}</summary><OpenRouterCost cost={turnCost} t={t} /></details>}
+    {!message.pending && message.text.trim() && <details className="studio-message-mobile-actions">
+      <summary aria-label={t("chat2.mobile.messageActions")}><Ellipsis size={18} aria-hidden="true" /></summary>
+      <div>{messageActions}</div>
+      {turnCost && <OpenRouterCost cost={turnCost} t={t} />}
+    </details>}
   </article>;
 }, (previous, next) => previous.noteSession === next.noteSession && previous.onError === next.onError && previous.detail === next.detail &&
   previous.message.text === next.message.text && previous.message.status === next.message.status && previous.message.pending === next.message.pending &&

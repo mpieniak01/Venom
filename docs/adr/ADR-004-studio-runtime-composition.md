@@ -17,10 +17,12 @@ the existing application and environment data.
 1. Keep Next.js/FastAPI. Launch `venom` or `studio` as explicit application
    variants, independently of Full/Light and dev/preprod. Stop the owning variant
    before switching: do not run two owners over shared data or local engines.
-2. Studio uses `web-studio`, with only `/` and `/chat2` and its own route discovery,
-   build/cache/public output and metadata. Reuse shared Chat 2.0 components,
-   controller, providers, fonts/global styles and installed `web-next` dependencies.
-   Do not copy screens, business logic, optional-module mirrors or proxy code.
+2. Studio uses `web-studio`, serving `/` and `/chat2` and the optional
+   `/chat2/pilot` route. It has its own route discovery, build/cache/public
+   output and metadata. It reuses the shared Chat 2.0 components, controller,
+   providers, fonts, global styles and `web-next` dependencies. Pilot uses the
+   shared Smart Life component prepared through the optional-module mechanism.
+   Full Venom offers the same Pilot from its optional Chat 2.0 entry.
    Hide the classic `/chat` link only in standalone Studio; keep the default
    behavior of the shared component in the existing app.
 3. Start `venom_core.studio_main:app`. Mount an explicit subset of existing route
@@ -28,7 +30,10 @@ the existing application and environment data.
    history and cancellation semantics. Do not import Full's entry point,
    duplicate handlers or silently fall back to missing Full endpoints. Shared
    theme persistence retains GET/POST config/runtime with the Full localhost guard,
-   without copying the configuration screen.
+   without copying the configuration screen. Studio permits the `smart_home`
+   module through the optional-module registry when Smart Life is enabled
+   and its manifest is registered. It uses the shared router, operator
+   policy and environment-owned data.
 4. Reuse the selected environment's configuration and persisted SessionStore,
    memory/material roots, provider state and queue/cache namespaces. There is no
    Studio database, migration or second queue. Dev/preprod isolation and preprod
@@ -37,8 +42,7 @@ the existing application and environment data.
 5. Defer the existing Orchestrator and its execution/memory dependencies until
    supported Normal/MAF use. Preserve real Direct memory ingestion: construct the
    existing VectorStore when needed. Construct configured STT/TTS on first use,
-   without boot warmup. Do not add automatic RAG, training, screens or another
-   model loader. Preserve existing runtime selection and engine ownership rules.
+   without boot warmup. Do not add automatic RAG, training or another model loader. Preserve existing runtime selection and engine ownership rules.
 6. Variant start/stop/status use the common resolver, serialized lifecycle and
    proxy. Artifact identity covers each app and shared inputs, including the
    worklet. Explicit variant stop retires only verified API/UI and owned local

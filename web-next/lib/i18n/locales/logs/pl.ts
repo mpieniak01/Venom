@@ -1,6 +1,6 @@
 export const logsLocale = {
-  title: "Live Feed",
-  description: "/ws/events stream – ostatnie logi operacyjne",
+  title: "Logi na żywo",
+  description: "Najnowsze zdarzenia systemu.",
   filterPlaceholder: "Filtruj logi...",
   waiting: "Oczekiwanie na logi...",
   pinned: {

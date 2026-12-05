@@ -44,7 +44,15 @@ function FlagIcon({ code }: Readonly<{ code: LanguageCode }>) {
   );
 }
 
-export function LanguageSwitcher({ className }: Readonly<{ className?: string }>) {
+export function LanguageSwitcher({
+  className,
+  compact = false,
+  portalContainer,
+}: Readonly<{
+  className?: string;
+  compact?: boolean;
+  portalContainer?: HTMLElement | null;
+}>) {
   const { language, setLanguage } = useLanguage();
   const t = useTranslation();
   const options = useMemo<SelectMenuOption[]>(
@@ -71,11 +79,14 @@ export function LanguageSwitcher({ className }: Readonly<{ className?: string }>
       onChange={(value) => setLanguage((value as LanguageCode) || "pl")}
       ariaLabel={t("common.switchLanguage")}
       className={className}
+      portalContainer={portalContainer}
+      menuWidth={compact ? "content" : "trigger"}
+      buttonClassName={compact ? "h-11 min-w-11 justify-center gap-1 px-1.5" : undefined}
       renderButton={() => (
         <>
-          <Globe className="h-4 w-4 text-[color:var(--primary)]" aria-hidden />
+          {!compact && <Globe className="h-4 w-4 text-[color:var(--primary)]" aria-hidden />}
           {currentLanguage?.icon}
-          <span>{currentLanguage?.label}</span>
+          {!compact && <span>{currentLanguage?.label}</span>}
         </>
       )}
       renderOption={(option) => (

@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getAudioWsUrl } from "@/lib/env";
+import { getAudioWsUrl, getLocalAdminApiUrl } from "@/lib/env";
 import { isNativeVoiceGenerationMode, type NativeVoiceGenerationMode } from "@/lib/chat-audio";
 import { getMicrophoneCapability } from "@/lib/optional-modules/transport";
 import { useTranslation } from "@/lib/i18n";
@@ -1311,7 +1311,7 @@ function buildTtsModelUpdateStatus(params: {
     }
     setTtsModelChanging(true);
     try {
-      const response = await fetch("/api/v1/audio/tts/models", {
+      const response = await fetch(getLocalAdminApiUrl("/api/v1/audio/tts/models"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: modelPath }),
@@ -1562,7 +1562,7 @@ function createRefreshTtsModelOptionsHandler(params: {
       return;
     }
     try {
-      const response = await fetch("/api/v1/audio/tts/models");
+      const response = await fetch(getLocalAdminApiUrl("/api/v1/audio/tts/models"));
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }

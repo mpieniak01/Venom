@@ -120,6 +120,11 @@ started the stack. Compare the planned and running Chat 2.0 and Pilot flags with
 components or set `STOP_SCOPE` to `api` or `web`. Keep the same stack
 variables for the subsequent stop command.
 
+For API-only development, `make api` starts the backend and `make api-stop`
+stops it. Use the same profile and environment for both commands. Frontend
+requests to the backend pause while the API restarts. Confirm recovery with
+`GET /healthz` on the API port and reopen the affected panel.
+
 ## Architecture and development
 
 Venom 1.10 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)

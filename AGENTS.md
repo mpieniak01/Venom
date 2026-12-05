@@ -11,6 +11,8 @@ Venom to aplikacja AI z backendem FastAPI, frontendami Next.js i niezależnymi m
 
 ## Lokalny stos Venoma
 
+Użytkownik udzielił stałej zgody na zatrzymywanie, uruchamianie, restartowanie i zmianę profilu lokalnego stosu na potrzeby diagnostyki, testów i eksperymentów. Obejmuje to krótką niedostępność panelu i pracę z samym backendem. W Ubuntu-Venom wykonuj te operacje wyłącznie jako `ubuntu`, bez dodatkowego pytania o zgodę. Do uruchomienia samego API użyj `/usr/local/bin/venom-full api`. Po teście przywróć wcześniej aktywny profil lub komponenty, chyba że zadanie wymaga docelowej zmiany.
+
 Przez `/usr/local/bin/venom-full` uruchom `status`, `stack-plan` i `stack-stop-check STOP_SCOPE=api|web|all` przed zatrzymaniem odpowiedniego komponentu. Te kontrole są odczytowe. `stack-plan` porównuje flagi Chat 2.0 i Pilota z uruchomionym frontendem. `stack-stop-check` weryfikuje użytkownika, katalog, plik środowiska i właściciela listenera. Rozbieżność ustal przed wywołaniem `api-stop`, `web-stop` lub `stop`.
 
 Zachowaj działający wariant i jego konfigurację. Jawne `VENOM_VARIANT=venom` wyłącza Chat 2.0, również gdy `.env.dev` włącza go w domyślnym profilu. Po wdrożeniu sprawdź zmieniony panel i jego API oraz `/chat2` i `/chat2/pilot`, jeżeli były dostępne przed zmianą.

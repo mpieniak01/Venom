@@ -131,6 +131,10 @@ Environment precondition skip contract (197B):
   - `stack_not_started`
   - `stack_degraded`
   - `runtime_model_unavailable`
+  - `runtime_busy`
+  - `proxy_identity_unverified`
+  - `runtime_not_local`
+- For live generation, the read-only preflight requires an available local model runtime and the same API boot ID from `/api/v1/system/status` directly and through the panel. Run `E2E_REQUIRE_MODEL=1 npm --prefix web-next run test:e2e:preflight` against the running stack.
 - `stack_not_started` and `stack_degraded` are precondition failures, not product regressions:
   - E2E preflight must return skip-path (non-zero diagnostic state mapped to skip),
   - functional E2E tests must skip when runtime/model is not ready,

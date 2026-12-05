@@ -234,6 +234,7 @@ from venom_core.utils.runtime_names import is_multi_runtime
 from venom_core.utils.text import trim_to_char_limit
 
 if TYPE_CHECKING:
+    from venom_core.memory.task_preferences import TaskPreferenceStoreGetter
     from venom_core.memory.vector_store import VectorStore
 
 logger = get_logger(__name__)
@@ -1530,25 +1531,37 @@ def _validate_simple_chat_runtime(runtime) -> str:
 
 
 async def _operator_task_memory(
-    text: str, getter: Callable[[], Awaitable[VectorStore]] | None
-) -> VectorStore | None:
-    if getter is None:
-        return None
+    text: str,
+    initialize_store: Callable[[], Awaitable[VectorStore | None]] | None,
+    get_store: TaskPreferenceStoreGetter | None,
+) -> TaskPreferenceStoreGetter | None:
+    if initialize_store is None:
+        return get_store
     from venom_core.memory.task_preferences import is_task_preference_scope
 
     if not is_task_preference_scope(text):
-        return None
+        return get_store
     try:
-        return await getter()
+        store = await initialize_store()
     except (HTTPException, OSError, RuntimeError):
-        return None
+        return get_store
+    if store is None:
+        return get_store
+    return lambda: store
 
 
 async def stream_operator_voice_chat(
-    request: SimpleChatRequest, *, voice_input_language: str
+    request: SimpleChatRequest,
+    *,
+    voice_input_language: str,
+    get_operator_vector_store: TaskPreferenceStoreGetter | None = None,
 ):
     """Apply preferences for a transcript from the existing Rider voice lease."""
-    return await stream_simple_chat(request, voice_input_language=voice_input_language)
+    return await stream_simple_chat(
+        request,
+        voice_input_language=voice_input_language,
+        get_operator_vector_store=get_operator_vector_store,
+    )
 
 
 def _provider_voice_request(
@@ -1570,7 +1583,8 @@ async def _local_preference_reply(
     can_remember: bool,
     language: str,
     openrouter_active: bool,
-    vector_store: Callable[[], Awaitable[VectorStore]] | None,
+    initialize_store: Callable[[], Awaitable[VectorStore | None]] | None,
+    get_store: TaskPreferenceStoreGetter | None,
 ) -> StreamingResponse | None:
     if (
         not _plain_text_request(request)
@@ -1583,13 +1597,15 @@ async def _local_preference_reply(
         from venom_core.services.openrouter_chat import validate_quote
 
         validate_quote(request)
-    store = await _operator_task_memory(request.content, vector_store)
+    get_store = await _operator_task_memory(
+        request.content, initialize_store, get_store
+    )
     reply = await run_drainable_thread(
         operator_preferences.preference_reply,
         request.content,
         request.session_id,
         can_remember=can_remember,
-        vector_store=store,
+        get_store=get_store,
         language=language,
     )
     if reply is None:
@@ -1603,16 +1619,19 @@ async def _prepare_operator_reply(
     request: SimpleChatRequest,
     *,
     voice_input_language: str | None,
-    vector_store: Callable[[], Awaitable[VectorStore]] | None,
+    initialize_store: Callable[[], Awaitable[VectorStore | None]] | None,
+    get_store: TaskPreferenceStoreGetter | None,
 ) -> SimpleChatRequest:
     if not _plain_text_request(request):
         return request
-    store = await _operator_task_memory(request.content, vector_store)
+    get_store = await _operator_task_memory(
+        request.content, initialize_store, get_store
+    )
     hint = await run_drainable_thread(
         operator_preferences.preference_hint,
         request.content,
         voice_input_language=voice_input_language,
-        vector_store=store,
+        get_store=get_store,
     )
     if not hint:
         return request
@@ -1623,12 +1642,14 @@ async def _prepare_operator_reply(
 
 async def prepare_openrouter_operator_request(
     request: SimpleChatRequest,
+    *,
+    get_store: TaskPreferenceStoreGetter | None = None,
 ) -> SimpleChatRequest:
     """Prepare an identical preference snapshot for quote and execution."""
     if operator_preferences.parse_preference_command(request.content) is not None:
         return request
     return await _prepare_operator_reply(
-        request, voice_input_language=None, vector_store=None
+        request, voice_input_language=None, initialize_store=None, get_store=get_store
     )
 
 
@@ -1666,7 +1687,8 @@ async def stream_simple_chat(
     system_context: str = "",
     operator_can_remember: bool = False,
     voice_input_language: str | None = None,
-    operator_vector_store: Callable[[], Awaitable[VectorStore]] | None = None,
+    operator_vector_store: Callable[[], Awaitable[VectorStore | None]] | None = None,
+    get_operator_vector_store: TaskPreferenceStoreGetter | None = None,
     operator_message_language: str | None = None,
     conversation_operator_access: bool | None = None,
 ):
@@ -1684,7 +1706,8 @@ async def stream_simple_chat(
         can_remember=operator_can_remember,
         language=operator_message_language or voice_input_language or "pl",
         openrouter_active=openrouter_active,
-        vector_store=operator_vector_store,
+        initialize_store=operator_vector_store,
+        get_store=get_operator_vector_store,
     )
     if local_reply is not None:
         return local_reply
@@ -1700,7 +1723,9 @@ async def stream_simple_chat(
         from venom_core.services.openrouter_chat import response
 
         if operator_can_remember:
-            native_request = await prepare_openrouter_operator_request(native_request)
+            native_request = await prepare_openrouter_operator_request(
+                native_request, get_store=get_operator_vector_store
+            )
         return await response(native_request)
     greeting = _personality_greeting_stream(request, system_context)
     if greeting is not None:
@@ -1711,7 +1736,8 @@ async def stream_simple_chat(
         request = await _prepare_operator_reply(
             request,
             voice_input_language=voice_input_language,
-            vector_store=operator_vector_store,
+            initialize_store=operator_vector_store,
+            get_store=get_operator_vector_store,
         )
     return await _stream_non_openrouter_chat(request, system_context=system_context)
 

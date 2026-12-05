@@ -6,7 +6,7 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from venom_core.api.dependencies import get_session_store
+from venom_core.api.dependencies import get_session_store, get_vector_store
 from venom_core.api.routes.omni_native_text import router as native_text_router
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.api.transport_access import (
@@ -44,7 +44,10 @@ async def stream_simple_chat(
     """Delegate the whole simple-stream flow to the service layer."""
     evidence = None
     operator_context: dict = (
-        {"operator_can_remember": True}
+        {
+            "operator_can_remember": True,
+            "get_operator_vector_store": get_vector_store,
+        }
         if http_request is not None and is_localhost_request(http_request)
         else {}
     )

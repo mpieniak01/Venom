@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from math import isfinite
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 from uuid import NAMESPACE_URL, uuid5
 
 from venom_core.memory.vector_store import (
@@ -14,7 +14,11 @@ from venom_core.memory.vector_store import (
 from venom_core.utils.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from venom_core.memory.vector_store import VectorStore
+
+    TaskPreferenceStoreGetter: TypeAlias = Callable[[], VectorStore]
 
 logger = get_logger(__name__)
 _SCOPE = "deployment"
@@ -69,14 +73,6 @@ def _validated_preferences(values: object) -> dict[str, str]:
     return dict(values)
 
 
-def _store(store: VectorStore | None) -> VectorStore:
-    if store is not None:
-        return store
-    from venom_core.api.dependencies import get_vector_store
-
-    return get_vector_store()
-
-
 class TaskPreferenceConflict(RuntimeError):
     """The selected fields changed while the proposal was pending."""
 
@@ -95,11 +91,11 @@ def _saved_values(metadata: dict, profile_id: str) -> dict[str, str]:
 
 
 def read_task_preference(
-    *, profile_id: str = "user_default", store: VectorStore | None = None
+    *, get_store: TaskPreferenceStoreGetter, profile_id: str = "user_default"
 ) -> dict[str, str]:
     """Read the exact persisted values without loading the embedding model."""
     return _saved_values(
-        _store(store).task_preference_metadata(_entry_id(profile_id)), profile_id
+        get_store().task_preference_metadata(_entry_id(profile_id)), profile_id
     )
 
 
@@ -108,7 +104,7 @@ def save_task_preference(
     values: dict[str, str],
     *,
     profile_id: str = "user_default",
-    store: VectorStore | None = None,
+    get_store: TaskPreferenceStoreGetter,
     expected: dict[str, str | None] | None = None,
 ) -> str:
     """Save an explicit preference for a deployment task."""
@@ -129,7 +125,7 @@ def save_task_preference(
         "preferences": preferences,
     }
     try:
-        vector_store = _store(store)
+        vector_store = get_store()
         with task_preference_mutation_lock:
             existing = _saved_values(
                 vector_store.task_preference_metadata(entry_id), profile_id
@@ -158,7 +154,7 @@ def retrieve_task_preference(
     query: str,
     *,
     profile_id: str = "user_default",
-    store: VectorStore | None = None,
+    get_store: TaskPreferenceStoreGetter,
 ) -> dict[str, str]:
     """Apply a confirmed task preference only after scope and similarity checks."""
     query = query[:_MAX_QUERY_LENGTH]
@@ -167,7 +163,7 @@ def retrieve_task_preference(
     if not (_SOFTWARE_RE.search(query) or _SCOPE_SHORTHAND_RE.fullmatch(query)):
         return {}
     try:
-        matches = _store(store).search_task_preferences(query, profile_id)
+        matches = get_store().search_task_preferences(query, profile_id)
     except Exception as exc:
         logger.warning("Task preference search unavailable ({})", type(exc).__name__)
         return {}

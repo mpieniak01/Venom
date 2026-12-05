@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from venom_core.api.dependencies import get_vector_store
 from venom_core.api.operator_origin import require_operator_origin
 from venom_core.api.routes.system_config import require_localhost_request
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
@@ -44,7 +45,9 @@ async def quote(request: SimpleChatRequest):
     )
     from venom_core.services.openrouter_chat import quote as create_quote
 
-    return create_quote(await prepare_openrouter_operator_request(request))
+    return create_quote(
+        await prepare_openrouter_operator_request(request, get_store=get_vector_store)
+    )
 
 
 @admitted_operation("runtime_switch", mutation=True)

@@ -19,7 +19,8 @@ from uuid import uuid4
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from venom_core.api.schemas.llm_simple import MAX_CHAT_HISTORY_CHARS, SimpleChatRequest
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS
 from venom_core.services import omni_native_dialogue
 from venom_core.services.chat_policy.direct_calculator import (
     execute_calculator,

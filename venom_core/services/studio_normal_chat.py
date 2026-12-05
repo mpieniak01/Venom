@@ -7,12 +7,9 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from venom_core.api.schemas.llm_simple import (
-    MAX_CHAT_HISTORY_CHARS,
-    HistoryMessage,
-    SimpleChatRequest,
-)
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS, HistoryMessage
 from venom_core.memory.chat_retrieval import (
     CHAT_NOTE_POLICY,
     CHAT_NOTES_DISABLED_POLICY,

@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 
 _WORD = r"[^\W\d_]+(?:-[^\W\d_]+)?"
 _PHRASE = rf"{_WORD}(?: {_WORD}){{0,5}}?"

@@ -29,9 +29,9 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from venom_core.api import omni_native_voice
 from venom_core.api.dependencies import get_session_store
-from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.api.transport_access import allows_operator_conversation
 from venom_core.config import SETTINGS
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.core.ollama_runtime_capabilities import is_gemma4_model_name
 from venom_core.perception.audio_engine import AudioEngine
 from venom_core.services import ollama_audio, omni_native_dialogue, omni_pilot

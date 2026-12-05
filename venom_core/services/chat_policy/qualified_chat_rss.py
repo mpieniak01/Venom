@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from venom_core.contracts.chat import NewsHeadline
 from venom_core.services.chat_policy.qualified_chat_options import CountRequirement
-from venom_core.services.verified_web import NewsHeadline
 
 _SCOPE = "Zakres odczytu: tylko nagłówki RSS."
 RSS_NOT_READ = "W tej turze nie odczytano nagłówków z publicznego kanału RSS."

@@ -18,8 +18,9 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from venom_core.api.schemas.llm_simple import MAX_CHAT_HISTORY_CHARS, SimpleChatRequest
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS
 from venom_core.core.metrics import get_metrics_collector
 from venom_core.core.tracer import TraceStatus
 from venom_core.services import llm_simple_transport, operator_preferences

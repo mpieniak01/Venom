@@ -45,12 +45,13 @@ def local_panel_origins() -> list[str]:
     """Allow configured loopback panels to call localhost administration directly."""
     if SETTINGS.VENOM_OPERATOR_ACCESS != "trusted_lan":
         return []
+    origins = (value.strip() for value in SETTINGS.VENOM_LAN_ORIGINS.split(","))
     return [
         origin
-        for value in SETTINGS.VENOM_LAN_ORIGINS.split(",")
+        for origin in origins
         if re.fullmatch(
             r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?",
-            origin := value.strip(),
+            origin,
             flags=re.ASCII,
         )
     ]

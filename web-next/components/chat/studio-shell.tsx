@@ -146,6 +146,119 @@ function useStudioPanels(shellRef: RefObject<HTMLDivElement | null>, desktop: bo
   return { materialsOpen, setMaterialsOverride, materialsLayer, historyOpen, setHistoryOpen, optionsOpen, setOptionsOpen };
 }
 
+function StudioAreaLinks({ pilotEnabled, pilotActive, onOpenPilot }: Readonly<{
+  pilotEnabled: boolean;
+  pilotActive: boolean;
+  onOpenPilot: () => void;
+}>) {
+  const { t } = useLanguage();
+  return <>
+      <h1 className={pilotEnabled ? "sr-only" : "studio-mobile-title"}>{t("chat2.title")}</h1>
+      {pilotEnabled && <div className="studio-area-links">
+        <Link href="/chat2" prefetch={false} scroll={false} aria-current={pilotActive ? undefined : "page"} className="studio-area-link">
+          <MessageCircle size={16} aria-hidden="true" />
+          {t("chat2.sections.chat")}
+        </Link>
+        <Link href="/chat2/pilot" prefetch={false} scroll={false} aria-current={pilotActive ? "page" : undefined} className="studio-area-link" onNavigate={onOpenPilot}>
+          <House size={16} aria-hidden="true" />
+          {t("chat2.sections.pilot")}
+        </Link>
+      </div>}
+  </>;
+}
+
+function StudioHistory({ desktop, open, pilotActive, active, sessionId, trigger, onOpenChange, onSelect }: Readonly<{
+  desktop: boolean;
+  open: boolean;
+  pilotActive: boolean;
+  active: boolean;
+  sessionId: string;
+  trigger: RefObject<HTMLButtonElement | null>;
+  onOpenChange: (open: boolean) => void;
+  onSelect: (id: string) => void;
+}>) {
+  const { t } = useLanguage();
+  const sessions = open ? readChatSessions() : [];
+  const historyList = sessions.map(item => <button type="button" key={item.id} className="studio-session" disabled={active} aria-current={item.id === sessionId ? "true" : undefined} onClick={() => onSelect(item.id)}>{item.title || t("chat2.newChat")}<small>{item.updatedAt.slice(0, 10)}</small></button>);
+  if (!desktop) {
+    return <Sheet open={!pilotActive && open} onOpenChange={onOpenChange}>
+      <SheetContent id="studio-history" side="bottom" className="studio-mobile-sheet" aria-describedby={undefined} returnFocusRef={trigger}>
+        <SheetTitle className="studio-mobile-sheet-title">{t("chat2.history")}</SheetTitle>
+        <div className="studio-mobile-sheet-body">{historyList}</div>
+      </SheetContent>
+    </Sheet>;
+  }
+  if (!open) return null;
+  return <aside className="studio-history" id="studio-history" aria-label={t("chat2.history")}>
+    <header>
+      <h2>{t("chat2.history")}</h2>
+      <button type="button" className="studio-icon" aria-label={t("chat2.close")} onClick={() => {
+        onOpenChange(false);
+        trigger.current?.focus();
+      }}><X size={16} /></button>
+    </header>
+    {historyList}
+  </aside>;
+}
+
+function StudioMaterialsLayer({ desktop, layer, onClose, children }: Readonly<{
+  desktop: boolean;
+  layer: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+  children: ReactNode;
+}>) {
+  const { t } = useLanguage();
+  return <div ref={layer} className="studio-materials-layer" role={desktop ? undefined : "dialog"}
+    aria-modal={desktop ? undefined : true} aria-label={desktop ? undefined : t("chat2.materials")}
+    onClick={event => {
+      if (!desktop && event.target === event.currentTarget) onClose();
+    }}
+    onKeyDown={event => {
+      if (desktop || event.key !== "Tab") return;
+      const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]')]
+        .filter(node => !node.hidden && node.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !last) {
+        event.preventDefault();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }}>
+    {children}
+  </div>;
+}
+
+function StudioSendAction({ active, disabled, stop }: Readonly<{
+  active: boolean;
+  disabled: boolean;
+  stop: () => Promise<void>;
+}>) {
+  const { t } = useLanguage();
+  if (active) {
+    return <button type="button" className="studio-button studio-stop" onClick={() => { void stop(); }}>
+      <Square size={15} />{t("chat2.stop")}
+    </button>;
+  }
+  return <button type="submit" className="studio-button studio-send" disabled={disabled}>
+    <Send size={17} />{t("chat2.send")}
+  </button>;
+}
+
+function StudioComposeFooter({ active }: Readonly<{ active: boolean }>) {
+  const { t } = useLanguage();
+  return <div className="studio-compose-footer">
+    <span>{t("chat2.sendHint")}</span>
+    <output aria-live="polite">{t(active ? "chat2.generating" : "chat2.ready")}</output>
+  </div>;
+}
+
 /** Render the conversation and keep its draft, materials and controls scoped to the session. */
 function StudioConversation({
   showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, operationChatProposalsEnabled, native,
@@ -268,7 +381,6 @@ function StudioConversation({
     const created = await materials.upload(files);
     if (created.length) setSelectedJson(previous => JSON.stringify([...new Set([...materialSelection(previous), ...created.map(item => item.id)])].slice(0, 4)));
   };
-  const sessions = historyOpen ? readChatSessions() : [];
   const chooseSession = (id: string) => { if (!active) { setSessionId(id); setHistoryOpen(false); setVoice(null); textarea.current?.focus(); } };
   useEffect(() => {
     const shell = shellRef.current;
@@ -286,9 +398,12 @@ function StudioConversation({
     shell.addEventListener("keydown", closeContext);
     return () => shell.removeEventListener("keydown", closeContext);
   }, [desktop, historyOpen, materialsOpen, setHistoryOpen, setMaterialsOverride]);
+  const closeMaterials = () => {
+    setMaterialsOverride(false);
+    (desktop ? materialButton : composerMaterialButton).current?.focus();
+  };
   const toggleTheme = () => setTheme(theme === "venom-light" ? "venom-dark" : "venom-light");
   const languagePicker = <label className="studio-language"><span className="sr-only">{t("chat2.language")}</span><select aria-label={t("chat2.language")} value={language} onChange={event => setLanguage(event.target.value as "pl" | "en" | "de")}><option value="pl">PL</option><option value="en">EN</option><option value="de">DE</option></select></label>;
-  const historyList = sessions.map(item => <button type="button" key={item.id} className="studio-session" disabled={active} aria-current={item.id === sessionId ? "true" : undefined} onClick={() => chooseSession(item.id)}>{item.title || t("chat2.newChat")}<small>{item.updatedAt.slice(0, 10)}</small></button>);
   const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={selectedModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
   const nativeControls = nativeTextEnabled && <NativeTextPicker native={native} busy={active || voice != null || materials.uploading} />;
   const useNotesControl = notesAvailable && state.chatMode === "normal" && <label className="studio-note-option">
@@ -305,21 +420,11 @@ function StudioConversation({
 
   return <div ref={shellRef} className="chat2" data-testid="chat2-shell">
     <nav className="studio-rail" aria-label={t("chat2.title")}><span className="studio-brand" aria-hidden="true">V</span>
-      <h1 className={pilotEnabled ? "sr-only" : "studio-mobile-title"}>{t("chat2.title")}</h1>
-      {pilotEnabled && <div className="studio-area-links">
-        <Link href="/chat2" prefetch={false} scroll={false} aria-current={pilotActive ? undefined : "page"} className="studio-area-link">
-          <MessageCircle size={16} aria-hidden="true" />
-          {t("chat2.sections.chat")}
-        </Link>
-        <Link href="/chat2/pilot" prefetch={false} scroll={false} aria-current={pilotActive ? "page" : undefined} className="studio-area-link" onNavigate={() => {
-          setHistoryOpen(false);
-          setOptionsOpen(false);
-          if (!desktop) setMaterialsOverride(false);
-        }}>
-          <House size={16} aria-hidden="true" />
-          {t("chat2.sections.pilot")}
-        </Link>
-      </div>}
+      <StudioAreaLinks pilotEnabled={pilotEnabled} pilotActive={pilotActive} onOpenPilot={() => {
+        setHistoryOpen(false);
+        setOptionsOpen(false);
+        if (!desktop) setMaterialsOverride(false);
+      }} />
       {!pilotActive && <>
         <button ref={historyButton} type="button" className="studio-icon" aria-label={t("chat2.history")} aria-expanded={historyOpen} aria-controls="studio-history" onClick={() => {
           if (!desktop) { setMaterialsOverride(false); }
@@ -332,15 +437,8 @@ function StudioConversation({
     </nav>
     <div className="studio-areas">
       <div className="studio-chat-stage" inert={pilotActive}>
-    {desktop && historyOpen && <aside className="studio-history" id="studio-history" aria-label={t("chat2.history")}><header><h2>{t("chat2.history")}</h2><button type="button" className="studio-icon" aria-label={t("chat2.close")} onClick={() => { setHistoryOpen(false); historyButton.current?.focus(); }}><X size={16} /></button></header>
-      {historyList}
-    </aside>}
-    {!desktop && <Sheet open={!pilotActive && historyOpen} onOpenChange={setHistoryOpen}>
-      <SheetContent id="studio-history" side="bottom" className="studio-mobile-sheet" aria-describedby={undefined} returnFocusRef={historyButton}>
-        <SheetTitle className="studio-mobile-sheet-title">{t("chat2.history")}</SheetTitle>
-        <div className="studio-mobile-sheet-body">{historyList}</div>
-      </SheetContent>
-    </Sheet>}
+    <StudioHistory desktop={desktop} open={historyOpen} pilotActive={pilotActive} active={active}
+      sessionId={sessionId} trigger={historyButton} onOpenChange={setHistoryOpen} onSelect={chooseSession} />
     <main className="studio-main"><header className="studio-top"><div><p className="studio-eyebrow">STUDIO</p><h1>{t("chat2.title")}</h1><p>{t("chat2.subtitle")}</p></div>
       <div className="studio-top-actions">{languagePicker}
         <button ref={materialButton} type="button" className="studio-button" aria-expanded={materialsOpen} aria-controls="studio-materials" onClick={() => { setHistoryOpen(false); setMaterialsOverride(!materialsOpen); }}><Paperclip size={16} />{t("chat2.materials")}</button></div>
@@ -393,30 +491,20 @@ function StudioConversation({
               </SheetContent>
             </Sheet>}
           </div>
-            {active ? <button type="button" className="studio-button studio-stop" onClick={() => { void stop(); }}><Square size={15} />{t("chat2.stop")}</button> : <button type="submit" className="studio-button studio-send" disabled={!sessionId || source.loading || !selectedModel || !draft.trim() || blocked || materials.uploading}><Send size={17} />{t("chat2.send")}</button>}
+            <StudioSendAction active={active} stop={stop}
+              disabled={!sessionId || source.loading || !selectedModel || !draft.trim() || blocked || materials.uploading} />
           </div>
         </div>
         {blocked && !!selected.length && <p className="studio-error" role="alert">{t(missing ? "chat2.stale" : "chat2.incompatible")}</p>}
         {state.message && <p className="studio-error" role="alert">{state.message}</p>}
         {desktop && <>{useNotesControl}{capabilities}</>}
-        <div className="studio-compose-footer">
-          <span>{t("chat2.sendHint")}</span>
-          <output aria-live="polite">{t(active ? "chat2.generating" : "chat2.ready")}</output>
-        </div>
+        <StudioComposeFooter active={active} />
       </form>
     </div>
-    {materialsOpen && <div ref={materialsLayer} className="studio-materials-layer" role={desktop ? undefined : "dialog"} aria-modal={desktop ? undefined : true} aria-label={desktop ? undefined : t("chat2.materials")}
-      onClick={event => { if (!desktop && event.target === event.currentTarget) { setMaterialsOverride(false); (desktop ? materialButton : composerMaterialButton).current?.focus(); } }}
-      onKeyDown={event => {
-        if (desktop || event.key !== "Tab") return;
-        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]')].filter(node => !node.hidden && node.getClientRects().length > 0);
-        const first = controls[0], last = controls.at(-1);
-        if (!first || !last) { event.preventDefault(); return; }
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      }}>
-      <StudioMaterials key={sessionId} disabled={!!native.state.selection} materialState={materials} selected={selected} onToggle={toggleMaterial} onUpload={upload} onClose={() => { setMaterialsOverride(false); (desktop ? materialButton : composerMaterialButton).current?.focus(); }} />
-    </div>}
+    {materialsOpen && <StudioMaterialsLayer desktop={desktop} layer={materialsLayer} onClose={closeMaterials}>
+      <StudioMaterials key={sessionId} disabled={!!native.state.selection} materialState={materials} selected={selected}
+        onToggle={toggleMaterial} onUpload={upload} onClose={closeMaterials} />
+    </StudioMaterialsLayer>}
     </div></main>
       </div>
       {pilotActive && <main className="studio-pilot-stage" data-testid="studio-pilot">

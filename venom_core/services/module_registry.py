@@ -405,9 +405,12 @@ def include_optional_api_routers(
         if module_ids is not None and record["module_id"] not in module_ids:
             continue
         manifest = _candidate_manifest(item, record, seen_modules, settings)
-        if manifest is not None and module_ids is not None:
-            if manifest.module_id not in module_ids:
-                continue
+        if (
+            manifest is not None
+            and module_ids is not None
+            and manifest.module_id not in module_ids
+        ):
+            continue
         diagnostics.append(record)
         if manifest is not None and _register_optional_router(app, manifest, record):
             included.append(manifest.module_id)

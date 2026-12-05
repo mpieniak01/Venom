@@ -787,6 +787,8 @@ export const ChatComposer = memo(
       modelControlClassName,
       actionsClassName,
     } = useMemo(() => resolveComposerLayoutClasses(compactControls), [compactControls]);
+    const modelMenuValue = hasModels ? selectedLlmModel || noModelOptionValue : "";
+    const sendLabel = sending ? t("cockpit.actions.sending") : t("cockpit.actions.send");
     const adapterDeployUnsupported = adapterDeploySupported === false;
     const selectedRuntimeDisabled = llmServerOptions.find(
       (option) => normalizeRuntimeId(option.value) === selectedRuntimeId,
@@ -878,7 +880,7 @@ export const ChatComposer = memo(
               />
               <MobilePromptSelect
                 label={t("cockpit.models.model")}
-                value={hasModels ? selectedLlmModel || noModelOptionValue : ""}
+                value={modelMenuValue}
                 options={llmModelOptions}
                 placeholder={t("cockpit.models.noModels")}
                 disabled={sending || runtimeBusy || !hasModels || selectedRuntimeDisabled}
@@ -963,7 +965,7 @@ export const ChatComposer = memo(
             disabled={sending || runtimeBusy}
             data-testid="cockpit-mobile-send-button"
           >
-            {sending ? t("cockpit.actions.sending") : t("cockpit.actions.send")}
+            {sendLabel}
           </Button>
         </div>
         <div data-cockpit-desktop-options className={controlsWrapperClassName}>
@@ -988,7 +990,7 @@ export const ChatComposer = memo(
             >
               <label className={labelClassName}>{t("cockpit.models.model")}</label>
               <SelectMenu
-                value={hasModels ? selectedLlmModel || noModelOptionValue : ""}
+                value={modelMenuValue}
                 options={llmModelOptions}
                 onChange={handleModelSelect}
                 ariaLabel={t("cockpit.actions.selectModel")}
@@ -1089,7 +1091,7 @@ export const ChatComposer = memo(
                 className="hidden px-6 lg:inline-flex"
                 data-testid="cockpit-send-button"
               >
-                {sending ? t("cockpit.actions.sending") : t("cockpit.actions.send")}
+                {sendLabel}
               </Button>
             </div>
           </div>

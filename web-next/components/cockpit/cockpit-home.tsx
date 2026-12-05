@@ -42,7 +42,7 @@ function CockpitHomeContent() {
   }, []);
 
   return (
-    <div ref={chatRoot} data-cockpit-mobile className="space-y-6 pb-10">
+    <div ref={chatRoot} data-cockpit-mobile className="@container/cockpit space-y-6 pb-10">
       <div className="hidden lg:block"><CockpitHeader /></div>
 
       {/* SECTIONS */}

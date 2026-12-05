@@ -12,7 +12,8 @@ import { CockpitChatConsole } from "@/components/cockpit/cockpit-chat-console";
 import { CockpitHiddenPromptsPanel } from "@/components/cockpit/cockpit-hidden-prompts-panel";
 import { CockpitHistoryPanel } from "@/components/cockpit/cockpit-history-panel";
 import { CockpitLogs } from "@/components/cockpit/cockpit-logs";
-import { CockpitMetrics } from "@/components/cockpit/cockpit-metrics";
+import { CockpitKpiSection, CockpitQueueKpi, CockpitTokenMetrics } from "@/components/cockpit/cockpit-kpi-section";
+import { CockpitTelemetryPanel } from "@/components/cockpit/cockpit-telemetry-panel";
 import { CockpitSidebar } from "@/components/cockpit/cockpit-sidebar";
 
 type ChatThreadProps = ComponentProps<typeof CockpitChatThread>;
@@ -20,7 +21,10 @@ type ChatComposerProps = ComponentPropsWithRef<typeof ChatComposer>;
 type LogsProps = ComponentProps<typeof CockpitLogs>;
 type HiddenPromptsPanelProps = ComponentProps<typeof CockpitHiddenPromptsPanel>;
 type HistoryPanelProps = ComponentProps<typeof CockpitHistoryPanel>;
-type CockpitMetricsProps = ComponentProps<typeof CockpitMetrics>;
+type CockpitMetricsProps = ComponentProps<typeof CockpitKpiSection>
+  & ComponentProps<typeof CockpitQueueKpi>
+  & ComponentProps<typeof CockpitTokenMetrics>
+  & ComponentProps<typeof CockpitTelemetryPanel>;
 
 type CockpitPrimarySectionProps = Readonly<{
   chatFullscreen: boolean;
@@ -82,30 +86,24 @@ export function CockpitPrimarySection({
   const hiddenPromptsPanel = <CockpitHiddenPromptsPanel {...hiddenPromptsPanelProps} />;
   const historyRequestsPanel = <CockpitHistoryPanel {...historyPanelProps} />;
 
+  const showDashboard = showArtifacts && !chatFullscreen;
+  const systemStatus = <CockpitKpiSection {...metricsProps} />;
+
   return (
-    <section data-cockpit-primary
-      className={`grid gap-6 ${chatFullscreen
-        ? "lg:grid-cols-1"
-        : "lg:grid-cols-[minmax(0,360px)_1fr] xl:grid-cols-[minmax(0,440px)_1fr] 2xl:grid-cols-[minmax(0,520px)_1fr]"
+    <section
+      data-cockpit-primary
+      className={`grid min-w-0 gap-6 lg:items-start ${showDashboard
+        ? "@min-[54rem]/cockpit:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+        : ""
         }`}
     >
-      <AnimatePresence initial={false}>
-        <CockpitSidebar
-          key="cockpit-sidebar"
-          chatFullscreen={chatFullscreen}
-          showArtifacts={showArtifacts}
-          showReferenceSections={showReferenceSections}
-          referencePanel={<CockpitLogs {...logsProps} />}
-          fallbackPanels={(
-            <>
-              {historyRequestsPanel}
-              {hiddenPromptsPanel}
-            </>
-          )}
-          skipEntrance={!mounted}
-        />
-      </AnimatePresence>
-      <div data-cockpit-chat-column className="space-y-6">
+      <div
+        data-cockpit-chat-column
+        className={`min-w-0 space-y-6 ${showDashboard
+          ? "@min-[54rem]/cockpit:col-start-2 @min-[54rem]/cockpit:row-start-1"
+          : ""
+          }`}
+      >
         <CockpitChatConsole
           chatFullscreen={chatFullscreen}
           onToggleFullscreen={() => setChatFullscreen(!chatFullscreen)}
@@ -133,8 +131,39 @@ export function CockpitPrimarySection({
           onSuggestionClick={onSuggestionClick}
           onNewChat={onNewChat}
         />
-        <div className="hidden lg:block"><CockpitMetrics {...metricsProps} /></div>
+        {showDashboard && (
+          <div className="hidden lg:block">
+            {showReferenceSections ? <CockpitTokenMetrics {...metricsProps} /> : systemStatus}
+          </div>
+        )}
       </div>
+      <AnimatePresence initial={false}>
+        <CockpitSidebar
+          key="cockpit-sidebar"
+          chatFullscreen={chatFullscreen}
+          showArtifacts={showArtifacts}
+          showReferenceSections={showReferenceSections}
+          referencePanel={(
+            <>
+              {systemStatus}
+              <CockpitLogs {...logsProps} />
+              <CockpitQueueKpi {...metricsProps} />
+            </>
+          )}
+          fallbackPanels={(
+            <>
+              {historyRequestsPanel}
+              {hiddenPromptsPanel}
+            </>
+          )}
+          skipEntrance={!mounted}
+        />
+      </AnimatePresence>
+      {showDashboard && showReferenceSections && (
+        <div className="hidden min-w-0 lg:block @min-[54rem]/cockpit:col-span-2">
+          <CockpitTelemetryPanel telemetryFeed={metricsProps.telemetryFeed} />
+        </div>
+      )}
     </section>
   );
 }

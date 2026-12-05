@@ -618,7 +618,6 @@ export function useCockpitSectionProps() {
     tokenTrendDelta,
     tokenTrendLabel,
     totalTokens,
-    showReferenceSections,
     telemetryFeed,
   }), [
     feedbackDown,
@@ -627,7 +626,6 @@ export function useCockpitSectionProps() {
     metrics,
     metricsLoading,
     queue,
-    showReferenceSections,
     successRate,
     tasksCreated,
     telemetryFeed,

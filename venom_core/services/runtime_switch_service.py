@@ -2,19 +2,27 @@
 
 Faza 2 PR 220A: wydziela logikę lifecycle switch z routera do serwisu.
 Sekwencja: stop → release_wait → cache_flush → start → health_check.
-Config/endpoint zapisywane są przez wywołującego TYLKO po pomyślnym return.
+Bramka obejmuje opróżnienie aktywnych żądań, zmianę silnika i zapis wyboru.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Optional
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Optional
+from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
 
 from venom_core.services.onnx_runtime_cleanup import release_onnx_runtime_best_effort
 from venom_core.services.runtime_admission import admitted_operation
+from venom_core.services.runtime_switch_gate import (
+    begin_runtime_switch,
+    finish_runtime_switch,
+    wait_for_runtime_requests_to_drain,
+)
+from venom_core.services.runtime_switch_telemetry import trace_runtime_switch
 from venom_core.utils.llm_runtime import (
     LifecycleStep,
     LifecycleSwitchState,
@@ -22,6 +30,10 @@ from venom_core.utils.llm_runtime import (
 )
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
+
+if TYPE_CHECKING:
+    from venom_core.core.tracer import RequestTracer
+    from venom_core.utils.llm_runtime import LLMRuntimeInfo
 
 logger = get_logger(__name__)
 
@@ -197,18 +209,70 @@ async def probe_until_shutdown(server_name: str, health_url: str) -> bool:
     return False
 
 
+LifecycleSwitchResult = tuple[
+    LifecycleSwitchState,
+    dict[str, Any],
+    dict[str, Any],
+    Optional[dict[str, Any]],
+    dict[str, Any],
+]
+
+
 class RuntimeSwitchOrchestrator:
-    """Orchestrates the full lifecycle switch between LLM runtimes.
-
-    Sequence: stop_others → await_release → flush_caches → start_target → verify_health.
-
-    Tracks progress via LifecycleSwitchState.
-    Raises HTTPException on critical failures.
-    Config/endpoint MUST be saved by the caller only after this returns successfully.
-    """
+    """Coordinate request draining, engine lifecycle and selection finalization."""
 
     def __init__(self, llm_controller: Any) -> None:
         self._controller = llm_controller
+
+    async def execute_local_switch(
+        self,
+        *,
+        servers: list[dict[str, Any]],
+        target_server_name: str,
+        active_runtime: LLMRuntimeInfo,
+        switch_source: str,
+        request_tracer: RequestTracer | None,
+        trace_id: UUID | None,
+        onnx_flush_fn: Callable[[], None],
+        finalize: Callable[[str, LifecycleSwitchResult], Awaitable[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """Hold the switch gate through finalization of the ready target."""
+        from_server = (
+            str(getattr(active_runtime, "provider", "") or "").strip().lower()
+            or "unknown"
+        )
+        switch_gate = begin_runtime_switch(
+            source=switch_source,
+            from_runtime=from_server,
+            to_runtime=target_server_name,
+            reason="set_active_llm_server",
+        )
+        try:
+            if not await wait_for_runtime_requests_to_drain(timeout_seconds=30.0):
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "Nie udało się poczekać na zakończenie aktywnych requestów "
+                        "przed przełączeniem runtime."
+                    ),
+                )
+            trace_runtime_switch(
+                request_tracer,
+                trace_id,
+                "llm_switch_requested",
+                f"server={target_server_name}, source={switch_source}",
+            )
+            active_model = str(getattr(active_runtime, "model_name", "") or "").strip()
+            lifecycle = await self.execute_lifecycle_switch(
+                servers=servers,
+                target_server_name=target_server_name,
+                from_server_name=from_server,
+                active_model=active_model,
+                onnx_flush_fn=onnx_flush_fn,
+            )
+            return await finalize(from_server, lifecycle)
+        finally:
+            finish_runtime_switch(switch_id=switch_gate.switch_id)
 
     async def execute_lifecycle_switch(
         self,
@@ -218,13 +282,7 @@ class RuntimeSwitchOrchestrator:
         from_server_name: str = "unknown",
         active_model: str = "",
         onnx_flush_fn: Optional[Any] = None,
-    ) -> tuple[
-        LifecycleSwitchState,
-        dict[str, Any],
-        dict[str, Any],
-        Optional[dict[str, Any]],
-        dict[str, Any],
-    ]:
+    ) -> LifecycleSwitchResult:
         """Execute the lifecycle switch.
 
         Returns (state, stop_results, shutdown_results, start_result, target_server_dict).

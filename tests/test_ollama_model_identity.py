@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from venom_core.core.model_manager_discovery import ModelManagerDiscoveryMixin
+from venom_core.services import runtime_switch_service
 from venom_core.services.academy.trainable_catalog_service import (
     get_model_non_trainable_reason,
 )
@@ -319,7 +320,7 @@ async def test_unresolved_requested_or_default_variant_fails_before_lifecycle(
             "runtime lifecycle must not begin before identity acceptance"
         )
 
-    monkeypatch.setattr(routes, "begin_runtime_switch", forbidden)
+    monkeypatch.setattr(runtime_switch_service, "begin_runtime_switch", forbidden)
     request = routes.ActiveLlmServerRequest(server_name="ollama", model=requested)
     # Admission has its own tests. This unit verifies the guarded body before
     # any runtime switch gate, config write, shutdown or model activation.

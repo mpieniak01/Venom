@@ -590,7 +590,12 @@ test.describe("Venom Next Cockpit Smoke", () => {
   });
 
   test("Sidebar groups and status fit a short desktop window", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.setViewportSize({ width: 1440, height: 720 });
+    // Compile the destination in the dev server before exercising client navigation.
+    const inspectorDocument = await page.request.get("/inspector");
+    await expect(inspectorDocument).toBeOK();
+    await inspectorDocument.dispose();
     await page.goto("/");
     const sidebar = page.getByTestId("sidebar");
     const groups = sidebar.getByRole("navigation").getByRole("button");
@@ -607,8 +612,8 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
     await expect(groups.first()).toHaveAttribute("aria-expanded", "false");
     await sidebar.locator('a[href="/inspector"]').click();
-    // The first navigation may compile the Inspector route on the CI dev server.
-    await expect(page).toHaveURL(/\/inspector$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/inspector$/);
+    await expect(page.getByRole("heading", { name: /Analiza śladów/i })).toBeVisible();
     await expect(groups.nth(1)).toHaveAttribute("aria-expanded", "true");
     await expect(sidebar.locator('a[href="/inspector"]')).toHaveAttribute("aria-current", "page");
 

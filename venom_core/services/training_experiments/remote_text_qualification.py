@@ -82,7 +82,7 @@ _HOLDOUT = "holdout.jsonl"
 _JUDGMENTS = "judgments.json"
 _MAX_PENDING_RETRIES = 3
 _Bound = TypeVar("_Bound", list, dict)
-_CAMPAIGN_ID = TypeAdapter(CampaignId)
+_CAMPAIGN_ID: TypeAdapter[CampaignId] = TypeAdapter(CampaignId)
 
 
 class _QualificationDeferred(RuntimeError):

@@ -67,6 +67,9 @@ class CalculatorRequest:
     repeat: bool = False
 
 
+type CalculatorPlan = CalculatorRequest | DistanceCalculation | DistanceClarification
+
+
 def _command(
     content: str, prefix_pattern: re.Pattern[str] = _PREFIX
 ) -> CalculatorRequest | None:
@@ -114,7 +117,7 @@ def plan_studio_calculator_command(content: str) -> CalculatorRequest | None:
 
 def plan_calculator(
     content: str, history: Sequence[dict[str, str]]
-) -> CalculatorRequest | DistanceCalculation | DistanceClarification | None:
+) -> CalculatorPlan | None:
     """Plan an explicit command or a supported calculation from the conversation."""
     if _REPEAT.fullmatch(content.strip()) is None:
         return _command(content) or plan_distance(content, history)
@@ -136,7 +139,7 @@ def plan_calculator(
 
 
 def execute_calculator(
-    plan: CalculatorRequest | DistanceCalculation | DistanceClarification,
+    plan: CalculatorPlan,
 ) -> dict[str, Any]:
     """Execute and format a bounded calculation for any Direct runtime."""
     if isinstance(plan, DistanceCalculation):

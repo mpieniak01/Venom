@@ -366,12 +366,13 @@ class LlmServerController:
             # Detached engines can inherit uvloop's subprocess pipe descriptors.
             # Let CPython own the child and its stdio, without blocking the API loop.
             process = await run_drainable_thread(
-                subprocess.run,
-                command,
-                shell=True,
-                capture_output=True,
-                timeout=300.0,
-                check=False,
+                lambda: subprocess.run(
+                    command,
+                    shell=True,
+                    capture_output=True,
+                    timeout=300.0,
+                    check=False,
+                ),
             )
         except subprocess.TimeoutExpired as exc:
             logger.error(

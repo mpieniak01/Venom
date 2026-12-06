@@ -505,10 +505,10 @@ def _shelf_reply(current: str, previous: str) -> str | None:
     if len(fits) == 1:
         chosen = fits[0]
         other = "second" if chosen == "first" else "first"
-        size = _display(_decimal(options[f"{chosen}_size"]))
+        chosen_size = _display(_decimal(options[f"{chosen}_size"]))
         other_size = _display(_decimal(options[f"{other}_size"]))
         return (
-            f"Wybierz wariant „{options[chosen]}”. Ma {size} cm i spełnia warunek {limit_text}. "
+            f"Wybierz wariant „{options[chosen]}”. Ma {chosen_size} cm i spełnia warunek {limit_text}. "
             f"Wariant „{options[other]}” ma {other_size} cm i przy tej granicy się nie zmieści."
         )
     preferred = [

@@ -294,8 +294,8 @@ def _applications(current: Record, previous: Record) -> str | None:
     )
     if len(current.facts) != 3 or not report or not gap:
         return None
-    sent, waiting = pair.label(report["id"]), pair.label(gap["id"])
-    if sent is None or waiting is None or sent == waiting:
+    reported, missing = pair.label(report["id"]), pair.label(gap["id"])
+    if reported is None or missing is None or reported == missing:
         return None
     return f"Obie decyzje są zatwierdzone. {report[0]}. {gap[0]}."
 

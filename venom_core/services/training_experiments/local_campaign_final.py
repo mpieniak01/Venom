@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 _INPUTS = "local-text-final-inputs"
 _STATE_LOCK = ".state.lock"
-_IDS = TypeAdapter(CampaignId)
+_IDS: TypeAdapter[CampaignId] = TypeAdapter(CampaignId)
 _FINISHED = frozenset({"passed", "failed_quality", "incomplete"})
 
 

@@ -743,7 +743,7 @@ class _NamedRate:
 
 
 def _rate_rows(facts: str) -> list[_NamedRate]:
-    rows = []
+    rows: list[_NamedRate] = []
     if _EXCLUDED_RATE.search(facts) or len(_RATE_VALUE.findall(facts)) != 2:
         return rows
     # Within a row a comma may introduce its price or its counted quantity.
@@ -786,7 +786,7 @@ def _matched_rows(words: str, rows: list[_NamedRate]) -> list[int]:
 
 def _bound_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     """Bind a unit price and count locally, then resolve scope from the question."""
-    rows = []
+    rows: list[_NamedRate] = []
     query = ""
     for turn in turns:
         intent = _RATE_QUESTION.search(turn)

@@ -380,10 +380,10 @@ def _revised_values(state: _Series, change: str) -> tuple[Decimal, ...] | None:
         return None
     old = _decimal(edit["old"] or edit["before"]) * old_scale / scale
     new = _decimal(edit["new"] or edit["replacement"]) * new_scale / scale
-    position = _series_position(state, change[: edit.start()], old)
-    if position is None or new < 0:
+    target_position = _series_position(state, change[: edit.start()], old)
+    if target_position is None or new < 0:
         return None
-    values[position] = new
+    values[target_position] = new
     return tuple(values)
 
 

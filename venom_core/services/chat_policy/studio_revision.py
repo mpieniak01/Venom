@@ -473,6 +473,7 @@ def _replace_withdrawn_rule(text: str, lines: list[str]) -> bool:
     if slot == kept:
         return False
     noun = match["requirement"].casefold()
+    forms: tuple[str, ...]
     if noun.endswith("a"):
         root = noun[:-1]
         instrumental = f"{root}ą"
@@ -497,7 +498,8 @@ def _apply_rule_edit(text: str, lines: list[str]) -> bool:
         target = re.compile(rf"(?<!\w){re.escape(match['old'])}(?!\w)", re.I)
         if len(target.findall(lines[slot])) != 1:
             return False
-        lines[slot] = target.sub(lambda _: match["new"], lines[slot], count=1)
+        replacement = match["new"]
+        lines[slot] = target.sub(lambda _: replacement, lines[slot], count=1)
         return True
     if match := _REPLACE_RULE.fullmatch(text):
         if match["item"].casefold() == match["kept"].casefold():

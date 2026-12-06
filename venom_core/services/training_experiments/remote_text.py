@@ -26,7 +26,7 @@ _TERMINAL = frozenset({"succeeded", "timed_out", "stopped", "blocked", "failed"}
 _ERRORS = (OSError, RuntimeError, ValueError, KeyError, TypeError)
 _RECOVERY_LIMIT = 3
 _WATCHDOG_MAX_AGE = 60
-_CAMPAIGN_ID = TypeAdapter(CampaignId)
+_CAMPAIGN_ID: TypeAdapter[CampaignId] = TypeAdapter(CampaignId)
 
 
 class RemoteTextSpec(BaseModel):

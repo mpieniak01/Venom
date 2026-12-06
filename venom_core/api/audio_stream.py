@@ -606,6 +606,7 @@ class AudioStreamHandler:
 
     class _ConnectionState(TypedDict):
         websocket: WebSocket
+        operator_access: NotRequired[bool]
         audio_buffer: List[np.ndarray]
         audio_bytes_buffer: List[bytes]
         is_speaking: bool
@@ -2891,10 +2892,8 @@ class AudioStreamHandler:
             await self._send_json(connection_id, {"type": "error", "message": str(e)})
 
     def _voice_operator_access(self, connection_id: int) -> bool:
-        return (
-            self.active_connections.get(connection_id, {}).get("operator_access")
-            is True
-        )
+        connection = self.active_connections.get(connection_id)
+        return connection is not None and connection.get("operator_access") is True
 
     async def _reply_to_voice_transcript(
         self,

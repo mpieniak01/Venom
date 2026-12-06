@@ -34,6 +34,7 @@ from venom_core.services.chat_material_payload import (
     plain_text_request as _plain_text_request,
 )
 from venom_core.services.chat_policy.direct_calculator import (
+    CalculatorPlan,
     execute_calculator,
     plan_calculator,
     plan_studio_calculator_command,
@@ -1380,11 +1381,11 @@ async def _stream_simple_chunks_non_stream(
         chunks: list[str] = []
 
         yield _SSE_EVENT_START
-        if qualified_reply is not None and qualified_reply.local_text is not None:
-            content = qualified_reply.local_text
-            _trace_first_chunk(request_id, stream_start, content)
-            _trace_stream_completion(request_id, content, 1, stream_start)
-            yield _SSE_CONTENT_PREFIX + json.dumps({"text": content}) + "\n\n"
+        local_text = qualified_reply.local_text if qualified_reply is not None else None
+        if local_text is not None:
+            _trace_first_chunk(request_id, stream_start, local_text)
+            _trace_stream_completion(request_id, local_text, 1, stream_start)
+            yield _SSE_CONTENT_PREFIX + json.dumps({"text": local_text}) + "\n\n"
             yield _SSE_EVENT_DONE
             return
         try:
@@ -2047,7 +2048,7 @@ def _with_studio_ordinary_contract(
             poultry_hint = f" {POULTRY_PREPARATION_HINT}"
         else:
             poultry_hint = ""
-        prepared = replace(
+        prepared: QualifiedReply = replace(
             reply,
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
@@ -2065,27 +2066,30 @@ def _with_studio_ordinary_contract(
             generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
             cook_poultry_from_raw=cook_from_raw,
         )
-        return cast(QualifiedReply, prepared)
+        return prepared
     if (
         reply.count
         and reply.count.count > 1
         and not (reply.timed or reply.rewrite or reply.rss)
     ):
-        exercise = requests_exercise_options(request.content)
-        brief = exercise and requests_brief_exercises(request.content)
+        exercise_options = requests_exercise_options(request.content)
+        brief = exercise_options and requests_brief_exercises(request.content)
         option_hint = (
             "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
             "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
             "lub powtórzenie ograniczenia to za mało."
         )
-        if re.match(r"\s*jak sprawdzić\b", request.content, re.I) and not exercise:
+        if (
+            re.match(r"\s*jak sprawdzić\b", request.content, re.I)
+            and not exercise_options
+        ):
             # The user's explicit task already specifies that each option verifies a result.
             # Keep the original request while checking the returned options.
             option_hint = ""
         return replace(
             reply,
             concrete_options=True,
-            exercise_options=exercise,
+            exercise_options=exercise_options,
             brief_exercises=brief,
             hint=" ".join(
                 filter(
@@ -2093,7 +2097,7 @@ def _with_studio_ordinary_contract(
                     (
                         reply.hint,
                         option_hint,
-                        EXERCISE_OPTION_HINT if exercise else "",
+                        EXERCISE_OPTION_HINT if exercise_options else "",
                         "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
                         "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
                         if brief
@@ -2504,6 +2508,7 @@ def _direct_calculator_response(
             return _local_direct_stream(
                 request, runtime, model_name, request_id, studio_plan.publish
             )
+    plan: CalculatorPlan | None
     if request.studio_normal and not request.use_notes and _plain_text_request(request):
         if request._studio_bill_reply is not None and is_host_ollama(runtime):
             return _local_direct_stream(

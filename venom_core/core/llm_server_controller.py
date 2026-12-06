@@ -21,6 +21,18 @@ from venom_core.utils.url_policy import build_http_url
 logger = get_logger(__name__)
 
 
+def _execute_runtime_command(command: str) -> subprocess.CompletedProcess[bytes]:
+    # Detached engines can inherit uvloop's subprocess pipe descriptors.
+    # Run the configured command with CPython's subprocess handling in a worker.
+    return subprocess.run(
+        command,
+        shell=True,
+        capture_output=True,
+        timeout=300.0,
+        check=False,
+    )
+
+
 @dataclass
 class RuntimeCapabilities:
     """Formalny kontrakt lifecycle dla jednego runtime stack.
@@ -363,16 +375,7 @@ class LlmServerController:
         logger.info("Uruchamiam komendę {} dla {}: {}", action, server.name, command)
 
         try:
-            # Detached engines can inherit uvloop's subprocess pipe descriptors.
-            # Let CPython own the child and its stdio, without blocking the API loop.
-            process = await run_drainable_thread(
-                subprocess.run,
-                command,
-                shell=True,
-                capture_output=True,
-                timeout=300.0,
-                check=False,
-            )
+            process = await run_drainable_thread(_execute_runtime_command, command)
         except subprocess.TimeoutExpired as exc:
             logger.error(
                 "Komenda {} dla {} przekroczyła timeout (300s).",

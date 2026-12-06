@@ -336,15 +336,14 @@ def _apply_status(
     mention = update.request
     if mention and mention.topic:
         request = mention
-        same_order = (
+        prior_execution = Evidence(EvidenceKind.UNCONFIRMED)
+        if (
             previous is not None
             and mention.is_order == previous.request.is_order
             and " ".join(mention.topic.casefold().split())
             == " ".join(previous.request.topic.casefold().split())
-        )
-        prior_execution = (
-            previous.execution if same_order else Evidence(EvidenceKind.UNCONFIRMED)
-        )
+        ):
+            prior_execution = previous.execution
     elif previous:
         if mention and mention.is_order != previous.request.is_order:
             return None

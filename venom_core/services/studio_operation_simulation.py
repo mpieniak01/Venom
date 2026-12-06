@@ -93,7 +93,7 @@ def _snapshot(
                 revision=entry.revision,
                 before=entry.before,
                 value=entry.value,
-                lose_receipt=False,
+                loseReceipt=False,
                 status="confirmed",
                 receipt=entry.receipt_id,
             )
@@ -189,7 +189,7 @@ def _preview(
             revision=operation.revision if operation else 1,
             before=state.value,
             value=action.value,
-            lose_receipt=action.lose_receipt,
+            loseReceipt=action.lose_receipt,
             status="review",
         ),
     )

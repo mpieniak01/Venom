@@ -608,7 +608,7 @@ def _different_dimensions(value: str, old: str) -> bool:
         return value.split()[0] != old.split()[0]
     number_a, unit_a = parsed_value
     number_b, unit_b = parsed_old
-    if unit_b is None:
+    if unit_a is None or unit_b is None:
         return number_a != number_b
     factors = {
         "mm": Decimal(1),

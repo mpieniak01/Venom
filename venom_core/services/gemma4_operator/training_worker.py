@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Protocol, cast
 
 from venom_core.services.granite_operator.contract import (
     file_digest,
@@ -197,24 +197,29 @@ def _local_nf4_memory(recipe: GemmaTrainingRecipe) -> bool:
     )
 
 
+class _WeightReader(Protocol):
+    safe_open: Callable[..., Any]
+
+
 @contextmanager
 def _pread_local_weights(snapshot: Path) -> Iterator[None]:
     """Read the large, pinned Gemma shard incrementally during local model loading."""
     from transformers import modeling_utils
 
+    reader = cast(_WeightReader, modeling_utils)
     target = snapshot / "model.safetensors"
-    original = modeling_utils.safe_open
+    original = reader.safe_open
 
     def open_weight(filename: str | Path, *args: Any, **kwargs: Any) -> Any:
         if kwargs.get("backend") == "mmap" and Path(filename).resolve() == target:
             kwargs["backend"] = "pread"
         return original(filename, *args, **kwargs)
 
-    modeling_utils.safe_open = open_weight
+    reader.safe_open = open_weight
     try:
         yield
     finally:
-        modeling_utils.safe_open = original
+        reader.safe_open = original
 
 
 def _prepare_local_nf4(base: Any, *, gradient_checkpointing: bool) -> None:

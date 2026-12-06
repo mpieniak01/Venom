@@ -10,6 +10,20 @@
       "forbidden_import_prefixes": ["venom_core.api.routes"]
     },
     {
+      "id": "no_api_imports_in_memory",
+      "description": "Memory must not import venom_core.api.",
+      "from_prefixes": ["venom_core.memory"],
+      "except_from_prefixes": [],
+      "forbidden_import_prefixes": ["venom_core.api"]
+    },
+    {
+      "id": "no_service_imports_in_llm_runtime_utils",
+      "description": "Runtime value types and configuration helpers must not import services.",
+      "from_prefixes": ["venom_core.utils.llm_runtime"],
+      "except_from_prefixes": [],
+      "forbidden_import_prefixes": ["venom_core.services"]
+    },
+    {
       "id": "no_main_imports_in_runtime_layers",
       "description": "Runtime layers must not import venom_core.main directly.",
       "from_prefixes": [

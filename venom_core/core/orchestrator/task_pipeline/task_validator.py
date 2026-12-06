@@ -6,9 +6,9 @@ from uuid import UUID
 from venom_core.config import SETTINGS
 from venom_core.core.models import TaskRequest
 from venom_core.core.slash_commands import normalize_forced_provider
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.llm_runtime import (
     compute_llm_config_hash,
-    get_active_llm_runtime,
     resolve_local_worker_endpoint,
 )
 

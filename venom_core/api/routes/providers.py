@@ -18,6 +18,7 @@ from venom_core.config import SETTINGS
 from venom_core.services.config_manager import (  # Backward-compatible test shim
     config_manager,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.providers_service import (
     check_google_status as _check_google_status,
 )
@@ -39,7 +40,6 @@ from venom_core.services.providers_service import (
 from venom_core.services.providers_service import (
     resolve_cloud_model as _resolve_cloud_model,
 )
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 from venom_core.utils.url_policy import build_http_url
 

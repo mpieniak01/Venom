@@ -2758,14 +2758,16 @@ async def test_operator_task_memory_uses_supplied_store_and_preserves_static_fal
 
     response = await ask("Zapamiętaj, że przy wdrożeniach wolę krótką checklistę")
     assert "Zapisałem" in await consume(response)
-    saved.assert_called_once_with(
+    assert saved.call_args.args == (
         "przy wdrożeniach krótką checklistę",
         {"format": "checklist", "length": "short"},
-        store=store,
-        expected=None,
     )
+    assert saved.call_args.kwargs["expected"] is None
+    assert saved.call_args.kwargs["get_store"]() is store
     await ask("Jak zaplanować wdrożenie Venoma?")
-    retrieved.assert_called_once_with("Jak zaplanować wdrożenie Venoma?", store=store)
+    retrieved.assert_called_once()
+    assert retrieved.call_args.args == ("Jak zaplanować wdrożenie Venoma?",)
+    assert retrieved.call_args.kwargs["get_store"]() is store
     assert (
         "Use a detailed answer." in model.await_args.args[0]._operator_preference_hint
     )
@@ -2774,9 +2776,49 @@ async def test_operator_task_memory_uses_supplied_store_and_preserves_static_fal
     getter.side_effect = RuntimeError("unavailable")
     await ask("Jak zaplanować wdrożenie Venoma?")
     assert "Use a short answer." in model.await_args.args[0]._operator_preference_hint
-    saved.side_effect = RuntimeError("unavailable")
     response = await ask("Zapamiętaj, że przy wdrożeniach wolę krótką checklistę")
     assert "Nie udało się" in await consume(response)
+
+
+def test_local_direct_composes_lazy_task_memory(
+    local_operator_preferences, monkeypatch, tmp_path
+):
+    local_operator_preferences.update_config(
+        {"AGENT_PERSONALITY_LEARN_FROM_CHAT": "true"}
+    )
+    store = Mock()
+    store.task_preference_metadata.return_value = {}
+    getter = Mock(return_value=store)
+    monkeypatch.setattr(llm_simple, "get_vector_store", getter)
+    model = AsyncMock(return_value=StreamingResponse(iter([event("done", {})])))
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", model)
+    app = application(SessionStore(str(tmp_path / "operator-sessions.json")))
+    path = "/api/v1/llm/simple/stream"
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        ordinary = client.post(path, json={"content": "Jak zamknąć okno?"})
+        assert ordinary.status_code == 200
+        getter.assert_not_called()
+
+        proposal = client.post(
+            path,
+            json={
+                "content": "Zwykle przy wdrożeniach wolę krótką checklistę",
+                "session_id": "operator",
+            },
+        )
+        assert "Czy zapisać" in proposal.text
+        store.put_task_preference.assert_not_called()
+
+        confirmation = client.post(
+            path,
+            json={"content": "Potwierdź zapis preferencji", "session_id": "operator"},
+        )
+        assert "Zapisałem" in confirmation.text
+        assert getter.call_count == 2
+        assert store.put_task_preference.call_args.args[2]["preferences"] == {
+            "length": "short",
+            "format": "checklist",
+        }
 
 
 def test_task_preference_embedding_does_not_hold_the_profile_lock(
@@ -2806,6 +2848,7 @@ def test_task_preference_embedding_does_not_hold_the_profile_lock(
             "Zapamiętaj, że przy wdrożeniach wolę krótką checklistę",
             "session",
             can_remember=True,
+            get_store=lambda: object(),
         )
         try:
             assert started.wait(5)
@@ -2892,21 +2935,27 @@ def test_task_proposal_compares_task_fields_and_ignores_global_edits(
     confirmation = "Potwierdź zapis preferencji"
     reply = operator_preferences.preference_reply
 
-    assert "Czy zapisać" in reply(request, "a", can_remember=True)
+    get_store = Mock()
+
+    assert "Czy zapisać" in reply(request, "a", can_remember=True, get_store=get_store)
     local_operator_preferences.update_config(
         {"AGENT_PERSONALITY_REPLY_FORMAT": "checklist"}
     )
-    assert "Zapisałem" in reply(confirmation, "a", can_remember=True)
+    assert "Zapisałem" in reply(
+        confirmation, "a", can_remember=True, get_store=get_store
+    )
     saved.assert_called_once_with(
         "przy wdrożeniach w punktach",
         {"format": "bullets"},
-        store=None,
+        get_store=get_store,
         expected={"format": "prose"},
     )
 
-    assert "Czy zapisać" in reply(request, "a", can_remember=True)
+    assert "Czy zapisać" in reply(request, "a", can_remember=True, get_store=get_store)
     saved.side_effect = task_preferences.TaskPreferenceConflict()
-    assert "zmieniła się" in reply(confirmation, "a", can_remember=True)
+    assert "zmieniła się" in reply(
+        confirmation, "a", can_remember=True, get_store=get_store
+    )
 
 
 @pytest.mark.asyncio
@@ -2923,6 +2972,19 @@ async def test_openrouter_quote_and_execution_include_the_same_operator_preferen
     manager.env_history_dir = tmp_path
     monkeypatch.setattr(operator_preferences, "config_manager", manager)
     manager.update_config({"AGENT_PERSONALITY_REPLY_FORMAT": "bullets"})
+    store = Mock()
+    store.search_task_preferences.return_value = [
+        {
+            "metadata": {
+                "type": "task_preference",
+                "topic": "deployment",
+                "preferences": {"length": "short"},
+            },
+            "score": 0.1,
+        }
+    ]
+    get_store = Mock(return_value=store)
+    monkeypatch.setattr(openrouter, "get_vector_store", get_store)
     seen = []
 
     async def stream(request, turn):
@@ -2930,19 +2992,25 @@ async def test_openrouter_quote_and_execution_include_the_same_operator_preferen
         yield event("content", {"text": "ordinary paid response"})
 
     monkeypatch.setattr(openrouter_chat, "stream", stream)
-    request = openrouter_fixtures.request()
+    request = openrouter_fixtures.request().model_copy(
+        update={"content": "Jak zaplanować wdrożenie aplikacji?"}
+    )
     quote = await openrouter.quote(request)
     request.expected_quote_hash = quote["quote_hash"]
     response = await llm_simple_service.stream_simple_chat(
-        request, operator_can_remember=True
+        request, operator_can_remember=True, get_operator_vector_store=get_store
     )
     assert "ordinary paid response" in await consume(response)
     assert seen[0]["role"] == "system"
     assert "Use bullet points." in seen[0]["content"]
+    assert "Use a short answer." in seen[0]["content"]
+    assert get_store.call_count == 2
 
     manager.update_config({"AGENT_PERSONALITY_REPLY_FORMAT": "checklist"})
     with pytest.raises(HTTPException, match="openrouter_quote_changed"):
-        await llm_simple_service.stream_simple_chat(request, operator_can_remember=True)
+        await llm_simple_service.stream_simple_chat(
+            request, operator_can_remember=True, get_operator_vector_store=get_store
+        )
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from typing import Literal
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
 from venom_core.services.chat_policy.qualified_chat_quote import (
     single_quoted_operand,

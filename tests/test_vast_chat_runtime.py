@@ -303,10 +303,10 @@ def test_api_attach_other_plan_is_rejected_while_remote_selected(target):
 
 
 def test_activate_drains_requests_and_releases_switch_on_failure(target, monkeypatch):
-    from venom_core.utils import llm_runtime
+    from venom_core.services import llm_runtime_selection
 
     active = SimpleNamespace(provider="ollama", runtime_id="ollama@local")
-    monkeypatch.setattr(llm_runtime, "get_active_llm_runtime", lambda: active)
+    monkeypatch.setattr(llm_runtime_selection, "get_active_llm_runtime", lambda: active)
     monkeypatch.setattr(
         vast_chat, "assert_runtime_switch_source_allowed", lambda value: value
     )
@@ -429,10 +429,10 @@ def test_kernel_remote_selection_overrides_cloud_service_configuration(
 
 
 def test_successful_activation_uses_shared_switch_and_saves_model(target, monkeypatch):
-    from venom_core.utils import llm_runtime
+    from venom_core.services import llm_runtime_selection
 
     active = SimpleNamespace(provider="ollama", runtime_id="ollama@local")
-    monkeypatch.setattr(llm_runtime, "get_active_llm_runtime", lambda: active)
+    monkeypatch.setattr(llm_runtime_selection, "get_active_llm_runtime", lambda: active)
     monkeypatch.setattr(
         vast_chat, "assert_runtime_switch_source_allowed", lambda value: value
     )

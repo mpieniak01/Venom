@@ -11,8 +11,8 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 from venom_core.config import SETTINGS
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.runtime_admission import admitted_operation
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

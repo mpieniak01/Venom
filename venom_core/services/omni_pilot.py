@@ -16,6 +16,7 @@ from PIL import Image
 
 from venom_core.core.model_registry_clients import OllamaClient
 from venom_core.infrastructure.traffic_control import TrafficControlledHttpClient
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_runtime_inventory import runtime_inventory
 from venom_core.services.ollama_audio import (
     OMNI_MODEL_ID,
@@ -31,7 +32,7 @@ from venom_core.services.omni_pilot_screen import (
     previous_screen,
     resolve_reference,
 )
-from venom_core.utils.llm_runtime import LLMRuntimeInfo, get_active_llm_runtime
+from venom_core.utils.llm_runtime import LLMRuntimeInfo
 
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BASE64 = ((MAX_IMAGE_BYTES + 2) // 3) * 4

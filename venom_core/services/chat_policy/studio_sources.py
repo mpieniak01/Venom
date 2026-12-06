@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_grounding import (
     grounding_follow_up,
     grounding_kind,

@@ -18,7 +18,7 @@ from venom_core.core.generation_params_adapter import GenerationParamsAdapter
 from venom_core.core.model_registry_types import ModelProvider
 from venom_core.core.ollama_runtime_probe import probe_ollama_runtime_capabilities
 from venom_core.services import vast_chat_model_config
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

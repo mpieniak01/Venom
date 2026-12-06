@@ -7,7 +7,7 @@ import pytest
 from venom_core.agents.researcher import ResearcherAgent, format_grounding_sources
 from venom_core.config import SETTINGS
 from venom_core.execution.maf_runtime import AgentRuntime as Kernel
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
 
 @pytest.fixture
@@ -193,7 +193,7 @@ class TestResearcherAgent:
             provider = "google-gemini"
 
         monkeypatch.setattr(
-            "venom_core.utils.llm_runtime.get_active_llm_runtime",
+            "venom_core.services.llm_runtime_selection.get_active_llm_runtime",
             lambda: Runtime(),
         )
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 
 _REQUEST = re.compile(
     r"(?:napisz|ułóż|przygotuj) (?:(?:krótką|uprzejmą|gotową|gotowy|krótki) ){0,3}"

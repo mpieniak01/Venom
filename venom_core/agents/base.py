@@ -17,7 +17,7 @@ from venom_core.execution.agent_contracts import (
 from venom_core.execution.agent_contracts import MessageRole as AuthorRole
 from venom_core.execution.agent_contracts import ToolPolicy
 from venom_core.execution.maf_runtime import AgentRuntime as Kernel
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
 

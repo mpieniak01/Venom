@@ -6193,10 +6193,11 @@
       "intent": "regression",
       "primary_lane": "release",
       "allowed_lanes": [
+        "new-code",
         "release"
       ],
       "legacy_targeted": false,
-      "rationale": "Default release-lane regression coverage."
+      "rationale": "Orchestrator regression coverage for runtime selection changes."
     },
     {
       "path": "tests/test_orchestrator_risk_context_perf.py",
@@ -7784,10 +7785,11 @@
       "intent": "regression",
       "primary_lane": "release",
       "allowed_lanes": [
+        "new-code",
         "release"
       ],
       "legacy_targeted": false,
-      "rationale": "Default release-lane regression coverage."
+      "rationale": "Orchestrator regression coverage for runtime selection changes."
     },
     {
       "path": "tests/test_state_manager_session_clear.py",

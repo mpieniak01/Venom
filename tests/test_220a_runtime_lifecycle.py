@@ -27,12 +27,9 @@ from venom_core.core.llm_server_controller import (
     RuntimeCapabilities,
 )
 from venom_core.services import runtime_switch_service
+from venom_core.services.llm_runtime_selection import detect_runtime_drift
 from venom_core.services.runtime_switch_service import RuntimeSwitchOrchestrator
-from venom_core.utils.llm_runtime import (
-    LifecycleStep,
-    LifecycleSwitchState,
-    detect_runtime_drift,
-)
+from venom_core.utils.llm_runtime import LifecycleStep, LifecycleSwitchState
 
 OLLAMA_ENDPOINT = "http://localhost:11434"
 MULTI_ENDPOINT = "http://localhost:8014"
@@ -579,7 +576,7 @@ def test_detect_runtime_drift_multi_runtime_no_drift():
         LLM_MODEL_NAME="gemma2:2b",
     )
     with patch(
-        "venom_core.utils.llm_runtime._resolve_multi_runtime_target_model",
+        "venom_core.services.llm_runtime_selection._resolve_multi_runtime_target_model",
         return_value="gemma2:2b",
     ):
         result = detect_runtime_drift(settings)
@@ -595,7 +592,7 @@ def test_detect_runtime_drift_multi_runtime_detects_model_mismatch():
         LLM_MODEL_NAME="voytas26/openclaw-qwen3vl-8b-opt:latest",
     )
     with patch(
-        "venom_core.utils.llm_runtime._resolve_multi_runtime_target_model",
+        "venom_core.services.llm_runtime_selection._resolve_multi_runtime_target_model",
         return_value="google/gemma-4-E2B-it",
     ):
         result = detect_runtime_drift(settings)

@@ -19,10 +19,10 @@ from venom_core.memory.chat_retrieval import (
     select_relevant_memory_items,
 )
 from venom_core.memory.memory_skill import MemorySkill
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.session_store import SessionStore
 from venom_core.services.translation_service import translation_service
 from venom_core.utils.helpers import get_utc_now_iso
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 from venom_core.utils.text import trim_to_char_limit
 

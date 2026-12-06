@@ -1,5 +1,8 @@
 """Testy dla kontrolera serwerów LLM."""
 
+import asyncio
+import shlex
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -61,6 +64,66 @@ async def test_run_action_executes_command():
     assert "controller-test" in result.stdout
 
 
+def test_run_action_returns_while_detached_worker_is_alive_under_uvloop(tmp_path):
+    uvloop = pytest.importorskip("uvloop")
+
+    worker_ready = tmp_path / "worker.ready"
+    release_worker = tmp_path / "worker.release"
+    worker = tmp_path / "worker.py"
+    worker.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).touch()\n"
+        "release = Path(sys.argv[2])\n"
+        "deadline = time.monotonic() + 8\n"
+        "while not release.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.02)\n"
+    )
+    launcher = tmp_path / "launch.sh"
+    launcher.write_text(
+        '(exec setsid "$1" "$2" "$3" "$4") </dev/null >"$5" 2>&1 &\n'
+        "for attempt in {1..100}; do\n"
+        '    if [[ -f "$3" ]]; then\n'
+        "        printf 'ready\\n'\n"
+        "        printf 'diagnostics\\n' >&2\n"
+        "        exit 0\n"
+        "    fi\n"
+        "    sleep 0.02\n"
+        "done\n"
+        "exit 2\n"
+    )
+    command = shlex.join(
+        [
+            "bash",
+            str(launcher),
+            sys.executable,
+            str(worker),
+            str(worker_ready),
+            str(release_worker),
+            str(tmp_path / "worker.log"),
+        ]
+    )
+    controller = LlmServerController(
+        _dummy_settings(GEMMA4_AUDIO_START_COMMAND=command)
+    )
+
+    async def start():
+        return await asyncio.wait_for(
+            controller.run_action("multi_runtime", "start"), 3
+        )
+
+    try:
+        result = asyncio.run(start(), loop_factory=uvloop.new_event_loop)
+    finally:
+        release_worker.touch()
+
+    assert worker_ready.exists()
+    assert result.ok
+    assert result.exit_code == 0
+    assert result.stdout == "ready"
+    assert result.stderr == "diagnostics"
+
+
 @pytest.mark.asyncio
 async def test_run_action_unknown_action():
     controller = LlmServerController(_dummy_settings(VLLM_START_COMMAND=""))
@@ -104,7 +167,7 @@ def test_vllm_controller_health_and_inference_share_endpoint_policy(
     monkeypatch, policy, scheme
 ):
     from venom_core.config import SETTINGS
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     monkeypatch.setattr(SETTINGS, "URL_SCHEME_POLICY", policy)
     settings = _dummy_settings(

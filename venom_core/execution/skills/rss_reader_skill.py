@@ -6,10 +6,11 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Annotated
 
+from venom_core.contracts.chat import NewsHeadline
 from venom_core.core.permission_guard import permission_guard
 from venom_core.execution.agent_contracts import tool_function as kernel_function
 from venom_core.services.chat_public_sources import FeedSource, load_public_sources
-from venom_core.services.verified_web import NewsHeadline, fetch_rss_headlines
+from venom_core.services.verified_web import fetch_rss_headlines
 
 
 class RSSReaderSkill:

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from venom_core.config import Settings
+from venom_core.services.background_priority import run_drainable_thread
 from venom_core.services.runtime_admission import admitted_operation
 from venom_core.utils.llm_runtime import (
     build_onnx_worker_health_url,
@@ -360,26 +362,27 @@ class LlmServerController:
 
         logger.info("Uruchamiam komendę {} dla {}: {}", action, server.name, command)
 
-        process = await asyncio.create_subprocess_shell(
-            command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
         try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(), timeout=300.0
+            # Detached engines can inherit uvloop's subprocess pipe descriptors.
+            # Let CPython own the child and its stdio, without blocking the API loop.
+            process = await run_drainable_thread(
+                subprocess.run,
+                command,
+                shell=True,
+                capture_output=True,
+                timeout=300.0,
+                check=False,
             )
-        except asyncio.TimeoutError:
-            process.kill()
+        except subprocess.TimeoutExpired as exc:
             logger.error(
-                "Komenda {} dla {} przekroczyła timeout (300s). Zabijanie procesu.",
+                "Komenda {} dla {} przekroczyła timeout (300s).",
                 action,
                 server.name,
             )
-            raise
+            raise TimeoutError from exc
 
-        stdout = stdout_bytes.decode().strip()
-        stderr = stderr_bytes.decode().strip()
+        stdout = process.stdout.decode().strip()
+        stderr = process.stderr.decode().strip()
         ok = process.returncode == 0
 
         if ok:

@@ -166,7 +166,7 @@ class StudioRuntime:
 
     @staticmethod
     async def _preload_local_ollama() -> None:
-        from venom_core.utils.llm_runtime import get_active_llm_runtime
+        from venom_core.services.llm_runtime_selection import get_active_llm_runtime
         from venom_core.utils.ollama_tuning import (
             build_ollama_runtime_options,
             normalize_ollama_keep_alive,

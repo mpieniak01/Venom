@@ -5,12 +5,17 @@ from __future__ import annotations
 import hmac
 import os
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
 from venom_core.core import metrics as metrics_module
 from venom_core.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from venom_core.core.tracer import RequestTracer
 
 logger = get_logger(__name__)
 
@@ -68,6 +73,24 @@ def get_last_runtime_switch_event() -> dict[str, Any] | None:
     if not _last_runtime_switch_event:
         return None
     return dict(_last_runtime_switch_event)
+
+
+def trace_runtime_switch(
+    request_tracer: RequestTracer | None,
+    trace_id: UUID | None,
+    action: str,
+    details: str,
+) -> None:
+    """Record a switch step when a request trace is available."""
+    if not request_tracer or not trace_id:
+        return
+    request_tracer.add_step(
+        trace_id,
+        "System",
+        action,
+        status="ok",
+        details=details,
+    )
 
 
 def emit_runtime_model_event(event_name: str, **payload: Any) -> None:

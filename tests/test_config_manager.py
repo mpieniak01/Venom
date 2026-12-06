@@ -75,7 +75,8 @@ def test_get_runtime_snapshot_merges_live_runtime_and_persisted_config(
     )
 
     with patch(
-        "venom_core.utils.llm_runtime.get_active_llm_runtime", return_value=runtime
+        "venom_core.services.llm_runtime_selection.get_active_llm_runtime",
+        return_value=runtime,
     ):
         snapshot = config_manager.get_runtime_snapshot(mask_secrets=False)
 
@@ -100,7 +101,8 @@ def test_get_runtime_snapshot_respects_secret_masking(config_manager: ConfigMana
         to_payload=lambda: {"provider": "vllm", "model": "live-model"},
     )
     with patch(
-        "venom_core.utils.llm_runtime.get_active_llm_runtime", return_value=runtime
+        "venom_core.services.llm_runtime_selection.get_active_llm_runtime",
+        return_value=runtime,
     ):
         snapshot = config_manager.get_runtime_snapshot(mask_secrets=True)
     assert snapshot["config"]["OPENAI_API_KEY"].startswith("supe**")

@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request
 
 from venom_core.services import omni_native_dialogue
 from venom_core.services.background_priority import run_drainable_thread
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import model_operation
 from venom_core.services.omni_native_dialogue import (
     NATIVE_MODES,
@@ -23,7 +24,7 @@ from venom_core.services.omni_native_dialogue import (
 from venom_core.services.runtime_switch_gate import runtime_request_guard
 from venom_core.services.session_store import SessionRevision, SessionStore
 from venom_core.utils.helpers import get_utc_now_iso
-from venom_core.utils.llm_runtime import LLMRuntimeInfo, get_active_llm_runtime
+from venom_core.utils.llm_runtime import LLMRuntimeInfo
 
 MODES = NATIVE_MODES
 PILOT_AUDIO_FORMATS = {

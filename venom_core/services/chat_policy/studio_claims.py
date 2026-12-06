@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 
 _NAME = r"[^\W\d_]+(?:[- ][^\W\d_]+){0,2}"
 _SUBJECT = r"[\w -]{2,45}"

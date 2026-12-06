@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_policy.studio_evidence_ledger import (
     clause_evidence_status,
 )

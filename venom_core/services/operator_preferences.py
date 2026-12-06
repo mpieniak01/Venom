@@ -16,7 +16,7 @@ from venom_core.services.operator_preference_messages import preference_message
 from venom_core.utils.logger import get_logger
 
 if TYPE_CHECKING:
-    from venom_core.memory.vector_store import VectorStore
+    from venom_core.memory.task_preferences import TaskPreferenceStoreGetter
 
 logger = get_logger(__name__)
 
@@ -132,16 +132,18 @@ def _remembering(snapshot: dict[str, str]) -> bool:
 
 def _save(
     command: PreferenceCommand,
-    vector_store: VectorStore | None,
+    get_store: TaskPreferenceStoreGetter | None,
     expected: dict[str, str | None] | None = None,
 ) -> str:
     try:
         ensure_data_mutation_allowed("personality.remember")
         if command.task_scope:
+            if get_store is None:
+                return "failed"
             task_preferences.save_task_preference(
                 command.task_scope,
                 command.values,
-                store=vector_store,
+                get_store=get_store,
                 expected=expected,
             )
         else:
@@ -230,14 +232,16 @@ def _resolve_command(
 def _command_result(
     command: PreferenceCommand,
     session_id: str | None,
-    vector_store: VectorStore | None,
+    get_store: TaskPreferenceStoreGetter | None,
 ) -> str:
     task_values: dict[str, str] = {}
     if command.action == "propose" and command.task_scope and session_id:
         if not _remembering(config_manager.operator_preferences()):
             return "disabled"
+        if get_store is None:
+            return "failed"
         try:
-            task_values = task_preferences.read_task_preference(store=vector_store)
+            task_values = task_preferences.read_task_preference(get_store=get_store)
         except (HTTPException, OSError, RuntimeError, ValueError):
             return "failed"
     with config_manager.update_lock:
@@ -247,10 +251,10 @@ def _command_result(
             return resolved
         target = resolved.command if isinstance(resolved, Proposal) else resolved
         if not target.task_scope:
-            return _save(target, vector_store)
+            return _save(target, get_store)
     # The task store checks the expected fields while holding its own write lock.
     expected = resolved.expected if isinstance(resolved, Proposal) else None
-    return _save(target, vector_store, expected)
+    return _save(target, get_store, expected)
 
 
 def preference_reply(
@@ -258,7 +262,7 @@ def preference_reply(
     session_id: str | None,
     *,
     can_remember: bool,
-    vector_store: VectorStore | None = None,
+    get_store: TaskPreferenceStoreGetter | None = None,
     language: str = "pl",
 ) -> str | None:
     """Handle a bounded explicit save or a session-bound confirmation."""
@@ -266,7 +270,7 @@ def preference_reply(
     if command is None:
         return None
     result = (
-        _command_result(command, session_id, vector_store)
+        _command_result(command, session_id, get_store)
         if can_remember
         else "local_only"
     )
@@ -277,7 +281,7 @@ def preference_hint(
     text: str,
     *,
     voice_input_language: str | None = None,
-    vector_store: VectorStore | None = None,
+    get_store: TaskPreferenceStoreGetter | None = None,
 ) -> str:
     snapshot = config_manager.operator_preferences()
     values = {
@@ -285,7 +289,10 @@ def preference_hint(
         for field, key in _FIELDS.items()
         if snapshot[key] in _INSTRUCTIONS[field]
     }
-    values.update(task_preferences.retrieve_task_preference(text, store=vector_store))
+    if get_store is not None:
+        values.update(
+            task_preferences.retrieve_task_preference(text, get_store=get_store)
+        )
     command = _TURN_COMMAND.match(_preference_words(text))
     if command:
         values.update(_parse_values(command["values"]))

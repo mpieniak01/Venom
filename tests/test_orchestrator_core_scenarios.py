@@ -32,7 +32,7 @@ def patch_runtime(mock_runtime_info):
     """Automatically patch runtime for all tests."""
     with (
         patch(
-            "venom_core.utils.llm_runtime.get_active_llm_runtime",
+            "venom_core.services.llm_runtime_selection.get_active_llm_runtime",
             return_value=mock_runtime_info,
         ),
     ):

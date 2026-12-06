@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
-from venom_core.api.schemas.llm_simple import HistoryMessage, SimpleChatRequest
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.core.model_registry_clients import OllamaClient
 from venom_core.services.chat_materials import MaterialStore
 from venom_core.services.vast_chat_runtime import is_remote

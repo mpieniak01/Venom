@@ -7,12 +7,9 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from venom_core.api.schemas.llm_simple import (
-    MAX_CHAT_HISTORY_CHARS,
-    HistoryMessage,
-    SimpleChatRequest,
-)
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS, HistoryMessage
 from venom_core.memory.chat_retrieval import (
     CHAT_NOTE_POLICY,
     CHAT_NOTES_DISABLED_POLICY,
@@ -45,13 +42,13 @@ from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
     plan_studio_source,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.ollama_audio import is_host_ollama
 from venom_core.services.public_source_evidence import (
     PublicSourceContext,
     PublicSourceEvidence,
 )
 from venom_core.services.session_store import SessionStore
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 
 _NORMAL_HISTORY_POLICY = (
     "Use the conversation history to answer follow-up questions. "

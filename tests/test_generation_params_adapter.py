@@ -213,7 +213,7 @@ class TestGenerationParamsAdapter:
         """Dla local i runtime=openai fallback powinien zostać na vllm."""
         runtime = type("Runtime", (), {"provider": "openai"})()
         monkeypatch.setattr(
-            "venom_core.utils.llm_runtime.get_active_llm_runtime",
+            "venom_core.services.llm_runtime_selection.get_active_llm_runtime",
             lambda: runtime,
         )
         assert GenerationParamsAdapter._detect_provider("local") == "vllm"

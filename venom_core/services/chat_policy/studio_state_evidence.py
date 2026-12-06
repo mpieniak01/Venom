@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from venom_core.api.schemas.llm_simple import HistoryMessage
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_policy.studio_record_summary import Record
 
 _MAX_MESSAGE_CHARS = 650

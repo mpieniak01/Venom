@@ -10,9 +10,9 @@ from venom_core.config import SETTINGS
 from venom_core.core import routing_integration
 from venom_core.core.models import TaskRequest, TaskResponse, TaskStatus
 from venom_core.services.execution_mode_planner import decide_execution_mode
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.training_experiments.operator import is_campaign_command
 from venom_core.utils.helpers import get_utc_now, get_utc_now_iso
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
 if TYPE_CHECKING:

@@ -6,11 +6,8 @@ import codecs
 from collections.abc import AsyncIterable, AsyncIterator
 from typing import Any
 
-from venom_core.api.schemas.llm_simple import (
-    MAX_CHAT_HISTORY_CHARS,
-    HistoryMessage,
-    SimpleChatRequest,
-)
+from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS, HistoryMessage
 from venom_core.services.chat_history import MAX_HISTORY_RESPONSE_CHARS, _parse_packet
 from venom_core.services.llm_simple_service import stream_simple_chat
 

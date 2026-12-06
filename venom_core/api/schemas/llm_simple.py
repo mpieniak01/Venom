@@ -1,19 +1,13 @@
 """Schemas for LLM simple API endpoints."""
 
-from typing import Any, Literal, Optional, Self
+from typing import Any, Optional, Self
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
-from venom_core.services.verified_web import NewsHeadline
-
-MAX_CHAT_MESSAGE_CHARS = 50_000
-MAX_CHAT_HISTORY_CHARS = 50_000
-
-
-class HistoryMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
-    material_ids: list[str] = Field(default_factory=list, max_length=4)
+from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS as MAX_CHAT_HISTORY_CHARS
+from venom_core.contracts.chat import MAX_CHAT_MESSAGE_CHARS as MAX_CHAT_MESSAGE_CHARS
+from venom_core.contracts.chat import HistoryMessage as HistoryMessage
+from venom_core.contracts.chat import NewsHeadline as NewsHeadline
 
 
 class SimpleChatRequest(BaseModel):

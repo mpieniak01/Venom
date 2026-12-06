@@ -17,6 +17,8 @@ from xml.etree import ElementTree
 
 import httpx
 
+from venom_core.contracts.chat import NewsHeadline as NewsHeadline
+
 MAX_ARTICLE_BYTES = 256_000
 MAX_ARTICLE_CHARS = 2200
 MAX_FEED_BYTES = 64_000
@@ -28,13 +30,6 @@ class VerifiedArticle:
     title: str
     published_at: str
     text: str
-
-
-@dataclass(frozen=True)
-class NewsHeadline:
-    url: str
-    title: str
-    published_at: str
 
 
 def trusted_news_url(url: str, allowed_hosts: Collection[str]) -> bool:

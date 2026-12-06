@@ -29,6 +29,7 @@ from venom_core.services.chat_audio import (
     transcribe_pcm,
     validate_pcm,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.omni_native_dialogue import (
     NativeDialogueError,
     NativeDialogueResult,
@@ -36,7 +37,7 @@ from venom_core.services.omni_native_dialogue import (
 )
 from venom_core.services.session_store import SessionStore
 from venom_core.utils.helpers import get_utc_now_iso
-from venom_core.utils.llm_runtime import LLMRuntimeInfo, get_active_llm_runtime
+from venom_core.utils.llm_runtime import LLMRuntimeInfo
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

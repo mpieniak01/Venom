@@ -29,9 +29,9 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from venom_core.api import omni_native_voice
 from venom_core.api.dependencies import get_session_store
-from venom_core.api.schemas.llm_simple import HistoryMessage
 from venom_core.api.transport_access import allows_operator_conversation
 from venom_core.config import SETTINGS
+from venom_core.contracts.chat import HistoryMessage
 from venom_core.core.ollama_runtime_capabilities import is_gemma4_model_name
 from venom_core.perception.audio_engine import AudioEngine
 from venom_core.services import ollama_audio, omni_native_dialogue, omni_pilot
@@ -52,6 +52,7 @@ from venom_core.services.conversation_providers import (
     prepare_conversation_turn,
     urgent_conversation_turn,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import ModelWorkNotDrained, model_operation
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.omni_native_dialogue import NativeDialogueError, NativeMode
@@ -65,7 +66,7 @@ from venom_core.services.runtime_switch_gate import (
     runtime_request_guard,
 )
 from venom_core.services.session_store import SessionRevision
-from venom_core.utils.llm_runtime import LLMRuntimeInfo, get_active_llm_runtime
+from venom_core.utils.llm_runtime import LLMRuntimeInfo
 from venom_core.utils.logger import get_logger
 from venom_core.utils.mode_contracts import (
     VOICE_EXECUTION_CONTEXT,

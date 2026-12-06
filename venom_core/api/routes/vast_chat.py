@@ -79,7 +79,7 @@ async def detach(request: DetachRequest | None = None):
 async def activate(request, switch_source: str):
     assert_runtime_switch_source_allowed(switch_source)
     assert_runtime_switch_ownership_token(request.ownership_token)
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     active = get_active_llm_runtime()
     gate = begin_runtime_switch(

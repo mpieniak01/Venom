@@ -46,12 +46,12 @@ from venom_core.services.execution_template_planner import (
     resolve_browser_profile,
     resolve_response_template,
 )
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.operator_diagnostics import (
     DIAGNOSTICS_INTENT,
     is_workspace_listing_task,
     parse_diagnostic_request,
 )
-from venom_core.utils.llm_runtime import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
 

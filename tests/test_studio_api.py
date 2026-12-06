@@ -332,8 +332,11 @@ def test_direct_same_wire_durable_history_and_header_identity(studio, monkeypatc
     app, runtime, _ = studio
     identity = str(uuid4())
 
-    async def fake_service(request, *, operator_can_remember):
+    async def fake_service(
+        request, *, operator_can_remember, get_operator_vector_store
+    ):
         assert operator_can_remember is True
+        assert callable(get_operator_vector_store)
         assert request.content == "Original prompt"
 
         async def chunks():
@@ -799,13 +802,14 @@ async def test_studio_process_embedding_owner_uses_shared_memory_path(
 async def test_studio_preloads_only_the_resident_loopback_model(
     monkeypatch, active_server, provider, host_local, endpoint, keep_alive, send
 ):
+    from venom_core.services import llm_runtime_selection
     from venom_core.utils import llm_runtime
 
     monkeypatch.setattr(SETTINGS, "ACTIVE_LLM_SERVER", active_server)
     monkeypatch.setattr(SETTINGS, "LLM_KEEP_ALIVE", keep_alive)
     monkeypatch.setattr(SETTINGS, "OLLAMA_CONTEXT_LENGTH", 4096)
     monkeypatch.setattr(
-        llm_runtime,
+        llm_runtime_selection,
         "get_active_llm_runtime",
         lambda: llm_runtime.LLMRuntimeInfo(
             provider=provider,

@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from venom_core.execution.kernel_builder import KernelBuilder
-from venom_core.utils.llm_runtime import get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.utils.logger import get_logger
 
 if TYPE_CHECKING:

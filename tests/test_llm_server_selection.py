@@ -3,7 +3,8 @@
 import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -210,15 +211,27 @@ def test_extract_health_status_handles_non_json_response():
 
 
 @pytest.mark.asyncio
-async def test_set_active_llm_server_uses_last_model(tmp_path, monkeypatch):
-    async def _fake_probe(*_args, **_kwargs):
-        return True
+@pytest.mark.parametrize("failure", [None, "drain", "start", "health", "config"])
+async def test_set_active_llm_server_finalizes_after_readiness(monkeypatch, failure):
+    events = []
+
+    async def drain(*, timeout_seconds):
+        assert timeout_seconds == 30.0
+        assert gate.get_runtime_switch_gate_snapshot().in_progress
+        events.append("drain")
+        return failure != "drain"
+
+    async def health(*_args):
+        assert gate.get_runtime_switch_gate_snapshot().in_progress
+        events.append("health")
+        return failure != "health"
 
     monkeypatch.setattr(
-        "venom_core.services.runtime_switch_service.probe_until_shutdown", _fake_probe
+        runtime_switch_service, "wait_for_runtime_requests_to_drain", drain
     )
+    monkeypatch.setattr(runtime_switch_service, "probe_health_ready", health)
     monkeypatch.setattr(
-        "venom_core.services.runtime_switch_service.probe_health_ready", _fake_probe
+        runtime_switch_service, "probe_until_shutdown", AsyncMock(return_value=True)
     )
 
     config = {
@@ -230,13 +243,21 @@ async def test_set_active_llm_server_uses_last_model(tmp_path, monkeypatch):
     monkeypatch.setattr(
         system_routes.config_manager, "get_config", lambda **_: config.copy()
     )
-    monkeypatch.setattr(
-        system_routes.config_manager, "update_config", _capture_update_config(updates)
-    )
+
+    def update_config(payload):
+        assert gate.get_runtime_switch_gate_snapshot().in_progress
+        assert events[:2] == ["drain", "health"]
+        events.append("config")
+        if failure == "config":
+            return None
+        return _capture_update_config(updates)(payload)
+
+    monkeypatch.setattr(system_routes.config_manager, "update_config", update_config)
 
     servers = [
         {
             "name": "ollama",
+            "capabilities": {"supports_health_wait": True},
             "supports": {"start": True, "stop": True},
             "endpoint": "",
             "health_url": "http://localhost:11434/api/tags",
@@ -249,13 +270,15 @@ async def test_set_active_llm_server_uses_last_model(tmp_path, monkeypatch):
         },
     ]
     models = [{"name": "phi3:mini", "provider": "ollama"}]
-    monkeypatch.setattr(
-        system_routes.system_deps, "_llm_controller", DummyController(servers)
-    )
+    controller = DummyController(servers)
+    if failure == "start":
+        controller.fail_actions.add(("ollama", "start"))
+    monkeypatch.setattr(system_routes.system_deps, "_llm_controller", controller)
     monkeypatch.setattr(
         system_routes.system_deps, "_model_manager", DummyModelManager(models)
     )
-    monkeypatch.setattr(system_routes.system_deps, "_request_tracer", None)
+    tracer = Mock()
+    monkeypatch.setattr(system_routes.system_deps, "_request_tracer", tracer)
     monkeypatch.setattr(
         system_routes,
         "_installed_local_servers",
@@ -281,16 +304,46 @@ async def test_set_active_llm_server_uses_last_model(tmp_path, monkeypatch):
     monkeypatch.setattr(SETTINGS, "LLM_MODEL_NAME", "phi3:mini")
     monkeypatch.setattr(SETTINGS, "ACTIVE_LLM_SERVER", "ollama")
 
-    request = system_routes.ActiveLlmServerRequest(server_name="ollama")
-    response = await system_routes.set_active_llm_server(request)
-    assert response["active_model"] == "phi3:mini"
-    assert response["shutdown_results"]["vllm"]["ok"] is True
-    assert updates["LLM_MODEL_NAME"] == "phi3:mini"
-    assert single_model_enforcement_calls == [
-        ("http://localhost:11434/v1", "phi3:mini")
-    ]
+    trace_id = uuid4()
+    request = system_routes.ActiveLlmServerRequest(
+        server_name="ollama", trace_id=trace_id
+    )
+    try:
+        if failure is None:
+            response = await system_routes.set_active_llm_server(request)
+            assert response["active_model"] == "phi3:mini"
+            assert response["shutdown_results"]["vllm"]["ok"] is True
+            assert updates["LLM_MODEL_NAME"] == "phi3:mini"
+            assert single_model_enforcement_calls == [
+                ("http://localhost:11434/v1", "phi3:mini")
+            ]
+            assert [entry.args[:3] for entry in tracer.add_step.call_args_list] == [
+                (trace_id, "System", "llm_switch_requested"),
+                (trace_id, "System", "llm_switch_applied"),
+            ]
+        else:
+            with pytest.raises(HTTPException) as error:
+                await system_routes.set_active_llm_server(request)
+            assert error.value.status_code == (500 if failure == "config" else 503)
+            if failure == "drain":
+                assert "przed przełączeniem runtime" in error.value.detail
+                assert controller.actions == []
+                assert events == ["drain"]
+                tracer.add_step.assert_not_called()
+            elif failure == "start":
+                assert error.value.detail["error"] == "runtime_start_failed"
+                assert events == ["drain"]
+            elif failure == "health":
+                assert "nie osiągnął gotowości" in error.value.detail
+                assert events == ["drain", "health"]
+            else:
+                assert events == ["drain", "health", "config"]
+            assert not updates
+            assert not single_model_enforcement_calls
 
-    _restore_settings(original)
+        assert not gate.get_runtime_switch_gate_snapshot().in_progress
+    finally:
+        _restore_settings(original)
 
 
 @pytest.mark.asyncio
@@ -407,8 +460,9 @@ async def test_set_active_llm_server_waits_for_previous_runtime_shutdown_before_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled", [False, True])
 async def test_runtime_switch_body_waits_for_active_runtime_requests_to_drain(
-    monkeypatch,
+    monkeypatch, cancelled
 ):
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -469,23 +523,23 @@ async def test_runtime_switch_body_waits_for_active_runtime_requests_to_drain(
                 "is_complete": True,
             }
 
-    class _DummyOrchestrator:
-        def __init__(self, _controller):
-            self._controller = _controller
+    async def execute_lifecycle_switch(self, **_kwargs):
+        return (
+            _DummySwitchState(),
+            {},
+            {},
+            {"ok": True},
+            {
+                "name": "ollama",
+                "endpoint": "",
+            },
+        )
 
-        async def execute_lifecycle_switch(self, **_kwargs):
-            return (
-                _DummySwitchState(),
-                {},
-                {},
-                {"ok": True},
-                {
-                    "name": "ollama",
-                    "endpoint": "",
-                },
-            )
-
-    monkeypatch.setattr(system_routes, "RuntimeSwitchOrchestrator", _DummyOrchestrator)
+    monkeypatch.setattr(
+        runtime_switch_service.RuntimeSwitchOrchestrator,
+        "execute_lifecycle_switch",
+        execute_lifecycle_switch,
+    )
 
     original = _snapshot_settings()
     monkeypatch.setattr(SETTINGS, "LLM_SERVICE_TYPE", "local")
@@ -517,9 +571,16 @@ async def test_runtime_switch_body_waits_for_active_runtime_requests_to_drain(
                 pass
         assert exc_info.value.status_code == 409
 
-        release.set()
-        response = await response_task
-        assert response["status"] == "success"
+        if cancelled:
+            response_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await response_task
+            assert not updates
+        else:
+            release.set()
+            response = await response_task
+            assert response["status"] == "success"
+        assert not gate.get_runtime_switch_gate_snapshot().in_progress
     finally:
         release.set()
         await task
@@ -1704,7 +1765,7 @@ async def test_runtime_switch_entry_rejects_active_foreign_request_before_drain(
             "runtime switch must not enter lifecycle while a foreign request is active"
         )
 
-    monkeypatch.setattr(system_routes, "begin_runtime_switch", forbidden)
+    monkeypatch.setattr(runtime_switch_service, "begin_runtime_switch", forbidden)
     task = asyncio.create_task(active_request())
     entered_wait = asyncio.create_task(entered.wait())
     expected = (

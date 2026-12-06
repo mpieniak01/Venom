@@ -48,7 +48,7 @@ def mock_runtime_info():
 def patch_runtime(mock_runtime_info, monkeypatch):
     """Automatycznie patchuje runtime dla wszystkich testów."""
     modules = (
-        "venom_core.utils.llm_runtime",
+        "venom_core.services.llm_runtime_selection",
         "venom_core.core.orchestrator.orchestrator_submit",
         "venom_core.core.orchestrator.orchestrator_dispatch",
         "venom_core.core.orchestrator.kernel_manager",

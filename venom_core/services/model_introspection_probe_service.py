@@ -9,7 +9,8 @@ from uuid import uuid4
 
 import httpx
 
-from venom_core.utils.llm_runtime import format_runtime_label, get_active_llm_runtime
+from venom_core.services.llm_runtime_selection import get_active_llm_runtime
+from venom_core.utils.llm_runtime import format_runtime_label
 from venom_core.utils.runtime_names import is_multi_runtime
 
 _PROBE_TIMEOUT_SECONDS = 20.0

@@ -100,7 +100,7 @@ async def material_capabilities(
     model: str | None = Query(default=None, max_length=1024),
 ):
     from venom_core.services.chat_material_payload import image_capability
-    from venom_core.utils.llm_runtime import get_active_llm_runtime
+    from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 
     runtime = get_active_llm_runtime()
     selected = model or runtime.model_name or ""

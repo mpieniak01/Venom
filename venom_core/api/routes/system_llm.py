@@ -7,9 +7,9 @@ import importlib.util
 import sys
 import time
 from datetime import datetime
+from functools import partial
 from pathlib import Path
-from typing import Any, Iterable, Optional
-from uuid import UUID
+from typing import Any, Iterable
 
 import httpx
 import psutil
@@ -48,6 +48,10 @@ from venom_core.services.feedback_loop_policy import (
     is_feedback_loop_ready,
     resolve_feedback_loop_model,
 )
+from venom_core.services.llm_runtime_selection import (
+    detect_runtime_drift,
+    get_active_llm_runtime,
+)
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.ollama_model_identity import merge_catalog_model_aliases
 from venom_core.services.ollama_runtime_policy import enforce_single_loaded_ollama_model
@@ -59,6 +63,7 @@ from venom_core.services.runtime_switch_gate import (
     wait_for_runtime_requests_to_drain,
 )
 from venom_core.services.runtime_switch_service import (
+    LifecycleSwitchResult,
     RuntimeSwitchOrchestrator,
     probe_health_ready,
     probe_until_shutdown,
@@ -69,12 +74,11 @@ from venom_core.services.runtime_switch_telemetry import (
     emit_runtime_model_event,
     get_last_runtime_switch_event,
     get_runtime_switch_guard_status,
+    trace_runtime_switch,
 )
 from venom_core.utils.llm_runtime import (
     LifecycleStep,
     compute_llm_config_hash,
-    detect_runtime_drift,
-    get_active_llm_runtime,
     is_onnx_worker_health_ready,
 )
 from venom_core.utils.logger import get_logger
@@ -300,51 +304,6 @@ def _ensure_server_allowed(server_name: str) -> None:
             detail=(
                 f"Serwer LLM '{server_name}' nie jest zainstalowany w tym środowisku."
             ),
-        )
-
-
-async def _stop_other_servers(
-    llm_controller, servers: list[dict], server_name: str
-) -> dict:
-    stop_results: dict[str, dict[str, Any]] = {}
-    for server in servers:
-        if server["name"] == server_name:
-            continue
-        if not server.get("supports", {}).get("stop"):
-            continue
-        try:
-            result = await llm_controller.run_action(server["name"], "stop")
-            stop_results[server["name"]] = {
-                "ok": result.ok,
-                "exit_code": result.exit_code,
-            }
-        except Exception as exc:
-            stop_results[server["name"]] = {"ok": False, "error": str(exc)}
-    return stop_results
-
-
-async def _start_server_if_supported(
-    llm_controller, server_name: str, target: dict
-) -> Optional[dict]:
-    if not target.get("supports", {}).get("start"):
-        return None
-    try:
-        result = await llm_controller.run_action(server_name, "start")
-        return {"ok": result.ok, "exit_code": result.exit_code}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
-def _assert_stop_results_clean(stop_results: dict[str, dict[str, Any]]) -> None:
-    failures = [
-        server
-        for server, result in stop_results.items()
-        if not bool(result.get("ok", False))
-    ]
-    if failures:
-        logger.warning(
-            "Nie udało się zatrzymać poprzednich serwerów LLM: {}",
-            ", ".join(sorted(failures)),
         )
 
 
@@ -665,29 +624,6 @@ def _get_llm_controller_or_503():
     if llm_controller is None:
         raise HTTPException(status_code=503, detail=LLM_CONTROLLER_UNAVAILABLE)
     return llm_controller
-
-
-def _find_target_server(server_name: str, servers: list[dict]) -> dict:
-    target = next((s for s in servers if s["name"] == server_name), None)
-    if not target:
-        raise HTTPException(
-            status_code=404, detail="Nie znaleziono konfiguracji serwera"
-        )
-    return target
-
-
-def _trace_switch(
-    request_tracer, trace_id: UUID | None, action: str, details: str
-) -> None:
-    if not request_tracer or not trace_id:
-        return
-    request_tracer.add_step(
-        trace_id,
-        "System",
-        action,
-        status="ok",
-        details=details,
-    )
 
 
 def _build_model_updates(
@@ -2941,54 +2877,6 @@ async def _resolve_ollama_selected_model(
     )
 
 
-async def _collect_shutdown_results_for_switch(
-    *, servers: list[dict[str, Any]], target_server_name: str
-) -> dict[str, dict[str, Any]]:
-    shutdown_results: dict[str, dict[str, Any]] = {}
-    for server in servers:
-        other_server_name = str(server.get("name") or "").strip().lower()
-        if not other_server_name or other_server_name == target_server_name:
-            continue
-        if not server.get("supports", {}).get("stop"):
-            continue
-        health_url = str(server.get("health_url") or "").strip()
-        if not health_url:
-            continue
-        shutdown_ok = await _await_server_shutdown(other_server_name, health_url)
-        shutdown_results[other_server_name] = {
-            "ok": shutdown_ok,
-            "health_url": health_url,
-        }
-        if not shutdown_ok:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Serwer LLM '{other_server_name}' nie zwolnił zasobów po "
-                    "zatrzymaniu."
-                ),
-            )
-    return shutdown_results
-
-
-async def _start_server_and_check_health(
-    *,
-    llm_controller: Any,
-    server_name: str,
-    target: dict[str, Any],
-) -> dict[str, Any]:
-    start_result = await _start_server_if_supported(llm_controller, server_name, target)
-    if start_result is None:
-        return {"ok": True, "skipped": True}
-    if start_result and start_result.get("ok"):
-        health_url = target.get("health_url")
-        if health_url and not await _await_server_health(server_name, health_url):
-            return {
-                "ok": False,
-                "error": "Health check timeout - serwer nie odpowiada",
-            }
-    return start_result
-
-
 async def _resolve_switch_model_selection(
     *,
     request: ActiveLlmServerRequest,
@@ -3070,138 +2958,130 @@ async def _set_active_llm_server_impl(
         # Read-only identity checks precede stopping or starting any runtime.
         resolve_ollama_selection(preview, observed_models)
 
-    active_runtime = get_active_llm_runtime()
-    from_server = str(getattr(active_runtime, "provider", "") or "").strip().lower()
-    switch_gate = begin_runtime_switch(
-        source=switch_source,
-        from_runtime=from_server or "unknown",
-        to_runtime=server_name,
-        reason="set_active_llm_server",
-    )
-    try:
-        drain_ok = await wait_for_runtime_requests_to_drain(timeout_seconds=30.0)
-        if not drain_ok:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "Nie udało się poczekać na zakończenie aktywnych requestów "
-                    "przed przełączeniem runtime."
-                ),
-            )
-        _trace_switch(
-            request_tracer,
-            request.trace_id,
-            "llm_switch_requested",
-            f"server={server_name}, source={switch_source}",
-        )
-        active_model = str(getattr(active_runtime, "model_name", "") or "").strip()
-        orchestrator = RuntimeSwitchOrchestrator(llm_controller)
-        (
-            switch_state,
-            stop_results,
-            shutdown_results,
-            start_result,
-            target,
-        ) = await orchestrator.execute_lifecycle_switch(
-            servers=servers,
-            target_server_name=server_name,
-            from_server_name=from_server or "unknown",
-            active_model=active_model,
-            onnx_flush_fn=_release_onnx_runtime_caches,
-        )
-
-        if server_name == "onnx":
-            response = await _activate_onnx_server_switch(
-                model=request.model,
-                stop_results=stop_results,
-                start_result=start_result,
-            )
-            switch_state.mark_done(LifecycleStep.ENDPOINT_SWITCHED)
-            switch_state.mark_done(LifecycleStep.CONFIG_SAVED)
-            emit_runtime_model_event(
-                "runtime_model_selected",
-                source=switch_source,
-                runtime=server_name,
-                model=response.get("active_model"),
-                from_runtime=from_server or "unknown",
-            )
-            response["shutdown_results"] = shutdown_results
-            response["lifecycle_state"] = switch_state.to_payload()
-            return response
-
-        endpoint = _resolve_local_endpoint(server_name, target)
-        _persist_local_runtime_endpoint(server_name, endpoint)
-
-        assert model_manager is not None
-        config = config_manager.get_config(mask_secrets=False)
-        models = await model_manager.list_local_models()
-        (
-            selected_model,
-            last_model_key,
-            feedback_resolution,
-        ) = await _resolve_switch_model_selection(
+    orchestrator = RuntimeSwitchOrchestrator(llm_controller)
+    return await orchestrator.execute_local_switch(
+        servers=servers,
+        target_server_name=server_name,
+        active_runtime=get_active_llm_runtime(),
+        switch_source=switch_source,
+        request_tracer=request_tracer,
+        trace_id=request.trace_id,
+        onnx_flush_fn=_release_onnx_runtime_caches,
+        finalize=partial(
+            _finalize_local_llm_switch,
             request=request,
             requested_alias=requested_alias,
             server_name=server_name,
+            switch_source=switch_source,
             model_manager=model_manager,
-            config=config,
-            models=models,
-        )
+            request_tracer=request_tracer,
+        ),
+    )
 
-        await _enforce_selected_ollama_model(server_name, endpoint, selected_model)
 
-        old_last_model = config.get(last_model_key) or ""
-        updates = _build_model_updates(
-            server_name=server_name,
-            selected_model=selected_model,
-            models=models,
-            last_model_key=last_model_key,
-            previous_model=old_last_model,
+async def _finalize_local_llm_switch(
+    from_server: str,
+    lifecycle: LifecycleSwitchResult,
+    *,
+    request: ActiveLlmServerRequest,
+    requested_alias: str,
+    server_name: str,
+    switch_source: str,
+    model_manager: Any,
+    request_tracer: Any,
+) -> dict[str, Any]:
+    """Apply the provider-specific selection after the target is ready."""
+    switch_state, stop_results, shutdown_results, start_result, target = lifecycle
+    if server_name == "onnx":
+        response = await _activate_onnx_server_switch(
+            model=request.model,
+            stop_results=stop_results,
+            start_result=start_result,
         )
-        config_update_result = config_manager.update_config(updates)
-        _ensure_config_update_success(
-            config_update_result,
-            "Nie udało się utrwalić ustawień aktywnego runtime",
-        )
-        config_hash = _persist_selected_model_settings(
-            server_name, selected_model, endpoint
-        )
+        switch_state.mark_done(LifecycleStep.ENDPOINT_SWITCHED)
         switch_state.mark_done(LifecycleStep.CONFIG_SAVED)
-
-        if openrouter_runtime.selection() is not None:
-            openrouter_runtime.clear_selection()
-        if vast_chat_runtime.selection() is not None:
-            vast_chat_runtime.clear_selection()
-        runtime = get_active_llm_runtime()
-        _trace_switch(
-            request_tracer,
-            request.trace_id,
-            "llm_switch_applied",
-            f"server={server_name}, model={selected_model}, hash={config_hash}",
-        )
         emit_runtime_model_event(
             "runtime_model_selected",
             source=switch_source,
             runtime=server_name,
-            model=selected_model,
-            from_runtime=from_server or "unknown",
+            model=response.get("active_model"),
+            from_runtime=from_server,
         )
-        return {
-            "status": "success",
-            "active_server": runtime.provider,
-            "active_model": selected_model,
-            "config_hash": runtime.config_hash,
-            "runtime_id": runtime.runtime_id,
-            "requested_model_alias": feedback_resolution["requested_model_alias"],
-            "resolved_model_id": feedback_resolution["resolved_model_id"],
-            "resolution_reason": feedback_resolution["resolution_reason"],
-            "start_result": start_result,
-            "stop_results": stop_results,
-            "shutdown_results": shutdown_results,
-            "lifecycle_state": switch_state.to_payload(),
-        }
-    finally:
-        finish_runtime_switch(switch_id=switch_gate.switch_id)
+        response["shutdown_results"] = shutdown_results
+        response["lifecycle_state"] = switch_state.to_payload()
+        return response
+
+    endpoint = _resolve_local_endpoint(server_name, target)
+    _persist_local_runtime_endpoint(server_name, endpoint)
+
+    assert model_manager is not None
+    config = config_manager.get_config(mask_secrets=False)
+    models = await model_manager.list_local_models()
+    (
+        selected_model,
+        last_model_key,
+        feedback_resolution,
+    ) = await _resolve_switch_model_selection(
+        request=request,
+        requested_alias=requested_alias,
+        server_name=server_name,
+        model_manager=model_manager,
+        config=config,
+        models=models,
+    )
+
+    await _enforce_selected_ollama_model(server_name, endpoint, selected_model)
+
+    old_last_model = config.get(last_model_key) or ""
+    updates = _build_model_updates(
+        server_name=server_name,
+        selected_model=selected_model,
+        models=models,
+        last_model_key=last_model_key,
+        previous_model=old_last_model,
+    )
+    config_update_result = config_manager.update_config(updates)
+    _ensure_config_update_success(
+        config_update_result,
+        "Nie udało się utrwalić ustawień aktywnego runtime",
+    )
+    config_hash = _persist_selected_model_settings(
+        server_name, selected_model, endpoint
+    )
+    switch_state.mark_done(LifecycleStep.CONFIG_SAVED)
+
+    if openrouter_runtime.selection() is not None:
+        openrouter_runtime.clear_selection()
+    if vast_chat_runtime.selection() is not None:
+        vast_chat_runtime.clear_selection()
+    runtime = get_active_llm_runtime()
+    trace_runtime_switch(
+        request_tracer,
+        request.trace_id,
+        "llm_switch_applied",
+        f"server={server_name}, model={selected_model}, hash={config_hash}",
+    )
+    emit_runtime_model_event(
+        "runtime_model_selected",
+        source=switch_source,
+        runtime=server_name,
+        model=selected_model,
+        from_runtime=from_server,
+    )
+    return {
+        "status": "success",
+        "active_server": runtime.provider,
+        "active_model": selected_model,
+        "config_hash": runtime.config_hash,
+        "runtime_id": runtime.runtime_id,
+        "requested_model_alias": feedback_resolution["requested_model_alias"],
+        "resolved_model_id": feedback_resolution["resolved_model_id"],
+        "resolution_reason": feedback_resolution["resolution_reason"],
+        "start_result": start_result,
+        "stop_results": stop_results,
+        "shutdown_results": shutdown_results,
+        "lifecycle_state": switch_state.to_payload(),
+    }
 
 
 @router.post(

@@ -150,6 +150,31 @@ def test_manual_owned_engine_really_exits(tmp_path):
             process.process.wait(timeout=5)
 
 
+def test_api_can_stop_its_children_before_launcher_signals_survivors(monkeypatch):
+    monkeypatch.setattr(rt, "capture_engine_tree", lambda _owner: [10, 11, 12])
+    monkeypatch.setattr(rt.os, "close", lambda _handle: None)
+    sent = []
+    monkeypatch.setattr(
+        rt.signal, "pidfd_send_signal", lambda handle, _signal: sent.append(handle)
+    )
+
+    def select(handles, _writers, _errors, _timeout):
+        assert sent == [10]
+        exited = [handle for handle in handles if handle in {10, 11}]
+        return exited, [], []
+
+    waited = []
+    monkeypatch.setattr(rt.select, "select", select)
+    monkeypatch.setattr(
+        rt, "wait_engine_exit", lambda handles, timeout: waited.append(handles)
+    )
+
+    rt.stop_engines([rt.EngineOwner("api", 42, {})])
+
+    assert sent == [10, 12]
+    assert waited == [[10, 11, 12]]
+
+
 def test_surviving_child_prevents_success(monkeypatch):
     monkeypatch.setattr(rt.time, "monotonic", iter([0, 0, 31]).__next__)
     monkeypatch.setattr(rt.select, "select", lambda *_: ([], [], []))

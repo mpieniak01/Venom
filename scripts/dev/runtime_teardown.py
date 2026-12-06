@@ -343,6 +343,14 @@ def wait_engine_exit(handles: list[int], timeout: float = 30) -> None:
         pending.difference_update(exited)
 
 
+def _terminate_engines(handles: list[int]) -> None:
+    for handle in reversed(handles):
+        try:
+            signal.pidfd_send_signal(handle, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
 def stop_engines(owners: list[EngineOwner]) -> None:
     for owner in owners:
         handles = capture_engine_tree(owner)
@@ -351,13 +359,19 @@ def stop_engines(owners: list[EngineOwner]) -> None:
                 continue
             if owner.service:
                 subprocess.run(list(owner.service), check=True, timeout=30)
+                wait_engine_exit(handles)
+            elif owner.kind == "api":
+                # Let the backend shut down its lifespan-owned children first.
+                _terminate_engines(handles[:1])
+                select.select(handles[:1], [], [], 23)
+                exited, _, _ = select.select(handles, [], [], 0)
+                _terminate_engines(
+                    [handle for handle in handles[1:] if handle not in exited]
+                )
+                wait_engine_exit(handles, timeout=7)
             else:
-                for handle in reversed(handles):
-                    try:
-                        signal.pidfd_send_signal(handle, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-            wait_engine_exit(handles)
+                _terminate_engines(handles)
+                wait_engine_exit(handles)
             if all(
                 not path.is_symlink() and path.exists() and path.read_bytes() == content
                 for path, content in owner.receipts

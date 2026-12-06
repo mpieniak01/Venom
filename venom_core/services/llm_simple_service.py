@@ -7,6 +7,7 @@ streaming logic without importing ``venom_core.api.routes``.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 import time
@@ -2048,7 +2049,7 @@ def _with_studio_ordinary_contract(
             poultry_hint = f" {POULTRY_PREPARATION_HINT}"
         else:
             poultry_hint = ""
-        prepared: QualifiedReply = replace(
+        return copy.replace(
             reply,
             hint=(
                 f"{reply.hint} Liczba kroków przygotowania: {steps}. "
@@ -2066,7 +2067,6 @@ def _with_studio_ordinary_contract(
             generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
             cook_poultry_from_raw=cook_from_raw,
         )
-        return prepared
     if (
         reply.count
         and reply.count.count > 1

@@ -150,7 +150,10 @@ def test_manual_owned_engine_really_exits(tmp_path):
             process.process.wait(timeout=5)
 
 
-def test_api_can_stop_its_children_before_launcher_signals_survivors(monkeypatch):
+@pytest.mark.parametrize("leader_exits", [True, False])
+def test_api_can_stop_its_children_before_launcher_signals_survivors(
+    monkeypatch, leader_exits
+):
     monkeypatch.setattr(rt, "capture_engine_tree", lambda _owner: [10, 11, 12])
     monkeypatch.setattr(rt.os, "close", lambda _handle: None)
     sent = []
@@ -158,21 +161,27 @@ def test_api_can_stop_its_children_before_launcher_signals_survivors(monkeypatch
         rt.signal, "pidfd_send_signal", lambda handle, _signal: sent.append(handle)
     )
 
-    def select(handles, _writers, _errors, _timeout):
+    selected = []
+
+    def select(handles, _writers, _errors, timeout):
         assert sent == [10]
-        exited = [handle for handle in handles if handle in {10, 11}]
+        selected.append((handles, timeout))
+        exited = [handle for handle in handles if leader_exits and handle in {10, 11}]
         return exited, [], []
 
     waited = []
     monkeypatch.setattr(rt.select, "select", select)
     monkeypatch.setattr(
-        rt, "wait_engine_exit", lambda handles, timeout: waited.append(handles)
+        rt,
+        "wait_engine_exit",
+        lambda handles, timeout: waited.append((handles, timeout)),
     )
 
     rt.stop_engines([rt.EngineOwner("api", 42, {})])
 
-    assert sent == [10, 12]
-    assert waited == [[10, 11, 12]]
+    assert selected == [([10], 23), ([10, 11, 12], 0)]
+    assert sent == ([10, 12] if leader_exits else [10, 12, 11])
+    assert waited == [([10, 11, 12], 7)]
 
 
 def test_surviving_child_prevents_success(monkeypatch):

@@ -118,7 +118,8 @@ def test_run_action_returns_while_detached_worker_is_alive_under_uvloop(tmp_path
         release_worker.touch()
 
     assert worker_ready.exists()
-    assert result.ok and result.exit_code == 0
+    assert result.ok
+    assert result.exit_code == 0
     assert result.stdout == "ready"
     assert result.stderr == "diagnostics"
 

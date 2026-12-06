@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from math import isfinite
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid5
 
 from venom_core.memory.vector_store import (
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from venom_core.memory.vector_store import VectorStore
 
-    TaskPreferenceStoreGetter: TypeAlias = Callable[[], VectorStore]
+    type TaskPreferenceStoreGetter = Callable[[], VectorStore]
 
 logger = get_logger(__name__)
 _SCOPE = "deployment"

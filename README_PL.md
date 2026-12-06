@@ -15,6 +15,8 @@ Projekt pozwala także badać, który model rzeczywiście pomaga w pracy. Porów
 
 Gałąź `main` używa wersji **1.10.0**. Paczki oznaczone tagami i historia wydań są dostępne w opublikowanych wydaniach.
 
+[Portfolio techniczne Venoma i Rider-Pi](https://github.com/mpieniak01/mpieniak01/blob/main/portfolio/venom/README.md#dokumenty) obejmuje przegląd architektury, suplement inżynierski i studium kontroli jakości zmian. Każdy materiał jest dostępny po polsku w Markdownie i PDF.
+
 ## Możliwości Venoma
 
 Przykładowe pytania do Wikipedii i o pogodę, kalkulator oraz dostęp do narzędzi Full opisuje [katalog umiejętności czatu](docs/PL/UMIEJETNOSCI_CZATU.md).

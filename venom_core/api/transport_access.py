@@ -19,6 +19,7 @@ from venom_core.config import SETTINGS
 
 _LOCALHOSTS = {"127.0.0.1", "::1", "localhost"}
 _SHARED_ENTRY_SCOPE_KEY = "venom.shared_entry"
+_VERIFIED_PROXY_SCOPE_KEY = "venom.verified_proxy"
 _PROXY_HEADERS = {
     b"x-venom-proxy",
     b"x-venom-client-address",
@@ -78,7 +79,7 @@ def require_operator_request(request: HTTPConnection) -> None:
     )
     if (
         SETTINGS.VENOM_OPERATOR_ACCESS == "trusted_lan"
-        and request.scope.get("venom.verified_proxy", False)
+        and request.scope.get(_VERIFIED_PROXY_SCOPE_KEY, False)
         and host in allowed_hosts
         and allowed_origin
     ):
@@ -95,7 +96,7 @@ def is_same_origin_request(connection: HTTPConnection) -> bool:
         return False
     url = connection.url
     if is_shared_entry(connection):
-        if not connection.scope.get("venom.verified_proxy", False):
+        if not connection.scope.get(_VERIFIED_PROXY_SCOPE_KEY, False):
             return False
         # The internal connection can be HTTP after TLS terminates at the edge.
         # An authority with multiple configured origins cannot identify the public scheme.
@@ -150,7 +151,7 @@ class TransportAccessMiddleware:
                     address = ""
                 if address:
                     scope["client"] = (address, 0)
-                    scope["venom.verified_proxy"] = True
+                    scope[_VERIFIED_PROXY_SCOPE_KEY] = True
                     scope[_SHARED_ENTRY_SCOPE_KEY] = (
                         headers.get(b"x-venom-shared-entry") == b"1"
                         or SETTINGS.VENOM_OPERATOR_ACCESS == "trusted_lan"

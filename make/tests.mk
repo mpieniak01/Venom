@@ -455,6 +455,11 @@ check-new-code-coverage-local:
 		NEW_CODE_JUNIT_XML=test-results/local-fast/python-junit.xml \
 		NEW_CODE_COVERAGE_HTML=
 
+# Simulated checks use settings defaults unless ENV_FILE was explicitly supplied.
+ifeq ($(origin ENV_FILE),file)
+pr-fast agent-pr-fast pr-fast-local: ENV_FILE := /dev/null
+endif
+
 pr-fast:
 	@bash scripts/pr_fast_check.sh
 

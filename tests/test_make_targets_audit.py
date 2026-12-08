@@ -94,6 +94,46 @@ def test_cli_reports_defined_target_not_in_phony(tmp_path: Path):
     assert "beta" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("environment_file", "command_file", "expected_file"),
+    [
+        (None, None, "/dev/null"),
+        ("test-profile.env", None, "test-profile.env"),
+        ("test-profile.env", "override.env", "override.env"),
+    ],
+)
+def test_pr_fast_uses_only_an_explicit_dotenv(
+    tmp_path: Path,
+    environment_file: str | None,
+    command_file: str | None,
+    expected_file: str,
+):
+    source = Path(__file__).resolve().parents[1]
+    shutil.copyfile(source / "Makefile", tmp_path / "Makefile")
+    (tmp_path / "make").mkdir()
+    shutil.copyfile(source / "make/tests.mk", tmp_path / "make/tests.mk")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/pr_fast_check.sh").write_text(
+        'printf "%s\\n" "$ENV_FILE"\n', encoding="utf-8"
+    )
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"ENV_FILE", "MAKEFLAGS", "MAKEFILES", "MFLAGS"}
+    }
+    if environment_file is not None:
+        environment["ENV_FILE"] = environment_file
+    args = ["make", "--no-print-directory", "pr-fast"]
+    if command_file is not None:
+        args.append(f"ENV_FILE={command_file}")
+    result = subprocess.run(
+        args, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=10
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected_file
+
+
 def test_prepush_gate_isolates_git_context_before_running_tests(tmp_path: Path):
     source = Path(__file__).resolve().parents[1]
     local_names = set(

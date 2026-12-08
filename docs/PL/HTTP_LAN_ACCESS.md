@@ -1,4 +1,4 @@
-# Wejście HTTP w zaufanym LAN
+# Wejście HTTP i HTTPS w zaufanym LAN
 
 Domyślny profil pozostaje `secure`. `trusted_lan` włączaj jawnie dla
 sparowanej instalacji w zaufanej sieci Private. HTTP nie szyfruje tokenów ani
@@ -90,6 +90,40 @@ udostępnia `randomUUID`; nie używa `Math.random`. Mikrofon przeglądarki wymag
 HTTPS lub localhost. Dla HTTP LAN ekran głosu pokazuje ograniczenie PL/EN/DE
 i blokuje nagrywanie z przeglądarki. Panele, JPEG/MJPEG i osobny tor audio
 urządzenia pozostają dostępne.
+
+## HTTPS dla PWA i Pilota
+
+Zweryfikowany lokalnie projekt opisuje [ADR-005](adr/ADR-005-mobile-pwa-https.md).
+
+W lokalnym wdrożeniu Full/dev Caddy kończy TLS i przekazuje żądania do
+istniejącego wejścia Webu. Przeglądarka korzysta z jednego adresu HTTPS
+dla UI, `/api/*` i strumieni. Web i API mogą komunikować się dalej przez HTTP
+na loopbackie. Na Windows z WSL NAT opublikuj port HTTPS wyłącznie na adresie
+prywatnego interfejsu LAN. Reguła zapory obejmuje TCP na tym porcie, profil
+**Private** i klientów `LocalSubnet`. Telefon ufa certyfikatowi dla używanej
+nazwy lub adresu IP. Instrukcję dla użytkownika zawiera
+[Pilot na telefonie jako PWA](STUDIO.md#pilot-na-telefonie-jako-pwa).
+
+Dodaj dokładny adres HTTPS, np. `https://venom-host:3443`, do
+`VENOM_LAN_ORIGINS` dla Webu i API. Proxy TLS zachowuje `Host` i `Origin`
+przeglądarki. Dla HTTP i HTTPS użyj różnych portów lub nazw hosta, żeby jedna
+para host–port miała jeden skonfigurowany origin. Przy niejednoznacznej parze
+kontrola zgodności pochodzenia odrzuca żądanie.
+
+Dla zweryfikowanego wejścia współdzielonego
+`venom_core.api.transport_access.is_same_origin_request` porównuje
+`Origin` z dokładnym originem skonfigurowanym dla danego hosta i portu.
+Sprawdzenie korzysta z metadanych zweryfikowanego proxy. Walidacja TLS odbywa
+się na wejściu HTTPS. Polityka `require_operator_request`, ograniczenia
+zapisu środowiska i dostęp administracyjny przez localhost obowiązują nadal.
+
+Jeśli Pilot odczytuje urządzenia, a polecenie zwraca `403 same_origin_required`,
+porównaj adres otwarty na telefonie z wpisem `VENOM_LAN_ORIGINS` i sprawdź,
+czy proxy przekazuje `Host` i `Origin`. Przy poprawnej konfiguracji celowo
+nieprawidłowa wartość `state` w żądaniu `POST /api/v1/smart-home/devices/{id}/power`
+z właściwego originu powinna dać `422` bez wykonania polecenia. Inny
+skonfigurowany origin pozostaje odrzucany z `403`. To pozwala odróżnić
+kontrolę dostępu od późniejszego potwierdzenia stanu przez Home Assistanta.
 
 ## Zarządzane wejście Windows / WSL NAT
 

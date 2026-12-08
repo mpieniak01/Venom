@@ -80,6 +80,28 @@ and environment-owned activity data. Switching between Chat and Pilot uses one
 application instance and panel port.
 [Smart Life operator guide](../modules/venom-module-smart-life/README.md)
 
+### Pilot on a phone as a PWA
+
+In Full Venom builds with the PWA manifest and Chat 2.0 enabled, open the
+panel's configured HTTPS address on the phone, for example `https://venom-host:3443/chat2`. The phone needs a
+connection to the computer running Venom on the trusted LAN. If the panel uses
+a local CA, install its public CA certificate on the phone and verify that the
+browser opens the address without a certificate warning. On an iPhone, enable
+full SSL/TLS trust after manually installing the certificate.
+[Trust settings on iPhone](https://support.apple.com/en-ie/102390)
+
+Use the web app installation option in Chrome on Android. In Safari on iPhone,
+use the share menu to add the site to the Home Screen. Open Venom and select
+**Pilot**. Chat, device state and Smart Home commands require a connection to
+the running Venom stack.
+[Chrome on Android](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en) ·
+[Safari on iPhone](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing#add_to_home_screen)
+
+The PWA uses the existing Web and API. The local HTTPS deployment uses Full/dev.
+If devices load but a command returns 403, check the panel's HTTPS address and
+the `Origin` policy.
+[HTTPS entry and 403 troubleshooting](HTTP_LAN_ACCESS.md#https-for-the-pwa-and-pilot)
+
 ### One Ollama service for Studio and model tests
 
 In dev, configure a local `OLLAMA_SYSTEMD_UNIT` and its scope, then set

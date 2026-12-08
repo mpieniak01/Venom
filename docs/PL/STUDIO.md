@@ -80,6 +80,28 @@ konfiguracji Home Assistanta oraz danych aktywności środowiska. Przełączenie
 między Czatem i Pilotem nie wymaga osobnego procesu Venoma ani drugiego portu.
 [Instrukcja Smart Life](../../modules/venom-module-smart-life/README.md)
 
+### Pilot na telefonie jako PWA
+
+W wersji pełnego Venoma z manifestem PWA i włączonym Chatem 2.0 otwórz na
+telefonie adres HTTPS skonfigurowany dla panelu, np. `https://venom-host:3443/chat2`.
+Telefon i komputer z Venomem muszą mieć połączenie przez zaufaną sieć lokalną.
+Przy lokalnym urzędzie certyfikacji zainstaluj na telefonie jego publiczny
+certyfikat CA i sprawdź, czy przeglądarka otwiera adres bez ostrzeżenia.
+Na iPhonie po ręcznym imporcie włącz pełne zaufanie do certyfikatu.
+[Ustawienia zaufania na iPhonie](https://support.apple.com/en-ie/102390)
+
+W menu Chrome na Androidzie wybierz instalację aplikacji internetowej.
+W Safari na iPhonie użyj menu udostępniania i dodaj stronę do ekranu początkowego.
+Na ekranie startowym Venoma wybierz **Pilot**. Czat, stany urządzeń i polecenia
+Smart Home wymagają połączenia z działającym Venomem.
+[Chrome na Androidzie](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=pl) ·
+[Safari na iPhonie](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing#add_to_home_screen)
+
+PWA korzysta z istniejącego Webu i API. W lokalnym wdrożeniu wejście HTTPS
+działa z Full/dev. Jeśli stany urządzeń się wyświetlają, ale polecenie zwraca
+403, sprawdź adres HTTPS panelu i kontrakt `Origin`.
+[Wejście HTTPS i diagnostyka 403](HTTP_LAN_ACCESS.md#https-dla-pwa-i-pilota)
+
 ### Jedna Ollama do Studio i prób modeli
 
 W dev skonfiguruj lokalny `OLLAMA_SYSTEMD_UNIT` i jego zakres, a w tym samym

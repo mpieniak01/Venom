@@ -1,4 +1,4 @@
-# Trusted HTTP LAN entry
+# Trusted HTTP and HTTPS LAN entry
 
 The default transport profile remains `secure`. Enable `trusted_lan` only for
 an explicitly paired installation on a trusted Private LAN. HTTP does not encrypt
@@ -89,6 +89,39 @@ HTTP lacks `randomUUID`; it never uses `Math.random`. Browser microphone capture
 needs HTTPS or localhost. On HTTP LAN the voice UI shows that capability limit
 in PL/EN/DE and disables browser recording; panels, robot JPEG/MJPEG and the
 separate device audio path remain usable.
+
+## HTTPS for the PWA and Pilot
+
+The locally validated design is documented in [ADR-005](adr/ADR-005-mobile-pwa-https.md).
+
+In the local Full/dev deployment, Caddy terminates TLS and forwards requests
+to the existing Web entry. The browser uses one HTTPS origin for the UI,
+`/api/*` and streams. Web and API can continue to communicate over HTTP
+on loopback. On Windows with WSL NAT, expose the HTTPS port on the private
+LAN adapter address. Scope the firewall rule to that TCP port, the **Private**
+profile and `LocalSubnet` clients. The phone must trust the certificate for
+the name or IP it uses. See the [phone setup](STUDIO.md#pilot-on-a-phone-as-a-pwa).
+
+Add the exact HTTPS origin, for example `https://venom-host:3443`, to
+`VENOM_LAN_ORIGINS` for Web and API. The TLS proxy preserves the browser's
+`Host` and `Origin`. Use different ports or hostnames for HTTP and HTTPS so
+each host–port pair has one configured origin. The same-origin check rejects
+requests when a pair has ambiguous origins.
+
+For a verified shared entry,
+`venom_core.api.transport_access.is_same_origin_request` compares
+`Origin` with the exact configured origin for the host and port. The check
+uses verified proxy metadata. The HTTPS entry handles TLS validation.
+`require_operator_request`, environment mutation policy and localhost-only
+administration remain in effect.
+
+If Pilot lists devices but a command returns `403 same_origin_required`,
+compare the phone's URL with `VENOM_LAN_ORIGINS` and check that the proxy
+preserves `Host` and `Origin`. With the expected origin, a deliberately
+invalid `state` in `POST /api/v1/smart-home/devices/{id}/power` should return
+`422` without executing the command. A different configured origin still
+returns `403`. This separates origin validation from confirmation by
+Home Assistant after a valid command.
 
 ## Managed Windows / WSL NAT exposure
 

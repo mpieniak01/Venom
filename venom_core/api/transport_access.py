@@ -57,15 +57,19 @@ def local_panel_origins() -> list[str]:
     ]
 
 
-def require_operator_request(request: HTTPConnection) -> None:
-    """Explicit opt-in for operator routes; route tokens/mutation guards still apply."""
-    if is_localhost_request(request):
-        return
-    origins = {
+def _operator_origins() -> set[str]:
+    return {
         value.strip().rstrip("/")
         for value in SETTINGS.VENOM_LAN_ORIGINS.split(",")
         if value.strip()
     }
+
+
+def require_operator_request(request: HTTPConnection) -> None:
+    """Explicit opt-in for operator routes; route tokens/mutation guards still apply."""
+    if is_localhost_request(request):
+        return
+    origins = _operator_origins()
     origin = request.headers.get("origin", "").rstrip("/")
     host = request.headers.get("host", "").lower()
     allowed_hosts = {urlsplit(value).netloc.lower() for value in origins}
@@ -84,14 +88,32 @@ def require_operator_request(request: HTTPConnection) -> None:
     )
 
 
+def is_same_origin_request(connection: HTTPConnection) -> bool:
+    """Match the browser origin using the configured public origin behind the LAN proxy."""
+    origin = connection.headers.get("origin")
+    if not origin:
+        return False
+    url = connection.url
+    if is_shared_entry(connection):
+        if not connection.scope.get("venom.verified_proxy", False):
+            return False
+        # The internal connection can be HTTP after TLS terminates at the edge.
+        # An authority with multiple configured origins cannot identify the public scheme.
+        configured_origins = {
+            candidate
+            for candidate in _operator_origins()
+            if urlsplit(candidate).netloc.lower() == url.netloc.lower()
+        }
+        return configured_origins == {origin}
+    schemes = {"ws": "http", "wss": "https"}
+    return origin == f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
+
+
 def allows_operator_conversation(connection: HTTPConnection) -> bool:
     """Use the verified operator transport and the same origin as its panel."""
-    url = connection.url
-    schemes = {"ws": "http", "wss": "https"}
-    origin = f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
-    if connection.headers.get("origin") != origin:
+    if not is_same_origin_request(connection):
         return False
-    if is_localhost_request(connection) and url.hostname not in _LOCALHOSTS:
+    if is_localhost_request(connection) and connection.url.hostname not in _LOCALHOSTS:
         return False
     try:
         require_operator_request(connection)

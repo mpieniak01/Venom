@@ -30,6 +30,7 @@ const jetBrains = localFont({
 
 export const metadata: Metadata = {
   title: "Venom Cockpit Next",
+  icons: { apple: "/venom-icon-192.png" },
   description:
     "Next.js frontend for Venom: Cockpit, Flow Inspector, Brain and War Room.",
 };

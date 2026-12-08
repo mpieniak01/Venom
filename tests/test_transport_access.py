@@ -10,6 +10,7 @@ from venom_core.api.routes.permission_denied_contract import resolve_actor_from_
 from venom_core.api.routes.system_config import require_localhost_request
 from venom_core.api.transport_access import (
     TransportAccessMiddleware,
+    allows_operator_conversation,
     is_localhost_request,
     local_panel_origins,
     require_operator_request,
@@ -30,6 +31,10 @@ def app(monkeypatch):
     def operator(request: Request):
         require_operator_request(request)
         return {"host": request.client.host, "local": is_localhost_request(request)}
+
+    @app.post("/conversation-access")
+    def conversation_access(request: Request):
+        return {"allowed": allows_operator_conversation(request)}
 
     @app.get("/admin")
     def admin(request: Request):
@@ -156,6 +161,41 @@ def test_operator_mutations_require_exact_configured_host_and_origin(app, origin
         assert client.post("/operator", headers=headers).status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("origin", "alternates", "allowed"),
+    [
+        ("https://venom.test:3443", "", True),
+        ("", "", False),
+        ("http://venom.test:3300", "", False),
+        ("http://venom.test:3443", "", False),
+        ("https://venom.test:3443", ",http://venom.test:3443", False),
+    ],
+)
+def test_conversation_checks_public_origin_for_verified_proxy(
+    app, monkeypatch, origin, alternates, allowed
+):
+    monkeypatch.setattr(
+        SETTINGS,
+        "VENOM_LAN_ORIGINS",
+        f"https://venom.test:3443,http://venom.test:3300{alternates}",
+    )
+    headers = {
+        **proxy_headers(),
+        "host": "venom.test:3443",
+        "origin": origin,
+        "x-forwarded-proto": "https",
+    }
+    with TestClient(app, client=("127.0.0.1", 12000)) as client:
+        assert client.post("/conversation-access", headers=headers).json() == {
+            "allowed": allowed
+        }
+
+    with TestClient(app, client=("192.168.1.11", 12000)) as client:
+        assert client.post("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }
+
+
 def test_secure_profile_does_not_enable_lan_operator(app, monkeypatch):
     monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "secure")
     with TestClient(app, client=("127.0.0.1", 12000)) as client:
@@ -177,6 +217,9 @@ def test_invalid_metadata_cannot_inherit_loopback_privileges(
     with TestClient(app, client=("127.0.0.1", 12000)) as client:
         assert client.get("/metadata", headers=headers).json()["verified"] is False
         assert client.post("/operator", headers=headers).status_code == 403
+        assert client.post("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }
         for path in ("/admin", "/academy-admin", "/knowledge-admin"):
             assert client.get(path, headers=headers).status_code == 403
         assert client.get("/audit-actor", headers=headers).json() == {

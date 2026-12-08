@@ -19,6 +19,7 @@ from venom_core.config import SETTINGS
 
 _LOCALHOSTS = {"127.0.0.1", "::1", "localhost"}
 _SHARED_ENTRY_SCOPE_KEY = "venom.shared_entry"
+_VERIFIED_PROXY_SCOPE_KEY = "venom.verified_proxy"
 _PROXY_HEADERS = {
     b"x-venom-proxy",
     b"x-venom-client-address",
@@ -57,15 +58,19 @@ def local_panel_origins() -> list[str]:
     ]
 
 
-def require_operator_request(request: HTTPConnection) -> None:
-    """Explicit opt-in for operator routes; route tokens/mutation guards still apply."""
-    if is_localhost_request(request):
-        return
-    origins = {
+def _operator_origins() -> set[str]:
+    return {
         value.strip().rstrip("/")
         for value in SETTINGS.VENOM_LAN_ORIGINS.split(",")
         if value.strip()
     }
+
+
+def require_operator_request(request: HTTPConnection) -> None:
+    """Explicit opt-in for operator routes; route tokens/mutation guards still apply."""
+    if is_localhost_request(request):
+        return
+    origins = _operator_origins()
     origin = request.headers.get("origin", "").rstrip("/")
     host = request.headers.get("host", "").lower()
     allowed_hosts = {urlsplit(value).netloc.lower() for value in origins}
@@ -74,7 +79,7 @@ def require_operator_request(request: HTTPConnection) -> None:
     )
     if (
         SETTINGS.VENOM_OPERATOR_ACCESS == "trusted_lan"
-        and request.scope.get("venom.verified_proxy", False)
+        and request.scope.get(_VERIFIED_PROXY_SCOPE_KEY, False)
         and host in allowed_hosts
         and allowed_origin
     ):
@@ -84,14 +89,32 @@ def require_operator_request(request: HTTPConnection) -> None:
     )
 
 
+def is_same_origin_request(connection: HTTPConnection) -> bool:
+    """Match the browser origin using the configured public origin behind the LAN proxy."""
+    origin = connection.headers.get("origin")
+    if not origin:
+        return False
+    url = connection.url
+    if is_shared_entry(connection):
+        if not connection.scope.get(_VERIFIED_PROXY_SCOPE_KEY, False):
+            return False
+        # The internal connection can be HTTP after TLS terminates at the edge.
+        # An authority with multiple configured origins cannot identify the public scheme.
+        configured_origins = {
+            candidate
+            for candidate in _operator_origins()
+            if urlsplit(candidate).netloc.lower() == url.netloc.lower()
+        }
+        return configured_origins == {origin}
+    schemes = {"ws": "http", "wss": "https"}
+    return origin == f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
+
+
 def allows_operator_conversation(connection: HTTPConnection) -> bool:
     """Use the verified operator transport and the same origin as its panel."""
-    url = connection.url
-    schemes = {"ws": "http", "wss": "https"}
-    origin = f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
-    if connection.headers.get("origin") != origin:
+    if not is_same_origin_request(connection):
         return False
-    if is_localhost_request(connection) and url.hostname not in _LOCALHOSTS:
+    if is_localhost_request(connection) and connection.url.hostname not in _LOCALHOSTS:
         return False
     try:
         require_operator_request(connection)
@@ -128,7 +151,7 @@ class TransportAccessMiddleware:
                     address = ""
                 if address:
                     scope["client"] = (address, 0)
-                    scope["venom.verified_proxy"] = True
+                    scope[_VERIFIED_PROXY_SCOPE_KEY] = True
                     scope[_SHARED_ENTRY_SCOPE_KEY] = (
                         headers.get(b"x-venom-shared-entry") == b"1"
                         or SETTINGS.VENOM_OPERATOR_ACCESS == "trusted_lan"

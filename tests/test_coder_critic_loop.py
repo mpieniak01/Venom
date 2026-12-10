@@ -62,6 +62,7 @@ def mock_intent_manager():
     """Fixture dla mockowego IntentManager."""
     manager = MagicMock()
     manager.classify_intent = AsyncMock()
+    manager.requires_tool.return_value = False
     return manager
 
 
@@ -217,12 +218,13 @@ async def test_coder_critic_loop_max_attempts_exceeded(
         "ODRZUCONO - hardcoded credentials"
     )
 
-    # Execute
-    result = await orchestrator._code_generation_with_review(task_id, mock_task.content)
+    mock_task.context_history = {}
+    await orchestrator._run_task(task_id, TaskRequest(content=mock_task.content))
 
-    # Assert
-    assert "OSTRZEŻENIE" in result
-    assert "UWAGI KRYTYKA" in result
+    status = mock_state_manager.update_status.await_args
+    assert status.args == (task_id, TaskStatus.FAILED)
+    assert "Wyczerpano limit" in status.kwargs["result"]
+    assert bad_code not in status.kwargs["result"]
     # Powinno być MAX_REPAIR_ATTEMPTS + 1 wywołań Codera (pierwsza próba + naprawy)
     assert mock_dispatcher.coder_agent.process.call_count == MAX_REPAIR_ATTEMPTS + 1
     assert mock_dispatcher.critic_agent.process.call_count == MAX_REPAIR_ATTEMPTS + 1
@@ -233,8 +235,11 @@ async def test_coder_critic_loop_max_attempts_exceeded(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content", ["Cześć, jak się masz?", "2026-12-10", "O 2+3 porozmawiajmy później."]
+)
 async def test_non_code_generation_bypasses_critic(
-    mock_state_manager, mock_intent_manager, mock_dispatcher
+    mock_state_manager, mock_intent_manager, mock_dispatcher, content
 ):
     """Test że inne intencje omijają pętlę Coder-Critic."""
     # Setup
@@ -245,7 +250,7 @@ async def test_non_code_generation_bypasses_critic(
     task_id = uuid4()
     mock_task = MagicMock()
     mock_task.id = task_id
-    mock_task.content = "Cześć, jak się masz?"
+    mock_task.content = content
     mock_state_manager.get_task.return_value = mock_task
 
     # Mock klasyfikacji jako GENERAL_CHAT
@@ -260,6 +265,69 @@ async def test_non_code_generation_bypasses_critic(
     # Dispatcher został wywołany zamiast pętli Coder-Critic
     assert mock_dispatcher.dispatch.called
     assert not mock_dispatcher.critic_agent.process.called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("ile to 2+2?", "4"),
+        ("ile to 2+3 ?", "5"),
+        ("Ile wynosi (7 − 3) × 2?", "8"),
+        ("Policz: 12,5 ÷ 2", "6,25"),
+        ("9 + 6 =", "15"),
+        ("/kalkulator (7 + 3) × 4", "40"),
+        ("/kalkulator 02+3", "5"),
+        ("/kalkulator 0.02+3", "3,02"),
+        ("ile to 02+3?", "5"),
+        ("7 / 0", "Nie udało się obliczyć wyniku. Sprawdź liczby i znaki działania."),
+    ],
+)
+async def test_studio_routes_simple_arithmetic_without_model(
+    mock_state_manager, mock_intent_manager, mock_dispatcher, question, expected
+):
+    orchestrator = Orchestrator(
+        mock_state_manager, mock_intent_manager, mock_dispatcher
+    )
+    task_id = uuid4()
+    await orchestrator._run_task(task_id, TaskRequest(content=question))
+
+    mock_state_manager.update_status.assert_awaited_with(
+        task_id, TaskStatus.COMPLETED, result=expected
+    )
+    mock_intent_manager.classify_intent.assert_not_awaited()
+    mock_dispatcher.dispatch.assert_not_awaited()
+    mock_dispatcher.coder_agent.process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "force_code"),
+    [
+        ("Napisz funkcję Python, która zwraca 2+3.", False),
+        ("2+3", True),
+    ],
+)
+async def test_code_with_arithmetic_uses_review_and_completes_when_approved(
+    mock_state_manager, mock_intent_manager, mock_dispatcher, content, force_code
+):
+    orchestrator = Orchestrator(
+        mock_state_manager, mock_intent_manager, mock_dispatcher
+    )
+    mock_intent_manager.classify_intent.return_value = "CODE_GENERATION"
+    mock_dispatcher.coder_agent.process.return_value = "def add(): return 2 + 3"
+    mock_dispatcher.critic_agent.process.return_value = "APPROVED"
+    task_id = uuid4()
+    await orchestrator._run_task(
+        task_id,
+        TaskRequest(
+            content=content, forced_intent="CODE_GENERATION" if force_code else None
+        ),
+    )
+    mock_dispatcher.critic_agent.process.assert_awaited_once()
+    mock_state_manager.update_status.assert_awaited_with(
+        task_id, TaskStatus.COMPLETED, result="def add(): return 2 + 3"
+    )
 
 
 # --- Testy obsługi obrazów ---
@@ -399,3 +467,91 @@ async def test_full_workflow_code_generation_with_critic(
     # Tu tylko sprawdzamy czy submit_task zwraca poprawną odpowiedź
     assert response.task_id is not None
     assert response.status == TaskStatus.PENDING
+
+
+@pytest.mark.asyncio
+async def test_wiki_command_uses_article_excerpt_without_agent(
+    mock_state_manager, mock_intent_manager, mock_dispatcher, monkeypatch
+):
+    from venom_core.core.orchestrator import orchestrator_dispatch as dispatch
+    from venom_core.services.polish_wikipedia import WikipediaSource
+
+    orchestrator = Orchestrator(
+        mock_state_manager, mock_intent_manager, mock_dispatcher
+    )
+    search = AsyncMock(
+        return_value=[
+            WikipediaSource(
+                "Las", "https://pl.wikipedia.org/wiki/Las", "Inne hasło.", ""
+            ),
+            WikipediaSource(
+                "Grąd",
+                "https://pl.wikipedia.org/wiki/Gr%C4%85d",
+                "Grąd to wielogatunkowy las liściasty.",
+                "",
+            ),
+        ]
+    )
+    monkeypatch.setattr(dispatch, "search_polish_wikipedia", search)
+    monkeypatch.setattr(dispatch.permission_guard, "can_access_network", lambda: True)
+    task_id = uuid4()
+    await orchestrator._run_task(task_id, TaskRequest(content="/wiki grąd"))
+
+    search.assert_awaited_once_with("grąd", limit=2)
+    mock_state_manager.update_status.assert_awaited_with(
+        task_id,
+        TaskStatus.COMPLETED,
+        result="Grąd to wielogatunkowy las liściasty.\n\n"
+        "Źródło: [Polska Wikipedia](https://pl.wikipedia.org/wiki/Gr%C4%85d)",
+    )
+    mock_intent_manager.classify_intent.assert_not_awaited()
+    mock_dispatcher.dispatch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wiki_command_reports_network_policy_without_query(
+    mock_state_manager, mock_intent_manager, mock_dispatcher, monkeypatch
+):
+    from venom_core.core.orchestrator import orchestrator_dispatch as dispatch
+
+    orchestrator = Orchestrator(
+        mock_state_manager, mock_intent_manager, mock_dispatcher
+    )
+    mock_state_manager.get_task.return_value.context_history = {}
+    search = AsyncMock()
+    monkeypatch.setattr(dispatch, "search_polish_wikipedia", search)
+    monkeypatch.setattr(dispatch.permission_guard, "can_access_network", lambda: False)
+
+    task_id = uuid4()
+    await orchestrator._run_task(
+        task_id, TaskRequest(content="Grąd", forced_tool="wiki")
+    )
+    search.assert_not_awaited()
+    mock_state_manager.update_status.assert_awaited_with(
+        task_id,
+        TaskStatus.FAILED,
+        result="Błąd: Odczyt Wikipedii wymaga włączonego dostępu do sieci.",
+    )
+    mock_intent_manager.classify_intent.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("title", "language", "permission", "kind", "message"),
+    [
+        ("", "en", True, ValueError, "Enter a public article title"),
+        ("Grąd", "de", False, PermissionError, "ist Netzwerkzugriff erforderlich"),
+        ("Grąd", "en", True, RuntimeError, "Could not read the exact article"),
+    ],
+)
+async def test_localizes_explicit_wikipedia_errors(
+    monkeypatch, title, language, permission, kind, message
+):
+    from venom_core.core.orchestrator import orchestrator_dispatch as dispatch
+
+    monkeypatch.setattr(
+        dispatch.permission_guard, "can_access_network", lambda: permission
+    )
+    monkeypatch.setattr(dispatch, "search_polish_wikipedia", AsyncMock(return_value=[]))
+    with pytest.raises(kind, match=message):
+        await dispatch._read_wikipedia_article(title, language)

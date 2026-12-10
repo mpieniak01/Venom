@@ -419,7 +419,11 @@ class RuntimeAdmission:
             return
         self._require_supported()
         snapshot = self.snapshot()
-        if "owner" in snapshot or snapshot["status"] == "quarantined":
+        if snapshot["status"] == "quarantined":
+            raise RuntimeAdmissionError(
+                snapshot.get("code", "runtime_recovery_required")
+            )
+        if "owner" in snapshot:
             raise RuntimeAdmissionError()
 
     @staticmethod
@@ -1007,6 +1011,7 @@ def admitted_operation(
     mutation: bool = False,
     when: Callable[..., bool] | None = None,
     cleanup: bool = False,
+    runtime_identity: Callable[..., str | None] | None = None,
 ) -> Callable[[Any], Any]:
     """Guard sync, async and streaming host entrypoints without changing results."""
 
@@ -1014,7 +1019,12 @@ def admitted_operation(
         if when is not None and not when(*args, **kwargs):
             return nullcontext()
         return get_runtime_admission().operation(
-            kind=kind, mutation=mutation, _cleanup=cleanup
+            kind=kind,
+            mutation=mutation,
+            _cleanup=cleanup,
+            runtime_identity=runtime_identity(*args, **kwargs)
+            if runtime_identity
+            else None,
         )
 
     def decorate(function: Any) -> Any:

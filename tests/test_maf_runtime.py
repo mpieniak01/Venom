@@ -1408,3 +1408,40 @@ async def test_functiongemma_redirects_only_verified_directory_listings(
     assert json.loads(calls[0]["function"]["arguments"]) == arguments
     if tool == "list_files":
         assert "entry.txt" in requests[1]["messages"][-1]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_maf_uncertain_work_records_the_actual_local_endpoint(
+    maf_admission, stream
+):
+    endpoint = "http://127.0.0.1:11434/v1"
+    client = AsyncOpenAI(
+        api_key="fixture",
+        base_url=endpoint,
+        http_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    503, json={"error": {"message": "fixture busy"}}
+                )
+            )
+        ),
+        max_retries=0,
+    )
+    model = MafChatService("local", "fixture", async_client=client)
+    history = ConversationHistory(system_message="fixture")
+    if stream:
+        generation = anext(
+            model.get_streaming_chat_message_contents(chat_history=history)
+        )
+    else:
+        generation = model.get_chat_message_content(chat_history=history)
+    try:
+        with pytest.raises(Exception, match="fixture busy"):
+            await generation
+        assert maf_admission.pending_host_runtime_ids() == frozenset(
+            {f"ollama@{endpoint}"}
+        )
+        assert maf_admission.snapshot()["status"] == "quarantined"
+    finally:
+        await model.aclose()

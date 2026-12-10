@@ -13,6 +13,7 @@ from venom_core.infrastructure.traffic_control.http_client import (
 from venom_core.memory.chat_retrieval import (
     CHAT_NOTE_POLICY,
     CHAT_NOTES_DISABLED_POLICY,
+    conversation_fact_terms,
     named_memory_subject,
     note_request_language,
     retrieve_chat_memory,
@@ -30,6 +31,7 @@ from .constants import (
     DEFAULT_USER_ID,
     HISTORY_SUMMARY_TRIGGER_CHARS,
     HISTORY_SUMMARY_TRIGGER_MSGS,
+    MAX_CONTEXT_CHARS,
     SESSION_FULL_HISTORY_LIMIT,
     SESSION_HISTORY_LIMIT,
     SUMMARY_MAX_CHARS,
@@ -43,6 +45,36 @@ if TYPE_CHECKING:
     from venom_core.core.tracer import RequestTracer
 
 logger = get_logger(__name__)
+
+
+def _format_conversation_facts(statements: list[str], query: str, budget: int) -> str:
+    terms = conversation_fact_terms(query)
+    matches = {
+        index
+        for index, statement in enumerate(statements)
+        if terms & conversation_fact_terms(statement)
+    }
+    lines = [f"- {statement}" for statement in statements]
+    if not matches:
+        return "\n".join(lines)[-budget:]
+
+    # A follow-up can correct a fact without naming its subject. Fit matching
+    # statements first so a long unrelated follow-up cannot crowd them out.
+    follow_ups = {index + 1 for index in matches if index + 1 < len(lines)}
+    priority = sorted(matches, reverse=True) + sorted(
+        follow_ups - matches, reverse=True
+    )
+    selected: dict[int, str] = {}
+    remaining = budget
+    for index in priority:
+        if index not in matches and index - 1 not in selected:
+            continue
+        if len(lines[index]) <= remaining:
+            selected[index] = lines[index]
+            remaining -= len(lines[index]) + 1
+    if not selected:
+        return lines[max(matches)][:budget]
+    return "\n".join(selected[index] for index in sorted(selected))
 
 
 class MemoryStoreLike(Protocol):
@@ -211,6 +243,56 @@ class SessionHandler:
             logger.warning(f"Nie udało się zbudować historii sesji: {exc}")
 
         return "\n\n".join(parts).strip()
+
+    def conversation_user_statements(
+        self, session_id: str | None, fallback: list[Dict[str, Any]] | None = None
+    ) -> list[str]:
+        history = (
+            self.session_store.get_history(session_id, SESSION_FULL_HISTORY_LIMIT)
+            if (session_id and self.session_store)
+            else []
+        )
+        return [
+            str(entry["content"])
+            for entry in history or fallback or []
+            if entry.get("role") == "user"
+            and entry.get("content")
+            and not entry.get("policy_blocked")
+        ]
+
+    def build_conversation_facts_context(
+        self, request: TaskRequest, task_id: UUID, limit: int = MAX_CONTEXT_CHARS
+    ) -> str:
+        """Fit user statements and explicitly requested notes in the runtime budget."""
+        current = request.content[:limit]
+        task = self.state_manager.get_task(task_id)
+        if task is None:
+            return current
+        history = task.context_history
+        statements = self.conversation_user_statements(
+            request.session_id,
+            history.get("session_history_full") or history.get("session_history"),
+        )
+        question = "[BIEŻĄCA WIADOMOŚĆ]\n" + current
+        budget = limit - len(question) - 2
+        if budget <= 0:
+            return current
+
+        context: list[str] = []
+        heading = "[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n"
+        facts_budget = budget - len(heading)
+        if statements and facts_budget > 0:
+            facts = _format_conversation_facts(
+                statements, request.content, facts_budget
+            )
+            context.append(heading + facts)
+            budget -= len(context[0]) + 2
+        if budget > 0 and request.use_notes is True and not self._testing_mode:
+            notes: list[str] = []
+            self._attach_memory_block(task_id, task, request, [], notes)
+            if notes:
+                context.append("\n\n".join(notes)[:budget])
+        return "\n\n".join([*context, question]) if context else current
 
     def _build_session_meta_block(self, request: TaskRequest) -> str:
         session_id = request.session_id

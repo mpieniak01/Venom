@@ -8,7 +8,7 @@ import { statusTone } from "@/lib/status";
 import { TYPING_EFFECT } from "@/lib/ui-config";
 import { useTranslation } from "@/lib/i18n";
 import { normalizeAssistantDisplayText } from "@/components/cockpit/cockpit-utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 type ConversationBubbleProps = Readonly<{
@@ -94,10 +94,10 @@ function renderMessageBody(input: {
   showTyping: boolean;
   visibleText: string;
   text: string;
-  isUser: boolean;
+  emptyLabel?: string;
   t: ReturnType<typeof useTranslation>;
 }): ReactNode {
-  const { showTyping, visibleText, text, isUser, t } = input;
+  const { showTyping, visibleText, text, emptyLabel, t } = input;
   if (showTyping) {
     return (
       <p className="whitespace-pre-wrap text-sm text-white/90">
@@ -115,9 +115,42 @@ function renderMessageBody(input: {
       <MarkdownPreview content={text} emptyState={t("cockpit.chatLabels.emptyContent")} mode="final" />
     );
   }
-  return (
-    <p className="text-sm text-zinc-400">{isUser ? "…" : t("cockpit.chatLabels.generating")}</p>
-  );
+  return emptyLabel ? <p className="text-sm text-zinc-400">{emptyLabel}</p> : null;
+}
+
+function useVisibleTypingText(text: string, active: boolean, displayText: string) {
+  const [visibleText, setVisibleText] = useState(displayText);
+  useEffect(() => {
+    if (!active) return;
+    const timer = globalThis.setInterval(() => {
+      setVisibleText((previous) => {
+        if (!text.startsWith(previous)) return "";
+        if (previous.length >= text.length) return previous;
+        const step = Math.max(1, Math.ceil(text.length / TYPING_EFFECT.MAX_STEPS));
+        return text.slice(0, previous.length + step);
+      });
+    }, TYPING_EFFECT.INTERVAL_MS);
+    return () => globalThis.clearInterval(timer);
+  }, [active, text]);
+  return visibleText;
+}
+
+function emptyResponseAnnouncement(
+  isUser: boolean,
+  status: string | undefined,
+  text: string,
+  t: ReturnType<typeof useTranslation>,
+) {
+  if (isUser || text.trim()) return "";
+  switch (status) {
+    case "CANCELLED":
+      return t("cockpit.chatLabels.responseInterrupted");
+    case "FAILED":
+    case "LOST":
+      return t("cockpit.chatLabels.responseFailed");
+    default:
+      return "";
+  }
 }
 
 function shouldRenderFooter(input: {
@@ -287,43 +320,22 @@ export function ConversationBubble({
 }: ConversationBubbleProps) {
   const t = useTranslation();
   const isUser = role === "user";
-  const terminalStatuses = ["COMPLETED", "FAILED", "LOST"];
-  const isTerminal =
-    typeof status === "string" && terminalStatuses.includes(status);
-  const showTyping = !isUser && (pending || (!!status && !isTerminal));
+  const normalizedStatus = status?.toUpperCase();
+  const isTerminal = ["COMPLETED", "FAILED", "CANCELLED", "LOST"].includes(normalizedStatus ?? "");
+  const isPending = !isTerminal && pending;
+  const showTyping = !isUser && (isPending ||
+    ["PENDING", "PROCESSING", "W TOKU", "W KOLEJCE"].includes(normalizedStatus ?? ""));
   const displayText = isUser ? text : normalizeAssistantDisplayText(text);
   const showComputationLabel =
     !isUser && !showTyping && isComputationContent(displayText);
-  const disabled = pending || !onSelect;
+  const disabled = isPending || !onSelect;
   const typingText =
     displayText.trim().length > 0 ? displayText : t("cockpit.chatLabels.generating");
-  const [visibleText, setVisibleText] = useState(displayText);
-  const typingTimerRef = useRef<ReturnType<typeof globalThis.setInterval> | null>(null);
-  useEffect(() => {
-    if (isUser || !showTyping) return undefined;
-    typingTimerRef.current = globalThis.setInterval(() => {
-      setVisibleText((prev) => {
-        if (prev.length >= typingText.length) return prev;
-        if (!typingText.startsWith(prev)) return "";
-        const remaining = typingText.length - prev.length;
-        const step = Math.max(
-          1,
-          Math.min(Math.ceil(typingText.length / TYPING_EFFECT.MAX_STEPS), remaining),
-        );
-        const next = typingText.slice(0, Math.min(prev.length + step, typingText.length));
-        return next === prev ? prev : next;
-      });
-    }, TYPING_EFFECT.INTERVAL_MS);
-    return () => {
-      if (typingTimerRef.current) {
-        globalThis.clearInterval(typingTimerRef.current);
-        typingTimerRef.current = null;
-      }
-    };
-  }, [isUser, showTyping, typingText]);
+  const visibleText = useVisibleTypingText(typingText, showTyping, displayText);
+  const announcement = emptyResponseAnnouncement(isUser, normalizedStatus, displayText, t);
   const statusLabel = resolveStatusLabel(status, t);
   const modeLabelText = resolveModeLabelText(modeLabel, t);
-  const footerClickable = !disabled && !pending && !isUser;
+  const footerClickable = !disabled && !isUser;
   const timeLabel = resolveTimeLabel(timestamp);
   const showFooter = shouldRenderFooter({
     footerActions,
@@ -331,15 +343,16 @@ export function ConversationBubble({
     forcedLabel,
     policyBlocked,
     isUser,
-    pending,
+    pending: isPending,
     status,
     requestId,
   });
+  const emptyLabel = isUser ? "…" : t("cockpit.chatLabels.emptyContent");
   const messageBody = renderMessageBody({
     showTyping,
     visibleText,
     text: displayText,
-    isUser,
+    emptyLabel: announcement ? undefined : emptyLabel,
     t,
   });
 
@@ -362,6 +375,11 @@ export function ConversationBubble({
           </p>
         )}
         {messageBody}
+        {!isUser && (
+          <p aria-live="polite" className={announcement ? "text-sm text-zinc-400" : "sr-only"}>
+            {announcement}
+          </p>
+        )}
       </div>
       {renderPolicyBlockedNotice({ policyBlocked, userMessage, t })}
       {renderBubbleFooter({
@@ -370,7 +388,7 @@ export function ConversationBubble({
         footerExtra,
         forcedLabel,
         sourceLabel,
-        pending,
+        pending: isPending,
         role,
         isUser,
         status,

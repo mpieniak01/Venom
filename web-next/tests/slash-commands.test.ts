@@ -143,3 +143,17 @@ it("preserves the full Academy command for backend authorization", () => {
   assert.deepEqual(parseInputCommand(command), { cleaned: command, forcedTool: "academy" });
   assert.deepEqual(parseInputCommand("/academy-other status pilot"), { cleaned: "/academy-other status pilot" });
 });
+
+describe("exact chat tools", () => {
+  it("passes the selected skill and only the argument", () => {
+    assert.equal(parseInputCommand("/wiki Grąd").forcedTool, "wiki");
+    assert.equal(parseInputCommand("/wiki Grąd").cleaned, "Grąd");
+    assert.equal(parseInputCommand("/kalkulator 2+3").forcedTool, "kalkulator");
+    assert.equal(parseInputCommand("/kalkulator 2+3").cleaned, "2+3");
+  });
+
+  it("offers both explicit commands in autocomplete", () => {
+    assert.ok(filterSlashSuggestions("/wi").some((c) => c.command === "/wiki"));
+    assert.ok(filterSlashSuggestions("/kal").some((c) => c.command === "/kalkulator"));
+  });
+});

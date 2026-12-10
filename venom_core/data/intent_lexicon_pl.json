@@ -57,7 +57,7 @@
         "kim jesteś"
       ],
       "regex": [
-        ".*(pomoc|help|potrafisz|umiesz|mozliwosci|możliwości|umiejetnosci|umiejętności).*"
+        "^(?:(?:prosze o )?pomoc|help|pomoz(?: mi)?|potrzebuje pomocy|co (?:potrafisz|umiesz)(?: robic)?|jakie masz (?:mozliwosci|umiejetnosci)|kim jestes|pokaz dostepne funkcje)$"
       ]
     },
     "STATUS_REPORT": {

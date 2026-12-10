@@ -38,6 +38,7 @@ from venom_core.services.chat_policy.direct_calculator import (
     CalculatorPlan,
     execute_calculator,
     plan_calculator,
+    plan_simple_calculation,
     plan_studio_calculator_command,
 )
 from venom_core.services.chat_policy.direct_drafts import (
@@ -2521,7 +2522,9 @@ def _direct_calculator_response(
                     "response_source": "studio_bill",
                 },
             )
-        plan = plan_studio_calculator_command(request.content)
+        plan = plan_studio_calculator_command(
+            request.content
+        ) or plan_simple_calculation(request.content)
     elif _allows_local_direct_reply(request, system_context):
         history = [
             turn.model_dump(include={"role", "content"}) for turn in request.history

@@ -124,9 +124,13 @@ export const cockpitLocale = {
       streamError: "Błąd strumienia",
     },
     chatLabels: {
+      calculatorCommandDetail: "Oblicz wyrażenie",
+      wikipediaCommandDetail: "Odczytaj hasło z polskiej Wikipedii",
       user: "Użytkownik",
       generating: "Generuję odpowiedź",
       computationResult: "Wynik obliczeń",
+      responseFailed: "Nie udało się wygenerować odpowiedzi. Możesz wysłać wiadomość ponownie.",
+      responseInterrupted: "Generowanie odpowiedzi zostało przerwane.",
       emptyContent: "Brak treści.",
       lessonsUsed: "Użyto lekcji",
       memoryUsed: "Użyto pamięci długoterminowej",

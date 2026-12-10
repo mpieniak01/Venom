@@ -38,6 +38,7 @@ TOOL_INTENT_ALIASES = {
     "gcal": "GENERAL_CHAT",
     "hf": "RESEARCH",
     "input": "E2E_TESTING",
+    "kalkulator": "SIMPLE_CALCULATION",
     "media": "RESEARCH",
     "parallel": "COMPLEX_PLANNING",
     "platform": "VERSION_CONTROL",
@@ -46,6 +47,7 @@ TOOL_INTENT_ALIASES = {
     "shell": "CODE_GENERATION",
     "test": "E2E_TESTING",
     "web": "RESEARCH",
+    "wiki": "WIKIPEDIA_LOOKUP",
 }
 
 

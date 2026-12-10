@@ -161,7 +161,7 @@ async def test_intent_manager_llm_exception_uses_help_heuristic(temp_lexicon_dir
         manager.embedding_router = None
         manager._classify_from_llm = AsyncMock(side_effect=RuntimeError("llm down"))
 
-        intent = await manager.classify_intent("czy możesz pomóc z setupem?")
+        intent = await manager.classify_intent("Co potrafisz?")
         assert intent == "HELP_REQUEST"
         assert manager.last_intent_debug["source"] == "fallback"
 

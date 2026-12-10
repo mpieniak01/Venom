@@ -426,3 +426,135 @@ def test_unsupported_retains_skipped_metadata_only_without_llm_classification(
         assert updates == {}
     else:
         assert updates["llm_runtime"]["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "classified", "expected"),
+    [
+        ("Kto dostał przesyłkę i o której godzinie?", "TIME_REQUEST", "GENERAL_CHAT"),
+        ("Jaki jest teraz kolor sukienki?", "STATUS_REPORT", "GENERAL_CHAT"),
+        ("Z jakiego materiału jest stół?", "KNOWLEDGE_SEARCH", "GENERAL_CHAT"),
+        ("Czy podałem cenę płaszcza?", "RESEARCH", "GENERAL_CHAT"),
+        (
+            "Napisz kod funkcji add(a, b). Potwierdź krótko.",
+            "CODE_GENERATION",
+            "CODE_GENERATION",
+        ),
+        (
+            "Ewa ma szalik. Powtórz tylko podane fakty.",
+            "KNOWLEDGE_SEARCH",
+            "GENERAL_CHAT",
+        ),
+        (
+            "Proszę, napisz funkcję add(a, b). Potwierdź krótko.",
+            "CODE_GENERATION",
+            "CODE_GENERATION",
+        ),
+        (
+            "Kto otrzymał tegoroczną Nagrodę Nobla z fizyki? Podaj najnowsze informacje.",
+            "RESEARCH",
+            "RESEARCH",
+        ),
+        ("Jaki kolor ma flaga Kanady?", "KNOWLEDGE_SEARCH", "KNOWLEDGE_SEARCH"),
+        ("Podaj aktualną godzinę.", "TIME_REQUEST", "TIME_REQUEST"),
+        ("Jaki jest status projektu?", "STATUS_REPORT", "STATUS_REPORT"),
+        ("Napisz kod funkcji add(a, b).", "CODE_GENERATION", "CODE_GENERATION"),
+    ],
+)
+async def test_contextual_facts_do_not_invoke_operational_templates(
+    text, classified, expected
+):
+    from venom_core.core.orchestrator.orchestrator_dispatch import _resolve_task_intent
+
+    orch = SimpleNamespace(
+        intent_manager=SimpleNamespace(
+            classify_intent=AsyncMock(return_value=classified),
+            last_intent_debug={"source": "llm"},
+        ),
+        session_handler=SimpleNamespace(
+            conversation_user_statements=lambda _: [
+                "Paweł dostał przesyłkę. Sukienka jest niebieska. Stół stoi przy oknie. Płaszcz jest czerwony.",
+            ]
+        ),
+    )
+    request = TaskRequest(content=text, session_id="active-chat")
+    intent, debug = await _resolve_task_intent(orch, request, text)
+    assert intent == expected
+    if expected == "GENERAL_CHAT":
+        assert debug == {"source": "conversation_facts"}
+        orch.intent_manager.classify_intent.assert_not_awaited()
+    else:
+        orch.intent_manager.classify_intent.assert_awaited_once_with(text)
+
+
+def test_fact_context_uses_user_statements_and_skips_assistant_claims():
+    from venom_core.core.orchestrator.session_handler import SessionHandler
+
+    handler = SessionHandler.__new__(SessionHandler)
+    handler.state_manager = Mock()
+    handler.state_manager.get_task.return_value = SimpleNamespace(context_history={})
+    handler.session_store = Mock()
+    handler.session_store.get_summary.return_value = None
+    handler.session_store.get_history.return_value = [
+        {"role": "user", "content": "Ula ma szary parasol."},
+        {"role": "assistant", "content": "Parasol jest z jedwabiu."},
+        {"role": "user", "content": "Jednak jest czarny."},
+    ]
+    content = "Z jakiego materiału jest parasol?"
+    context = handler.build_conversation_facts_context(
+        TaskRequest(content=content, session_id="check"), uuid4()
+    )
+    assert "szary parasol" in context
+    assert "Jednak jest czarny." in context
+    assert "jedwabiu" not in context
+    assert context.endswith(content)
+
+
+def test_fact_context_keeps_older_user_facts_and_explicit_notes_within_budget(
+    monkeypatch,
+):
+    from venom_core.core.orchestrator import session_handler
+
+    instance = session_handler.SessionHandler.__new__(session_handler.SessionHandler)
+    instance.state_manager = Mock()
+    instance.state_manager.get_task.return_value = SimpleNamespace(context_history={})
+    instance._testing_mode = False
+    instance.session_store = Mock()
+    history = [
+        {"role": "user", "content": "Torba Uli jest turkusowa."},
+        {"role": "user", "content": "Opis spaceru: " + "las " * 2500},
+        *[{"role": "user", "content": "X" * 100} for _ in range(25)],
+        {"role": "assistant", "content": "Torba Uli jest czerwona."},
+    ]
+    instance.session_store.get_history.side_effect = lambda _, limit: history[-limit:]
+    monkeypatch.setattr(session_handler.SETTINGS, "CHAT_NOTES_ENABLED", True)
+    instance._retrieve_relevant_memory = Mock(
+        return_value=("Ula ma też czarną walizkę. " + "Dłuższa notatka " * 100, [])
+    )
+    request = TaskRequest(
+        content="Jaki kolor ma torba Uli?", session_id="check", use_notes=True
+    )
+    context = instance.build_conversation_facts_context(request, uuid4(), limit=650)
+    assert "turkusowa" in context
+    assert "czarną walizkę" in context
+    assert "Opis spaceru" not in context
+    assert "czerwona" not in context
+    assert context.endswith(request.content)
+    assert len(context) <= 650
+
+
+def test_fact_context_respects_small_runtime_budget():
+    from venom_core.core.orchestrator.session_handler import SessionHandler
+
+    instance = SessionHandler.__new__(SessionHandler)
+    instance.state_manager = Mock()
+    instance.state_manager.get_task.return_value = SimpleNamespace(context_history={})
+    instance.session_store = Mock()
+    instance.session_store.get_history.return_value = [
+        {"role": "user", "content": "Torba " * 800}
+    ]
+    request = TaskRequest(content="Jaki kolor ma torba?", session_id="small")
+    context = instance.build_conversation_facts_context(request, uuid4(), limit=1_536)
+    assert len(context) <= 1_536
+    assert context.endswith(request.content)

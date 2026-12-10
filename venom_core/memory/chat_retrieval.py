@@ -1,6 +1,7 @@
 """Session-aware chat retrieval shared by Full and standalone Studio."""
 
 import re
+from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 _SAVED_NOTE_CUES = {
@@ -28,6 +29,75 @@ _NOTE_LOOKUP = re.compile(
     r"podaj|odczytaj|przypomnij|"
     r"what|which|when|where|how many|give|retrieve|quote|tell)\b"
 )
+
+
+_CONVERSATION_FACT_CUE = re.compile(
+    r"(?i)(?:^|[.!?]\s+)(?:potwierdź krótko(?:, że rozumiesz)?|"
+    r"powtórz (?:krótko |tylko )?(?:podane fakty|to, co (?:podałem|podałam)))"
+    r"[.!?]*$"
+)
+_CONVERSATION_FACT_QUESTION = re.compile(
+    r"(?i)^(?:a\s+)?(?:"
+    r"jak[iaeo]\b[^.!?\n]*\b(?:kolor|imię|godzinę|datę|liczbę|miejsce)\b|"
+    r"z jakiego materiału\b|"
+    r"kto\s+(?:dostał|otrzymał|oddał|jest nadawcą|jest odbiorcą)\b|"
+    r"czy (?:podałem|podałam|podano|mówiłem|mówiłam)\b"
+    r")"
+)
+
+
+_ACTION_REQUEST = re.compile(
+    r"(?i)(?:^|[.!?]\s+)(?:(?:proszę|please)[,\s]+)?(?:"
+    r"napisz|wygeneruj|wyszukaj|znajdź|sprawdź|uruchom|stwórz|"
+    r"otwórz|zapisz|zmień|usuń|write|generate|search|open|delete"
+    r")\b"
+)
+
+
+_FACT_TERM = re.compile(r"[^\W\d_]{4,}")
+_FACT_QUERY_WORDS = frozenset(
+    {
+        "jaki",
+        "jaka",
+        "jakie",
+        "jakiego",
+        "jest",
+        "teraz",
+        "kolor",
+        "materiału",
+        "godzinie",
+        "godzinę",
+        "dostał",
+        "otrzymał",
+        "oddał",
+    }
+)
+_CURRENT_FACT = re.compile(r"(?i)\b(?:najnowsz\w*|tegoroczn\w*|aktualne informacje)\b")
+
+
+def conversation_fact_terms(text: str) -> set[str]:
+    return {
+        word[:4]
+        for word in _FACT_TERM.findall(text.casefold())
+        if word not in _FACT_QUERY_WORDS
+    }
+
+
+def is_conversation_fact_request(
+    query: str, *, session_statements: Callable[[], Iterable[str]] | None = None
+) -> bool:
+    """Route confirmations and follow-up questions backed by user statements."""
+    text = query.strip()
+    if _ACTION_REQUEST.search(text) or _CURRENT_FACT.search(text):
+        return False
+    if _CONVERSATION_FACT_CUE.search(text):
+        return True
+    if session_statements is None or not _CONVERSATION_FACT_QUESTION.match(text):
+        return False
+    terms = conversation_fact_terms(text)
+    return any(
+        terms & conversation_fact_terms(statement) for statement in session_statements()
+    )
 
 
 CHAT_NOTE_POLICY = (

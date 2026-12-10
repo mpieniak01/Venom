@@ -135,6 +135,16 @@ W lokalnym Studio Normal, przy wyłączonych notatkach, wpisz np. `Kalkulator: (
 
 W lokalnym Studio Normal przy wyłączonych notatkach można też podać opis. Na przykład `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` daje 48 zł z rozbiciem na pozycje. W tej samej rozmowie `Zmień cenę lampy z 6 zł na 5 zł.` zmienia sumę na 45 zł. Polecenie `Wycofaj lampy z rachunku.` pozostawia 30 zł. Każda pozycja wymaga nazwy, całkowitej ilości i jednostkowej ceny w PLN. Przy braku ceny, niejasnym zakresie, rabacie lub koszcie dostawy Studio prosi o doprecyzowanie. Pełną nową listę można rozpocząć od `Nowy rachunek:`. Kontynuacja typu `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` zmienia tylko wskazaną cenę jednostkową i zachowuje pozostałe ilości oraz ceny.
 
+### Jawne narzędzia i fakty z rozmowy
+
+Użyj `/kalkulator (7 + 3) × 4` do obliczeń, a `/wiki Grąd` do odczytu wstępu z hasła polskiej Wikipedii o dokładnym tytule. Studio Normal rozpoznaje też samodzielne wyrażenia i krótkie pytania o wynik. Wikipedia wymaga dostępu do sieci. Fragment hasła pozostaje po polsku.
+
+Pytanie o możliwości Venoma otwiera pomoc aplikacji. Gdy kolejne pytanie odnosi się do faktów podanych w tej sesji, czat dobiera wcześniejsze wypowiedzi użytkownika w granicach limitu kontekstu runtime. Na jawne żądanie dołącza też włączone notatki. Ogólne pytania badawcze przechodzą przez standardowy routing.
+
+### Whisper w Studio i Full
+
+Domyślne wartości to `WHISPER_BEAM_SIZE=5` i `WHISPER_COMPUTE_TYPE=int8`. Przy konfiguracji Whispera na CUDA opcja `WHISPER_CPU_FALLBACK=true` pozwala powtórzyć odczyt na CPU po błędzie CUDA. Dekoder korzysta wtedy z CPU INT8 do końca życia instancji, także przy ponownym ładowaniu modelu.
+
 ### Propozycje operacji w prywatnym pilocie Studio
 
 Obsługa propozycji w czacie jest domyślnie wyłączona. W prywatnym Studio
@@ -347,6 +357,8 @@ Klucze środowiskowe i procedurę odbioru opisuje [instrukcja runtime Omni](OMNI
    ```bash
    make local-first-stop
    ```
+
+**Recover LLM** i zwalnianie modeli uzgadniają zapisane operacje ze zweryfikowanym dostawcą i endpointem. Dev oraz preprod utrzymują kwarantannę generowania bez przypisanego endpointu. [Kwarantanna i odzyskiwanie runtime](../RUNTIME_ADMISSION.md)
 
 ### Diagnostyka Full
 

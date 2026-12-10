@@ -318,6 +318,9 @@ def initialize_audio_engine_if_enabled(
             tts_model_path=settings.TTS_MODEL_PATH,
             tts_use_cuda=getattr(settings, "TTS_USE_CUDA", False),
             device=settings.AUDIO_DEVICE,
+            whisper_beam_size=getattr(settings, "WHISPER_BEAM_SIZE", 5),
+            whisper_compute_type=getattr(settings, "WHISPER_COMPUTE_TYPE", "int8"),
+            whisper_cpu_fallback=getattr(settings, "WHISPER_CPU_FALLBACK", False),
         )
         logger.info("AudioEngine zainicjalizowany")
         return audio_engine

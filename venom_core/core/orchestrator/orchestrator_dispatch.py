@@ -14,6 +14,7 @@ from venom_core.config import SETTINGS
 from venom_core.core import metrics as metrics_module
 from venom_core.core.learning_log import ensure_learning_log_boot_id
 from venom_core.core.models import TaskRequest, TaskStatus
+from venom_core.core.permission_guard import permission_guard
 from venom_core.core.policy_autonomy_contract import (
     build_policy_block_payload,
     to_audit_details,
@@ -24,8 +25,17 @@ from venom_core.core.policy_gate import (
     policy_gate,
 )
 from venom_core.core.tracer import TraceStatus
-from venom_core.memory.chat_retrieval import is_saved_note_lookup
+from venom_core.memory.chat_retrieval import (
+    is_conversation_fact_request,
+    is_saved_note_lookup,
+)
 from venom_core.services.audit_stream import get_audit_stream
+from venom_core.services.chat_policy.direct_calculator import (
+    CalculatorPlan,
+    execute_calculator,
+    plan_simple_calculation,
+    plan_studio_calculator_command,
+)
 from venom_core.services.conversation_providers import (
     conversation_turn,
     create_conversation_context,
@@ -51,6 +61,10 @@ from venom_core.services.operator_diagnostics import (
     DIAGNOSTICS_INTENT,
     is_workspace_listing_task,
     parse_diagnostic_request,
+)
+from venom_core.services.polish_wikipedia import (
+    MAX_QUERY_CHARS,
+    search_polish_wikipedia,
 )
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
@@ -79,7 +93,7 @@ _RISK_FILEOPS_INTENTS = frozenset(
 )
 _RISK_SHELL_TOOLS = frozenset({"shell", "bash", "terminal", "command"})
 _RISK_SHELL_INTENTS = frozenset({"SHELL_EXECUTION", "SYSTEM_DIAGNOSTICS"})
-_RISK_NETWORK_TOOLS = frozenset({"browser", "web", "http", "network"})
+_RISK_NETWORK_TOOLS = frozenset({"browser", "web", "http", "network", "wiki"})
 _RISK_NETWORK_INTENTS = frozenset({"RESEARCH", "WEB_RESEARCH", "NETWORK_OPERATION"})
 
 
@@ -270,9 +284,14 @@ async def _prepare_intent_and_context(
         orch, task_id, request, request_content
     )
 
-    context = await _build_context_for_intent(
-        orch, task_id, request, request_content, intent, fast_path
-    )
+    if intent_debug.get("source") == "conversation_facts":
+        context = orch.session_handler.build_conversation_facts_context(
+            request, task_id, limit=orch.context_builder.runtime_context_char_limit()
+        )
+    else:
+        context = await _build_context_for_intent(
+            orch, task_id, request, request_content, intent, fast_path
+        )
 
     context_updates: dict[str, object] = {}
     if intent_debug:
@@ -469,60 +488,32 @@ async def _run_task(
     tool_required = False
 
     try:
-        task = await _initialize_task_execution(orch, task_id)
-        if task is None:
+        if not await _prepare_task_for_routing(orch, task_id, request):
             return
-
-        orch._persist_session_context(task_id, request)
-        if request._academy_operator:
-            response = await orch.task_dispatcher.dispatch_academy_campaign(
-                request.content, request.preferred_language
-            )
-            await _complete_local_conversation(
-                orch, task_id, request, response, operation="academy_campaign"
-            )
-            return
-
-        turn = current_conversation_context()
-        if turn is not None:
-            urgent_response = await urgent_conversation_turn(request.content, turn)
-            if urgent_response is not None:
-                await _complete_local_conversation(
-                    orch, task_id, request, urgent_response, operation="urgent"
-                )
-                return
-
-        await orch.context_builder.preprocess_request(task_id, request)
         request_content = request.content
 
-        if orch._is_perf_test_prompt(request_content):
-            await orch._complete_perf_test_task(task_id)
-            logger.info("Zadanie %s zakończone w trybie perf-test", task_id)
-            return
+        wikipedia = request.agent_mode == "auto" and request.forced_tool == "wiki"
+        calculation = _plan_local_calculation(request, request_content)
 
-        orch.validator.validate_forced_tool(
-            task_id, request.forced_tool, request.forced_intent
-        )
-
-        # Prepare intent and context
-        (
-            intent,
-            context,
-            tool_required,
-            intent_debug,
-        ) = await _prepare_intent_and_context(
-            orch, task_id, request, request_content, fast_path
-        )
-
-        if intent not in orch.NON_LEARNING_INTENTS and not tool_required:
-            if request.agent_mode != "single_model":
-                context = await orch.context_builder.enrich_context_with_lessons(
-                    task_id, context, intent=intent
-                )
-            context = await orch.context_builder.add_hidden_prompts(
-                task_id, context, intent
+        if calculation is None and not wikipedia:
+            (
+                intent,
+                context,
+                tool_required,
+                intent_debug,
+            ) = await _prepare_intent_and_context(
+                orch, task_id, request, request_content, fast_path
             )
-            _trace_context_preview(orch, task_id, context)
+        else:
+            intent = "WIKIPEDIA_LOOKUP" if wikipedia else "SIMPLE_CALCULATION"
+            intent_debug = {"source": "wikipedia" if wikipedia else "calculator"}
+            tool_required = wikipedia
+            orch.state_manager.update_context(task_id, {"intent_debug": intent_debug})
+
+        if calculation is None:
+            context = await _enrich_model_context(
+                orch, task_id, request, intent, context, intent_debug, tool_required
+            )
 
         _emit_classification_trace(orch, task_id, intent)
 
@@ -557,6 +548,11 @@ async def _run_task(
         ):
             return
 
+        if await _complete_local_tool_route(
+            orch, task_id, request, request_content, wikipedia, calculation
+        ):
+            return
+
         result = await _execute_with_stream_callback(
             orch,
             task_id,
@@ -564,7 +560,8 @@ async def _run_task(
             context,
             request,
             tool_required=tool_required,
-            note_lookup=intent_debug.get("source") == "saved_note_lookup",
+            note_lookup=intent_debug.get("source")
+            in {"saved_note_lookup", "conversation_facts"},
         )
 
         await orch.result_processor.process_success(
@@ -575,6 +572,156 @@ async def _run_task(
         await orch.result_processor.process_error(task_id, exc, request, context)
 
 
+async def _prepare_task_for_routing(
+    orch: "Orchestrator", task_id: UUID, request: TaskRequest
+) -> bool:
+    """Initialize the task and return whether routing should continue."""
+    if await _initialize_task_execution(orch, task_id) is None:
+        return False
+
+    orch._persist_session_context(task_id, request)
+    if request._academy_operator:
+        response = await orch.task_dispatcher.dispatch_academy_campaign(
+            request.content, request.preferred_language
+        )
+        await _complete_local_conversation(
+            orch, task_id, request, response, operation="academy_campaign"
+        )
+        return False
+
+    turn = current_conversation_context()
+    if turn is not None:
+        urgent_response = await urgent_conversation_turn(request.content, turn)
+        if urgent_response is not None:
+            await _complete_local_conversation(
+                orch, task_id, request, urgent_response, operation="urgent"
+            )
+            return False
+
+    await orch.context_builder.preprocess_request(task_id, request)
+
+    if orch._is_perf_test_prompt(request.content):
+        await orch._complete_perf_test_task(task_id)
+        logger.info("Zadanie %s zakończone w trybie perf-test", task_id)
+        return False
+
+    orch.validator.validate_forced_tool(
+        task_id, request.forced_tool, request.forced_intent
+    )
+    return True
+
+
+async def _complete_local_tool_route(
+    orch: "Orchestrator",
+    task_id: UUID,
+    request: TaskRequest,
+    content: str,
+    wikipedia: bool,
+    calculation: CalculatorPlan | None,
+) -> bool:
+    if wikipedia:
+        response = await _read_wikipedia_article(content, request.preferred_language)
+        operation = "wikipedia"
+    elif calculation is not None:
+        response = execute_calculator(calculation)["text"]
+        operation = "calculator"
+    else:
+        return False
+
+    await _complete_local_conversation(
+        orch,
+        task_id,
+        request,
+        response,
+        operation=operation,
+        user_history_recorded=True,
+    )
+    return True
+
+
+def _plan_local_calculation(
+    request: TaskRequest, content: str
+) -> CalculatorPlan | None:
+    if request.agent_mode != "auto":
+        return None
+    if request.forced_tool == "kalkulator":
+        return plan_studio_calculator_command(f"Kalkulator: {content}")
+    if any(
+        (
+            request.forced_tool,
+            request.forced_intent,
+            request.forced_provider,
+            request.images,
+            request.extra_context,
+            request.use_notes,
+        )
+    ):
+        return None
+    return plan_simple_calculation(content)
+
+
+async def _enrich_model_context(
+    orch: "Orchestrator",
+    task_id: UUID,
+    request: TaskRequest,
+    intent: str,
+    context: str,
+    intent_debug: dict,
+    tool_required: bool,
+) -> str:
+    if intent_debug.get("source") == "conversation_facts" or (
+        intent in orch.NON_LEARNING_INTENTS or tool_required
+    ):
+        return context
+    if request.agent_mode != "single_model":
+        context = await orch.context_builder.enrich_context_with_lessons(
+            task_id, context, intent=intent
+        )
+    context = await orch.context_builder.add_hidden_prompts(task_id, context, intent)
+    _trace_context_preview(orch, task_id, context)
+    return context
+
+
+_WIKIPEDIA_MESSAGES = {
+    "pl": {
+        "title_required": "Podaj tytuł publicznego hasła, np. /wiki Grąd.",
+        "network_required": "Odczyt Wikipedii wymaga włączonego dostępu do sieci.",
+        "article_unavailable": "Nie udało się odczytać dokładnego hasła w polskiej Wikipedii.",
+        "source": "Źródło: [Polska Wikipedia]({url})",
+    },
+    "en": {
+        "title_required": "Enter a public article title, for example /wiki Grąd.",
+        "network_required": "Reading Wikipedia requires network access.",
+        "article_unavailable": "Could not read the exact article in Polish Wikipedia.",
+        "source": "Source: [Polish Wikipedia]({url})",
+    },
+    "de": {
+        "title_required": "Gib einen öffentlichen Artikeltitel ein, zum Beispiel /wiki Grąd.",
+        "network_required": "Zum Lesen von Wikipedia ist Netzwerkzugriff erforderlich.",
+        "article_unavailable": "Der genaue Artikel in der polnischen Wikipedia konnte nicht gelesen werden.",
+        "source": "Quelle: [Polnische Wikipedia]({url})",
+    },
+}
+
+
+async def _read_wikipedia_article(content: str, language: str | None) -> str:
+    locale = (language or "pl").strip().lower().split("-", 1)[0]
+    messages = _WIKIPEDIA_MESSAGES.get(locale, _WIKIPEDIA_MESSAGES["pl"])
+    title = content.strip()
+    if not title or len(title) > MAX_QUERY_CHARS or len(title.splitlines()) != 1:
+        raise ValueError(messages["title_required"])
+    if not permission_guard.can_access_network():
+        raise PermissionError(messages["network_required"])
+    matches = await search_polish_wikipedia(title, limit=2)
+    article = next(
+        (source for source in matches if source.title.casefold() == title.casefold()),
+        None,
+    )
+    if article is None:
+        raise RuntimeError(messages["article_unavailable"])
+    return article.extract + "\n\n" + messages["source"].format(url=article.url)
+
+
 async def _complete_local_conversation(
     orch: "Orchestrator",
     task_id: UUID,
@@ -582,11 +729,13 @@ async def _complete_local_conversation(
     response: str,
     *,
     operation: str,
+    user_history_recorded: bool = False,
 ) -> None:
     """Complete a trusted local operation without inference or learning."""
-    orch._append_session_history(
-        task_id, role="user", content=request.content, session_id=request.session_id
-    )
+    if not user_history_recorded:
+        orch._append_session_history(
+            task_id, role="user", content=request.content, session_id=request.session_id
+        )
     orch.streaming_handler.create_stream_callback(task_id)(response)
     await orch.state_manager.update_status(
         task_id, TaskStatus.COMPLETED, result=response
@@ -665,18 +814,25 @@ async def _resolve_task_intent(
             "intent": request.forced_intent,
         }
 
-    if not request.forced_tool and not request.forced_provider:
-        if parse_diagnostic_request(request_content) is not None:
-            return DIAGNOSTICS_INTENT, {"source": "operator_diagnostics"}
+    if not (request.forced_tool or request.forced_provider):
+        local = _resolve_local_intent(orch, request, request_content)
+        if local is not None:
+            return local
+
+    intent = await orch.intent_manager.classify_intent(request_content)
+    intent_debug = getattr(orch.intent_manager, "last_intent_debug", {})
+    return intent, intent_debug if isinstance(intent_debug, dict) else {}
+
+
+def _resolve_local_intent(
+    orch: "Orchestrator", request: TaskRequest, request_content: str
+) -> tuple[str, dict] | None:
+    if parse_diagnostic_request(request_content) is not None:
+        return DIAGNOSTICS_INTENT, {"source": "operator_diagnostics"}
 
     turn = current_conversation_context()
     registry = get_conversation_registry()
-    if (
-        registry is not None
-        and turn is not None
-        and not request.forced_tool
-        and not request.forced_provider
-    ):
+    if registry is not None and turn is not None:
         provider_id = registry.match(request_content, turn)
         if provider_id is not None:
             return "MODULE_CONVERSATION", {
@@ -684,17 +840,20 @@ async def _resolve_task_intent(
                 "provider_id": provider_id,
             }
 
-    if (
-        request.use_notes is not None
-        and not request.forced_tool
-        and not request.forced_provider
-        and is_saved_note_lookup(request_content)
-    ):
+    if request.use_notes is not None and is_saved_note_lookup(request_content):
         return "GENERAL_CHAT", {"source": "saved_note_lookup", "intent": "GENERAL_CHAT"}
 
-    intent = await orch.intent_manager.classify_intent(request_content)
-    intent_debug = getattr(orch.intent_manager, "last_intent_debug", {})
-    return intent, intent_debug if isinstance(intent_debug, dict) else {}
+    if request.images or request.extra_context:
+        return None
+    session_id = request.session_id
+    statements = (
+        (lambda: orch.session_handler.conversation_user_statements(session_id))
+        if session_id
+        else None
+    )
+    if is_conversation_fact_request(request_content, session_statements=statements):
+        return "GENERAL_CHAT", {"source": "conversation_facts"}
+    return None
 
 
 async def _classify_intent_and_log(

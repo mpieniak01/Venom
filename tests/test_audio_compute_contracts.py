@@ -71,3 +71,63 @@ async def test_optional_module_receives_host_audio_instance(monkeypatch):
     await main._initialize_avatar_stack()
     assert main.app.state.audio_engine is shared
     assert main.audio_engine is shared
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_at", ["load", "decode"])
+async def test_whisper_cuda_failure_preserves_beam_after_cpu_fallback(
+    monkeypatch, fail_at
+):
+    skill = WhisperSkill(
+        "medium",
+        device="cuda",
+        compute_type="int8_float16",
+        beam_size=1,
+        cpu_fallback=True,
+    )
+    loads = []
+    beams = []
+
+    def new_model():
+        device = skill.device
+        loads.append((device, skill.compute_type))
+        if device == "cuda" and fail_at == "load":
+            raise RuntimeError("CUDA device unavailable")
+
+        def transcribe(*_args, beam_size, **_kwargs):
+            beams.append(beam_size)
+            if device == "cuda":
+
+                def fail_during_iteration():
+                    raise RuntimeError("CUDA out of memory")
+                    yield  # pragma: no cover
+
+                return fail_during_iteration(), None
+            return [SimpleNamespace(text=" odpowiedź z CPU")], None
+
+        return SimpleNamespace(transcribe=transcribe)
+
+    monkeypatch.setattr(skill, "_new_model", new_model)
+    assert (
+        await skill.transcribe_checked(np.zeros(1600, dtype=np.int16))
+        == "odpowiedź z CPU"
+    )
+    assert skill.device == "cpu"
+    assert loads == [("cuda", "int8_float16"), ("cpu", "int8")]
+    assert beams == ([1] if fail_at == "load" else [1, 1])
+
+
+@pytest.mark.asyncio
+async def test_whisper_does_not_treat_unrelated_error_as_cuda_failure(monkeypatch):
+    skill = WhisperSkill(device="cuda", cpu_fallback=True)
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("invalid input")
+
+    skill.model = SimpleNamespace(transcribe=fail)
+    monkeypatch.setattr(
+        skill, "_new_model", lambda: pytest.fail("unexpected CPU retry")
+    )
+    with pytest.raises(RuntimeError, match="invalid input"):
+        await skill.transcribe_checked(np.zeros(1600, dtype=np.int16))
+    assert skill.device == "cuda"

@@ -25,8 +25,36 @@ class DummyRuntime:
         self.model_name = model_name
         self.endpoint = http_url("localhost", 1234)
         self.service_type = "local"
+        self.host_local = True
         self.config_hash = "cfg"
         self.runtime_id = "rid"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected"), [("ile to 2+2?", "4"), ("ile to 2+3 ?", "5")]
+)
+async def test_studio_direct_simple_calculation_streams_receipt(
+    monkeypatch, question, expected
+):
+    @asynccontextmanager
+    async def allow_runtime(**_):
+        yield
+
+    monkeypatch.setattr(llm_simple_service, "runtime_request_guard", allow_runtime)
+    response = llm_simple_service._direct_calculator_response(
+        SimpleChatRequest(content=question, studio_normal=True),
+        DummyRuntime(),
+        "model-x",
+        uuid4(),
+        "",
+    )
+    assert response is not None
+    chunks = [chunk async for chunk in response.body_iterator]
+    content, receipt = [json.loads(chunk.split("data: ", 1)[1]) for chunk in chunks[1:]]
+    assert content == {"text": expected}
+    assert receipt["response_source"] == "calculator"
+    assert receipt["tool_result"]["value"] == expected
 
 
 class DummyTracer:

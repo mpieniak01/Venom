@@ -105,10 +105,17 @@ requires actual daemon/worker quiescence and never auto-resumes experiments.
 
 Runtime cleanup matches chat operations to a verified provider and endpoint.
 Global cleanup can also recover older rows for metadata-only guards, including
-voice decoder selection. For a legacy row whose generation target is unknown,
-identify the original worker from host or provider records and verify it is
-quiescent before using the host-admin recovery callback. If the target or its
-state cannot be verified, the operation stays quarantined.
+voice decoder selection. In dev and preprod, **Recover LLM** and model release
+keep old generation records quarantined when the endpoint is missing. Verifying
+the current daemon catalog cannot locate an operation that used an override.
+A live owner, a training lease, failed verification or an unrelated operation
+keeps its existing protection.
+
+MAF generation, MAF streaming and direct local generation HTTP calls record the provider and effective endpoint
+when the target is identifiable. Recovery uses the verified endpoint to
+reconcile these records. A successful cleanup leaves no additional uncertain
+operation when older records still require attribution. Query strings and
+request payloads are excluded from the runtime identity.
 
 Conflicts expose stable `RuntimeAdmissionError.code` / HTTP detail `code`; the
 caller translates its UI. `snapshot()` reports availability, owner/run/engine/

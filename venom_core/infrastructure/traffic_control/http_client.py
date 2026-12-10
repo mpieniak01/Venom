@@ -9,7 +9,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Optional
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -27,6 +27,7 @@ from venom_core.services.runtime_admission import (
     RuntimeOperationRejection,
     admitted_operation,
 )
+from venom_core.utils.llm_runtime import compute_runtime_id
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -51,6 +52,39 @@ def _runtime_request(client: Any, method: str, url: str, **kwargs: Any) -> bool:
         and client.provider
         in {"ollama", "vllm", "multi_runtime", "onnx", "local", "llm"}
     )
+
+
+def _runtime_http_identity(
+    client: Any, method: str, url: str, **_kwargs: Any
+) -> str | None:
+    provider = client.provider
+    if provider not in {"ollama", "vllm", "multi_runtime", "onnx"}:
+        return None
+    target = urlsplit(str(client._client.build_request(method, url).url))
+    if (
+        target.scheme not in {"http", "https"}
+        or not target.hostname
+        or target.username is not None
+        or target.password is not None
+    ):
+        return None
+
+    path = target.path.rstrip("/")
+    for suffix in (
+        "/api/chat",
+        "/api/generate",
+        "/chat/completions",
+        "/completions",
+        "/embeddings",
+    ):
+        if path.endswith(suffix):
+            return compute_runtime_id(
+                provider,
+                urlunsplit(
+                    (target.scheme, target.netloc, path.removesuffix(suffix), "", "")
+                ),
+            )
+    return None
 
 
 _REJECTED_BEFORE_WORK = REJECTED_BEFORE_WORK_HTTP_STATUSES
@@ -184,7 +218,9 @@ class TrafficControlledHttpClient:
             return TrafficController(TrafficControlConfig())
         return get_traffic_controller()
 
-    @admitted_operation("runtime_http", when=_runtime_request)
+    @admitted_operation(
+        "runtime_http", when=_runtime_request, runtime_identity=_runtime_http_identity
+    )
     def request(
         self,
         method: str,
@@ -234,7 +270,9 @@ class TrafficControlledHttpClient:
         self._raise_request_failure(error=error, method=method, url=url)
         raise RuntimeError("unreachable")
 
-    @admitted_operation("runtime_http", when=_runtime_request)
+    @admitted_operation(
+        "runtime_http", when=_runtime_request, runtime_identity=_runtime_http_identity
+    )
     async def arequest(
         self,
         method: str,
@@ -291,7 +329,9 @@ class TrafficControlledHttpClient:
         raise RuntimeError("unreachable")
 
     @asynccontextmanager
-    @admitted_operation("runtime_http", when=_runtime_request)
+    @admitted_operation(
+        "runtime_http", when=_runtime_request, runtime_identity=_runtime_http_identity
+    )
     async def astream(
         self,
         method: str,

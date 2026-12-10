@@ -25,6 +25,8 @@ Polecenia z ukośnikiem kierują do określonej intencji i agenta. Dostęp do op
 
 | Zadanie | Gdzie zacząć | Umiejętności i warunki |
 | --- | --- | --- |
+| Odczytać hasło z polskiej Wikipedii | `/wiki Grąd` | Podaj dokładny tytuł publicznego artykułu. Czat zwraca fragment wstępu i link ze źródła. Jeżeli sieć jest niedostępna lub brak dokładnego artykułu, czat zgłasza to wprost. |
+| Policzyć wyrażenie | `/kalkulator (7 + 3) × 4` | Kalkulator zwraca 40. Używa tego samego mechanizmu co polecenie `Kalkulator:` w Studio. |
 | Szukać informacji i czytać strony | `/research`, `/web`, `/browser` | Te aliasy kierują do agenta Researcher, który wyszukuje przez Tavily po konfiguracji klucza lub przez DuckDuckGo. Przeglądanie przez Playwright jest narzędziem m.in. agenta Tester. Przetwarzanie materiałów do bazy wiedzy ma osobne narzędzie. [WebSearchSkill](../../venom_core/execution/skills/web_skill.py) · [BrowserSkill](../../venom_core/execution/skills/browser_skill.py) · [ResearchSkill](../../venom_core/execution/skills/research_skill.py) |
 | Znaleźć repozytorium, model lub zbiór danych | `/github`, `/hf` | Wyszukiwanie repozytoriów i odczyt README, katalog modeli, kart modeli i zbiorów Hugging Face. Zależne od dostępu do danej usługi. [GitHubSkill](../../venom_core/execution/skills/github_skill.py) · [HuggingFaceSkill](../../venom_core/execution/skills/huggingface_skill.py) |
 | Sprawdzić stan repozytorium, zgłoszenia i PR | `/git`, `/platform` | Stan i różnice w Git oraz operacje Git we właściwym repozytorium. Obsługa zgłoszeń i PR wymaga skonfigurowanej platformy, dostępu do repozytorium i odpowiednich uprawnień. [GitSkill](../../venom_core/execution/skills/git_skill.py) · [PlatformSkill](../../venom_core/execution/skills/platform_skill.py) |

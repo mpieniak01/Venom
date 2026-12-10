@@ -19,6 +19,13 @@ _PREFIX = re.compile(
     r"(?:oblicz|policz|użyj kalkulatora)(?:[ \t]*:[ \t]*|[ \t]+|(?=[.!]?$))",
     re.IGNORECASE,
 )
+_QUESTION_PREFIX = re.compile(
+    r"(?:ile[ \t]+(?:to|jest|wynosi)|policz|oblicz)(?:[ \t]*:[ \t]*|[ \t]+)",
+    re.IGNORECASE,
+)
+_BINARY_OPERATOR = re.compile(r"[0-9)][ \t]*[+*/×÷−-]")
+_DATE = re.compile(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}", re.ASCII)
+_LEADING_ZEROS = re.compile(r"(?<![\d.,])0+(?=\d)", re.ASCII)
 _STUDIO_PREFIX = re.compile(r"kalkulator[ \t]*:[ \t]*", re.IGNORECASE)
 _UNIT_CLAUSE = re.compile(
     r"[.;][ \t]*jednostka[ \t]*:[ \t]*|"
@@ -70,6 +77,10 @@ class CalculatorRequest:
 type CalculatorPlan = CalculatorRequest | DistanceCalculation | DistanceClarification
 
 
+def _normalize_expression(expression: str) -> str:
+    return _LEADING_ZEROS.sub("", expression.translate(_OPERATORS))
+
+
 def _command(
     content: str, prefix_pattern: re.Pattern[str] = _PREFIX
 ) -> CalculatorRequest | None:
@@ -97,7 +108,7 @@ def _command(
     if expression and _ARITHMETIC.fullmatch(expression) is None:
         return None
     return CalculatorRequest(
-        expression.translate(_OPERATORS), _UNITS.get(unit.casefold())
+        _normalize_expression(expression), _UNITS.get(unit.casefold())
     )
 
 
@@ -113,6 +124,20 @@ def plan_studio_calculator_command(content: str) -> CalculatorRequest | None:
     if _STUDIO_PREFIX.match(content.lstrip()) is None:
         return None
     return _command(content, _STUDIO_PREFIX) or CalculatorRequest("")
+
+
+def plan_simple_calculation(content: str) -> CalculatorRequest | None:
+    """Recognize a standalone arithmetic expression or a short Polish question."""
+    text = content.strip()
+    if len(text) > MAX_COMMAND_CHARS:
+        return None
+    prefix = _QUESTION_PREFIX.match(text)
+    expression = (text[prefix.end() :] if prefix else text).rstrip(" \t?!=.")
+    if prefix is None and _DATE.fullmatch(expression):
+        return None
+    if not _ARITHMETIC.fullmatch(expression) or not _BINARY_OPERATOR.search(expression):
+        return None
+    return CalculatorRequest(_normalize_expression(expression))
 
 
 def plan_calculator(

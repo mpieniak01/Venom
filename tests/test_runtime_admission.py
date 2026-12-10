@@ -881,6 +881,7 @@ async def _normal_chat_with_mock_transport(monkeypatch, handler):
         service_type="local",
         config_hash="preserved-config",
         runtime_id="fixture",
+        host_local=False,
     )
 
     @asynccontextmanager
@@ -1318,3 +1319,87 @@ def test_scoped_recovery_never_erases_a_module_lease(admission):
     )
     assert admission.snapshot()["owner"] == "cooperation_lab"
     assert lease.release()
+
+
+def test_direct_runtime_http_recovery_requires_actual_target(admission, monkeypatch):
+    import httpx
+
+    from venom_core.infrastructure.traffic_control.http_client import (
+        TrafficControlledHttpClient,
+    )
+    from venom_core.services.runtime_release_service import _LLM_RECOVERY_KINDS
+
+    def timed_out(request):
+        raise httpx.ReadTimeout("terminal state unknown", request=request)
+
+    endpoint = "http://127.0.0.1:11434/v1"
+    with TrafficControlledHttpClient(provider="ollama", base_url=endpoint) as client:
+        with httpx.Client(
+            base_url=endpoint, transport=httpx.MockTransport(timed_out)
+        ) as transport:
+            monkeypatch.setattr(client, "_client", transport)
+            with pytest.raises(httpx.ReadTimeout):
+                client.request(
+                    "POST", "/chat/completions?token=sample", disable_retry=True
+                )
+    runtime_id = f"ollama@{endpoint}"
+    assert admission.pending_host_runtime_ids() == frozenset({runtime_id})
+    assert not admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({"ollama@http://127.0.0.1:11435/v1"}),
+    )
+    assert admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({runtime_id}),
+    )
+    assert admission.snapshot()["status"] == "available"
+
+
+def _interrupted_runtime_http(admission):
+    with admission.operation(kind="runtime_http"):
+        raise RuntimeError("unknown outcome")
+
+
+def test_legacy_runtime_http_without_target_stays_quarantined(admission):
+    from venom_core.services.runtime_release_service import _LLM_RECOVERY_KINDS
+
+    with pytest.raises(RuntimeError, match="unknown outcome"):
+        _interrupted_runtime_http(admission)
+    assert not admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({"ollama@http://127.0.0.1:11434/v1"}),
+    )
+    assert admission.snapshot()["status"] == "quarantined"
+
+
+@pytest.mark.asyncio
+async def test_verified_cleanup_does_not_add_quarantine_to_unattributed_work(
+    admission, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from venom_core.services import runtime_release_service
+
+    with pytest.raises(RuntimeError, match="unknown outcome"):
+        _interrupted_runtime_http(admission)
+
+    async def verified_release(_controller, server, _pending):
+        return {"runtime": server["name"], "verified": True}, frozenset(
+            {"ollama@http://127.0.0.1:11434/v1"}
+        )
+
+    monkeypatch.setattr(runtime_release_service, "_release_server", verified_release)
+    controller = SimpleNamespace(list_servers=lambda: [{"name": "ollama"}])
+    for _ in range(2):
+        with pytest.raises(HTTPException) as exc_info:
+            await runtime_release_service._release_all_models(
+                controller, [], {"ollama"}, include_registered=False
+            )
+        assert exc_info.value.status_code == 502
+        assert admission.snapshot()["active_operations"] == 1
+        assert admission.snapshot()["status"] == "quarantined"

@@ -60,10 +60,8 @@ _UNSUPPORTED = re.compile(
     r"\b(?:bez|nie|brak|zamiast|albo|lub|czy|porównaj|drugą metodę|z ciepła do zimna|po obu stronach|"
     r"przeciek\w*|wyciek\w*|środek szyb\w*|między szybami|od zewnątrz|na zewnątrz szyby)\b"
 )
-_OMIT_PREFIX = re.compile(
-    r"(?:,\s++|(?<!\s)\s++(?:,\s++)?)(?:bez słowa |nie używaj słowa )",
-    re.I,
-)
+# _read_omission normalizes whitespace to single spaces before matching.
+_OMIT_PREFIX = re.compile(r"(?: , |, | )(?:bez słowa |nie używaj słowa )", re.I)
 _OMIT_QUOTED_WORD = re.compile(r'(„[^\W\d_]+”|"[^\W\d_]+"|«[^\W\d_]+»)[.]?')
 _RESTATE = re.compile(
     r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz|opowiedz) to "

@@ -286,18 +286,9 @@ def _fileskill_result_fallback(
     return "\n\n".join(sections)
 
 
-async def execute_single_model(
-    orch: Any, task_id: UUID, context: str, request: TaskRequest
-) -> str:
-    """Use one registered service; no role routing, retries, or second executor."""
-    if request.forced_tool:
-        raise ValueError("single_model_forced_tool_conflict")
-    if request.forced_provider:
-        raise ValueError("single_model_provider_service_conflict")
-    kernel = orch.task_dispatcher.kernel
-    service = kernel.get_service(request.model_service_id)
-    if not isinstance(service.ai_model_id, str) or not service.ai_model_id:
-        raise ValueError("single_model_service_identity_missing")
+def _prepare_single_model_request(
+    kernel: Any, service: Any, context: str, request: TaskRequest
+) -> tuple[ConversationHistory, CompletionOptions, list[dict[str, Any]]]:
     supports_tools = getattr(service, "supports_function_calling", False) is True
     is_e4b = service.ai_model_id == GEMMA4_E4B_MODEL_ID
     has_scoped_tools = is_e4b or service.ai_model_id == LFM3_READ_MODEL_ID
@@ -345,13 +336,55 @@ async def execute_single_model(
     options.function_choice_behavior = (
         ToolPolicy.Auto(filters) if native_tools else None
     )
+    return history, options, tools
+
+
+def _single_model_answer(
+    answer: str,
+    history: ConversationHistory,
+    request: TaskRequest,
+    model_id: str,
+    tools_enabled: bool,
+) -> str:
+    is_e4b = model_id == GEMMA4_E4B_MODEL_ID
+    if is_e4b and request.model_tools == ["FileSkill-list_files"]:
+        listing = _fileskill_listing_answer(history, _file_answer_language(request))
+        if listing:
+            return listing
+    if (
+        tools_enabled
+        and not answer.strip()
+        and (is_e4b or is_read_only_tool_model(model_id))
+    ):
+        return (
+            _fileskill_result_fallback(history, _file_answer_language(request))
+            or answer
+        )
+    return answer
+
+
+async def execute_single_model(
+    orch: Any, task_id: UUID, context: str, request: TaskRequest
+) -> str:
+    """Use one registered service; no role routing, retries, or second executor."""
+    if request.forced_tool:
+        raise ValueError("single_model_forced_tool_conflict")
+    if request.forced_provider:
+        raise ValueError("single_model_provider_service_conflict")
+    kernel = orch.task_dispatcher.kernel
+    service = kernel.get_service(request.model_service_id)
+    if not isinstance(service.ai_model_id, str) or not service.ai_model_id:
+        raise ValueError("single_model_service_identity_missing")
+    history, options, tools = _prepare_single_model_request(
+        kernel, service, context, request
+    )
     if orch.request_tracer:
         orch.request_tracer.add_step(
             task_id,
             "DecisionGate",
             "single_model_execution",
             status="ok",
-            details=f"service={service.service_id}; model={service.ai_model_id}; tools={bool(native_tools)}",
+            details=f"service={service.service_id}; model={service.ai_model_id}; tools={bool(tools)}",
         )
     orch.state_manager.update_context(
         task_id,
@@ -359,7 +392,7 @@ async def execute_single_model(
             "single_model_execution": {
                 "model": service.ai_model_id,
                 "service_id": service.service_id,
-                "tools_enabled": bool(native_tools),
+                "tools_enabled": bool(tools),
                 "tool_loop_qualified": False,
             }
         },
@@ -384,20 +417,8 @@ async def execute_single_model(
             )
         history.add_message(result)
         completed = True
-        answer = str(result)
-        if is_e4b and request.model_tools == ["FileSkill-list_files"]:
-            listing = _fileskill_listing_answer(history, _file_answer_language(request))
-            if listing:
-                return listing
-        if (
-            native_tools
-            and not answer.strip()
-            and (is_e4b or is_read_only_tool_model(service.ai_model_id))
-        ):
-            return (
-                _fileskill_result_fallback(history, _file_answer_language(request))
-                or answer
-            )
-        return answer
+        return _single_model_answer(
+            str(result), history, request, service.ai_model_id, bool(tools)
+        )
     finally:
         _record_trace(orch, task_id, service, history, tools, completed)

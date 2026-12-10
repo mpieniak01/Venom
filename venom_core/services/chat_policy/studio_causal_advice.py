@@ -61,7 +61,7 @@ _UNSUPPORTED = re.compile(
     r"przeciek\w*|wyciek\w*|środek szyb\w*|między szybami|od zewnątrz|na zewnątrz szyby)\b"
 )
 _OMIT_WORD = re.compile(
-    r'\s*,?\s+(?:bez słowa |nie używaj słowa )(?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)[.]?',
+    r'(?:,\s++|(?<!\s)\s++(?:,\s++)?)(?:bez słowa |nie używaj słowa )(?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)[.]?',
     re.I,
 )
 _RESTATE = re.compile(
@@ -97,6 +97,35 @@ _VENTILATE_IF_DRY = (
 _USE_DRY_CONTAINER = "Zamknij butelkę w suchym pojemniku jeszcze przed przeniesieniem i poczekaj z otwarciem, aż się ogrzeje."
 
 
+def _eyewear_answer(text: str, glasses: re.Match[str]) -> tuple[str, str] | None:
+    if not _COLD_TO_WARM.search(text):
+        return None
+    if glasses[0].startswith("gogl"):
+        mechanism, action = _GLASS_TRANSITION
+        return mechanism, action.replace("okulary", "gogle")
+    return _GLASS_TRANSITION
+
+
+def _container_answer(text: str) -> tuple[str, str] | None:
+    if (
+        _MOVEMENT.search(text)
+        and _COLD_CONTAINER.search(text)
+        and _INTO_WARM.search(text)
+    ):
+        return _CONTAINER_TRANSITION
+    return None
+
+
+def _window_moisture_answer(text: str) -> tuple[str, str] | None:
+    if not (_COLD_SURFACE.search(text) and _INDOOR_MOISTURE.search(text)):
+        return None
+    if _EXTRACTOR.search(text):
+        return _WINDOW, _EXHAUST
+    if _CAN_VENTILATE.search(text) and _DRY_OUTDOORS.search(text):
+        return _WINDOW, _VENTILATE
+    return None
+
+
 def _surface_answer(text: str) -> tuple[str, str] | None:
     if not (
         _EXPLANATION.search(text)
@@ -107,32 +136,13 @@ def _surface_answer(text: str) -> tuple[str, str] | None:
         return None
     glasses, container = _GLASSES.search(text), _CONTAINER.search(text)
     stationary = _STATIONARY.search(text)
-    if glasses and not (container or stationary) and _COLD_TO_WARM.search(text):
-        if glasses[0].startswith("gogl"):
-            mechanism, action = _GLASS_TRANSITION
-            return mechanism, action.replace("okulary", "gogle")
-        return _GLASS_TRANSITION
-    if (
-        container
-        and not (glasses or stationary)
-        and (
-            _MOVEMENT.search(text)
-            and _COLD_CONTAINER.search(text)
-            and _INTO_WARM.search(text)
-        )
-    ):
-        return _CONTAINER_TRANSITION
-    if (
-        stationary
-        and not (glasses or container)
-        and _COLD_SURFACE.search(text)
-        and _INDOOR_MOISTURE.search(text)
-    ):
-        if _EXTRACTOR.search(text):
-            return _WINDOW, _EXHAUST
-        if _CAN_VENTILATE.search(text) and _DRY_OUTDOORS.search(text):
-            return _WINDOW, _VENTILATE
-    if not (glasses or container) and _INTERIOR_PANE.search(text):
+    if glasses:
+        return None if container or stationary else _eyewear_answer(text, glasses)
+    if container:
+        return None if stationary else _container_answer(text)
+    if stationary and (window_answer := _window_moisture_answer(text)):
+        return window_answer
+    if _INTERIOR_PANE.search(text):
         return _WINDOW, _VENTILATE_IF_DRY
     return None
 
@@ -171,6 +181,28 @@ def _wipe_recurrence(text: str, users: list[str]) -> str | None:
     return None
 
 
+def _adapt_surface_answer(
+    answer: tuple[str, str] | None, *, choose_container: bool, restate: bool
+) -> tuple[str, str] | None:
+    if answer is None:
+        return None
+    if choose_container:
+        if answer != _CONTAINER_TRANSITION:
+            return None
+        answer = answer[0], _USE_DRY_CONTAINER
+    if restate and answer == _CONTAINER_TRANSITION:
+        answer = (
+            "Powietrze obok zimnego naczynia ochładza się, a woda z powietrza zostaje na naczyniu w postaci kropli.",
+            answer[1],
+        )
+    return answer
+
+
+def _contains_omitted_word(reply: str, omitted: re.Match[str]) -> bool:
+    word = next(word for word in omitted.groups() if word is not None)
+    return bool(re.search(rf"\b{re.escape(word.casefold())}\b", reply.casefold()))
+
+
 def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Answer an explicit two-sentence request with one supported intervention."""
     if is_text_transformation(text):
@@ -197,21 +229,12 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
         ):
             return None
         visible = " ".join(previous.casefold().split())
-    answer = _surface_answer(visible)
+    answer = _adapt_surface_answer(
+        _surface_answer(visible), choose_container=choose_container, restate=restate
+    )
     if answer is None:
         return None
-    if choose_container:
-        if answer != _CONTAINER_TRANSITION:
-            return None
-        answer = answer[0], _USE_DRY_CONTAINER
-    if restate and answer == _CONTAINER_TRANSITION:
-        answer = (
-            "Powietrze obok zimnego naczynia ochładza się, a woda z powietrza zostaje na naczyniu w postaci kropli.",
-            answer[1],
-        )
     reply = " ".join(answer)
-    if omitted:
-        word = next(word for word in omitted.groups() if word is not None)
-        if re.search(rf"\b{re.escape(word.casefold())}\b", reply.casefold()):
-            return None
+    if omitted and _contains_omitted_word(reply, omitted):
+        return None
     return reply

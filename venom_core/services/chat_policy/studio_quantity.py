@@ -16,6 +16,11 @@ from venom_core.services.chat_policy.qualified_chat_quote import (
 )
 from venom_core.services.grounded_calculator import result_with_unit
 
+_FRIDAY_GENITIVE = "piątku"
+_MONDAY_GENITIVE = "poniedziałku"
+_BEND_PROTECTION = "zabezpiecz przed zgięciem"
+_WEDNESDAY_GENITIVE = "środy"
+
 _WORD = r"[^\W\d_]+"
 _NAME = rf"{_WORD}(?: {_WORD}){{0,3}}"
 _MONEY = r"[0-9]{1,6}(?:[,.][0-9]{1,2})?"
@@ -27,18 +32,18 @@ _PURCHASE = re.compile(
 )
 _DAY_NAMES = {
     "jutro": "jutro",
-    "poniedziałek": "poniedziałku",
+    "poniedziałek": _MONDAY_GENITIVE,
     "wtorek": "wtorku",
-    "środę": "środy",
+    "środę": _WEDNESDAY_GENITIVE,
     "czwartek": "czwartku",
-    "piątek": "piątku",
+    "piątek": _FRIDAY_GENITIVE,
     "sobotę": "soboty",
     "niedzielę": "niedzieli",
 }
 _DAY = "|".join(_DAY_NAMES)
 _PRIORITY_DAYS = {
     **_DAY_NAMES,
-    "środa": "środy",
+    "środa": _WEDNESDAY_GENITIVE,
     "sobota": "soboty",
     "niedziela": "niedzieli",
 }
@@ -60,11 +65,11 @@ _OFFER_PICKUP_DAY = re.compile(
     re.I,
 )
 _DAY_AFTER = {
-    "poniedziałku": "poniedziałku",
+    _MONDAY_GENITIVE: _MONDAY_GENITIVE,
     "wtorku": "wtorku",
-    "środzie": "środy",
+    "środzie": _WEDNESDAY_GENITIVE,
     "czwartku": "czwartku",
-    "piątku": "piątku",
+    _FRIDAY_GENITIVE: _FRIDAY_GENITIVE,
     "sobocie": "soboty",
     "niedzieli": "niedzieli",
 }
@@ -93,9 +98,9 @@ _TRAVEL_ITEMS = {
     r"kub(?:ek|ek ceramiczny|kiem)": ("Kubek", "chroń przed uderzeniami"),
     r"figurkę z porcelany": ("Figurka z porcelany", "zabezpiecz przed stłuczeniem"),
     r"miskę ceramiczną": ("Miska ceramiczna", "chroń przed uderzeniem i stłuczeniem"),
-    r"plakat(?:em)?": ("Plakat", "zabezpiecz przed zgięciem"),
-    r"(?:dużą )?mapę z papieru": ("Papierowa mapa", "zabezpiecz przed zgięciem"),
-    r"papierowy rysunek": ("Papierowy rysunek", "zabezpiecz przed zgięciem"),
+    r"plakat(?:em)?": ("Plakat", _BEND_PROTECTION),
+    r"(?:dużą )?mapę z papieru": ("Papierowa mapa", _BEND_PROTECTION),
+    r"papierowy rysunek": ("Papierowy rysunek", _BEND_PROTECTION),
 }
 _COUNT_WORDS = {"dwie": 2, "dwa": 2, "trzy": 3, "cztery": 4}
 
@@ -454,14 +459,7 @@ def _axis_amount(clause: str) -> tuple[_Amount, bool] | None:
     ), bool(unit)
 
 
-def _route(clause: str) -> _RouteOption | None:
-    via = _VIA_ROUTE.fullmatch(clause)
-    match = via or _NAMED_ROUTE.fullmatch(clause)
-    if match is None:
-        return None
-    parts = _AXIS_JOIN.split(match["times"])
-    if len(parts) != 2:
-        return None
+def _route_amounts(parts: list[str], *, via: bool) -> tuple[_Amount, _Amount] | None:
     if via:
         walk_clause, total_clause = (
             _BARE_MINUTES.fullmatch(parts[0]),
@@ -483,6 +481,21 @@ def _route(clause: str) -> _RouteOption | None:
         walk, total = (
             (left[0], right[0]) if left[0].scope is _Scope.WALK else (right[0], left[0])
         )
+    return walk, total
+
+
+def _route(clause: str) -> _RouteOption | None:
+    via = _VIA_ROUTE.fullmatch(clause)
+    match = via or _NAMED_ROUTE.fullmatch(clause)
+    if match is None:
+        return None
+    parts = _AXIS_JOIN.split(match["times"])
+    if len(parts) != 2:
+        return None
+    amounts = _route_amounts(parts, via=bool(via))
+    if amounts is None:
+        return None
+    walk, total = amounts
     if walk.value > total.value:
         return None
     return _RouteOption(
@@ -697,6 +710,17 @@ def _prior_user(history: Sequence[HistoryMessage]) -> str:
     return " ".join(previous.content.split())
 
 
+def _render_route_question(
+    route: _RouteQuestion, scope: _Scope | None, *, clarify: bool = False
+) -> str | None:
+    if scope is not None:
+        return _route_difference(route, scope)
+    comparison = _route_comparison(route.options)
+    if clarify:
+        return " ".join((*comparison, "Chodzi Ci o marsz czy cały dojazd?"))
+    return " ".join(comparison)
+
+
 def studio_quantity(text: str, history: Sequence[HistoryMessage]) -> str | None:
     """Answer bounded offer, route or notice requests from the current user source."""
     if len(text) > 640:
@@ -706,9 +730,7 @@ def studio_quantity(text: str, history: Sequence[HistoryMessage]) -> str | None:
     if answer := _travel_comparison(current) or _price_choice(pieces):
         return answer
     if route := _route_question(pieces):
-        if route.scope is not None:
-            return _route_difference(route, route.scope)
-        return " ".join(_route_comparison(route.options))
+        return _render_route_question(route, route.scope)
     if notice := _notice(current):
         return notice.render(for_guests=False)
     previous = _prior_user(history)
@@ -723,9 +745,5 @@ def studio_quantity(text: str, history: Sequence[HistoryMessage]) -> str | None:
     if (scope is not None or shorter) and (
         route := _route_question(_clauses(previous))
     ):
-        if scope is not None:
-            return _route_difference(route, scope)
-        return " ".join(
-            (*_route_comparison(route.options), "Chodzi Ci o marsz czy cały dojazd?")
-        )
+        return _render_route_question(route, scope, clarify=True)
     return _pickup_notice(current, previous) or _notice_followup(current, previous)

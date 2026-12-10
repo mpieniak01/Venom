@@ -78,7 +78,8 @@ class FakeExperiments:
         review_mode=None,
         expected_initial_adapter=None,
     ):
-        assert max_seconds > 0 and expected_identity == self.identity
+        assert max_seconds > 0
+        assert expected_identity == self.identity
         self.calls.append(("start", run_id))
         directory = self.run_dir(run_id)
         directory.mkdir(parents=True)
@@ -435,10 +436,12 @@ def test_campaign_fails_closed_for_stale_profile_and_competing_start(controller)
 
 def test_plan_bounds_and_evaluator_qualification(controller):
     service, experiments, _clock = controller
+    automatic = make_spec(review_mode="automatic")
     with pytest.raises(ValueError, match="evaluator_not_qualified"):
-        service.plan(make_spec(review_mode="automatic"))
+        service.plan(automatic)
+    duplicate_variants = make_spec(variants=[{}, {}])
     with pytest.raises(ValueError, match="duplicate_variant"):
-        service.plan(make_spec(variants=[{}, {}]))
+        service.plan(duplicate_variants)
     spec = make_spec()
     spec.budget.max_tokens = 100
     with pytest.raises(ValueError, match="token_budget_exceeded"):
@@ -569,13 +572,15 @@ def test_retention_rejects_changed_protection_or_file(controller):
     retention.experiments.update(run_id, pinned=True)
     with pytest.raises(ValueError, match="retention_plan_changed"):
         retention.apply(state, plan["plan_sha256"])
-    assert rejected.exists() and winner.exists()
+    assert rejected.exists()
+    assert winner.exists()
     retention.experiments.update(run_id, pinned=False)
     original = rejected.read_text()
     rejected.write_text("x" * len(original))
     with pytest.raises(ValueError, match="artifact_file_changed"):
         retention.apply(state, plan["plan_sha256"])
-    assert rejected.exists() and winner.exists()
+    assert rejected.exists()
+    assert winner.exists()
 
 
 def test_retention_recovers_unlink_without_completion_receipt(controller, monkeypatch):
@@ -635,7 +640,8 @@ def test_retention_preserves_referenced_parent_and_rejects_symlink(controller):
     rejected.symlink_to(outside)
     with pytest.raises(ValueError, match="file_unmanaged"):
         retention.plan(state)
-    assert outside.read_bytes() == original and winner.exists()
+    assert outside.read_bytes() == original
+    assert winner.exists()
 
 
 def test_detached_supervisor_drives_durable_state(controller, monkeypatch):

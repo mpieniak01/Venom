@@ -148,7 +148,7 @@ _EXERCISE_PROCEDURE = re.compile(
     re.I,
 )
 _EXERCISE_HEADING = re.compile(r"^(?:ćwiczeni[ae]|trening|próba)\b", re.I)
-_EXERCISE_TITLE_BREAK = re.compile(r":\s+|\s+[-–—]\s+")
+_EXERCISE_TITLE_BREAK = re.compile(r":\s++|(?<!\s)\s++[-–—]\s++")
 _EXERCISE_GENERIC_COMMAND = re.compile(
     r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
 )

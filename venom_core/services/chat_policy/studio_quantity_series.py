@@ -21,7 +21,7 @@ _NUMBER = re.compile(rf"(?<![\w-]){_NUM}(?![\w-]|[,.][0-9])")
 _CLAUSE = re.compile(r"[.!?](?:\s+|$)")
 _MEASUREMENT = re.compile(rf"(?P<value>{_NUM})\s*(?P<unit>{_UNITS})\b", re.I)
 _SOURCE = re.compile(
-    r"\b(?:odczyt\w*|pomiar\w*|odcink\w*|ocen\w*|wynik\w*|list[ay]|obserwacj\w*|dane|zanotowano)\b",
+    r"\b(?:(?:odczyt|pomiar|odcink|ocen|wynik|obserwacj)\w*|list[ay]|dane|zanotowano)\b",
     re.I,
 )
 _SPECULATIVE = re.compile(
@@ -192,7 +192,7 @@ class _Series:
 
 _CONNECTOR = re.compile(r"(?:\s*+[,;]\s*+|,?\s++(?:i|oraz|potem|następnie)\s++)", re.I)
 _DURATION_CONTEXT = re.compile(
-    r"\b(?:czas\w*|odcink\w*|etap\w*|trwa\w*|przebieg\w*|serii|odczyt\w*|pomiar\w*|długości)\b",
+    r"\b(?:(?:czas|odcink|etap|trwa|przebieg|odczyt|pomiar)\w*|serii|długości)\b",
     re.I,
 )
 _TIME_TARGET = re.compile(
@@ -240,8 +240,41 @@ def _individual_durations(source: str, query: str) -> _Series | None:
     return _Series(_Operation.MINUTE_TOTAL, values, unit, None, len(units) == 1)
 
 
-def _series_source(turn: str) -> _Series | None:
-    *facts, query = _clauses(turn) or [""]
+def _series_count_matches(
+    prefix: str,
+    suffix: str,
+    query: str,
+    values: tuple[Decimal, ...],
+) -> bool:
+    if len(values) < 2 or (
+        suffix not in {"", "jednostek"}
+        and not _PENDING.search(suffix)
+        and not re.fullmatch(
+            r"w (?:dwóch|trzech|czterech|pięciu|[2-8]) odcinkach", suffix, re.I
+        )
+    ):
+        return False
+    duration_count = re.fullmatch(r"w (\w+) odcinkach", suffix, re.I)
+    if duration_count and _count(duration_count[1]) != len(values):
+        return False
+    declared = _DECLARE_COUNT.search(prefix)
+    rest = _DECLARE_COUNT.sub("", prefix, count=1)
+    requested = re.search(
+        rf"\b(?:z|dla) (?:wszystkich )?(?P<count>{_CARDINAL}) "
+        r"(?:obserwacj\w*|pomiar\w*|wynik\w*|odczyt\w*)",
+        query,
+        re.I,
+    )
+    if requested and _count(requested["count"]) != len(values):
+        return False
+    if _NUMBER.search(rest) or _NUMBER.search(suffix):
+        return False
+    if declared is not None and _count(declared["count"]) != len(values):
+        return False
+    return True
+
+
+def _source_operation(query: str, facts: list[str]) -> _Operation | None:
     operation = _operation(query)
     if (
         operation is None
@@ -249,7 +282,13 @@ def _series_source(turn: str) -> _Series | None:
         and facts
         and re.match(r"(?:dodaj|zsumuj|podlicz)\b", facts[0], re.I)
     ):
-        operation = _Operation.MINUTE_TOTAL
+        return _Operation.MINUTE_TOTAL
+    return operation
+
+
+def _series_source(turn: str) -> _Series | None:
+    *facts, query = _clauses(turn) or [""]
+    operation = _source_operation(query, facts)
     if (
         operation is None
         or not facts
@@ -264,6 +303,10 @@ def _series_source(turn: str) -> _Series | None:
             return individual
         if _EXCLUDED_TIME.search(source + " " + query):
             return None
+    return _series_from_list(source, query, operation)
+
+
+def _series_from_list(source: str, query: str, operation: _Operation) -> _Series | None:
     matches = list(_LIST.finditer(source))
     if len(matches) != 1:
         return None
@@ -271,36 +314,14 @@ def _series_source(turn: str) -> _Series | None:
     prefix, suffix = source[: match.start()], source[match.end() :].strip()
     unit = _unit(match["unit"] or "")
     values = tuple(_decimal(m[0]) for m in _NUMBER.finditer(match["values"]))
-    if len(values) < 2 or (
-        suffix not in {"", "jednostek"}
-        and not _PENDING.search(suffix)
-        and not re.fullmatch(
-            r"w (?:dwóch|trzech|czterech|pięciu|[2-8]) odcinkach", suffix, re.I
-        )
-    ):
+    if not _series_count_matches(prefix, suffix, query, values):
         return None
-    duration_count = re.fullmatch(r"w (\w+) odcinkach", suffix, re.I)
-    if duration_count and _count(duration_count[1]) != len(values):
-        return None
-    declared = _DECLARE_COUNT.search(prefix)
-    rest = _DECLARE_COUNT.sub("", prefix, count=1)
-    requested = re.search(
-        rf"\b(?:z|dla) (?:wszystkich )?(?P<count>{_CARDINAL}) "
-        r"(?:obserwacj\w*|pomiar\w*|wynik\w*|odczyt\w*)",
-        query,
-        re.I,
-    )
-    if requested and _count(requested["count"]) != len(values):
-        return None
-    if _NUMBER.search(rest) or _NUMBER.search(suffix):
-        return None
-    if declared is not None and _count(declared["count"]) != len(values):
-        return None
-    if operation is _Operation.MEDIAN and unit:
-        return None
-    if operation is _Operation.MEAN and unit not in {"g", "kg", "ml", "l"}:
-        return None
-    if operation is _Operation.MINUTE_TOTAL and unit not in {"min", "s"}:
+    allowed_units = {
+        _Operation.MEDIAN: {""},
+        _Operation.MEAN: {"g", "kg", "ml", "l"},
+        _Operation.MINUTE_TOTAL: {"min", "s"},
+    }
+    if operation in allowed_units and unit not in allowed_units[operation]:
         return None
     if operation is not _Operation.MEDIAN and min(values) < 0:
         return None
@@ -325,6 +346,54 @@ def _series_position(state: _Series, change: str, old: Decimal) -> int | None:
         if position < len(state.values) and state.values[position] == old
         else None
     )
+
+
+def _replacement_scales(
+    state: _Series, edit: re.Match[str], *, explicit_instruction: bool
+) -> tuple[Decimal, Decimal, Decimal] | None:
+    tail_unit = edit.groupdict().get("unit")
+    if explicit_instruction and not (tail_unit or edit["old_unit"] or edit["new_unit"]):
+        if not state.uniform_unit:
+            return None
+        tail_unit = state.unit
+    old_unit = edit["old_unit"] or tail_unit or edit["new_unit"]
+    new_unit = edit["new_unit"] or tail_unit or edit["old_unit"]
+    if not state.unit or not old_unit or not new_unit:
+        return None
+    dimension, scale = _DIMENSIONS[state.unit]
+    old_dimension, old_scale = _DIMENSIONS[_unit(old_unit)]
+    new_dimension, new_scale = _DIMENSIONS[_unit(new_unit)]
+    if dimension != old_dimension or dimension != new_dimension:
+        return None
+    return scale, old_scale, new_scale
+
+
+def _replace_series_value(
+    state: _Series, change: str, values: list[Decimal]
+) -> tuple[Decimal, ...] | None:
+    instruction = _WRITE_INSTEAD.search(change)
+    edit = instruction or _REPLACE.search(change)
+    if edit is None or not (
+        instruction
+        or _REVISE.search(change[: edit.start()])
+        or change[: edit.start()].rstrip().endswith(":")
+    ):
+        return None
+    if _NUMBER.search(change[: edit.start()]) or _NUMBER.search(change[edit.end() :]):
+        return None
+    scales = _replacement_scales(
+        state, edit, explicit_instruction=instruction is not None
+    )
+    if scales is None:
+        return None
+    scale, old_scale, new_scale = scales
+    old = _decimal(edit["old"] or edit["before"]) * old_scale / scale
+    new = _decimal(edit["new"] or edit["replacement"]) * new_scale / scale
+    target_position = _series_position(state, change[: edit.start()], old)
+    if target_position is None or new < 0:
+        return None
+    values[target_position] = new
+    return tuple(values)
 
 
 def _revised_values(state: _Series, change: str) -> tuple[Decimal, ...] | None:
@@ -354,37 +423,7 @@ def _revised_values(state: _Series, change: str) -> tuple[Decimal, ...] | None:
             return None
         values[position] = value
         return tuple(values)
-    instruction = _WRITE_INSTEAD.search(change)
-    edit = instruction or _REPLACE.search(change)
-    if edit is None or not (
-        instruction
-        or _REVISE.search(change[: edit.start()])
-        or change[: edit.start()].rstrip().endswith(":")
-    ):
-        return None
-    if _NUMBER.search(change[: edit.start()]) or _NUMBER.search(change[edit.end() :]):
-        return None
-    tail_unit = edit.groupdict().get("unit")
-    if instruction and not (tail_unit or edit["old_unit"] or edit["new_unit"]):
-        if not state.uniform_unit:
-            return None
-        tail_unit = state.unit
-    old_unit = edit["old_unit"] or tail_unit or edit["new_unit"]
-    new_unit = edit["new_unit"] or tail_unit or edit["old_unit"]
-    if not state.unit or not old_unit or not new_unit:
-        return None
-    dimension, scale = _DIMENSIONS[state.unit]
-    old_dimension, old_scale = _DIMENSIONS[_unit(old_unit)]
-    new_dimension, new_scale = _DIMENSIONS[_unit(new_unit)]
-    if dimension != old_dimension or dimension != new_dimension:
-        return None
-    old = _decimal(edit["old"] or edit["before"]) * old_scale / scale
-    new = _decimal(edit["new"] or edit["replacement"]) * new_scale / scale
-    target_position = _series_position(state, change[: edit.start()], old)
-    if target_position is None or new < 0:
-        return None
-    values[target_position] = new
-    return tuple(values)
+    return _replace_series_value(state, change, values)
 
 
 def _series_update(state: _Series, turn: str) -> _Series | None:
@@ -490,6 +529,27 @@ def _allocation_source(turn: str) -> _Allocation | None:
     return _Allocation(budget, protected, per_station, count)
 
 
+def _revised_allocation(source: _Allocation, turn: str) -> str | None:
+    *facts, query = _clauses(turn) or [""]
+    if len(facts) != 1 or not _REMAINING.fullmatch(query):
+        return None
+    change = _VOLUME_CHANGE.fullmatch(facts[0]) or _TWO_GROUP_CHANGE.fullmatch(facts[0])
+    if (
+        change is None
+        or _count(change.groupdict().get("count") or "1") != source.count - 1
+        or _decimal(change["unchanged"]) != source.quantity
+    ):
+        return None
+    amended = _decimal(change["value"])
+    if (
+        amended < 0
+        or source.reserve + amended + (source.count - 1) * source.quantity
+        > source.total
+    ):
+        return None
+    return f"{_number(amended)}+{source.count - 1}*{_number(source.quantity)}"
+
+
 def _allocation_plan(turns: Sequence[str]) -> StudioCalculation | None:
     if any(_SPECULATIVE.search(turn) for turn in turns[-2:]):
         return None
@@ -501,26 +561,9 @@ def _allocation_plan(turns: Sequence[str]) -> StudioCalculation | None:
         used = f"{source.count}*{_number(source.quantity)}"
     elif len(turns) > 1 and (source := _allocation_source(turns[-2])) is not None:
         source_text = turns[-2]
-        *facts, query = _clauses(turns[-1]) or [""]
-        if len(facts) != 1 or not _REMAINING.fullmatch(query):
+        used = _revised_allocation(source, turns[-1])
+        if used is None:
             return None
-        change = _VOLUME_CHANGE.fullmatch(facts[0]) or _TWO_GROUP_CHANGE.fullmatch(
-            facts[0]
-        )
-        if (
-            change is None
-            or _count(change.groupdict().get("count") or "1") != source.count - 1
-            or _decimal(change["unchanged"]) != source.quantity
-        ):
-            return None
-        amended = _decimal(change["value"])
-        if (
-            amended < 0
-            or source.reserve + amended + (source.count - 1) * source.quantity
-            > source.total
-        ):
-            return None
-        used = f"{_number(amended)}+{source.count - 1}*{_number(source.quantity)}"
     else:
         return None
     consumption = (
@@ -579,7 +622,7 @@ _STATION_REPORT = re.compile(
 _STATION_TOTAL = re.compile(
     r"ile dobrych (?:łącznie|w obu stanowiskach(?: po zmianie)?)", re.I
 )
-_SESSION_TOTAL = re.compile(r"ile(?: teraz)? poprawnych (?:z|w) obu(?: sesjach)?", re.I)
+_SESSION_TOTAL = re.compile(r"ile(?: teraz)? poprawnych [zw] obu(?: sesjach)?", re.I)
 _SESSION_REPORT = re.compile(r"podaj oba liczniki tej sesji", re.I)
 
 
@@ -623,6 +666,56 @@ def _session_rows(turn: str) -> dict[str, _SessionCounts] | None:
     return rows
 
 
+def _transfer_station_counts(
+    rows: dict[str, _SessionCounts],
+    amendment: re.Match[str],
+    query: str,
+) -> _SessionCounts | None:
+    label = amendment["label"].casefold()
+    asked = _STATION_REPORT.fullmatch(query)
+    if not asked or asked["label"].casefold() != label or label not in rows:
+        return None
+    count = amendment["count"].casefold()
+    report = rows[label].transfer(True, 1 if count == "jedną" else _count(count))
+    if report is None:
+        return None
+    rows[label] = report
+    return report
+
+
+def _transfer_session_counts(
+    rows: dict[str, _SessionCounts], move: re.Match[str]
+) -> _SessionCounts | None:
+    source = move["from"].casefold()
+    destination = (move["quoted"] or move["plain"]).casefold()
+    ordinal = move["ordinal"].casefold()
+    if source == destination or move["ordinal"].casefold() not in rows:
+        return None
+    report = rows[ordinal].transfer(source == "poprawnych", _count(move["count"]))
+    if report is None:
+        return None
+    rows[ordinal] = report
+    return report
+
+
+def _session_count_update(
+    rows: dict[str, _SessionCounts],
+    parts: list[str],
+) -> tuple[dict[str, _SessionCounts] | None, _SessionCounts | None] | None:
+    if len(parts) == 1 and (
+        _SESSION_TOTAL.fullmatch(parts[0]) or _STATION_TOTAL.fullmatch(parts[0])
+    ):
+        return rows, None
+    if len(parts) == 2 and (amendment := _STATION_MOVE.fullmatch(parts[0])):
+        report = _transfer_station_counts(rows, amendment, parts[1])
+        return (rows, report) if report is not None else None
+    move = _SESSION_MOVE.fullmatch(parts[0]) if len(parts) == 2 else None
+    if move is None or not _SESSION_REPORT.fullmatch(parts[-1]):
+        return None, None
+    report = _transfer_session_counts(rows, move)
+    return (rows, report) if report is not None else None
+
+
 def plan_session_counts(turns: Sequence[str]) -> StudioCalculation | None:
     """Apply a sourced reclassification to one session, preserving its total."""
     rows = None
@@ -634,39 +727,18 @@ def plan_session_counts(turns: Sequence[str]) -> StudioCalculation | None:
             continue
         if rows is None:
             continue
-        parts = _clauses(turn)
-        if len(parts) == 1 and (
-            _SESSION_TOTAL.fullmatch(parts[0]) or _STATION_TOTAL.fullmatch(parts[0])
-        ):
-            continue
-        if len(parts) == 2 and (amendment := _STATION_MOVE.fullmatch(parts[0])):
-            label = amendment["label"].casefold()
-            asked = _STATION_REPORT.fullmatch(parts[1])
-            if not asked or asked["label"].casefold() != label or label not in rows:
-                return None
-            count = amendment["count"].casefold()
-            report = rows[label].transfer(
-                True, 1 if count == "jedną" else _count(count)
-            )
-            if report is None:
-                return None
-            rows[label] = report
-            continue
-        move = _SESSION_MOVE.fullmatch(parts[0]) if len(parts) == 2 else None
-        if move is None or not _SESSION_REPORT.fullmatch(parts[-1]):
-            rows = None
-            continue
-        source = move["from"].casefold()
-        destination = (move["quoted"] or move["plain"]).casefold()
-        ordinal = move["ordinal"].casefold()
-        if source == destination or move["ordinal"].casefold() not in rows:
+        update = _session_count_update(rows, _clauses(turn))
+        if update is None:
             return None
-        report = rows[ordinal].transfer(source == "poprawnych", _count(move["count"]))
-        if report is None:
-            return None
-        rows[ordinal] = report
+        rows, report = update
     if rows is None:
         return None
+    return _render_session_counts(rows, report)
+
+
+def _render_session_counts(
+    rows: dict[str, _SessionCounts], report: _SessionCounts | None
+) -> StudioCalculation:
     if report is not None:
         pending_label = "do sprawdzenia" if "pierwszej" in rows else "do przeglądu"
         passed_label = "poprawnych" if "pierwszej" in rows else "dobrych"

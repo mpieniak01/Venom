@@ -17,6 +17,8 @@ from venom_core.services.chat_policy.studio_status_transitions import (
     status_transition_reply,
 )
 
+_COLORS_GENITIVE = "kolorów"
+
 _TOPIC = r"[\w -]{2,75}"
 _CLAUSE_BREAK = re.compile(
     r"[.;] |, (?:lecz |ale )| i (?=(?:nadal )?nie (?:wiem|wiadomo),)", re.I
@@ -457,6 +459,31 @@ def _bind_pickup_delegate(source: str, delegate: str) -> PickupRoles | None:
     return None
 
 
+def _pickup_replacement(text: str, history: Sequence[HistoryMessage]) -> str | None:
+    if (
+        (
+            (replacement := _PICKUP_REPLACED.fullmatch(text))
+            and (users := _last_users(history, 2))
+        )
+        and (
+            (change := _pickup_withdrawal(users[1]))
+            and (roles := _bind_pickup_delegate(users[0], change[0]["delegate"]))
+        )
+        and (_same_pickup_item(roles.item, replacement["item"]))
+    ):
+        _, pronoun, *_ = roles.assignment.split()
+        assignment = (
+            f"ma {pronoun} odebrać"
+            if pronoun in {"go", "ją", "je"}
+            else "ma odebrać ten przedmiot"
+        )
+        return (
+            f"{roles.item} nadal należy do {roles.owner}, "
+            f"a {replacement['delegate']} {assignment}."
+        )
+    return None
+
+
 def _pickup_status(text: str, history: Sequence[HistoryMessage]) -> str | None:
     if roles := _pickup_roles(text):
         assignment = roles.assignment.replace(" tylko ", " ")
@@ -474,24 +501,7 @@ def _pickup_status(text: str, history: Sequence[HistoryMessage]) -> str | None:
                 f"a zastępcy jeszcze nie potwierdzono.{outcome}"
             )
 
-    if (replacement := _PICKUP_REPLACED.fullmatch(text)) and (
-        users := _last_users(history, 2)
-    ):
-        if (change := _pickup_withdrawal(users[1])) and (
-            roles := _bind_pickup_delegate(users[0], change[0]["delegate"])
-        ):
-            if _same_pickup_item(roles.item, replacement["item"]):
-                _, pronoun, *_ = roles.assignment.split()
-                assignment = (
-                    f"ma {pronoun} odebrać"
-                    if pronoun in {"go", "ją", "je"}
-                    else "ma odebrać ten przedmiot"
-                )
-                return (
-                    f"{roles.item} nadal należy do {roles.owner}, "
-                    f"a {replacement['delegate']} {assignment}."
-                )
-    return None
+    return _pickup_replacement(text, history)
 
 
 _PENDING_FIELD = re.compile(
@@ -553,13 +563,15 @@ def _explicit_pending_status(text: str) -> str | None:
         and _UNCHECKED_EVIDENCE.search(text)
     ):
         aspect = (
-            "odcieni" if check["aspect"].casefold().startswith("odcieni") else "kolorów"
+            "odcieni"
+            if check["aspect"].casefold().startswith("odcieni")
+            else _COLORS_GENITIVE
         )
         declared = int(counts[0]["number"])
         expected = _expected_colors(text)
         if expected is not None and expected[0] != declared:
             expected_count, expected_topic = expected
-            topic = "kolorów" if expected_topic == "kolory" else "odcieni"
+            topic = _COLORS_GENITIVE if expected_topic == "kolory" else "odcieni"
             requirement = f"Wymagany komplet to {expected_count} {topic}. "
         else:
             requirement = ""
@@ -665,7 +677,7 @@ _COMPARED_ITEMS = r"wzorów|próbek|kolorów|odcieni|etykiet"
 _COMPARED_UNIT_FORMS = {
     "wzory": "wzorów",
     "próbki": "próbek",
-    "kolory": "kolorów",
+    "kolory": _COLORS_GENITIVE,
     "odcienie": "odcieni",
     "etykiety": "etykiet",
 }
@@ -784,7 +796,7 @@ def _required_count(text: str) -> int:
 
 def _expected_colors(text: str) -> tuple[int, str] | None:
     if required := _EXPECTED_COLORS.search(text):
-        topic = {"kolorów": "kolory", "odcieni": "odcienie"}[
+        topic = {_COLORS_GENITIVE: "kolory", "odcieni": "odcienie"}[
             required["topic"].casefold()
         ]
         return _required_count(required["count"]), topic
@@ -807,8 +819,39 @@ def _recorded_count(text: str) -> int:
 
 
 def _checked_checklist(topic: str, count: int) -> str:
-    checked = {"kolory": "kolorów", "odcienie": "odcieni"}[topic.casefold()]
+    checked = {"kolory": _COLORS_GENITIVE, "odcienie": "odcieni"}[topic.casefold()]
     return f"Potwierdzono {count} właściwych {checked}"
+
+
+def _signed_checklist(stages: Sequence[str], close: re.Match[str]) -> str | None:
+    declared = _checklist_source(stages[0])
+    check = _CHECKED_COLORS.fullmatch(stages[1])
+    expected = _expected_colors(stages[0])
+    if not check or expected is None or declared is None:
+        return None
+    required_count, required_topic = expected
+    confirmed = _recorded_count(check["count"])
+    checked_topic = check["topic"].casefold()
+    if required_count != confirmed or required_topic != checked_topic:
+        required_label = _COLORS_GENITIVE if required_topic == "kolory" else "odcieni"
+        return (
+            f"Przyjęcie pozostaje otwarte. Wymagano sprawdzenia "
+            f"{required_count} {required_label}, a potwierdzono "
+            f"{confirmed} {(_COLORS_GENITIVE if checked_topic == 'kolory' else 'odcieni')}. "
+            "Kartę podpisano."
+        )
+    signature = "kartę podpisano"
+    if close["scan"]:
+        signature += " i zapisano jej skan w ewidencji"
+    result = (
+        f"Przyjęcie zakończone. "
+        f"{_checked_checklist(check['topic'], confirmed)}, {signature}."
+    )
+    if declared != required_count:
+        result += (
+            f" Etykieta podaje {declared}, ale wymagane {required_count} sprawdzono."
+        )
+    return result
 
 
 def _checklist_status(text: str, history: Sequence[HistoryMessage]) -> str | None:
@@ -822,34 +865,7 @@ def _checklist_status(text: str, history: Sequence[HistoryMessage]) -> str | Non
     if (close := _SIGNED_CHECKLIST.fullmatch(text)) and len(
         stages := _last_users(history, 2)
     ) == 2:
-        declared = _checklist_source(stages[0])
-        check = _CHECKED_COLORS.fullmatch(stages[1])
-        expected = _expected_colors(stages[0])
-        if check and expected is not None and declared is not None:
-            required_count, required_topic = expected
-            confirmed = _recorded_count(check["count"])
-            checked_topic = check["topic"].casefold()
-            if required_count != confirmed or required_topic != checked_topic:
-                required_label = "kolorów" if required_topic == "kolory" else "odcieni"
-                return (
-                    f"Przyjęcie pozostaje otwarte. Wymagano sprawdzenia "
-                    f"{required_count} {required_label}, a potwierdzono "
-                    f"{confirmed} {('kolorów' if checked_topic == 'kolory' else 'odcieni')}. "
-                    "Kartę podpisano."
-                )
-            signature = "kartę podpisano"
-            if close["scan"]:
-                signature += " i zapisano jej skan w ewidencji"
-            result = (
-                f"Przyjęcie zakończone. "
-                f"{_checked_checklist(check['topic'], confirmed)}, {signature}."
-            )
-            if declared != required_count:
-                result += (
-                    f" Etykieta podaje {declared}, ale wymagane "
-                    f"{required_count} sprawdzono."
-                )
-            return result
+        return _signed_checklist(stages, close)
     return None
 
 

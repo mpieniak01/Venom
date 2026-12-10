@@ -9,10 +9,13 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from venom_core.services.granite_operator.cli import qualification, require_offline
 from venom_core.services.granite_operator.contract import (
+    TrainingProfile,
     file_digest,
     inside,
     require_qualification,
@@ -23,6 +26,10 @@ from .bundles import validate_identity
 from .host import binding, is_functiongemma_model, is_gemma_model, load_host
 from .paths import operator_path
 from .worker_support import normalized, preflight
+
+_QUALIFICATION_FILENAME = "qualification.json"
+_RECEIPT_FILENAME = "receipt.json"
+_STATUS_FILENAME = "status.json"
 
 
 def require_interpreter(host: dict) -> None:
@@ -175,7 +182,7 @@ def proof_for(run_root: Path, host: dict, identity: dict) -> Path:
     path = inside(run_root, proof["qualification"])
     receipt = json.loads(path.read_text())
     if (
-        json.loads((path.parent / "status.json").read_text()).get("state")
+        json.loads((path.parent / _STATUS_FILENAME).read_text()).get("state")
         != "succeeded"
     ):
         raise ValueError("remote_training_qualification_attempt_failed")
@@ -184,6 +191,173 @@ def proof_for(run_root: Path, host: dict, identity: dict) -> Path:
         if file_digest(inside(path.parent, name)) != checksum:
             raise ValueError("remote_training_qualification_changed")
     return path
+
+
+def _validate_worker_environment(host_root: Path, host: dict, result: Path) -> None:
+    require_interpreter(host)
+    if host.get("execution") == "local":
+        from .local_host import readiness
+
+        if not readiness(host_root)["ready"]:
+            raise ValueError("remote_training_local_host_not_ready")
+    require_offline()
+    if shutil.disk_usage(result).free < 10 * 1024**3:
+        raise ValueError("remote_training_free_disk_insufficient")
+    from .remote_env import runtime_receipt
+
+    environment_check = runtime_receipt(Path(host["code_root"]))
+    if not environment_check["ok"]:
+        write_json(result / "environment.json", environment_check)
+        raise ValueError("remote_training_environment_unqualified")
+
+
+def _run_smoke_stages(
+    request: dict,
+    run_root: Path,
+    result: Path,
+    identity: dict,
+    fingerprint: str,
+    stage_call: Callable[..., dict],
+) -> tuple[dict, Path]:
+    checkpoint = request.get("checkpoint")
+    if checkpoint:
+        previous = inside(run_root, str(Path(checkpoint) / _RECEIPT_FILENAME)).parent
+        step = json.loads((previous / _RECEIPT_FILENAME).read_text())["step"]
+        if step != 16 or previous.parent.name != "smoke-first":
+            raise ValueError("remote_training_smoke_resume_requires_first_checkpoint")
+        first = json.loads((previous.parent / "metrics.json").read_text())
+        (result / "stages").mkdir(exist_ok=True)
+        shutil.copytree(previous.parent, result / "stages/smoke-first")
+    else:
+        first = stage_call("smoke-first", 16)
+    final = stage_call("smoke-resume", 4, result / "stages/smoke-first/checkpoint")
+    hashes = {
+        str(path.relative_to(result)): file_digest(path)
+        for path in (result / "stages").rglob("*")
+        if path.is_file()
+    }
+    receipt = _stage_qualification(identity, final, first, hashes)
+    write_json(result / _QUALIFICATION_FILENAME, receipt)
+    _require_stage_qualification(identity, receipt, final["fingerprint"])
+    qualified = result / _QUALIFICATION_FILENAME
+    write_json(
+        run_root / "qualification-proof.json",
+        {
+            "binding": fingerprint,
+            "qualification": str(qualified.relative_to(run_root)),
+        },
+    )
+    last_stage = result / "stages/smoke-resume"
+    return final, last_stage
+
+
+def _training_updates(request: dict, identity: dict) -> int:
+    from .milestones import target_update
+
+    maximum = identity["limits"]["max_updates"]
+    updates = (
+        target_update(
+            request["manifest"], request["stage"], request.get("until_update")
+        )
+        or maximum
+    )
+    if type(updates) is not int or not 1 <= updates <= 256:
+        raise ValueError("remote_training_update_budget_invalid")
+    if type(maximum) is not int or not updates <= maximum <= 256:
+        raise ValueError("remote_training_update_budget_invalid")
+    return updates
+
+
+def _run_training_stages(
+    request: dict,
+    run_root: Path,
+    result: Path,
+    identity: dict,
+    qualified: Path | None,
+    stage_call: Callable[..., dict],
+) -> tuple[dict, Path, int]:
+    updates = _training_updates(request, identity)
+    checkpoint = request.get("checkpoint")
+    if checkpoint:
+        checkpoint = inside(run_root, str(Path(checkpoint) / _RECEIPT_FILENAME)).parent
+        steps = json.loads((checkpoint / _RECEIPT_FILENAME).read_text())["step"]
+        if type(steps) is not int or steps < 1 or updates <= steps:
+            raise ValueError("remote_training_checkpoint_budget_exhausted")
+    else:
+        steps = min(12, updates)
+        final = stage_call("train-first", steps)
+        last_stage = result / "stages/train-first"
+        checkpoint = last_stage / "checkpoint"
+    first_resume = True
+    while steps < updates:
+        count = min(128, updates - steps)
+        label = "train-resume" if first_resume else f"train-resume-{steps + count:04d}"
+        final = stage_call("train-resume", count, checkpoint, label=label)
+        last_stage = result / "stages" / label
+        checkpoint = last_stage / "checkpoint"
+        steps += count
+        first_resume = False
+    if qualified is None:
+        raise ValueError("remote_training_smoke_required")
+    shutil.copyfile(qualified, result / _QUALIFICATION_FILENAME)
+    return final, last_stage, updates
+
+
+def _remaining_stage_budget(timeout: float, started: float) -> float:
+    remaining = timeout - (time.monotonic() - started)
+    if remaining <= 0:
+        raise TimeoutError("remote_training_budget_exhausted")
+    return remaining
+
+
+def _native_stage_runner(
+    run: Callable[..., dict], timeout: float, started: float
+) -> Callable[[dict], dict]:
+    def stage_call(body: dict) -> dict:
+        return run(body, timeout=_remaining_stage_budget(timeout, started))
+
+    return stage_call
+
+
+def _standard_stage_runner(
+    run: Callable[..., dict],
+    timeout: float,
+    started: float,
+    *,
+    result: Path,
+    input_root: Path,
+    profile: TrainingProfile,
+    snapshot: str,
+    dataset: str,
+    qualified: Path | None,
+) -> Callable[..., dict]:
+    def stage_call(name, updates, checkpoint=None, *, label=None):
+        remaining = _remaining_stage_budget(timeout, started)
+        body = {
+            "stage": name,
+            "updates": updates,
+            "checkpoint": str(checkpoint) if checkpoint else None,
+            "profile": profile.identity(),
+            "data_root": str(input_root),
+            "manifest": str(input_root / "data-manifest.json"),
+            "snapshot": snapshot,
+            "output": str(result / "stages" / (label or name)),
+            "dataset": dataset,
+            "qualification": str(qualified) if qualified else None,
+        }
+        return run(body, timeout=remaining)
+
+    return stage_call
+
+
+def _add_candidate_step(
+    last_stage: Path, updates: int, identity: dict, final: dict
+) -> None:
+    actual = json.loads((last_stage / "checkpoint/receipt.json").read_text())["step"]
+    if actual != updates:
+        raise ValueError("remote_training_candidate_step_mismatch")
+    final["candidate_step"] = actual
+    final["planned_max_updates"] = identity["limits"]["max_updates"]
 
 
 def execute(request: dict) -> dict:
@@ -204,27 +378,13 @@ def execute(request: dict) -> dict:
     run_id = request["run_id"]
     write_json(result / "identity.json", identity)
     write_json(
-        result / "status.json", {"state": "failed", "run_id": run_id, "exit_code": 1}
+        result / _STATUS_FILENAME, {"state": "failed", "run_id": run_id, "exit_code": 1}
     )
     started = time.monotonic()
     children: list[subprocess.Popen] = []
     lease = None
     try:
-        require_interpreter(host)
-        if host.get("execution") == "local":
-            from .local_host import readiness
-
-            if not readiness(host_root)["ready"]:
-                raise ValueError("remote_training_local_host_not_ready")
-        require_offline()
-        if shutil.disk_usage(result).free < 10 * 1024**3:
-            raise ValueError("remote_training_free_disk_insufficient")
-        from .remote_env import runtime_receipt
-
-        environment_check = runtime_receipt(Path(host["code_root"]))
-        if not environment_check["ok"]:
-            write_json(result / "environment.json", environment_check)
-            raise ValueError("remote_training_environment_unqualified")
+        _validate_worker_environment(host_root, host, result)
         input_root = run_root / "input"
         manifest = json.loads((input_root / ".bundle-manifest.json").read_text())
         if manifest != request["manifest"]:
@@ -262,6 +422,7 @@ def execute(request: dict) -> dict:
             engine=engine,
             model=profile.model,
         )
+        run = partial(run_stage, host, result=result, run_id=run_id, children=children)
         with lease.operation(
             kind="lifecycle",
             confirm_quiescent=lambda: all(
@@ -271,19 +432,6 @@ def execute(request: dict) -> dict:
             if is_functiongemma_model(identity["model"]):
                 from venom_core.services.functiongemma.execution import coordinate
 
-                def native_stage(body):
-                    remaining = timeout - (time.monotonic() - started)
-                    if remaining <= 0:
-                        raise TimeoutError("remote_training_budget_exhausted")
-                    return run_stage(
-                        host,
-                        body,
-                        result,
-                        run_id=run_id,
-                        timeout=remaining,
-                        children=children,
-                    )
-
                 return coordinate(
                     request,
                     host,
@@ -291,128 +439,35 @@ def execute(request: dict) -> dict:
                     result,
                     profile,
                     fingerprint,
-                    stage_call=native_stage,
+                    stage_call=_native_stage_runner(run, timeout, started),
                     proof_loader=proof_for,
                 )
 
-            def stage_call(name, updates, checkpoint=None, *, label=None):
-                remaining = timeout - (time.monotonic() - started)
-                if remaining <= 0:
-                    raise TimeoutError("remote_training_budget_exhausted")
-                body = {
-                    "stage": name,
-                    "updates": updates,
-                    "checkpoint": str(checkpoint) if checkpoint else None,
-                    "profile": profile.identity(),
-                    "data_root": str(input_root),
-                    "manifest": str(input_root / "data-manifest.json"),
-                    "snapshot": host["snapshot"],
-                    "output": str(result / "stages" / (label or name)),
-                    "dataset": identity["dataset"],
-                    "qualification": str(qualified) if qualified else None,
-                }
-                return run_stage(
-                    host,
-                    body,
-                    result,
-                    run_id=run_id,
-                    timeout=remaining,
-                    children=children,
-                )
-
+            stage_call = _standard_stage_runner(
+                run,
+                timeout,
+                started,
+                result=result,
+                input_root=input_root,
+                profile=profile,
+                snapshot=host["snapshot"],
+                dataset=identity["dataset"],
+                qualified=qualified,
+            )
             if stage == "smoke":
-                checkpoint = request.get("checkpoint")
-                if checkpoint:
-                    previous = inside(
-                        run_root, str(Path(checkpoint) / "receipt.json")
-                    ).parent
-                    step = json.loads((previous / "receipt.json").read_text())["step"]
-                    if step != 16 or previous.parent.name != "smoke-first":
-                        raise ValueError(
-                            "remote_training_smoke_resume_requires_first_checkpoint"
-                        )
-                    first = json.loads((previous.parent / "metrics.json").read_text())
-                    (result / "stages").mkdir(exist_ok=True)
-                    shutil.copytree(previous.parent, result / "stages/smoke-first")
-                else:
-                    first = stage_call("smoke-first", 16)
-                final = stage_call(
-                    "smoke-resume", 4, result / "stages/smoke-first/checkpoint"
+                final, last_stage = _run_smoke_stages(
+                    request, run_root, result, identity, fingerprint, stage_call
                 )
-                hashes = {
-                    str(path.relative_to(result)): file_digest(path)
-                    for path in (result / "stages").rglob("*")
-                    if path.is_file()
-                }
-                receipt = _stage_qualification(identity, final, first, hashes)
-                write_json(result / "qualification.json", receipt)
-                _require_stage_qualification(identity, receipt, final["fingerprint"])
-                qualified = result / "qualification.json"
-                write_json(
-                    run_root / "qualification-proof.json",
-                    {
-                        "binding": fingerprint,
-                        "qualification": str(qualified.relative_to(run_root)),
-                    },
-                )
-                last_stage = result / "stages/smoke-resume"
             else:
-                from .milestones import target_update
-
-                maximum = identity["limits"]["max_updates"]
-                updates = (
-                    target_update(
-                        request["manifest"], stage, request.get("until_update")
-                    )
-                    or maximum
+                final, last_stage, updates = _run_training_stages(
+                    request, run_root, result, identity, qualified, stage_call
                 )
-                if type(updates) is not int or not 1 <= updates <= 256:
-                    raise ValueError("remote_training_update_budget_invalid")
-                if type(maximum) is not int or not updates <= maximum <= 256:
-                    raise ValueError("remote_training_update_budget_invalid")
-                checkpoint = request.get("checkpoint")
-                if checkpoint:
-                    checkpoint = inside(
-                        run_root, str(Path(checkpoint) / "receipt.json")
-                    ).parent
-                    steps = json.loads((checkpoint / "receipt.json").read_text())[
-                        "step"
-                    ]
-                    if type(steps) is not int or steps < 1 or updates <= steps:
-                        raise ValueError("remote_training_checkpoint_budget_exhausted")
-                else:
-                    steps = min(12, updates)
-                    final = stage_call("train-first", steps)
-                    last_stage = result / "stages/train-first"
-                    checkpoint = last_stage / "checkpoint"
-                first_resume = True
-                while steps < updates:
-                    count = min(128, updates - steps)
-                    label = (
-                        "train-resume"
-                        if first_resume
-                        else f"train-resume-{steps + count:04d}"
-                    )
-                    final = stage_call("train-resume", count, checkpoint, label=label)
-                    last_stage = result / "stages" / label
-                    checkpoint = last_stage / "checkpoint"
-                    steps += count
-                    first_resume = False
-                if qualified is None:
-                    raise ValueError("remote_training_smoke_required")
-                shutil.copyfile(qualified, result / "qualification.json")
         environment = json.loads((last_stage / "identity.json").read_text())
         environment.update(
             host_binding=fingerprint, host_id=host["host_id"], qualified=True
         )
         if stage == "train":
-            actual = json.loads((last_stage / "checkpoint/receipt.json").read_text())[
-                "step"
-            ]
-            if actual != updates:
-                raise ValueError("remote_training_candidate_step_mismatch")
-            final["candidate_step"] = actual
-            final["planned_max_updates"] = identity["limits"]["max_updates"]
+            _add_candidate_step(last_stage, updates, identity, final)
         final["wall_seconds"] = time.monotonic() - started
         final["cost"] = {"status": "not_measured", "source": None, "period": None}
         normalized(
@@ -428,7 +483,7 @@ def execute(request: dict) -> dict:
         return {"status": "PASS", "result": str(result)}
     except BaseException as exc:
         write_json(
-            result / "status.json",
+            result / _STATUS_FILENAME,
             {
                 "state": "stopped" if isinstance(exc, InterruptedError) else "failed",
                 "run_id": run_id,

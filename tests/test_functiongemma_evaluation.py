@@ -495,9 +495,8 @@ def test_scale_route_keeps_empty_body_distinct_and_binds_active():
     calls, result, _ = route(
         "read", context, record, '{"ARCHIVE":"d/old","ACTIVE":"d/a"}'
     )
-    assert result == "call" and calls == [
-        {"name": "FileSkill-read_file", "arguments": {"file_path": "d/a"}}
-    ]
+    assert result == "call"
+    assert calls == [{"name": "FileSkill-read_file", "arguments": {"file_path": "d/a"}}]
     assert route("read", context, record, '{"ACTIVE":"../escape"}') == (
         [],
         "blocked",

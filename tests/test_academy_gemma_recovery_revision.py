@@ -101,14 +101,18 @@ def test_shelf_correction_updates_location_without_changing_removed_object(
     first = f"Skróć „{source}”. Nie dodawaj wyjaśnienia. Jedna wersja."
     second = "Zachowaj górną półkę. Napisz jeszcze krócej."
     draft = studio_revision(first, [])
-    assert draft and f"Zabrano {old_item} z górnej półki" in draft
+    assert draft
+    assert f"Zabrano {old_item} z górnej półki" in draft
     short = studio_revision(second, _history((first, draft)))
-    assert short and len(short) < len(draft)
+    assert short
+    assert len(short) < len(draft)
     assert f"Zabrano {old_item} z górnej półki" in short
     history = _history((first, draft), (second, "Zabrano górną półkę."))
     fixed = studio_revision(current, history)
-    assert fixed and f"Zabrano {old_item} z {new_place} półki" in fixed
-    assert "nie skrzypi" in fixed and "górnej" not in fixed
+    assert fixed
+    assert f"Zabrano {old_item} z {new_place} półki" in fixed
+    assert "nie skrzypi" in fixed
+    assert "górnej" not in fixed
     assert (
         studio_revision(
             current.replace("płyta", "teczka").replace("książka", "teczka"), history
@@ -463,7 +467,8 @@ def test_pv_r03_preserves_source_method_outcome_and_corrected_location(
         )
         == "Usunięto śrubkę spod ławki, a drzwiczki nie dały się otworzyć."
     )
-    assert not calls and not replies
+    assert not calls
+    assert not replies
 
 
 @pytest.mark.parametrize(

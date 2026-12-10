@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+_FIFTH_WORD = "piątego"
+
 _PERSON = r"[^\W\d_]+(?:-[^\W\d_]+)?"
 _TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _PENDING_VISIT = re.compile(
@@ -213,11 +215,11 @@ def _paired_dispatch(text: str, previous: str) -> str | None:
         pending,
     }:
         return None
-    object = initial["object"].capitalize()
+    subject = initial["object"].capitalize()
     if not update:
         return (
-            f"{object} {approved} jest niewysłany, a wniosek zaakceptowany. "
-            f"{object} {pending} też jest niewysłany. Jego wniosek złożono, ale jeszcze go nie zaakceptowano."
+            f"{subject} {approved} jest niewysłany, a wniosek zaakceptowany. "
+            f"{subject} {pending} też jest niewysłany. Jego wniosek złożono, ale jeszcze go nie zaakceptowano."
         )
     if update["approved"].upper() != pending or update["sent"].upper() not in {
         approved,
@@ -226,12 +228,10 @@ def _paired_dispatch(text: str, previous: str) -> str | None:
         return None
     sent = update["sent"].upper()
     awaiting = pending if sent == approved else approved
-    confirmed = f"{object} {sent} nadano, co potwierdza {update['source']}."
+    confirmed = f"{subject} {sent} nadano, co potwierdza {update['source']}."
     if update.re is _REQUEST_DISPATCH_FIRST:
         confirmed += " Jego wniosek jest zaakceptowany."
-    return (
-        f"{confirmed} {object} {awaiting}: wniosek zaakceptowany, przesyłki nie nadano."
-    )
+    return f"{confirmed} {subject} {awaiting}: wniosek zaakceptowany, przesyłki nie nadano."
 
 
 def _access_status(text: str, previous: str) -> str | None:
@@ -320,14 +320,14 @@ _MEASURE_COUNTS = {
     "czterech": 4,
     "pięciu": 5,
 }
-_MEASURE_ORDINALS = {"trzeciego": 3, "czwartego": 4, "piątego": 5}
+_MEASURE_ORDINALS = {"trzeciego": 3, "czwartego": 4, _FIFTH_WORD: 5}
 _MEASURE_ORDER_FORMS = {
     "trzecie": "trzeciego",
     "trzeci": "trzeciego",
     "czwarte": "czwartego",
     "czwarty": "czwartego",
-    "piąte": "piątego",
-    "piąty": "piątego",
+    "piąte": _FIFTH_WORD,
+    "piąty": _FIFTH_WORD,
 }
 _MEASURE_OBJECT_FORMS = {
     "pudełko": "pudełka",

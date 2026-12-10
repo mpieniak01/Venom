@@ -142,26 +142,9 @@ class ReviewDraft:
         surrounding = " ".join(visible.split())
         if not surrounding or _DRAFT_PREFACE.fullmatch(surrounding):
             visible = single_quoted_operand(text) or visible
-        feedback_present = False
-        for raw in _CLAUSE_BOUNDARY.split(visible):
-            clause = " ".join(raw.split())
-            for match in _INITIAL_ADDITION.finditer(clause):
-                if _NEGATION.search(clause, 0, match.end()):
-                    continue
-                if match.lastgroup == "feedback" and self.requested_feedback:
-                    target = _FEEDBACK_TARGET.match(clause[match.end() :])
-                    expected = self.requested_feedback.partition(" do ")[2]
-                    if target and target["target"] not in {
-                        expected,
-                        self.topic.casefold(),
-                    }:
-                        return self._minimum()
-                    brief = self.requested_feedback.startswith("krótkie ")
-                    feedback_present |= not brief or bool(
-                        re.search(r"\b(?:krótkie|zwięzłe)\b", match[0])
-                    )
-                else:
-                    return self._minimum()
+        feedback_present = self._initial_feedback_state(visible)
+        if feedback_present is None:
+            return self._minimum()
         if self._checks_explicit_state():
             names = (
                 self.topic.casefold(),
@@ -176,6 +159,33 @@ class ReviewDraft:
         if self.pending_pdf and not _PDF_PERMISSION.search(" ".join(visible.split())):
             return self._minimum()
         return draft
+
+    def _initial_feedback_state(self, visible: str) -> bool | None:
+        """Recognize requested feedback and reject any unsupported addition."""
+        feedback_present = False
+        for raw in _CLAUSE_BOUNDARY.split(visible):
+            clause = " ".join(raw.split())
+            for match in _INITIAL_ADDITION.finditer(clause):
+                if _NEGATION.search(clause, 0, match.end()):
+                    continue
+                if match.lastgroup != "feedback" or not self.requested_feedback:
+                    return None
+                if not self._matches_feedback_target(
+                    clause[match.end() :], self.requested_feedback
+                ):
+                    return None
+                brief = self.requested_feedback.startswith("krótkie ")
+                feedback_present |= not brief or bool(
+                    re.search(r"\b(?:krótkie|zwięzłe)\b", match[0])
+                )
+        return feedback_present
+
+    def _matches_feedback_target(self, trailing_clause: str, feedback: str) -> bool:
+        target = _FEEDBACK_TARGET.match(trailing_clause)
+        return target is None or target["target"] in {
+            feedback.partition(" do ")[2],
+            self.topic.casefold(),
+        }
 
     def publish_retry(self, draft: str) -> str | None:
         """Return the original or a grounded minimum after a recognized addition."""
@@ -218,6 +228,12 @@ class ReviewDraft:
         }
 
 
+def _pending_pdf_review(label: str) -> ReviewDraft | None:
+    if _TOPIC_MODIFIERS.search(label):
+        return None
+    return ReviewDraft("zespołu", f"karty {label}", f"kartę {label}", pending_pdf=True)
+
+
 def parse_review_draft(
     request: str, *, check_initial: bool = True
 ) -> ReviewDraft | None:
@@ -225,12 +241,7 @@ def parse_review_draft(
         return None
     text = " ".join(request.split())
     if check_initial and (pending := _PENDING_PDF.fullmatch(text)) is not None:
-        label = pending["label"]
-        if not _TOPIC_MODIFIERS.search(label):
-            return ReviewDraft(
-                "zespołu", f"karty {label}", f"kartę {label}", pending_pdf=True
-            )
-        return None
+        return _pending_pdf_review(pending["label"])
     feedback = list(_FEEDBACK_REQUEST.finditer(text)) if check_initial else []
     if len(feedback) > 1:
         return None

@@ -52,6 +52,10 @@ class Recipe:
             or self.context not in {1024, 2048}
         ):
             raise ValueError("functiongemma_recipe_unsupported")
+        self._validate_numeric_parameters()
+        self._validate_initialization()
+
+    def _validate_numeric_parameters(self) -> None:
         for key, upper in {
             "epochs": 3,
             "batch_size": 64,
@@ -80,23 +84,25 @@ class Recipe:
         if self.learning_rate == 0:
             raise ValueError("functiongemma_learning_rate_zero")
 
+    def _validate_initialization(self) -> None:
         if self.parameter_dtype is not None and (
             self.parameter_dtype != "fp32" or self.method != "full"
         ):
             raise ValueError("functiongemma_parameter_dtype_unsupported")
 
-        if self.initial_weights is not None:
-            if (
-                self.method != "full"
-                or not isinstance(self.initial_weights, dict)
-                or self.initial_weights.keys() != INITIAL_WEIGHT_FILES
-                or any(
+        if (self.initial_weights is not None) and (
+            self.method != "full"
+            or not isinstance(self.initial_weights, dict)
+            or self.initial_weights.keys() != INITIAL_WEIGHT_FILES
+            or any(
+                (
                     not isinstance(value, str)
-                    or re.fullmatch(r"[a-f0-9]{64}", value) is None
+                    or re.fullmatch("[a-f0-9]{64}", value) is None
                     for value in self.initial_weights.values()
                 )
-            ):
-                raise ValueError("functiongemma_initial_weights_invalid")
+            )
+        ):
+            raise ValueError("functiongemma_initial_weights_invalid")
         if self.retention_weight is not None and (
             type(self.retention_weight) not in {int, float}
             or not 0 < self.retention_weight <= 1

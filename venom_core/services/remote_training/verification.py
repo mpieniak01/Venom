@@ -32,6 +32,9 @@ from .host import (
 from .lifecycle import atomic_json, file_lock
 from .paths import operator_path
 
+_ADAPTER_WEIGHTS_FILENAME = "adapter_model.safetensors"
+_RECEIPT_FILENAME = "receipt.json"
+
 
 def _metadata(root: Path, name: str) -> dict[str, Any]:
     """Apply the result metadata limits while reloading an artifact locally."""
@@ -131,7 +134,7 @@ def _validate_gemma_local(
     }
     if any(identity.get(key) != value for key, value in expected.items()):
         raise ValueError("remote_training_local_portable_identity_mismatch")
-    weights = adapter_root / "adapter_model.safetensors"
+    weights = adapter_root / _ADAPTER_WEIGHTS_FILENAME
     if weights.is_symlink() or not weights.is_file() or weights.stat().st_size == 0:
         raise ValueError("remote_training_local_weights_missing")
     config = _metadata(adapter_root, "adapter_config.json")
@@ -197,7 +200,7 @@ def validate_local(adapter_root: Path, host: dict) -> tuple[dict, TrainingProfil
     }
     if any(identity[key] != value for key, value in expected.items()):
         raise ValueError("remote_training_local_portable_identity_mismatch")
-    weights = adapter_root / "adapter_model.safetensors"
+    weights = adapter_root / _ADAPTER_WEIGHTS_FILENAME
     if weights.is_symlink() or not weights.is_file() or weights.stat().st_size == 0:
         raise ValueError("remote_training_local_weights_missing")
     config = _metadata(adapter_root, "adapter_config.json")
@@ -263,7 +266,7 @@ def verify_local(adapter_root: Path, host_root: Path) -> dict:
     require_offline()
     if _worker_runtime(host).get("ok") is not True:
         raise ValueError("remote_training_local_environment_unqualified")
-    weights_hash = file_digest(adapter_root / "adapter_model.safetensors")
+    weights_hash = file_digest(adapter_root / _ADAPTER_WEIGHTS_FILENAME)
     nonce = uuid.uuid4().hex
     directory = host_root / "local-verification" / nonce
     directory.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -273,7 +276,7 @@ def verify_local(adapter_root: Path, host_root: Path) -> dict:
         "identity_sha256": digest(identity),
         "adapter_sha256": weights_hash,
         "nonce": nonce,
-        "output": str(directory / "receipt.json"),
+        "output": str(directory / _RECEIPT_FILENAME),
     }
     request_path = directory / "request.json"
     atomic_json(request_path, request)
@@ -336,10 +339,10 @@ def verify_local(adapter_root: Path, host_root: Path) -> dict:
                         raise
                 if code != 0:
                     raise RuntimeError("remote_training_local_reload_failed")
-                receipt = _metadata(directory, "receipt.json")
+                receipt = _metadata(directory, _RECEIPT_FILENAME)
                 _receipt_matches(receipt, identity, weights_hash, nonce)
                 if (
-                    file_digest(adapter_root / "adapter_model.safetensors")
+                    file_digest(adapter_root / _ADAPTER_WEIGHTS_FILENAME)
                     != weights_hash
                 ):
                     raise ValueError("remote_training_local_weights_changed")
@@ -356,7 +359,7 @@ def worker(request_path: Path) -> None:
     request = json.loads(request_path.read_text())
     host = load_host(operator_path(request["host_root"]))
     adapter_root = operator_path(request["adapter_root"])
-    output_path = request_path.parent / "receipt.json"
+    output_path = request_path.parent / _RECEIPT_FILENAME
     if Path(request["output"]).absolute() != output_path:
         raise ValueError("remote_training_local_output_path_mismatch")
     identity, profile = validate_local(adapter_root, host)
@@ -369,7 +372,7 @@ def worker(request_path: Path) -> None:
         raise ValueError("remote_training_local_qualified_interpreter_mismatch")
     if digest(identity) != request["identity_sha256"]:
         raise ValueError("remote_training_local_identity_changed")
-    weights_hash = file_digest(adapter_root / "adapter_model.safetensors")
+    weights_hash = file_digest(adapter_root / _ADAPTER_WEIGHTS_FILENAME)
     if weights_hash != request["adapter_sha256"]:
         raise ValueError("remote_training_local_weights_changed")
     runtime = _runtime(Path(host["code_root"]))
@@ -385,7 +388,7 @@ def worker(request_path: Path) -> None:
     difference = float((enabled - disabled).abs().max())
     if difference <= 1e-7:
         raise RuntimeError("remote_training_local_adapter_no_effect")
-    if file_digest(adapter_root / "adapter_model.safetensors") != weights_hash:
+    if file_digest(adapter_root / _ADAPTER_WEIGHTS_FILENAME) != weights_hash:
         raise ValueError("remote_training_local_weights_changed")
     result = {
         "status": "PASS",

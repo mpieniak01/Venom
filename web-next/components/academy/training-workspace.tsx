@@ -33,7 +33,7 @@ export function TrainingWorkspace({ initialCampaignId }: { readonly initialCampa
 
   return (
     <div className="space-y-4">
-      <div className={THEME_TAB_BAR_CLASS} role="group" aria-label={t("academy.experiments.mode")}>
+      <fieldset className={`${THEME_TAB_BAR_CLASS} min-w-0`} aria-label={t("academy.experiments.mode")}>
         {MODES.map(([value, label]) => (
           <Button
             key={value}
@@ -46,7 +46,7 @@ export function TrainingWorkspace({ initialCampaignId }: { readonly initialCampa
             {t(label)}
           </Button>
         ))}
-      </div>
+      </fieldset>
       {mode === "single" && <TrainingPanel />}
       {mode === "experiment" && <ExperimentsPanel initialRunId={runId} onOpenQuality={openQuality} />}
       {mode === "campaign" && <CampaignPanel onOpenRun={openRun} initialCampaignId={initialCampaignId} initialQualityId={qualityId} />}

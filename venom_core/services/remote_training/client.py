@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import fcntl
 import hashlib
 import json
@@ -211,7 +210,7 @@ class RemoteClient:
             raise TransportError("remote_collect_metadata_invalid")
         try:
             data = base64.b64decode(result["data_b64"], validate=True)
-        except (ValueError, binascii.Error):
+        except ValueError:
             raise TransportError("remote_collect_chunk_invalid") from None
         if (
             len(data) > self.chunk_bytes
@@ -282,6 +281,29 @@ class RemoteClient:
             }
         partial = destination.with_name(destination.name + ".part")
         metadata = destination.with_name(destination.name + ".part.json")
+        self._prepare_partial_download(partial, metadata, meta)
+        self._write_download(partial, run_id, include_checkpoint, attempt, first, data)
+        if _sha(partial) != meta["sha256"]:
+            raise ValueError("remote_collect_hash_mismatch")
+        manifest = verify_bundle(
+            partial, expected_run_id=run_id, max_bytes=self.max_bytes
+        )
+        if manifest["kind"] != "result":
+            raise ValueError("remote_result_bundle_required")
+        self._verify_attempt(manifest, attempt)
+        os.link(partial, destination)
+        partial.unlink()
+        metadata.unlink()
+        return {
+            "path": str(destination),
+            "sha256": meta["sha256"],
+            "manifest": manifest,
+        }
+
+    @staticmethod
+    def _prepare_partial_download(
+        partial: Path, metadata: Path, meta: dict[str, Any]
+    ) -> None:
         if partial.is_symlink() or metadata.is_symlink():
             raise ValueError("remote_collect_destination_invalid")
         if partial.exists() or metadata.exists():
@@ -301,13 +323,23 @@ class RemoteClient:
             )
             with os.fdopen(descriptor, "w") as stream:
                 json.dump(meta, stream, sort_keys=True)
+
+    def _write_download(
+        self,
+        partial: Path,
+        run_id: str,
+        include_checkpoint: bool,
+        attempt: int | None,
+        first: dict[str, Any],
+        data: bytes,
+    ) -> None:
         offset = partial.stat().st_size
-        if offset > meta["total_bytes"]:
+        if offset > first["total_bytes"]:
             raise ValueError("remote_collect_partial_mismatch")
         descriptor = os.open(partial, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "ab") as stream:
-            while offset < meta["total_bytes"]:
+            while offset < first["total_bytes"]:
                 result, chunk = (
                     (first, data)
                     if offset == 0
@@ -315,28 +347,12 @@ class RemoteClient:
                         run_id, offset, include_checkpoint, attempt
                     )
                 )
-                if any(result[key] != meta[key] for key in ("sha256", "total_bytes")):
+                if any(result[key] != first[key] for key in ("sha256", "total_bytes")):
                     raise TransportError("remote_collect_changed")
                 stream.write(chunk)
                 stream.flush()
                 offset += len(chunk)
             os.fsync(stream.fileno())
-        if _sha(partial) != meta["sha256"]:
-            raise ValueError("remote_collect_hash_mismatch")
-        manifest = verify_bundle(
-            partial, expected_run_id=run_id, max_bytes=self.max_bytes
-        )
-        if manifest["kind"] != "result":
-            raise ValueError("remote_result_bundle_required")
-        self._verify_attempt(manifest, attempt)
-        os.link(partial, destination)
-        partial.unlink()
-        metadata.unlink()
-        return {
-            "path": str(destination),
-            "sha256": meta["sha256"],
-            "manifest": manifest,
-        }
 
     @staticmethod
     def _verify_attempt(manifest: dict, attempt: int | None) -> None:

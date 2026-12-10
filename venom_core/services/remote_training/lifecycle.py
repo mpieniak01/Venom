@@ -16,6 +16,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+_STATE_LOCK_FILENAME = ".state.lock"
+_MANIFEST_FILENAME = "manifest.json"
+_STATE_FILENAME = "state.json"
+
 ACTIVE = frozenset({"starting", "running", "stopping", "orphaned"})
 TERMINAL = frozenset({"succeeded", "failed", "stopped", "timed_out"})
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
@@ -184,14 +188,14 @@ class JobStore:
         ).hexdigest()
         directory = self.directory(run_id)
         directory.mkdir(exist_ok=True, mode=0o700)
-        with file_lock(directory / ".state.lock"):
-            path = directory / "state.json"
+        with file_lock(directory / _STATE_LOCK_FILENAME):
+            path = directory / _STATE_FILENAME
             if path.exists():
                 state = json.loads(path.read_text())
                 if state["manifest_sha256"] != checksum:
                     raise ValueError("remote_training_run_identity_changed")
                 return state
-            atomic_json(directory / "manifest.json", manifest)
+            atomic_json(directory / _MANIFEST_FILENAME, manifest)
             state = {
                 "run_id": run_id,
                 "manifest_sha256": checksum,
@@ -211,7 +215,7 @@ class JobStore:
             return state
 
     def _read(self, directory: Path) -> dict[str, Any]:
-        path = directory / "state.json"
+        path = directory / _STATE_FILENAME
         if not path.is_file() or path.is_symlink():
             raise ValueError("remote_training_run_not_prepared")
         return json.loads(path.read_text())
@@ -225,7 +229,7 @@ class JobStore:
                 and pid_may_exist(owner["pid"])
             ):
                 state.update(status="orphaned", error="supervisor_identity_unavailable")
-                atomic_json(directory / "state.json", state)
+                atomic_json(directory / _STATE_FILENAME, state)
                 return state
             worker = state.get("worker")
             if worker and group_alive(worker["process_group"]):
@@ -235,7 +239,7 @@ class JobStore:
             else:
                 self._recover_attempt(directory, state)
             state["updated_at"] = time.time()
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
         return state
 
     def _recover_attempt(self, directory: Path, state: dict[str, Any]) -> None:
@@ -264,7 +268,7 @@ class JobStore:
 
     def status(self, run_id: str) -> dict[str, Any]:
         directory = self.directory(run_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._refresh(directory, self._read(directory))
             from .milestones import seal_attempt
 
@@ -306,7 +310,7 @@ class JobStore:
         return results
 
     def _timeout(self, directory: Path, requested: float) -> float:
-        manifest = json.loads((directory / "manifest.json").read_text())
+        manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
         limits = manifest.get("limits", manifest.get("identity", {}).get("limits", {}))
         maximum = limits.get("max_seconds", 3600)
         if (
@@ -362,55 +366,30 @@ class JobStore:
         if stage not in {"smoke", "train"}:
             raise ValueError("remote_training_stage_invalid")
         directory = self.directory(run_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._refresh(directory, self._read(directory))
             from .milestones import seal_attempt, target_update
 
             seal_attempt(directory, state)
-            manifest = json.loads((directory / "manifest.json").read_text())
+            manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
             until_update = target_update(manifest, stage, until_update)
-            if _retry_attempt is not None:
-                if (
-                    state.get("retry_from") == _retry_attempt
-                    and state["attempt"] == _retry_attempt + 1
-                ):
-                    return state
-                if state["attempt"] != _retry_attempt or state[
-                    "status"
-                ] not in TERMINAL - {"succeeded"}:
-                    raise ValueError("remote_training_retry_attempt_conflict")
-            if state["status"] in ACTIVE:
-                if (
-                    state.get("stage") != stage
-                    or state.get("checkpoint") != checkpoint
-                    or state.get("until_update") != until_update
-                ):
-                    raise ValueError("remote_training_conflicting_active_start")
+            if _retry_attempt is not None and self._existing_retry(
+                state, _retry_attempt
+            ):
                 return state
-            if state["status"] == "succeeded":
-                if (
-                    state.get("stage") == stage
-                    and state.get("checkpoint") == checkpoint
-                    and state.get("until_update") == until_update
-                ):
-                    return state
-                if not _resume and not (
-                    state.get("stage") == "smoke" and stage == "train"
-                ):
-                    raise ValueError(
-                        "remote_training_completed_attempt_requires_resume"
-                    )
-            elif state["status"] in TERMINAL and not _resume:
-                raise ValueError("remote_training_explicit_resume_required")
+            if self._existing_start(
+                state, stage, checkpoint, until_update, resume=_resume
+            ):
+                return state
             from .bundles import verify_directory
 
-            manifest = json.loads((directory / "manifest.json").read_text())
+            manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
             verify_directory(directory / "input", manifest)
             timeout = self._timeout(directory, timeout_seconds)
             attempt = state["attempt"] + 1
             attempt_root = directory / "attempts" / f"{attempt:04d}"
             attempt_root.mkdir(parents=True, exist_ok=False, mode=0o700)
-            manifest = json.loads((directory / "manifest.json").read_text())
+            manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
             request = {
                 "run_id": run_id,
                 "stage": stage,
@@ -441,29 +420,70 @@ class JobStore:
                 attempt_started_at=time.time(),
                 updated_at=time.time(),
             )
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
             try:
                 process = self._spawn(directory, attempt)
                 state["supervisor"] = process_identity(process.pid)
                 if not state["supervisor"]:
                     raise RuntimeError("remote_training_supervisor_start_unconfirmed")
-                atomic_json(directory / "state.json", state)
+                atomic_json(directory / _STATE_FILENAME, state)
             except Exception as error:
                 state.update(
                     status="failed", error=type(error).__name__, updated_at=time.time()
                 )
-                atomic_json(directory / "state.json", state)
+                atomic_json(directory / _STATE_FILENAME, state)
                 raise
             return state
 
+    @staticmethod
+    def _existing_retry(state: dict[str, Any], retry_attempt: int) -> bool:
+        if (
+            state.get("retry_from") == retry_attempt
+            and state["attempt"] == retry_attempt + 1
+        ):
+            return True
+        if state["attempt"] != retry_attempt or state["status"] not in TERMINAL - {
+            "succeeded"
+        }:
+            raise ValueError("remote_training_retry_attempt_conflict")
+        return False
+
+    @staticmethod
+    def _existing_start(
+        state: dict[str, Any],
+        stage: str,
+        checkpoint: str | None,
+        until_update: int | None,
+        *,
+        resume: bool,
+    ) -> bool:
+        status = state["status"]
+        same_request = (
+            state.get("stage") == stage
+            and state.get("checkpoint") == checkpoint
+            and state.get("until_update") == until_update
+        )
+        if status in ACTIVE:
+            if not same_request:
+                raise ValueError("remote_training_conflicting_active_start")
+            return True
+        if status == "succeeded":
+            if same_request:
+                return True
+            if not resume and not (state.get("stage") == "smoke" and stage == "train"):
+                raise ValueError("remote_training_completed_attempt_requires_resume")
+        elif status in TERMINAL and not resume:
+            raise ValueError("remote_training_explicit_resume_required")
+        return False
+
     def stop(self, run_id: str) -> dict[str, Any]:
         directory = self.directory(run_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._refresh(directory, self._read(directory))
             if state["status"] not in ACTIVE:
                 return state
             state.update(status="stopping", stop_requested=True, updated_at=time.time())
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
             if not identity_alive(state.get("supervisor")) and state.get("worker"):
                 signal_group(state["worker"], signal.SIGTERM)
                 deadline = time.monotonic() + 3
@@ -477,7 +497,7 @@ class JobStore:
                 if not group_alive(state["worker"]["process_group"]):
                     account_elapsed(state)
                     state.update(status="stopped", finished_at=time.time())
-                    atomic_json(directory / "state.json", state)
+                    atomic_json(directory / _STATE_FILENAME, state)
             return state
 
     def retry(

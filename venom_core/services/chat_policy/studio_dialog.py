@@ -14,6 +14,11 @@ from venom_core.services.chat_policy.qualified_chat_quote import (
 )
 from venom_core.services.chat_policy.studio_dialog_layout import layout_reply
 
+_WEIGHT_GENITIVE = "ciężaru"
+_USE_FREQUENCY_GENITIVE = "częstości użycia"
+_BOTTOM_LOCATION = "na dole"
+_TOP_LOCATION = "na górze"
+
 _WORD = r"[^\W\d_]+"
 _PHRASE = rf"{_WORD}(?: {_WORD}){{0,3}}"
 _OPTIONS = re.compile(
@@ -42,32 +47,32 @@ _SORTING_CHANGE = re.compile(
     rf"{_PLACEMENT}\. Podaj jeden (?:krótki )?sposób[.!]",
     re.I,
 )
-_SortingCriterion = Literal["ciężaru", "rozmiaru", "częstości użycia"]
-_SortingPosition = Literal["na dole", "na górze", "na wysokości ręki"]
+_SortingCriterion = Literal[_WEIGHT_GENITIVE, "rozmiaru", _USE_FREQUENCY_GENITIVE]
+_SortingPosition = Literal[_BOTTOM_LOCATION, _TOP_LOCATION, "na wysokości ręki"]
 _SortingPlan = tuple[_SortingCriterion, str, _SortingPosition]
 _SORTING_CRITERION: dict[str, _SortingCriterion] = {
-    "ciężaru": "ciężaru",
-    "ciężarem": "ciężaru",
-    "wagi": "ciężaru",
-    "wagą": "ciężaru",
-    "masy": "ciężaru",
-    "masą": "ciężaru",
+    _WEIGHT_GENITIVE: _WEIGHT_GENITIVE,
+    "ciężarem": _WEIGHT_GENITIVE,
+    "wagi": _WEIGHT_GENITIVE,
+    "wagą": _WEIGHT_GENITIVE,
+    "masy": _WEIGHT_GENITIVE,
+    "masą": _WEIGHT_GENITIVE,
     "rozmiaru": "rozmiaru",
     "rozmiarem": "rozmiaru",
     "wielkości": "rozmiaru",
     "wielkością": "rozmiaru",
-    "częstości użycia": "częstości użycia",
-    "częstością użycia": "częstości użycia",
+    _USE_FREQUENCY_GENITIVE: _USE_FREQUENCY_GENITIVE,
+    "częstością użycia": _USE_FREQUENCY_GENITIVE,
 }
 _SORTING_PLACEMENTS: dict[_SortingCriterion, dict[str, _SortingPosition]] = {
-    "ciężaru": {"najcięższe": "na dole", "cięższe": "na dole"},
+    _WEIGHT_GENITIVE: {"najcięższe": _BOTTOM_LOCATION, "cięższe": _BOTTOM_LOCATION},
     "rozmiaru": {
-        "największe": "na dole",
-        "większe": "na dole",
-        "najmniejsze": "na górze",
-        "mniejsze": "na górze",
+        "największe": _BOTTOM_LOCATION,
+        "większe": _BOTTOM_LOCATION,
+        "najmniejsze": _TOP_LOCATION,
+        "mniejsze": _TOP_LOCATION,
     },
-    "częstości użycia": {"najczęściej używane": "na wysokości ręki"},
+    _USE_FREQUENCY_GENITIVE: {"najczęściej używane": "na wysokości ręki"},
 }
 _SHARED_STORAGE = re.compile(
     r"Zachowaj metodę, dopasuj ją do wspólnej (?:szafy|szafki|przestrzeni)\. "
@@ -141,7 +146,7 @@ def _sorting_reply(plan: _SortingPlan, *, location: str | None = None) -> str:
             f"{_sentence_case(location)} oznacz półki według {criterion} "
             f"i umieszczaj {priority} rzeczy {position}."
         )
-    if position == "na dole":
+    if position == _BOTTOM_LOCATION:
         return (
             f"Oznacz półki według {criterion} "
             f"i przeznacz najniższą dla {priority.removesuffix('e')}ych rzeczy."

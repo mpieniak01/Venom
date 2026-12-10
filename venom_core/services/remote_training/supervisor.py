@@ -24,6 +24,8 @@ from .lifecycle import (
     signal_group,
 )
 
+_STATE_LOCK_FILENAME = ".state.lock"
+
 
 def _append(path: Path, chunk: bytes) -> None:
     with file_lock(path.with_suffix(".log.lock")):
@@ -62,7 +64,7 @@ def _drain(child: subprocess.Popen, path: Path) -> None:
 
 def _finish(store: JobStore, run_id: str, attempt: int, **values) -> None:
     directory = store.directory(run_id)
-    with file_lock(directory / ".state.lock"):
+    with file_lock(directory / _STATE_LOCK_FILENAME):
         state = store._read(directory)
         if state["attempt"] != attempt:
             raise RuntimeError("remote_training_attempt_changed")
@@ -116,29 +118,71 @@ def worker_launch(
     return argv, environment
 
 
-def supervise(
-    root: Path, run_id: str, attempt: int, *, worker_command: list[str] | None = None
-) -> None:
-    """worker_command is an in-process test seam, never deserialized or exposed by CLI."""
-    store = JobStore(root)
+def _monitor_worker(
+    store: JobStore,
+    run_id: str,
+    attempt: int,
+    child: subprocess.Popen,
+    identity: dict,
+    log: Path,
+    deadline: float,
+) -> tuple[str, str | None]:
     directory = store.directory(run_id)
-    with file_lock(directory / ".state.lock"):
+    last_heartbeat = 0.0
+    while True:
+        _drain(child, log)
+        with file_lock(directory / _STATE_LOCK_FILENAME):
+            state = store._read(directory)
+        if state.get("stop_requested"):
+            return "stopped", None
+        if time.monotonic() >= deadline:
+            return "timed_out", "wall_time_limit"
+        code = child.poll()
+        if code is not None:
+            if group_alive(identity["process_group"]):
+                return "failed", "worker_left_running_children"
+            return (
+                ("succeeded", None) if code == 0 else ("failed", "worker_nonzero_exit")
+            )
+        if time.monotonic() - last_heartbeat >= 1:
+            _finish(store, run_id, attempt, heartbeat_at=time.time())
+            last_heartbeat = time.monotonic()
+        time.sleep(0.05)
+
+
+def _supervision_request(
+    store: JobStore, run_id: str, attempt: int
+) -> tuple[dict, Path, Path, dict] | None:
+    directory = store.directory(run_id)
+    with file_lock(directory / _STATE_LOCK_FILENAME):
         state = store._read(directory)
         if state["attempt"] != attempt or state["status"] not in {
             "starting",
             "stopping",
         }:
-            return
+            return None
         if state["supervisor"] != process_identity(os.getpid()):
             raise RuntimeError("remote_training_supervisor_identity_mismatch")
         if state.get("stop_requested"):
             account_elapsed(state)
             state.update(status="stopped", finished_at=time.time())
             atomic_json(directory / "state.json", state)
-            return
+            return None
         attempt_root = store.root / state["attempt_root"]
         request_path = attempt_root / "request.json"
         request = json.loads(request_path.read_text())
+    return state, attempt_root, request_path, request
+
+
+def supervise(
+    root: Path, run_id: str, attempt: int, *, worker_command: list[str] | None = None
+) -> None:
+    """worker_command is an in-process test seam, never deserialized or exposed by CLI."""
+    store = JobStore(root)
+    setup = _supervision_request(store, run_id, attempt)
+    if setup is None:
+        return
+    state, attempt_root, request_path, request = setup
     child = None
     identity = None
     log = attempt_root / "worker.log"
@@ -182,32 +226,14 @@ def supervise(
             deadline = time.monotonic() + max(
                 0, request["timeout_seconds"] - startup_elapsed
             )
-            last_heartbeat = 0.0
-            while True:
-                _drain(child, log)
-                with file_lock(directory / ".state.lock"):
-                    state = store._read(directory)
-                if state.get("stop_requested"):
-                    result = "stopped"
-                    _terminate(child, identity, log)
-                    break
-                if time.monotonic() >= deadline:
-                    result, error = "timed_out", "wall_time_limit"
-                    _terminate(child, identity, log)
-                    break
-                code = child.poll()
-                if code is not None:
-                    if group_alive(identity["process_group"]):
-                        _terminate(child, identity, log)
-                        error = "worker_left_running_children"
-                        break
-                    result = "succeeded" if code == 0 else "failed"
-                    error = None if code == 0 else "worker_nonzero_exit"
-                    break
-                if time.monotonic() - last_heartbeat >= 1:
-                    _finish(store, run_id, attempt, heartbeat_at=time.time())
-                    last_heartbeat = time.monotonic()
-                time.sleep(0.05)
+            result, error = _monitor_worker(
+                store, run_id, attempt, child, identity, log, deadline
+            )
+            if (
+                result in {"stopped", "timed_out"}
+                or error == "worker_left_running_children"
+            ):
+                _terminate(child, identity, log)
             exit_code = child.wait(timeout=5)
             _drain(child, log)
     except BlockingIOError:

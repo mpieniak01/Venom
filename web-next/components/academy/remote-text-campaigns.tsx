@@ -165,10 +165,10 @@ function RemoteTextResult({ campaign, busy, onAction }: {
         {best.usable_delta != null && <> · {(100 * best.usable_delta).toFixed(1)} pp</>}</p>}
       {campaign.result?.best_qualified && <p>{t("academy.remoteText.registeredAdapter")}
         {" "}<code>{campaign.result.best_qualified.adapter_id}</code></p>}
-      {campaign.qualification_status && campaign.qualification_status !== "passed" && <p role="status">
+      {campaign.qualification_status && campaign.qualification_status !== "passed" && <output className="block">
         {t(`academy.remoteText.qualification.${campaign.qualification_status}`)}
-      </p>}
-      {campaign.error && <p role="status">{t("academy.remoteText.syncError")}</p>}
+      </output>}
+      {campaign.error && <output className="block">{t("academy.remoteText.syncError")}</output>}
       {campaign.status === "planned" && <Button disabled={busy} onClick={() => onAction("start")}>{t("academy.campaigns.start")}</Button>}
       {ACTIONABLE.has(campaign.status) && <Button disabled={busy || campaign.stop_requested}
         onClick={() => onAction("stop")}>{t("academy.campaigns.stop")}</Button>}

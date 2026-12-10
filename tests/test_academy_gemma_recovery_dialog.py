@@ -273,7 +273,8 @@ def test_zd_dialog_keeps_each_turn_grounded_and_persisted(
         assert (
             chat(prompt, session=session, verify_history=True, stream=False) == answer
         )
-    assert not calls and not replies
+    assert not calls
+    assert not replies
 
 
 def test_sorting_rejects_conflicting_priority_and_uses_new_explicit_storage():
@@ -350,7 +351,8 @@ def test_ev_d02_keeps_explicit_top_and_replaces_criterion_in_the_same_session(
         )
         == "Oznacz półki według częstości użycia i umieszczaj najczęściej używane rzeczy na wysokości ręki."
     )
-    assert not calls and not replies
+    assert not calls
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -372,7 +374,9 @@ def test_sorting_checks_size_and_explicit_placement_together(placement, expected
     if expected is None:
         assert answer is None
     else:
-        assert answer is not None and "według rozmiaru" in answer and expected in answer
+        assert answer is not None
+        assert "według rozmiaru" in answer
+        assert expected in answer
 
 
 _ROW_PLAN = (
@@ -413,28 +417,36 @@ def test_studio_layout_publishes_undirected_scheme_for_both_entrances(
     for prompt, expected in turns:
         answer = chat(prompt, session=session, verify_history=True, stream=False)
         assert expected in answer
-    assert not calls and not replies
+    assert not calls
+    assert not replies
 
 
 def test_studio_courtyard_distinguishes_layout_from_temporary_gate_state():
     layout = studio_dialog(_GATE_LAYOUT, [])
-    assert layout and "z ulicy" in layout and "przez bramę" in layout
+    assert layout
+    assert "z ulicy" in layout
+    assert "przez bramę" in layout
     boundary = "Nie zakładaj, że goście nie mogą wejść."
     history = _history(_GATE_LAYOUT, layout)
     assert studio_dialog(boundary, history) == layout
     history += _history(boundary, "Teren jest prywatny.")
     answer = studio_dialog("A jeśli brama jest otwarta?", history)
-    assert answer and "układu wejścia" in answer and "chwilowe" in answer
+    assert answer
+    assert "układu wejścia" in answer
+    assert "chwilowe" in answer
     assert "prywatn" not in answer
 
 
 def test_studio_catalog_switch_retains_genre_for_one_table_sign():
     comparison = studio_dialog(_STYLE_OPTIONS, [])
-    assert comparison and "według wykonawców" in comparison and "gatunku" in comparison
+    assert comparison
+    assert "według wykonawców" in comparison
+    assert "gatunku" in comparison
     selection = "Zachowujemy tylko układ Tomka. Jak oznaczyć grupy?"
     history = _history(_STYLE_OPTIONS, comparison)
     labels = studio_dialog(selection, history)
-    assert labels and "stojące przekładki z nazwami stylów" in labels
+    assert labels
+    assert "stojące przekładki z nazwami stylów" in labels
     history += _history(selection, labels)
     assert (
         studio_dialog(
@@ -636,11 +648,9 @@ def test_studio_changed_carrying_requirement_does_not_infer_fit():
 
 def test_studio_theme_labels_follow_explicit_display_choice():
     comparison = studio_dialog(_THEMES, [])
-    assert (
-        comparison
-        and "prace konkretnej osoby" in comparison
-        and "odkrywać nowe tematy" in comparison
-    )
+    assert comparison
+    assert "prace konkretnej osoby" in comparison
+    assert "odkrywać nowe tematy" in comparison
     history = _history(_THEMES, comparison)
     change = "Zostajemy przy tematach. Na płaskim stole chcę prosty sposób orientacji."
     label = "Ustaw na stole przy każdej grupie kartę z nazwą tematu."
@@ -678,7 +688,8 @@ def test_studio_two_ended_project_needs_a_plan_of_the_actual_row(
     ]:
         answer = chat(prompt, session=session, verify_history=True, stream=False)
         assert expected in answer
-    assert not calls and not replies
+    assert not calls
+    assert not replies
     history = _history(_PROJECT_ROW, "Wariant Tor.")
     assert studio_dialog(_PROJECT_DOORS.replace("Toru", "Kręgu"), history) is None
     assert studio_dialog(_NEUTRAL_MAP, history) is None
@@ -812,7 +823,8 @@ def test_studio_publishes_card_roles_and_placements_as_separate_facts(
         )
         == "karta legendy"
     )
-    assert not calls and not replies
+    assert not calls
+    assert not replies
     assert (
         studio_comparison(
             "Co ma znaleźć się przy gablotach?",
@@ -852,12 +864,10 @@ def test_product_deadline_uses_time_before_first_use(available, conclusion):
 
 def test_shelf_checks_explicit_boundary_before_preferred_handle():
     reply = studio_comparison(_SHELF_SOURCE, [])
-    assert (
-        reply
-        and "„Niebieski”" in reply
-        and "37,5 cm" in reply
-        and "poniżej 38 cm" in reply
-    )
+    assert reply
+    assert "„Niebieski”" in reply
+    assert "37,5 cm" in reply
+    assert "poniżej 38 cm" in reply
     history = _history(_SHELF_SOURCE, "Zielony mieścił się już na starej półce.")
     assert studio_comparison(_SHELF_EXPAND, history) == (
         "Oba warianty mieszczą się na półce, która przyjmuje przedmioty do 38 cm włącznie. "
@@ -1114,7 +1124,8 @@ def test_width_choice_binds_options_across_reordered_sentences(limit, answer):
         f"Szerokość to maksymalnie {limit} cm. Co polecisz?"
     )
     result = dialog_evidence(source, "")
-    assert result and answer in result
+    assert result
+    assert answer in result
     if limit == "27":
         assert "„Perła”" in result
 
@@ -1213,14 +1224,13 @@ def test_grounded_spatial_diagram_preserves_both_sides_of_anchor():
         "Opisz różnicę w dwóch zdaniach."
     )
     answer = dialog_evidence(source, "")
-    assert answer and answer.count(".") == 2
+    assert answer
+    assert answer.count(".") == 2
     request = "Podaj jednym sposobem, jak zaznaczyć stacje dłuższej trasy bez narzucania kierunku."
     follow = dialog_evidence(request, source)
-    assert (
-        follow
-        and "bez strzałek" in follow
-        and "dwa stanowiska za stołem i jedno przed nim" in follow
-    )
+    assert follow
+    assert "bez strzałek" in follow
+    assert "dwa stanowiska za stołem i jedno przed nim" in follow
 
 
 def test_optics_checks_both_unmeasured_surfaces():
@@ -1242,12 +1252,10 @@ def test_station_signs_distinguish_positions_and_queue_on_permitted_surface():
         "odróżnić miejsca stanowisk od początku kolejki do blatu."
     )
     first = dialog_evidence(source, "")
-    assert (
-        first
-        and "Na blacie" in first
-        and "każde stanowisko" in first
-        and "Początek kolejki" in first
-    )
+    assert first
+    assert "Na blacie" in first
+    assert "każde stanowisko" in first
+    assert "Początek kolejki" in first
     edit = "Zostają same oznaczenia na blacie, podłogi nie można oklejać. Podaj jeden konkretny wariant."
     assert dialog_evidence(edit, source) == first
     assert dialog_evidence(edit.replace("na blacie", "na ławie"), source) is None
@@ -1260,7 +1268,9 @@ def test_network_change_preserves_offline_cost():
     )
     ask = "Przenieśliśmy pracę do punktu z zasilaniem i siecią. Teraz uczestnicy mają widzieć zmiany innych na bieżąco. Co wybrać?"
     first = dialog_evidence(source, "")
-    assert first and "Notes List" in first and "połączyć wpisy" in first
+    assert first
+    assert "Notes List" in first
+    assert "połączyć wpisy" in first
     assert "Ekran Port" in (dialog_evidence(ask, source) or "")
     assert dialog_evidence(ask, source.replace("Ekran Port", "Notes List")) is None
 
@@ -1284,7 +1294,10 @@ def test_duration_answers_format_and_offset_from_start():
         "Wyjaśnij znaczenie obu czasów w jednym zdaniu."
     )
     first = dialog_evidence(source, "")
-    assert first and first.count(".") == 1 and "52 min" in first and "14 min" in first
+    assert first
+    assert first.count(".") == 1
+    assert "52 min" in first
+    assert "14 min" in first
     assert "6 min po rozpoczęciu" in (
         dialog_evidence(
             "Rozstawiam 8 minut przed pokazem. O ile minę się z początkiem?", source
@@ -1306,12 +1319,10 @@ def test_conflict_on_preserved_rule_asks_before_publishing_other_point():
     ]
     request = "Wycofuję kask. Drugi punkt ma brzmieć „Taras otwarty”. Zachowaj pierwszy dokładnie."
     answer = studio_revision(request, history)
-    assert (
-        answer
-        and answer.endswith("?")
-        and "kask" in answer
-        and "pierwszy punkt" in answer
-    )
+    assert answer
+    assert answer.endswith("?")
+    assert "kask" in answer
+    assert "pierwszy punkt" in answer
     assert (
         studio_revision("Czy kask w powieści może wyznaczać nastrój?", history) is None
     )

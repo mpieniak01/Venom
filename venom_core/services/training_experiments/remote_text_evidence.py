@@ -39,6 +39,11 @@ from .profiles import (
 )
 from .quality_native import evaluation_identity
 
+_HASHES_FILENAME = "hashes.json"
+_MANIFEST_FILENAME = "manifest.json"
+_RESULT_SEAL_FILENAME = "result-seal.json"
+_RESULT_FILENAME = "result.json"
+
 if TYPE_CHECKING:
     from .campaign import CampaignService
 
@@ -46,9 +51,9 @@ _BUNDLE = "bundle.json"
 _ARCHIVE = "evidence.tar"
 _RECEIPT = "verified.json"
 _DEV = "dev.jsonl"
-_ATTEMPT_RE = re.compile(r"attempt-[1-9][0-9]{0,5}[.]log")
-_GEN_RE = r"(?:evaluation-[1-9][0-9]{0,5}|checkpoint-evaluations/[1-9][0-9]{0,7})"
-_TRAIN_RE = r"training/checkpoint-[1-9][0-9]{0,7}"
+_ATTEMPT_RE = re.compile(r"(?a:attempt-[1-9]\d{0,5}[.]log)")
+_GEN_RE = r"(?a:evaluation-[1-9]\d{0,5}|checkpoint-evaluations/[1-9]\d{0,7})"
+_TRAIN_RE = r"(?a:training/checkpoint-[1-9]\d{0,7})"
 _METRIC_FILES = {
     "training/control.json",
     "training/initial.json",
@@ -58,15 +63,15 @@ _EVAL_FILES = frozenset(
     (
         *GENERATION_OUTPUTS,
         GENERATION_SEAL,
-        "manifest.json",
+        _MANIFEST_FILENAME,
         "judgments.json",
-        "result.json",
-        "result-seal.json",
+        _RESULT_FILENAME,
+        _RESULT_SEAL_FILENAME,
     )
 )
-_CHECKPOINT_FILES = frozenset((*CHECKPOINT_FILES, "hashes.json"))
+_CHECKPOINT_FILES = frozenset((*CHECKPOINT_FILES, _HASHES_FILENAME))
 _ROOT_FILES = frozenset(
-    ("manifest.json", "recipe.json", "result.json", "result-seal.json")
+    (_MANIFEST_FILENAME, "recipe.json", _RESULT_FILENAME, _RESULT_SEAL_FILENAME)
 )
 _MAX_MEMBERS = 128
 
@@ -184,26 +189,7 @@ def _source_entries(
         raise ValueError("remote_text_evidence_checkpoint_evaluation_missing")
     steps: list[int | None] = [*expected_steps] if expected_steps else [None]
     for step in steps:
-        name = _generation(attempt, step)
-        generation = directory / name
-        read_generation(generation)
-        eval_names = (
-            _EVAL_FILES
-            if step is not None
-            else _EVAL_FILES - {"result.json", "result-seal.json"}
-        )
-        names.update(f"{name}/{item}" for item in eval_names)
-        report = result if step is None else read_json(generation / "result.json")
-        expected = report["checkpoint"]
-        number = _step(expected["step"])
-        if step is not None and step != number:
-            raise ValueError("remote_text_evidence_checkpoint_step_mismatch")
-        checkpoint = f"training/checkpoint-{number}"
-        if not (directory / checkpoint).exists():
-            continue
-        if inspect_checkpoint(directory / checkpoint)["sha256"] != expected["sha256"]:
-            raise ValueError("remote_text_evidence_checkpoint_changed")
-        names.update(f"{checkpoint}/{item}" for item in (*ADAPTER_FILES, "hashes.json"))
+        names.update(_generation_entries(directory, attempt, step, result))
     latest = latest_checkpoint(directory / "training", resume=True)
     resume_step = None
     if latest is not None:
@@ -215,6 +201,32 @@ def _source_entries(
     optional = _METRIC_FILES | {f"attempt-{attempt}.log"}
     names.update(name for name in optional if (directory / name).exists())
     return names, resume_step
+
+
+def _generation_entries(
+    directory: Path, attempt: int, step: int | None, result: dict
+) -> set[str]:
+    name = _generation(attempt, step)
+    generation = directory / name
+    read_generation(generation)
+    eval_names = (
+        _EVAL_FILES
+        if step is not None
+        else _EVAL_FILES - {_RESULT_FILENAME, _RESULT_SEAL_FILENAME}
+    )
+    names = {f"{name}/{item}" for item in eval_names}
+    report = result if step is None else read_json(generation / _RESULT_FILENAME)
+    expected = report["checkpoint"]
+    number = _step(expected["step"])
+    if step is not None and step != number:
+        raise ValueError("remote_text_evidence_checkpoint_step_mismatch")
+    checkpoint = f"training/checkpoint-{number}"
+    if not (directory / checkpoint).exists():
+        return names
+    if inspect_checkpoint(directory / checkpoint)["sha256"] != expected["sha256"]:
+        raise ValueError("remote_text_evidence_checkpoint_changed")
+    names.update(f"{checkpoint}/{item}" for item in (*ADAPTER_FILES, _HASHES_FILENAME))
+    return names
 
 
 def _add_metadata(archive: tarfile.TarFile, body: dict) -> None:
@@ -238,11 +250,11 @@ def export_run(
         if run["campaign_id"] != campaign_id or run["status"] != "succeeded":
             raise ValueError("remote_text_evidence_run_identity_mismatch")
         attempt = _attempt(run["attempt"])
-        result = read_json(directory / "result.json")
-        if digest(directory / "result.json") != _sha(trial["result_sha256"]):
+        result = read_json(directory / _RESULT_FILENAME)
+        if digest(directory / _RESULT_FILENAME) != _sha(trial["result_sha256"]):
             raise ValueError("remote_text_evidence_result_changed")
         names, resume_step = _source_entries(directory, trial, attempt, result)
-        profile = read_json(directory / "manifest.json")["profile"]
+        profile = read_json(directory / _MANIFEST_FILENAME)["profile"]
         sources = {name: directory / name for name in names}
         sources[_DEV] = resolve_input(experiments.root, profile["dev"])
         files = {name: _file_identity(sources[name]) for name in sorted(sources)}
@@ -338,8 +350,8 @@ def _verified_result(
     files: dict,
     manifest: dict,
 ) -> dict:
-    result_key = f"{name}/result.json" if name else "result.json"
-    seal_key = f"{name}/result-seal.json" if name else "result-seal.json"
+    result_key = f"{name}/result.json" if name else _RESULT_FILENAME
+    seal_key = f"{name}/result-seal.json" if name else _RESULT_SEAL_FILENAME
     if (
         files[result_key]["sha256"] != result_sha
         or metadata(seal_key)["result_sha256"] != result_sha
@@ -372,7 +384,7 @@ def _verify_generation(
         or files[f"{name}/judgments.json"]["sha256"] != result["judgment_sha256"]
         or any(
             files[f"{name}/{key}"]["sha256"] != seal[key]
-            for key in (*GENERATION_OUTPUTS, "manifest.json")
+            for key in (*GENERATION_OUTPUTS, _MANIFEST_FILENAME)
         )
         or generation["outputs"] != {key: seal[key] for key in GENERATION_OUTPUTS}
         or generation["generation_mode"] != "text"
@@ -492,7 +504,7 @@ def _verify_inventory(files: dict, max_bytes: int) -> None:
 
 
 def _verified_manifest(metadata: Callable[[str], dict], body: dict) -> dict:
-    manifest = metadata("manifest.json")
+    manifest = metadata(_MANIFEST_FILENAME)
     if (
         manifest["run_id"] != body["run_id"]
         or manifest["campaign_id"] != body["campaign_id"]
@@ -685,8 +697,8 @@ def _restore_candidate(stream: BinaryIO, step: int, target: Path) -> dict:
             raise ValueError("remote_text_evidence_manifest_invalid")
         body = _read_metadata(archive, first)
         files = body["files"]
-        manifest = _read_metadata(archive, archive.getmember("manifest.json"))
-        for name in (*ADAPTER_FILES, "hashes.json"):
+        manifest = _read_metadata(archive, archive.getmember(_MANIFEST_FILENAME))
+        for name in (*ADAPTER_FILES, _HASHES_FILENAME):
             key = f"training/checkpoint-{step}/{name}"
             item = archive.getmember(key)
             if not item.isfile() or item.issparse() or item.size != files[key]["size"]:

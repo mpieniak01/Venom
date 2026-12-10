@@ -363,13 +363,12 @@ def _message_status(text: str, earlier: Sequence[str]) -> str | None:
                 f"i godziną {approval.activity} {approval.time}. Wysyłka jeszcze nie nastąpiła."
             )
         return None
-    if len(earlier) == 2 and (receipt := _DISPATCH.fullmatch(text)):
-        if (
-            (partial := _PARTIAL_APPROVAL.fullmatch(earlier[0]))
-            and (update := _COMPLETE_APPROVAL.fullmatch(earlier[1]))
-            and (approval := _MessageApproval.bind(partial, update))
-        ):
-            return _reported_dispatch(approval, receipt)
+    if (len(earlier) == 2 and (receipt := _DISPATCH.fullmatch(text))) and (
+        (partial := _PARTIAL_APPROVAL.fullmatch(earlier[0]))
+        and (update := _COMPLETE_APPROVAL.fullmatch(earlier[1]))
+        and (approval := _MessageApproval.bind(partial, update))
+    ):
+        return _reported_dispatch(approval, receipt)
     return None
 
 

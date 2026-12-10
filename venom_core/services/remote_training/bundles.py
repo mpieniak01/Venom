@@ -16,6 +16,9 @@ from typing import Any
 
 from .paths import operator_path
 
+_MANIFEST_FILENAME = "manifest.json"
+_PAYLOAD_PREFIX = "payload/"
+
 MAX_BYTES = 100 * 1024**3
 MAX_FILES = 10000
 MANIFEST_NAME = ".bundle-manifest.json"
@@ -57,6 +60,46 @@ def validate_run_id(run_id: object) -> None:
         raise ValueError("remote_training_run_id_invalid")
 
 
+def _sensitive_identity_field(key: object) -> bool:
+    if not isinstance(key, str):
+        return True
+    name = key.lower()
+    return name in {
+        "token",
+        "hf_token",
+        "access_token",
+        "authorization",
+        "private_key",
+        "ssh_key",
+    } or any(
+        word in name
+        for word in (
+            "password",
+            "api_key",
+            "token_secret",
+            "credential",
+            "identity_file",
+            "known_hosts",
+            "hostname",
+        )
+    )
+
+
+def _inspect_identity_value(value: Any) -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if _sensitive_identity_field(key):
+                raise ValueError("remote_training_identity_secret_field")
+            _inspect_identity_value(item)
+    elif isinstance(value, list):
+        for item in value:
+            _inspect_identity_value(item)
+    elif isinstance(value, str) and (
+        value.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", value)
+    ):
+        raise ValueError("remote_training_identity_host_path")
+
+
 def validate_identity(identity: object) -> dict[str, Any]:
     """Keep portable model/data/code identity separate from host credentials."""
     if (
@@ -71,44 +114,7 @@ def validate_identity(identity: object) -> dict[str, Any]:
         if re.fullmatch(r"[a-f0-9]{64}", str(identity.get(field, ""))) is None:
             raise ValueError("remote_training_identity_hash_invalid:" + field)
 
-    def inspect(value: Any) -> None:
-        if isinstance(value, Mapping):
-            for key, item in value.items():
-                if (
-                    not isinstance(key, str)
-                    or key.lower()
-                    in {
-                        "token",
-                        "hf_token",
-                        "access_token",
-                        "authorization",
-                        "private_key",
-                        "ssh_key",
-                    }
-                    or any(
-                        word in key.lower()
-                        for word in (
-                            "password",
-                            "api_key",
-                            "token_secret",
-                            "credential",
-                            "identity_file",
-                            "known_hosts",
-                            "hostname",
-                        )
-                    )
-                ):
-                    raise ValueError("remote_training_identity_secret_field")
-                inspect(item)
-        elif isinstance(value, list):
-            for item in value:
-                inspect(item)
-        elif isinstance(value, str) and (
-            value.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", value)
-        ):
-            raise ValueError("remote_training_identity_host_path")
-
-    inspect(identity)
+    _inspect_identity_value(identity)
     return json.loads(canonical(dict(identity)))
 
 
@@ -262,9 +268,9 @@ def create_bundle(
         with zipfile.ZipFile(
             archive_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True
         ) as archive:
-            archive.writestr("manifest.json", canonical(manifest))
+            archive.writestr(_MANIFEST_FILENAME, canonical(manifest))
             for name in entries:
-                archive.write(_source(source_root, name), "payload/" + name)
+                archive.write(_source(source_root, name), _PAYLOAD_PREFIX + name)
         verify_bundle(
             archive_path,
             expected_identity=identity,
@@ -287,13 +293,16 @@ def _open_manifest(archive: zipfile.ZipFile, max_bytes: int) -> dict[str, Any]:
     ):
         raise ValueError("remote_training_archive_duplicate_or_limit")
     names = {entry.filename for entry in infos}
-    if "manifest.json" not in names:
+    if _MANIFEST_FILENAME not in names:
         raise ValueError("remote_training_manifest_missing")
-    header = archive.getinfo("manifest.json")
+    header = archive.getinfo(_MANIFEST_FILENAME)
     if header.file_size > 1024**2:
         raise ValueError("remote_training_manifest_too_large")
     manifest = _manifest(json.loads(archive.read(header)), max_bytes)
-    if names != {"manifest.json", *("payload/" + name for name in manifest["files"])}:
+    if names != {
+        _MANIFEST_FILENAME,
+        *(_PAYLOAD_PREFIX + name for name in manifest["files"]),
+    }:
         raise ValueError("remote_training_archive_unlisted_entry")
     for info in infos:
         mode = info.external_attr >> 16
@@ -315,7 +324,7 @@ def _open_manifest(archive: zipfile.ZipFile, max_bytes: int) -> dict[str, Any]:
 def _copy_verified(
     archive: zipfile.ZipFile, name: str, expected: dict, output=None
 ) -> None:
-    info = archive.getinfo("payload/" + name)
+    info = archive.getinfo(_PAYLOAD_PREFIX + name)
     if info.file_size != expected["size"]:
         raise ValueError("remote_training_archive_size_mismatch")
     checksum = hashlib.sha256()
@@ -358,6 +367,16 @@ def verify_bundle(
     return manifest
 
 
+def _directory_payload_names(destination: Path, marker: Path) -> set[str]:
+    actual = set()
+    for item in destination.rglob("*"):
+        if item.is_symlink():
+            raise ValueError("remote_training_symlink_forbidden")
+        if item.is_file() and item != marker:
+            actual.add(item.relative_to(destination).as_posix())
+    return actual
+
+
 def verify_directory(destination: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     """An upload retry accepts only an unchanged extracted input tree."""
     destination = operator_path(destination)
@@ -369,12 +388,7 @@ def verify_directory(destination: Path, manifest: dict[str, Any]) -> dict[str, A
     saved = json.loads(marker.read_text())
     if saved != manifest:
         raise ValueError("remote_training_existing_manifest_mismatch")
-    actual = set()
-    for item in destination.rglob("*"):
-        if item.is_symlink():
-            raise ValueError("remote_training_symlink_forbidden")
-        if item.is_file() and item != marker:
-            actual.add(item.relative_to(destination).as_posix())
+    actual = _directory_payload_names(destination, marker)
     if actual != set(manifest["files"]):
         raise ValueError("remote_training_existing_files_mismatch")
     for name, entry in manifest["files"].items():

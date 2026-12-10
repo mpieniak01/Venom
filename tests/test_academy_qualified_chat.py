@@ -2694,7 +2694,8 @@ def test_only_user_facts_answer_keeps_known_and_pending_status(studio_chat):
     evidence = "Przesyłkę przekazano przewoźnikowi. Nie ma pokwitowania odbioru."
     history = [turn(evidence), turn("Przesyłka została odebrana.", "assistant")]
     assert chat(prompt, history) == evidence
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_only_user_facts_does_not_restate_unrelated_or_superseded_evidence(studio_chat):
@@ -2734,7 +2735,8 @@ def test_only_user_facts_does_not_restate_unrelated_or_superseded_evidence(studi
         )
         == "W rozmowie nie podano tej informacji."
     )
-    assert len(sent) == 5 and not replies
+    assert len(sent) == 5
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -3342,7 +3344,8 @@ def test_gemma_pilot_holds_bad_retry_without_saving_a_draft(review_pilot, replac
     replies.extend([native("Niewysłany szkic", reason="length"), replacement])
     session = str(uuid4())
     assert chat(_REVIEW_PROMPT, session=session, error=_DRAFT_UNVERIFIED) == ""
-    assert len(sent) == 2 and not replies
+    assert len(sent) == 2
+    assert not replies
     replies.append(streamed("Kontynuacja."))
     assert chat("Co dalej?", session=session) == "Kontynuacja."
     assert not any(
@@ -3365,7 +3368,8 @@ def test_gemma_pilot_does_not_retry_provider_errors_or_tools(review_pilot, respo
     chat, sent, replies = review_pilot
     replies.append(response)
     assert chat(_REVIEW_PROMPT, error=_DRAFT_UNVERIFIED) == ""
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -3426,7 +3430,8 @@ def test_gemma_review_keeps_grounded_content_from_first_completed_draft(
     chat, sent, replies = review_pilot
     replies.append(native(draft))
     assert chat(prompt, verify_history=True) == expected
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -3441,7 +3446,8 @@ def test_gemma_pilot_retains_a_first_completed_draft(review_pilot, draft):
     chat, sent, replies = review_pilot
     replies.append(native(draft))
     assert chat(_REVIEW_PROMPT, verify_history=True) == draft
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -3466,7 +3472,8 @@ def test_gemma_review_leaves_authorized_additions_outside_pilot(
         chat(f"{_REVIEW_PROMPT} {authorization}", stream=False, verify_history=True)
         == draft
     )
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_gemma_review_preserves_authorization_from_prior_turn(review_pilot):
@@ -3481,7 +3488,8 @@ def test_gemma_review_preserves_authorization_from_prior_turn(review_pilot):
         chat(_REVIEW_PROMPT, history=history, stream=False, verify_history=True)
         == draft
     )
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_gemma_pilot_is_separate_from_academy_and_defaults_off(studio_chat):
@@ -3493,7 +3501,8 @@ def test_gemma_pilot_is_separate_from_academy_and_defaults_off(studio_chat):
     draft = "Przesyłam szkic okładki do wspólnego przeglądu."
     replies.append(native(draft))
     assert chat(_REVIEW_PROMPT, stream=False, verify_history=True) == draft
-    assert len(sent) == 2 and not replies
+    assert len(sent) == 2
+    assert not replies
 
 
 @pytest.mark.parametrize("studio_chat", [QUALIFIED_BOLT_MODEL], indirect=True)
@@ -3501,7 +3510,8 @@ def test_gemma_retry_does_not_apply_to_bolt(review_pilot):
     chat, sent, replies = review_pilot
     replies.append(streamed("Krótki tekst Bolta.", finish="length"))
     assert chat(_REVIEW_PROMPT).startswith("Krótki tekst Bolta.")
-    assert len(sent) == 1 and sent[0]["payload"]["stream"]
+    assert len(sent) == 1
+    assert sent[0]["payload"]["stream"]
 
 
 @pytest.mark.parametrize(
@@ -3511,14 +3521,16 @@ def test_gemma_retry_does_not_claim_other_requests(review_pilot, suffix):
     chat, sent, replies = review_pilot
     replies.append(native("Ucięty szkic", reason="length"))
     assert chat(_REVIEW_PROMPT + suffix, stream=False) == GENERATION_TRUNCATED
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_gemma_pilot_preserves_existing_options_repair_budget(review_pilot):
     chat, sent, replies = review_pilot
     replies.extend([native('{"options":["Kartka."]}'), native('{"options":["Mail."]}')])
     assert chat("Daj dokładnie dwie propozycje.") == "1. Kartka.\n2. Mail."
-    assert len(sent) == 2 and not replies
+    assert len(sent) == 2
+    assert not replies
     assert all("format" in call["payload"] for call in sent)
 
 
@@ -3622,7 +3634,8 @@ def test_gemma_studio_scopes_time_from_user_history(review_pilot, group, first, 
     assert chat(
         update, [turn(prompt), turn("Błędny wynik: 30 minut.", "assistant")]
     ) == (last or answer)
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_gemma_studio_keeps_request_and_lack_of_reply(review_pilot):
@@ -3635,7 +3648,8 @@ def test_gemma_studio_keeps_request_and_lack_of_reply(review_pilot):
     assert chat(latest, [turn(prior), turn("Adam ma notatnik.", "assistant")]) == (
         "Notatnik należy do Ewy, a Adam poprosił o notatnik i nie dostał jeszcze odpowiedzi."
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_gemma_studio_keeps_pdf_and_omits_reason(review_pilot):
@@ -3648,7 +3662,8 @@ def test_gemma_studio_keeps_pdf_and_omits_reason(review_pilot):
     assert chat(latest, [turn(prior), turn("Plik przesłany.", "assistant")]) == (
         "Schemat sali jest gotowy w PDF. Na razie go nie wyślę."
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_gemma_studio_keeps_contact_separate_from_deferred_decision(review_pilot):
@@ -3658,7 +3673,8 @@ def test_gemma_studio_keeps_contact_separate_from_deferred_decision(review_pilot
     assert chat(latest, [turn(prior), turn("Spotkanie jutro.", "assistant")]) == (
         "Jutro o 09:20 wrócę z dwiema propozycjami koloru."
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_gemma_studio_gets_concise_hint_on_buffered_reply(review_pilot):

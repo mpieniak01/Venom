@@ -164,7 +164,10 @@ def test_client_and_tool_exchange_versioned_requests_without_optional_packages(
 
     def run_tool(args, *, cwd, input, encoding, capture_output, timeout, check):
         assert args == [sys.executable, "-I", backend.__file__]
-        assert encoding == "utf-8" and capture_output and timeout == 30 and not check
+        assert encoding == "utf-8"
+        assert capture_output
+        assert timeout == 30
+        assert not check
         request = json.loads(input)
         assert "directory" not in request
         assert cwd == (None if request["operation"] == "probe" else tmp_path)
@@ -199,15 +202,14 @@ def test_tool_payload_cannot_select_journal_path(tmp_path, monkeypatch):
     campaign = tmp_path / "campaign"
     campaign.mkdir()
     monkeypatch.chdir(campaign)
+    request = {
+        "operation": "ask",
+        "directory": str(tmp_path),
+        "contract": backend._contract(PLAN),
+        "trial_number": 0,
+    }
     with pytest.raises(ValueError, match="campaign_optuna_request_invalid"):
-        backend._tool_request(
-            {
-                "operation": "ask",
-                "directory": str(tmp_path),
-                "contract": backend._contract(PLAN),
-                "trial_number": 0,
-            }
-        )
+        backend._tool_request(request)
     assert not (tmp_path / "optuna.sqlite3").exists()
     assert not (campaign / "optuna.sqlite3").exists()
 

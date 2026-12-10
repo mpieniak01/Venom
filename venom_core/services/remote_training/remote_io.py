@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import json
 import os
@@ -15,6 +14,8 @@ from .artifacts import create_result_bundle
 from .bundles import MAX_BYTES, canonical, extract_bundle, sha256, verify_bundle
 from .client import validate_run_id
 from .lifecycle import TERMINAL, JobStore, atomic_json, file_lock, log_base
+
+_MANIFEST_FILENAME = "manifest.json"
 
 MAX_CHUNK_BYTES = 1024 * 1024
 
@@ -50,7 +51,7 @@ def _upload_values(payload: dict[str, Any]) -> tuple[str, int, int, bytes, bool]
         raise ValueError("remote_training_upload_chunk_invalid")
     try:
         data = base64.b64decode(encoded, validate=True)
-    except (ValueError, binascii.Error):
+    except ValueError:
         raise ValueError("remote_training_upload_chunk_invalid") from None
     if (
         not data
@@ -62,10 +63,60 @@ def _upload_values(payload: dict[str, Any]) -> tuple[str, int, int, bytes, bool]
     return checksum, total, offset, data, final
 
 
+def _append_upload(
+    target: Path, complete: Path, offset: int, total: int, data: bytes
+) -> None:
+    descriptor = os.open(target, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "r+b") as stream:
+        stream.seek(0, os.SEEK_END)
+        received = stream.tell()
+        if offset > received or received > total:
+            raise ValueError("remote_training_upload_offset_invalid")
+        overlap = min(len(data), received - offset)
+        stream.seek(offset)
+        if overlap and stream.read(overlap) != data[:overlap]:
+            raise ValueError("remote_training_upload_retry_changed")
+        if offset + len(data) > received:
+            if target == complete:
+                raise ValueError("remote_training_upload_completed_changed")
+            stream.seek(received)
+            stream.write(data[overlap:])
+            stream.flush()
+            os.fsync(stream.fileno())
+
+
+def _finalize_upload(
+    directory: Path,
+    target: Path,
+    complete: Path,
+    manifest: dict[str, Any],
+    checksum: str,
+    total: int,
+) -> None:
+    if target.stat().st_size != total or sha256(target) != checksum:
+        raise ValueError("remote_training_upload_checksum_mismatch")
+    actual = verify_bundle(
+        target,
+        expected_run_id=manifest["run_id"],
+        expected_identity=manifest["identity"],
+    )
+    if actual != manifest or actual["kind"] != "input":
+        raise ValueError("remote_training_upload_manifest_changed")
+    extract_bundle(
+        target,
+        directory / "input",
+        expected_run_id=manifest["run_id"],
+        expected_identity=manifest["identity"],
+    )
+    if target != complete:
+        os.link(target, complete)
+        target.unlink()
+
+
 def upload_chunk(store: JobStore, payload: dict[str, Any]) -> dict[str, Any]:
     """Retries compare previously committed bytes; finalization verifies the ZIP manifest."""
     directory = store.directory(validate_run_id(payload.get("run_id")))
-    manifest_path = directory / "manifest.json"
+    manifest_path = directory / _MANIFEST_FILENAME
     _plain(manifest_path)
     if not manifest_path.is_file():
         raise ValueError("remote_training_run_not_prepared")
@@ -86,42 +137,9 @@ def upload_chunk(store: JobStore, payload: dict[str, Any]) -> dict[str, Any]:
         else:
             atomic_json(metadata, wanted)
         target = complete if complete.exists() else partial
-        descriptor = os.open(target, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(descriptor, "r+b") as stream:
-            stream.seek(0, os.SEEK_END)
-            received = stream.tell()
-            if offset > received or received > total:
-                raise ValueError("remote_training_upload_offset_invalid")
-            overlap = min(len(data), received - offset)
-            stream.seek(offset)
-            if overlap and stream.read(overlap) != data[:overlap]:
-                raise ValueError("remote_training_upload_retry_changed")
-            if offset + len(data) > received:
-                if target == complete:
-                    raise ValueError("remote_training_upload_completed_changed")
-                stream.seek(received)
-                stream.write(data[overlap:])
-                stream.flush()
-                os.fsync(stream.fileno())
+        _append_upload(target, complete, offset, total, data)
         if final:
-            if target.stat().st_size != total or sha256(target) != checksum:
-                raise ValueError("remote_training_upload_checksum_mismatch")
-            actual = verify_bundle(
-                target,
-                expected_run_id=manifest["run_id"],
-                expected_identity=manifest["identity"],
-            )
-            if actual != manifest or actual["kind"] != "input":
-                raise ValueError("remote_training_upload_manifest_changed")
-            extract_bundle(
-                target,
-                directory / "input",
-                expected_run_id=manifest["run_id"],
-                expected_identity=manifest["identity"],
-            )
-            if target == partial:
-                os.link(partial, complete)
-                partial.unlink()
+            _finalize_upload(directory, target, complete, manifest, checksum, total)
         return {"offset": offset + len(data), "ready": final}
 
 
@@ -259,7 +277,7 @@ def _create_collection(store, directory, state, archive, checkpoint, proof):
     outcome = directory / "attempts" / f"{state['attempt']:04d}" / "outcome.json"
     if outcome.is_file():
         verify_seal(directory, read_attempt(directory, state["attempt"]))
-    manifest = json.loads((directory / "manifest.json").read_text())
+    manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
     attempt = attempt_directory(store, state["run_id"], state)
     result = attempt / "result" if attempt is not None else directory / "missing-result"
     _plain(result)
@@ -276,7 +294,7 @@ def _create_collection(store, directory, state, archive, checkpoint, proof):
 
 def _publish_collection_metadata(directory, archive, metadata, proof, proof_hash):
     # Publication may have succeeded just before an SSH disconnect.
-    manifest = json.loads((directory / "manifest.json").read_text())
+    manifest = json.loads((directory / _MANIFEST_FILENAME).read_text())
     sealed = verify_bundle(
         archive, expected_run_id=proof["run_id"], expected_identity=manifest["identity"]
     )

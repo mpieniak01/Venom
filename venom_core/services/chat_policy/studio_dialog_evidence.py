@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
+_CENTIMETER_VALUE_PATTERN = "\\d[\\d.,]*\\s*cm\\b"
+
 _WORD = r"[^\W\d_]+"
 _NUM = r"\d{1,4}(?:[,.]\d{1,2})?"
 _SURFACES = r"(?:gładk|chropowat|matow|szorstk|miękk|tward)(?:ie|[iyaąe])"
@@ -62,37 +64,9 @@ def _same_limit(source: str, edit: str) -> bool:
     )
 
 
-def _width_choice(text: str, previous: str) -> str | None:
-    if not _CHOICE.search(text) or _UNCERTAIN.search(text):
-        return None
-    current = list(_LIMIT.finditer(text))
-    if len(current) != 1:
-        return None
-    edit = not _WIDTH.search(text)
-    source = previous if edit else text
-    if not _FIT_CONTEXT.search(source) or _UNCERTAIN.search(source):
-        return None
-    if edit and (
-        not _same_limit(source, text)
-        or len(re.findall(r"\d[\d.,]*\s*cm\b", text, re.I)) != 1
-    ):
-        return None
-    options = list(_WIDTH.finditer(source))
-    preferences = list(_PREFERENCE.finditer(source))
-    if (
-        len(options) != 2
-        or len(preferences) != 1
-        or len(_LIMIT.findall(source)) != 1
-        or len(re.findall(r"\d[\d.,]*\s*cm\b", source, re.I)) != 3
-        or options[0]["label"].casefold() == options[1]["label"].casefold()
-    ):
-        return None
-    if edit:
-        updated = list(_PREFERENCE.finditer(text))
-        if len(updated) > 1:
-            return None
-        preferences = updated or preferences
-    limit = current[0]
+def _render_width_choice(
+    options: list[re.Match[str]], limit: re.Match[str], desired: str
+) -> str | None:
     max_width = _decimal(limit["width"])
     inclusive = (
         not limit["rule"].casefold().startswith(("poniżej", "mniej niż", "węższ"))
@@ -112,7 +86,6 @@ def _width_choice(text: str, previous: str) -> str | None:
         return f"Żaden z wariantów się nie mieści. {summary}"
     if len(eligible) == 1:
         return f"Wybierz wariant „{eligible[0]['label']}”. Tylko ten wariant się mieści. {summary}"
-    desired = preferences[0]["surface"]
     picks = [x for x in eligible if _surface(x["surface"]) == _surface(desired)]
     reason = (
         f"Wybierz wariant „{picks[0]['label']}”, bo ma preferowaną cechę („{picks[0]['surface']}”)."
@@ -120,6 +93,39 @@ def _width_choice(text: str, previous: str) -> str | None:
         else "Preferencja powierzchni nie rozstrzyga wyboru."
     )
     return f"Oba warianty się mieszczą. {summary} {reason}"
+
+
+def _width_choice(text: str, previous: str) -> str | None:
+    if not _CHOICE.search(text) or _UNCERTAIN.search(text):
+        return None
+    current = list(_LIMIT.finditer(text))
+    if len(current) != 1:
+        return None
+    edit = not _WIDTH.search(text)
+    source = previous if edit else text
+    if not _FIT_CONTEXT.search(source) or _UNCERTAIN.search(source):
+        return None
+    if edit and (
+        not _same_limit(source, text)
+        or len(re.findall(_CENTIMETER_VALUE_PATTERN, text, re.I)) != 1
+    ):
+        return None
+    options = list(_WIDTH.finditer(source))
+    preferences = list(_PREFERENCE.finditer(source))
+    if (
+        len(options) != 2
+        or len(preferences) != 1
+        or len(_LIMIT.findall(source)) != 1
+        or len(re.findall(_CENTIMETER_VALUE_PATTERN, source, re.I)) != 3
+        or options[0]["label"].casefold() == options[1]["label"].casefold()
+    ):
+        return None
+    if edit:
+        updated = list(_PREFERENCE.finditer(text))
+        if len(updated) > 1:
+            return None
+        preferences = updated or preferences
+    return _render_width_choice(options, current[0], preferences[0]["surface"])
 
 
 _SPACE = re.compile(
@@ -144,6 +150,31 @@ _LIKES = re.compile(
 _BENEFIT = re.compile(rf"\b(?P<name>{'|'.join(_ACCESSORY)}) to (?:zaleta|atut)\b", re.I)
 
 
+def _render_accessory_fit(
+    options: list[re.Match[str]], available: str, positive: str
+) -> str | None:
+    limit = _decimal(available)
+    sizes = [_decimal(o["n"]) for o in options]
+    if min(limit, *sizes) <= 0:
+        return None
+    fit = [o for o, w in zip(options, sizes, strict=True) if w <= limit]
+    evidence = (
+        ", ".join(f"{o['label']} ma {o['n']} cm" for o in options)
+        + f", a dostępna szerokość to {available} cm."
+    )
+    if len(fit) == 1:
+        return f"Wybierz wariant „{fit[0]['label']}”. Tylko ten się mieści. {evidence}"
+    if not fit:
+        return f"Żaden się nie mieści. {evidence}"
+    preferred = [o for o in fit if o["positive"]]
+    reason = (
+        f"Wybierz wariant „{preferred[0]['label']}”, który ma {positive}."
+        if len(preferred) == 1
+        else "Ta cecha nie rozstrzyga wyboru."
+    )
+    return f"Oba się mieszczą. {reason} {evidence}"
+
+
 def _accessory_fit(text: str, previous: str) -> str | None:
     if not _CHOICE.search(text) or _UNCERTAIN.search(text):
         return None
@@ -159,14 +190,14 @@ def _accessory_fit(text: str, previous: str) -> str | None:
         or preference is None
         or not _FIT_CONTEXT.search(source)
         or _UNCERTAIN.search(source)
-        or len(re.findall(r"\d[\d.,]*\s*cm\b", source, re.I)) != 3
+        or len(re.findall(_CENTIMETER_VALUE_PATTERN, source, re.I)) != 3
         or len(_SPACE.findall(source)) != 1
         or options[0]["label"].casefold() == options[1]["label"].casefold()
     ):
         return None
     if changed and (
         not re.search(r"wcześniejsz|poprzedni|ten sam wybór|ponów", text, re.I)
-        or len(re.findall(r"\d[\d.,]*\s*cm\b", text, re.I)) != 1
+        or len(re.findall(_CENTIMETER_VALUE_PATTERN, text, re.I)) != 1
     ):
         return None
     positive = preference["name"].casefold()
@@ -176,26 +207,7 @@ def _accessory_fit(text: str, previous: str) -> str | None:
         for o in options
     ):
         return None
-    limit = _decimal(limits[0]["n"])
-    sizes = [_decimal(o["n"]) for o in options]
-    if min(limit, *sizes) <= 0:
-        return None
-    fit = [o for o, w in zip(options, sizes, strict=True) if w <= limit]
-    evidence = (
-        ", ".join(f"{o['label']} ma {o['n']} cm" for o in options)
-        + f", a dostępna szerokość to {limits[0]['n']} cm."
-    )
-    if len(fit) == 1:
-        return f"Wybierz wariant „{fit[0]['label']}”. Tylko ten się mieści. {evidence}"
-    if not fit:
-        return f"Żaden się nie mieści. {evidence}"
-    preferred = [o for o in fit if o["positive"]]
-    reason = (
-        f"Wybierz wariant „{preferred[0]['label']}”, który ma {positive}."
-        if len(preferred) == 1
-        else "Ta cecha nie rozstrzyga wyboru."
-    )
-    return f"Oba się mieszczą. {reason} {evidence}"
+    return _render_accessory_fit(options, limits[0]["n"], positive)
 
 
 def _briefing(text: str) -> str | None:

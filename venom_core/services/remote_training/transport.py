@@ -68,7 +68,9 @@ class SSHConfig:
             raise ValueError("remote_root_invalid")
         if any(char in self.remote_root for char in ("\x00", "\n", "\r")):
             raise ValueError("remote_root_invalid")
-        if not re.fullmatch(r"(?:/[A-Za-z0-9_.-]+)+|python3(?:\.[0-9]+)?", self.python):
+        if not re.fullmatch(
+            r"(?:/[A-Za-z0-9_.-]+)+|python3(?:\.\d+)?", self.python, flags=re.ASCII
+        ):
             raise ValueError("remote_python_invalid")
         if type(self.timeout) is not int or not 1 <= self.timeout <= 600:
             raise ValueError("remote_timeout_invalid")
@@ -124,60 +126,11 @@ def execute_ssh(
         )
     except OSError:
         raise TransportError("remote_ssh_unavailable") from None
-    output = bytearray()
-    received = 0
     deadline = time.monotonic() + timeout
-    sent = 0
     assert process.stdin is not None and process.stdout is not None
     try:
-        with selectors.DefaultSelector() as selector:
-            os.set_blocking(process.stdout.fileno(), False)
-            selector.register(process.stdout, selectors.EVENT_READ)
-            if payload:
-                os.set_blocking(process.stdin.fileno(), False)
-                selector.register(process.stdin, selectors.EVENT_WRITE)
-            else:
-                process.stdin.close()
-            while selector.get_map():
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TransportError("remote_ssh_timeout", retryable=True)
-                for key, _events in selector.select(remaining):
-                    if key.events == selectors.EVENT_READ:
-                        try:
-                            data = os.read(key.fd, 65536)
-                        except BlockingIOError:
-                            continue
-                        if not data:
-                            selector.unregister(key.fileobj)
-                            continue
-                        received += len(data)
-                        if received > limit:
-                            raise TransportError("remote_reply_too_large")
-                        if sink is None:
-                            output.extend(data)
-                        else:
-                            sink.write(data)
-                    else:
-                        try:
-                            sent += os.write(key.fd, payload[sent : sent + 65536])
-                        except BlockingIOError:
-                            continue
-                        except BrokenPipeError:
-                            sent = len(payload)
-                        if sent == len(payload):
-                            selector.unregister(key.fileobj)
-                            process.stdin.close()
-            # Do not reap the session leader before group cleanup: its reserved
-            # PID prevents signalling a different session after PID reuse.
-            while (
-                os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-                is None
-            ):
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TransportError("remote_ssh_timeout", retryable=True)
-                time.sleep(min(0.01, remaining))
+        output = _exchange_ssh_data(process, payload, deadline, limit, sink)
+        _wait_for_ssh_exit(process, deadline)
     except OSError:
         raise TransportError("remote_ssh_failed", retryable=True) from None
     finally:
@@ -187,6 +140,93 @@ def execute_ssh(
     if process.returncode is None:
         raise TransportError("remote_ssh_cleanup_failed")
     return process.returncode, bytes(output)
+
+
+def _exchange_ssh_data(
+    process: subprocess.Popen[bytes],
+    payload: bytes,
+    deadline: float,
+    limit: int,
+    sink: BinaryIO | None,
+) -> bytearray:
+    output = bytearray()
+    sent = received = 0
+    assert process.stdin is not None and process.stdout is not None
+    with selectors.DefaultSelector() as selector:
+        os.set_blocking(process.stdout.fileno(), False)
+        selector.register(process.stdout, selectors.EVENT_READ)
+        if payload:
+            os.set_blocking(process.stdin.fileno(), False)
+            selector.register(process.stdin, selectors.EVENT_WRITE)
+        else:
+            process.stdin.close()
+        while selector.get_map():
+            remaining = _ssh_remaining(deadline)
+            for key, _events in selector.select(remaining):
+                if key.events == selectors.EVENT_READ:
+                    received += _read_ssh_output(
+                        selector, key, output, sink, limit - received
+                    )
+                else:
+                    sent = _write_ssh_input(selector, key, process.stdin, payload, sent)
+    return output
+
+
+def _read_ssh_output(
+    selector: selectors.BaseSelector,
+    key: selectors.SelectorKey,
+    output: bytearray,
+    sink: BinaryIO | None,
+    remaining_bytes: int,
+) -> int:
+    try:
+        data = os.read(key.fd, 65536)
+    except BlockingIOError:
+        return 0
+    if not data:
+        selector.unregister(key.fileobj)
+        return 0
+    if len(data) > remaining_bytes:
+        raise TransportError("remote_reply_too_large")
+    if sink is None:
+        output.extend(data)
+    else:
+        sink.write(data)
+    return len(data)
+
+
+def _write_ssh_input(
+    selector: selectors.BaseSelector,
+    key: selectors.SelectorKey,
+    stream: BinaryIO,
+    payload: bytes,
+    sent: int,
+) -> int:
+    try:
+        sent += os.write(key.fd, payload[sent : sent + 65536])
+    except BlockingIOError:
+        return sent
+    except BrokenPipeError:
+        sent = len(payload)
+    if sent == len(payload):
+        selector.unregister(key.fileobj)
+        stream.close()
+    return sent
+
+
+def _ssh_remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TransportError("remote_ssh_timeout", retryable=True)
+    return remaining
+
+
+def _wait_for_ssh_exit(process: subprocess.Popen[bytes], deadline: float) -> None:
+    # Preserve the session leader's PID until cleanup so it cannot be reused.
+    while (
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
+    ):
+        time.sleep(min(0.01, _ssh_remaining(deadline)))
 
 
 class SSHTransport:
@@ -250,7 +290,7 @@ def decode_reply(code: int, reply: bytes) -> dict[str, Any]:
         raise TransportError("remote_reply_too_large")
     try:
         document = json.loads(reply)
-    except (ValueError, UnicodeError):
+    except ValueError:
         raise TransportError("remote_reply_invalid") from None
     if not isinstance(document, dict) or type(document.get("ok")) is not bool:
         raise TransportError("remote_reply_invalid")

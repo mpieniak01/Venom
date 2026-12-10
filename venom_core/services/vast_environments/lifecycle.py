@@ -298,9 +298,8 @@ class Environments:
             except VastError as exc:
                 if not exc.ambiguous:
                     record.pending_action = previous_action
-                self._event(
-                    record, action + ("_unknown" if exc.ambiguous else "_failed")
-                )
+                outcome = "_unknown" if exc.ambiguous else "_failed"
+                self._event(record, action + outcome)
                 raise
             return record
 

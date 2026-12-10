@@ -541,8 +541,9 @@ def test_retry_requires_explicit_valid_failed_attempt(tmp_path, attempt):
     terminal(store, manifest)
     result = response(store, "retry", {"run_id": "job1", "from_attempt": attempt})
     assert result["error"] == "remote_training_retry_attempt_invalid"
+    client = RemoteClient(LocalRPC(store))
     with pytest.raises(ValueError, match="retry_attempt"):
-        RemoteClient(LocalRPC(store)).retry("job1", from_attempt=attempt)
+        client.retry("job1", from_attempt=attempt)
     assert store.status("job1")["attempt"] == 1
 
 

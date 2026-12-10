@@ -116,7 +116,8 @@ def test_text_host_uses_qualified_rpc_python_and_requested_timeout():
         assert parts[4:6] == ["env", "RUNTIME_ADMISSION_ENABLED=true"]
         assert parts[6].startswith("VENOM_OPTUNA_PYTHON=")
         assert parts[7] == python
-        assert timeout == 15 and limit == MAX_RPC_BYTES
+        assert timeout == 15
+        assert limit == MAX_RPC_BYTES
         assert json.loads(raw) == {"campaign_id": "text"}
         return 0, b'{"ok":true,"result":{"status":"running"}}'
 
@@ -165,8 +166,9 @@ def test_text_host_verifies_pinned_checkout_before_running_rpc(tmp_path):
     kwargs = {"python": str(python), "repo": str(tmp_path)}
     clean = _text_host(executor, expected_commit=commit, **kwargs)
     assert clean.status("text") == {}
+    wrong_commit = _text_host(executor, expected_commit="0" * 40, **kwargs)
     with pytest.raises(TransportError, match="remote_ssh_failed"):
-        _text_host(executor, expected_commit="0" * 40, **kwargs).status("text")
+        wrong_commit.status("text")
     tracked.write_text("different")
     with pytest.raises(TransportError, match="remote_ssh_failed"):
         clean.status("text")
@@ -204,7 +206,8 @@ def test_text_host_round_trip_retry_sends_same_plan_and_cutoff(monkeypatch, tmp_
             self.experiments = experiments
 
         def plan(self, spec):
-            assert spec.review_mode == "automatic" and spec.profile_id == "pl_chat"
+            assert spec.review_mode == "automatic"
+            assert spec.profile_id == "pl_chat"
             calls.append("plan")
             return {"plan": {"plan_sha256": sha}}
 
@@ -230,10 +233,12 @@ def test_text_host_round_trip_retry_sends_same_plan_and_cutoff(monkeypatch, tmp_
     lost = {"start"}
 
     def executor(argv, raw, timeout, limit):
-        assert "-T" in argv and argv[-2] == "root@host"
+        assert "-T" in argv
+        assert argv[-2] == "root@host"
         command = shlex.split(argv[-1])
         assert command[:4] == ["cd", "/workspace/venom; false", "&&", "exec"]
-        assert limit == MAX_RPC_BYTES and timeout == 60
+        assert limit == MAX_RPC_BYTES
+        assert timeout == 60
         output = io.BytesIO()
         action = command[-1]
         code = remote_text_host.serve(tmp_path, action, raw, output)
@@ -256,10 +261,12 @@ def test_text_host_round_trip_retry_sends_same_plan_and_cutoff(monkeypatch, tmp_
     assert host.resume("text")["status"] == "running"
     assert host.stop("text")["status"] == "stopping"
     assert calls == ["plan", "start", "start", "resume", "stop"]
+    automatic = _text_spec()
     with pytest.raises(TransportError, match="remote_text_profile_changed"):
-        host.plan(_text_spec(), expected_profile_identity="c" * 64)
+        host.plan(automatic, expected_profile_identity="c" * 64)
+    manual = _text_spec("manual")
     with pytest.raises(TransportError, match="remote_text_automatic_review_required"):
-        host.plan(_text_spec("manual"))
+        host.plan(manual)
     with pytest.raises(TransportError, match="remote_text_cutoff_required"):
         host.start("text", sha)
 
@@ -369,7 +376,8 @@ def test_transport_quotes_remote_paths_and_does_not_expose_payload(tmp_path):
         "status",
     ]
     assert json.loads(data) == {"run_id": "run_1"}
-    assert timeout == 60 and limit == MAX_RPC_BYTES
+    assert timeout == 60
+    assert limit == MAX_RPC_BYTES
 
 
 @pytest.mark.parametrize("alias", ["-oProxyCommand=id", "x y", "x;id", "x\nHost other"])
@@ -426,7 +434,8 @@ def test_real_executor_bounds_reply_timeout_and_stderr():
         5,
         1024,
     )
-    assert code == 0 and reply == b"ok\n"
+    assert code == 0
+    assert reply == b"ok\n"
     with pytest.raises(TransportError, match="remote_reply_too_large"):
         execute_ssh([sys.executable, "-c", "print('x'*2048)"], b"{}", 5, 1024)
     with pytest.raises(TransportError, match="remote_ssh_timeout"):
@@ -487,10 +496,9 @@ def test_collect_detects_corrupt_bytes_before_publication(tmp_path):
             return result
 
     destination = tmp_path / "downloaded-result.zip"
+    client = RemoteClient(CorruptHost(bundle.read_bytes()), chunk_bytes=128)
     with pytest.raises(ValueError, match="remote_collect_hash_mismatch"):
-        RemoteClient(CorruptHost(bundle.read_bytes()), chunk_bytes=128).collect(
-            "run_1", destination
-        )
+        client.collect("run_1", destination)
     assert not destination.exists()
 
 
@@ -520,14 +528,16 @@ def test_explicit_job_operations_keep_run_identity():
 
 def test_invalid_limits_and_symlink_destination_are_rejected(tmp_path):
     for options in ({"chunk_bytes": 0}, {"attempts": 0}, {"max_bytes": 0}):
+        host = FakeHost()
         with pytest.raises(ValueError):
-            RemoteClient(FakeHost(), **options)
+            RemoteClient(host, **options)
     source = tmp_path / "source"
     source.touch()
     destination = tmp_path / "result.zip"
     destination.symlink_to(source)
+    client = RemoteClient(FakeHost())
     with pytest.raises(ValueError, match="remote_collect_destination_invalid"):
-        RemoteClient(FakeHost()).collect("run_1", destination)
+        client.collect("run_1", destination)
 
 
 def test_network_error_retries_only_bounded_transport_failures():
@@ -537,8 +547,9 @@ def test_network_error_retries_only_bounded_transport_failures():
             raise TransportError("remote_ssh_failed", retryable=True)
 
     host = FailedHost()
+    client = RemoteClient(host, attempts=2)
     with pytest.raises(TransportError):
-        RemoteClient(host, attempts=2).status("run_1")
+        client.status("run_1")
     assert len(host.actions) == 2
 
     class SemanticHost(FakeHost):
@@ -547,8 +558,9 @@ def test_network_error_retries_only_bounded_transport_failures():
             raise TransportError("remote_training_bad_identity")
 
     host = SemanticHost()
+    client = RemoteClient(host, attempts=3)
     with pytest.raises(TransportError):
-        RemoteClient(host, attempts=3).status("run_1")
+        client.status("run_1")
     assert len(host.actions) == 1
 
 
@@ -570,10 +582,9 @@ def test_collect_rejects_bad_remote_metadata_before_writing(tmp_path, change):
             return {**super().request(action, payload), **change}
 
     destination = tmp_path / "downloaded.zip"
+    client = RemoteClient(InvalidHost(bundle.read_bytes()), chunk_bytes=128)
     with pytest.raises(TransportError):
-        RemoteClient(InvalidHost(bundle.read_bytes()), chunk_bytes=128).collect(
-            "run_1", destination
-        )
+        client.collect("run_1", destination)
     assert not destination.exists()
 
 
@@ -588,10 +599,9 @@ def test_changed_result_during_download_preserves_partial(tmp_path):
             return result
 
     destination = tmp_path / "downloaded.zip"
+    client = RemoteClient(ChangedHost(bundle.read_bytes()), chunk_bytes=128)
     with pytest.raises(TransportError, match="remote_collect_changed"):
-        RemoteClient(ChangedHost(bundle.read_bytes()), chunk_bytes=128).collect(
-            "run_1", destination
-        )
+        client.collect("run_1", destination)
     assert not destination.exists()
     assert destination.with_name(destination.name + ".part").stat().st_size == 128
 
@@ -600,20 +610,21 @@ def test_existing_destination_is_never_overwritten(tmp_path):
     bundle, _ = archive(tmp_path, kind="result")
     destination = tmp_path / "unrelated.zip"
     destination.write_bytes(b"keep my data")
+    client = RemoteClient(FakeHost(bundle.read_bytes()))
     with pytest.raises(ValueError, match="remote_collect_destination_exists"):
-        RemoteClient(FakeHost(bundle.read_bytes())).collect("run_1", destination)
+        client.collect("run_1", destination)
     assert destination.read_bytes() == b"keep my data"
 
 
 def test_input_and_result_archive_purposes_are_not_interchangeable(tmp_path):
     bundle, _ = archive(tmp_path, kind="result")
+    upload_client = RemoteClient(FakeHost())
     with pytest.raises(ValueError, match="remote_input_bundle_required"):
-        RemoteClient(FakeHost()).upload("run_1", bundle)
+        upload_client.upload("run_1", bundle)
     bundle, _ = archive(tmp_path, kind="input")
+    collect_client = RemoteClient(FakeHost(bundle.read_bytes()))
     with pytest.raises(ValueError, match="remote_result_bundle_required"):
-        RemoteClient(FakeHost(bundle.read_bytes())).collect(
-            "run_1", tmp_path / "not-result.zip"
-        )
+        collect_client.collect("run_1", tmp_path / "not-result.zip")
 
 
 def test_download_parts_are_private_from_creation_under_default_umask(tmp_path):

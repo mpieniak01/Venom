@@ -1397,9 +1397,11 @@ async def test_functiongemma_redirects_only_verified_directory_listings(
     finally:
         await runtime.aclose()
     if tool is None:
-        assert len(requests) == 1 and not granted
+        assert len(requests) == 1
+        assert not granted
         return
-    assert len(requests) == 2 and granted == ["FileReadSkill"]
+    assert len(requests) == 2
+    assert granted == ["FileReadSkill"]
     calls = [
         call for msg in requests[1]["messages"] for call in msg.get("tool_calls", [])
     ]

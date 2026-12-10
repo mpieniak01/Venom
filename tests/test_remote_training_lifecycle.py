@@ -126,8 +126,9 @@ def store(tmp_path):
 def test_prepare_is_idempotent_but_rejects_changed_identity(store):
     first = prepared(store, manifest())
     assert prepared(store, manifest()) == first
+    changed_manifest = manifest(timeout=11)
     with pytest.raises(ValueError, match="identity_changed"):
-        prepared(store, manifest(timeout=11))
+        prepared(store, changed_manifest)
     assert (
         json.loads((store.directory("run-1") / "manifest.json").read_text())
         == manifest()
@@ -138,14 +139,16 @@ def test_prepare_is_idempotent_but_rejects_changed_identity(store):
     "run_id", ["../elsewhere", "a/b", "", ".private", "x;touch", 123]
 )
 def test_run_ids_never_escape_root(store, run_id):
+    invalid_manifest = manifest(run_id)
     with pytest.raises(ValueError, match="invalid_run_id"):
-        prepared(store, manifest(run_id))
+        prepared(store, invalid_manifest)
 
 
 def test_symlink_run_is_rejected(store, tmp_path):
     (store.root / "runs" / "run-1").symlink_to(tmp_path, target_is_directory=True)
+    request = manifest()
     with pytest.raises(ValueError, match="symlink_run"):
-        prepared(store, manifest())
+        prepared(store, request)
 
 
 def test_concurrent_start_is_once_and_completion_survives_new_client(store):
@@ -338,8 +341,9 @@ def test_modified_input_cannot_start(store):
 
 def test_run_id_length_is_shared_with_bundle_contract(store):
     prepared(store, manifest("a" * 64))
+    oversized_manifest = manifest("a" * 65)
     with pytest.raises(ValueError, match="invalid_run_id"):
-        store.prepare(manifest("a" * 65))
+        store.prepare(oversized_manifest)
 
 
 def test_resume_cannot_replenish_run_time_budget(store):

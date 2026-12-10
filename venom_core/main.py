@@ -1715,9 +1715,10 @@ async def lifespan(app: FastAPI):
     startup_llm_task = asyncio.create_task(_ensure_local_llm_ready())
     app.state.startup_llm_task = startup_llm_task
 
-    yield
-
-    await _shutdown_runtime_components()
+    try:
+        yield
+    finally:
+        await _shutdown_runtime_components()
 
 
 app = FastAPI(title="Venom Core", version=APP_VERSION, lifespan=lifespan)

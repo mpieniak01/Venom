@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
+from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -1321,23 +1321,8 @@ async def _publish_qualified_draft(
         )
     repair = reply.repair(content)
     if repair is None:
-        if _draft_truncated(data):
-            if (
-                reply.retry_truncated
-                and reply.schema is None
-                and _plain_native_response(data)
-            ):
-                return await _retry_studio_prose(reply, runtime, url, payload)
-            return GENERATION_TRUNCATED
-        if not content.strip():
-            return "Nie udało się uzyskać kompletnej odpowiedzi."
-        if issue := _studio_prose_issue(reply, content):
-            if not _plain_native_response(data):
-                return issue
-            return await _retry_studio_prose(reply, runtime, url, payload)
-        answer = reply.publish(content)
-        return (
-            reply.review_draft.publish_initial(answer) if reply.review_draft else answer
+        return await _publish_without_option_repair(
+            reply, data, runtime, url, payload, content
         )
     kept, schema = repair
     request = {
@@ -1358,6 +1343,32 @@ async def _publish_qualified_draft(
         completed_native_draft(replacement),
         truncated=_draft_truncated(data) or _draft_truncated(replacement),
     )
+
+
+async def _publish_without_option_repair(
+    reply: QualifiedReply,
+    data: dict[str, Any],
+    runtime: LLMRuntimeInfo,
+    url: str,
+    payload: dict[str, Any],
+    content: str,
+) -> str:
+    if _draft_truncated(data):
+        if (
+            reply.retry_truncated
+            and reply.schema is None
+            and _plain_native_response(data)
+        ):
+            return await _retry_studio_prose(reply, runtime, url, payload)
+        return GENERATION_TRUNCATED
+    if not content.strip():
+        return "Nie udało się uzyskać kompletnej odpowiedzi."
+    if issue := _studio_prose_issue(reply, content):
+        if not _plain_native_response(data):
+            return issue
+        return await _retry_studio_prose(reply, runtime, url, payload)
+    answer = reply.publish(content)
+    return reply.review_draft.publish_initial(answer) if reply.review_draft else answer
 
 
 async def _stream_simple_chunks_non_stream(
@@ -1853,95 +1864,136 @@ def _prepare_qualified_reply(
     model_name: str,
 ) -> QualifiedReply | None:
     if not _qualified_request(request, runtime):
-        if (
-            request.studio_normal
-            and not request.use_notes
-            and is_host_ollama(runtime)
-            and _plain_text_request(request)
-            and requests_first_rss_headline(request.content)
-        ):
-            return QualifiedReply(
-                local_text=request._studio_public_scope_reply
-                or first_rss_headline_reply(request._studio_rss_headlines)
-            )
-        return None
+        return _unqualified_rss_reply(request, runtime)
+
     profile = qualified_profile(model_name)
-    if _qualified_studio_request(request, profile):
-        if request._studio_public_scope_reply:
-            return QualifiedReply(local_text=request._studio_public_scope_reply)
-        if request._studio_user_fact_reply:
-            return QualifiedReply(local_text=request._studio_user_fact_reply)
-        if request._studio_rss_headlines:
-            count = requested_count(request.content)
-            return QualifiedReply(
-                rss=RSSSummary(
-                    request._studio_rss_headlines, count or CountRequirement("exact", 1)
-                )
-            )
-        if (
-            SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED
-            and model_name.casefold() == QUALIFIED_MODEL
-        ):
-            if heading := publication_heading(request.content, request.history):
-                return QualifiedReply(local_text=heading)
-            if check := publication_check(request.content, request.history):
-                return QualifiedReply(
-                    claim_check=check,
-                    hint=_STUDIO_ORDINARY_DRAFT_POLICY,
-                    retry_truncated=SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED,
-                )
-        if reply := prepare_studio_reply(
-            request.content,
-            request.history,
-            token_budget=request.max_tokens,
-            prose_selection=(
-                SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
-                and model_name.casefold() == QUALIFIED_MODEL
-                and requests_practical_prose(request.content)
-            ),
-        ):
+    studio_request = _qualified_studio_request(request, profile)
+    if studio_request:
+        if reply := _prepare_studio_evidence_reply(request, model_name):
             return reply
-        if (
-            SETTINGS.ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED
-            and model_name.casefold() == QUALIFIED_MODEL
-            and (status := verified_state_reply(request.content, request.history))
-        ):
-            return QualifiedReply(local_text=status)
-        if (
-            SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED
-            and model_name.casefold() == QUALIFIED_MODEL
-        ):
-            content, history = request.content, request.history
-            answer = (
-                studio_followup(content, history)
-                or topic_only_sms(content, history)
-                or stated_packaging_reply(content, history)
-                or studio_revision(content, history)
-                or studio_visibility(content, history)
-                or studio_dialog(content, history)
-                or studio_comparison(content, history)
-                or studio_quantity(content, history)
-            )
-            if answer is not None:
-                return QualifiedReply(local_text=answer)
         if is_current_news_request(request.content):
             return None
-        if (
-            SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
-            and model_name.casefold() == QUALIFIED_MODEL
-            and (
-                answer := phone_prerequisite_reply(request.content, request.history)
-                or causal_advice_reply(request.content, request.history)
-                or everyday_help_reply(request.content, request.history)
-            )
-        ):
-            return QualifiedReply(local_text=answer)
+        if reply := _prepare_studio_advice_reply(request, model_name):
+            return reply
+
     if profile is None or not profile.direct_drafts:
         return None
-    if model_name.casefold() != QUALIFIED_MODEL or not _qualified_studio_request(
-        request, profile
-    ):
+    if model_name.casefold() != QUALIFIED_MODEL or not studio_request:
         return prepare_reply(request.content, request.history)
+    return _prepare_qualified_studio_draft(request)
+
+
+def _unqualified_rss_reply(
+    request: SimpleChatRequest, runtime: LLMRuntimeInfo
+) -> QualifiedReply | None:
+    if (
+        request.studio_normal
+        and not request.use_notes
+        and is_host_ollama(runtime)
+        and _plain_text_request(request)
+        and requests_first_rss_headline(request.content)
+    ):
+        return QualifiedReply(
+            local_text=request._studio_public_scope_reply
+            or first_rss_headline_reply(request._studio_rss_headlines)
+        )
+    return None
+
+
+def _prepare_studio_evidence_reply(
+    request: SimpleChatRequest, model_name: str
+) -> QualifiedReply | None:
+    if request._studio_public_scope_reply:
+        return QualifiedReply(local_text=request._studio_public_scope_reply)
+    if request._studio_user_fact_reply:
+        return QualifiedReply(local_text=request._studio_user_fact_reply)
+    if request._studio_rss_headlines:
+        count = requested_count(request.content)
+        return QualifiedReply(
+            rss=RSSSummary(
+                request._studio_rss_headlines, count or CountRequirement("exact", 1)
+            )
+        )
+    if reply := _prepare_studio_publication_reply(request, model_name):
+        return reply
+    if reply := prepare_studio_reply(
+        request.content,
+        request.history,
+        token_budget=request.max_tokens,
+        prose_selection=(
+            SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
+            and model_name.casefold() == QUALIFIED_MODEL
+            and requests_practical_prose(request.content)
+        ),
+    ):
+        return reply
+    if (
+        SETTINGS.ACADEMY_GEMMA_STUDIO_STATE_EVIDENCE_ENABLED
+        and model_name.casefold() == QUALIFIED_MODEL
+        and (status := verified_state_reply(request.content, request.history))
+    ):
+        return QualifiedReply(local_text=status)
+    return _prepare_studio_followup_reply(request, model_name)
+
+
+def _prepare_studio_publication_reply(
+    request: SimpleChatRequest, model_name: str
+) -> QualifiedReply | None:
+    if (
+        SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED
+        and model_name.casefold() == QUALIFIED_MODEL
+    ):
+        if heading := publication_heading(request.content, request.history):
+            return QualifiedReply(local_text=heading)
+        if check := publication_check(request.content, request.history):
+            return QualifiedReply(
+                claim_check=check,
+                hint=_STUDIO_ORDINARY_DRAFT_POLICY,
+                retry_truncated=SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED,
+            )
+    return None
+
+
+def _prepare_studio_followup_reply(
+    request: SimpleChatRequest, model_name: str
+) -> QualifiedReply | None:
+    if (
+        SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED
+        and model_name.casefold() == QUALIFIED_MODEL
+    ):
+        content, history = request.content, request.history
+        answer = (
+            studio_followup(content, history)
+            or topic_only_sms(content, history)
+            or stated_packaging_reply(content, history)
+            or studio_revision(content, history)
+            or studio_visibility(content, history)
+            or studio_dialog(content, history)
+            or studio_comparison(content, history)
+            or studio_quantity(content, history)
+        )
+        if answer is not None:
+            return QualifiedReply(local_text=answer)
+    return None
+
+
+def _prepare_studio_advice_reply(
+    request: SimpleChatRequest, model_name: str
+) -> QualifiedReply | None:
+    if (
+        SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
+        and model_name.casefold() == QUALIFIED_MODEL
+        and (
+            answer := phone_prerequisite_reply(request.content, request.history)
+            or causal_advice_reply(request.content, request.history)
+            or everyday_help_reply(request.content, request.history)
+        )
+    ):
+        return QualifiedReply(local_text=answer)
+    return None
+
+
+def _prepare_qualified_studio_draft(request: SimpleChatRequest) -> QualifiedReply:
     ordinary_repair = SETTINGS.ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED
     exact_sentences = (
         exact_sentence_request(request.content) if ordinary_repair else None
@@ -1972,31 +2024,9 @@ def _prepare_qualified_reply(
         and ordered_step_count(request.content) is not None,
         studio_exercise_revision=ordinary_repair,
     )
-    if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
-        if not original.requires_complete_draft:
-            review = parse_review_draft(
-                request.content,
-                check_initial=not any(turn.role == "user" for turn in request.history),
-            )
-            if review is not None:
-                return replace(original, review_draft=review)
-            if claim_check := prepare_studio_claim_check(
-                request.content, request.history
-            ):
-                return replace(original, claim_check=claim_check)
-        hint = " ".join(
-            filter(
-                None,
-                (
-                    studio_concise_hint(request.content, original.count is not None),
-                    evidence_hint(request.content),
-                ),
-            )
-        )
-        if hint:
-            original = replace(
-                original, hint=" ".join(filter(None, (original.hint, hint)))
-            )
+    original, review_prepared = _prepare_qualified_review(original, request)
+    if review_prepared:
+        return original
     if SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED and (
         not original.requires_complete_draft
         or (
@@ -2016,6 +2046,37 @@ def _prepare_qualified_reply(
     return original
 
 
+def _prepare_qualified_review(
+    original: QualifiedReply, request: SimpleChatRequest
+) -> tuple[QualifiedReply, bool]:
+    if SETTINGS.ACADEMY_GEMMA_REVIEW_RETRY_ENABLED:
+        if not original.requires_complete_draft:
+            review = parse_review_draft(
+                request.content,
+                check_initial=not any(turn.role == "user" for turn in request.history),
+            )
+            if review is not None:
+                return copy.replace(original, review_draft=review), True
+            if claim_check := prepare_studio_claim_check(
+                request.content, request.history
+            ):
+                return copy.replace(original, claim_check=claim_check), True
+        hint = " ".join(
+            filter(
+                None,
+                (
+                    studio_concise_hint(request.content, original.count is not None),
+                    evidence_hint(request.content),
+                ),
+            )
+        )
+        if hint:
+            original = replace(
+                original, hint=" ".join(filter(None, (original.hint, hint)))
+            )
+    return original, False
+
+
 def _with_studio_ordinary_contract(
     reply: QualifiedReply,
     request: SimpleChatRequest,
@@ -2026,87 +2087,11 @@ def _with_studio_ordinary_contract(
     previous = users[-1] if users else ""
     if hint := everyday_decision_hint(request.content, previous):
         reply = replace(reply, hint=" ".join(filter(None, (reply.hint, hint))))
-    ordered_steps = ordered_step_count(request.content)
-    cooking_steps = preparation_step_count(request.content)
-    if steps := cooking_steps or ordered_steps:
-        cook_from_raw = has_raw_poultry(request.content) or (
-            cooking_steps is not None and has_raw_poultry(previous)
-        )
-        if re.search(
-            r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
-            without_quotes(request.content),
-            re.I,
-        ):
-            cook_from_raw = False
-        if cook_from_raw:
-            poultry_hint = (
-                " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
-                "a przy przekąsce na zimno ostudź je przed złożeniem."
-            )
-        elif mentions_poultry(request.content) or (
-            cooking_steps is not None
-            and any(mentions_poultry(turn.content) for turn in request.history[-2:])
-        ):
-            poultry_hint = f" {POULTRY_PREPARATION_HINT}"
-        else:
-            poultry_hint = ""
-        return copy.replace(
-            reply,
-            hint=(
-                f"{reply.hint} Liczba kroków przygotowania: {steps}. "
-                "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
-                "W każdym kroku użyj polecenia opisującego konkretną czynność i jej przedmiot."
-                + (
-                    " Podaj sposób wykonania każdego kroku, np. położenie lub użyty przedmiot. "
-                    "Ogólny czasownik opisujący sam cel nie jest instrukcją."
-                    if ordered_steps
-                    else ""
-                )
-                + poultry_hint
-            ).strip(),
-            preparation_steps=steps,
-            generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
-            cook_poultry_from_raw=cook_from_raw,
-        )
-    if (
-        reply.count
-        and reply.count.count > 1
-        and not (reply.timed or reply.rewrite or reply.rss)
-    ):
-        exercise_options = requests_exercise_options(request.content)
-        brief = exercise_options and requests_brief_exercises(request.content)
-        option_hint = (
-            "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
-            "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
-            "lub powtórzenie ograniczenia to za mało."
-        )
-        if (
-            re.match(r"\s*jak sprawdzić\b", request.content, re.I)
-            and not exercise_options
-        ):
-            # The user's explicit task already specifies that each option verifies a result.
-            # Keep the original request while checking the returned options.
-            option_hint = ""
-        return replace(
-            reply,
-            concrete_options=True,
-            exercise_options=exercise_options,
-            brief_exercises=brief,
-            hint=" ".join(
-                filter(
-                    None,
-                    (
-                        reply.hint,
-                        option_hint,
-                        EXERCISE_OPTION_HINT if exercise_options else "",
-                        "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
-                        "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
-                        if brief
-                        else "",
-                    ),
-                )
-            ),
-        )
+    if plan := _studio_preparation_contract(reply, request, previous):
+        return plan
+    if plan := _studio_options_contract(reply, request.content):
+        return plan
+
     exercise = exercise_followup_hint(request.content, previous)
     short_dialogue = short_dialogue_kind(request.content)
     if short_dialogue is None and requests_single_step(request.content):
@@ -2120,47 +2105,30 @@ def _with_studio_ordinary_contract(
     if exercise and reply.restrictions:
         exercise += " Podaj krótkie kroki bez wstępu i uzasadnienia wyboru."
     if short_dialogue:
-        instructions = {
-            "question": (
-                "Napisz tylko jedno gotowe pytanie do wypowiedzenia przez użytkownika. "
-                "Użyj pytania wprost do rozmówcy i znaku zapytania. "
-                "Z poprzedniej tury weź konkretny cel użytkownika, np. jednorazową próbę. "
-                "Pomiń wstęp «zapytaj, czy» oraz wszystkie dodatkowe pytania."
-            ),
-            "action": (
-                "Podaj jedną konkretną czynność do wykonania od razu. "
-                "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
-                "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
-            ),
-        }
-        sentence_count = count if count is not None else 1
-        hint = (
-            f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
-        )
-        if short_dialogue == "question" and re.search(
-            r"\bzna model\b", without_quotes(request.content), re.I
-        ):
-            hint += " Rozmówca zna model. Zapytaj go wprost o szukaną wartość lub cechę, zamiast prosić o samą nazwę modelu."
-        if short_dialogue == "question" and sentence_count > 1:
-            hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
-        updated = replace(
-            reply,
-            hint=" ".join(filter(None, (reply.hint, hint))),
-            exact_sentences=sentence_count,
-            short_dialogue=short_dialogue,
-        )
-        # Sonar models replace as returning the base DataclassInstance protocol.
-        return cast(QualifiedReply, updated)  # type: ignore[redundant-cast]
+        return _short_dialogue_contract(reply, request.content, short_dialogue, count)
+    return _studio_followup_contract(
+        reply, request.content, previous, count, caption, exercise
+    )
+
+
+def _studio_followup_contract(
+    reply: QualifiedReply,
+    content: str,
+    previous: str,
+    count: int | None,
+    caption: CaptionContract | None,
+    exercise: str | None,
+) -> QualifiedReply:
     hint = (
         caption.hint
         if caption is not None
-        else exercise or concrete_dialogue_hint(request.content, previous)
+        else exercise or concrete_dialogue_hint(content, previous)
     )
     if count is not None:
         hint = f"{hint} Napisz dokładnie {count} pełne zdania. Bez dodatkowego zdania i nagłówka."
     if not hint:
         return reply
-    return replace(
+    return copy.replace(
         reply,
         hint=" ".join(filter(None, (reply.hint, hint.strip()))),
         exact_sentences=count,
@@ -2168,6 +2136,134 @@ def _with_studio_ordinary_contract(
         exercise_followup=bool(exercise),
         retry_truncated=reply.retry_truncated
         or (bool(exercise) and SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED),
+    )
+
+
+def _studio_preparation_contract(
+    reply: QualifiedReply,
+    request: SimpleChatRequest,
+    previous: str,
+) -> QualifiedReply | None:
+    ordered_steps = ordered_step_count(request.content)
+    cooking_steps = preparation_step_count(request.content)
+    steps = cooking_steps or ordered_steps
+    if not steps:
+        return None
+    cook_from_raw = has_raw_poultry(request.content) or (
+        cooking_steps is not None and has_raw_poultry(previous)
+    )
+    if re.search(
+        r"\bbez (?:mięsa|drobiu|kurczaka|indyka)\b",
+        without_quotes(request.content),
+        re.I,
+    ):
+        cook_from_raw = False
+    if cook_from_raw:
+        poultry_hint = (
+            " Masz podaną porcję surowego drobiu. Najpierw nazwij pełną obróbkę tego mięsa, "
+            "a przy przekąsce na zimno ostudź je przed złożeniem."
+        )
+    elif mentions_poultry(request.content) or (
+        cooking_steps is not None
+        and any(mentions_poultry(turn.content) for turn in request.history[-2:])
+    ):
+        poultry_hint = f" {POULTRY_PREPARATION_HINT}"
+    else:
+        poultry_hint = ""
+    return copy.replace(
+        reply,
+        hint=(
+            f"{reply.hint} Liczba kroków przygotowania: {steps}. "
+            "Napisz po jednym ponumerowanym wierszu na krok (1., 2. itd.), bez tytułu. "
+            "W każdym kroku użyj polecenia opisującego konkretną czynność i jej przedmiot."
+            + (
+                " Podaj sposób wykonania każdego kroku, np. położenie lub użyty przedmiot. "
+                "Ogólny czasownik opisujący sam cel nie jest instrukcją."
+                if ordered_steps
+                else ""
+            )
+            + poultry_hint
+        ).strip(),
+        preparation_steps=steps,
+        generic_ordered_steps=ordered_steps is not None and cooking_steps is None,
+        cook_poultry_from_raw=cook_from_raw,
+    )
+
+
+def _studio_options_contract(
+    reply: QualifiedReply, content: str
+) -> QualifiedReply | None:
+    if not (
+        reply.count
+        and reply.count.count > 1
+        and not (reply.timed or reply.rewrite or reply.rss)
+    ):
+        return None
+    exercise_options = requests_exercise_options(content)
+    brief = exercise_options and requests_brief_exercises(content)
+    option_hint = (
+        "Każda opcja ma być konkretną, samodzielną odpowiedzią na prośbę. "
+        "Nazwij czynność i jej przedmiot. Sam nagłówek, typu «Metoda», "
+        "lub powtórzenie ograniczenia to za mało."
+    )
+    if re.match(r"\s*jak sprawdzić\b", content, re.I) and not exercise_options:
+        # The user's explicit task already specifies that each option verifies a result.
+        # Keep the original request while checking the returned options.
+        option_hint = ""
+    return copy.replace(
+        reply,
+        concrete_options=True,
+        exercise_options=exercise_options,
+        brief_exercises=brief,
+        hint=" ".join(
+            filter(
+                None,
+                (
+                    reply.hint,
+                    option_hint,
+                    EXERCISE_OPTION_HINT if exercise_options else "",
+                    "Każde krótkie ćwiczenie zacznij od jednego fragmentu, jednego przedmiotu "
+                    "lub kilku zdań. Pomiń długie serie i obowiązek wykorzystania całego alfabetu."
+                    if brief
+                    else "",
+                ),
+            )
+        ),
+    )
+
+
+def _short_dialogue_contract(
+    reply: QualifiedReply,
+    content: str,
+    short_dialogue: str,
+    count: int | None,
+) -> QualifiedReply:
+    instructions = {
+        "question": (
+            "Napisz tylko jedno gotowe pytanie do wypowiedzenia przez użytkownika. "
+            "Użyj pytania wprost do rozmówcy i znaku zapytania. "
+            "Z poprzedniej tury weź konkretny cel użytkownika, np. jednorazową próbę. "
+            "Pomiń wstęp «zapytaj, czy» oraz wszystkie dodatkowe pytania."
+        ),
+        "action": (
+            "Podaj jedną konkretną czynność do wykonania od razu. "
+            "Nazwij czynność na tyle konkretnie, żeby użytkownik mógł ją wykonać. "
+            "Uwzględnij poprzednie ustalenia. Pomiń inne możliwości i kolejne kroki."
+        ),
+    }
+    sentence_count = count if count is not None else 1
+    hint = f"{instructions[short_dialogue]} Liczba zdań odpowiedzi: {sentence_count}."
+    if short_dialogue == "question" and re.search(
+        r"\bzna model\b", without_quotes(content), re.I
+    ):
+        hint += " Rozmówca zna model. Zapytaj go wprost o szukaną wartość lub cechę, zamiast prosić o samą nazwę modelu."
+    if short_dialogue == "question" and sentence_count > 1:
+        hint += " Pozostałe zdania mogą doprecyzować kontekst przed pytaniem."
+    return copy.replace(
+        reply,
+        hint=" ".join(filter(None, (reply.hint, hint))),
+        exact_sentences=sentence_count,
+        short_dialogue=short_dialogue,
     )
 
 

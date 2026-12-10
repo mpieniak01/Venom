@@ -58,6 +58,10 @@ from .profiles import (
 from .quality import QualityStore
 from .store import RunStore
 
+_MANIFEST_FILENAME = "manifest.json"
+_RESULT_SEAL_FILENAME = "result-seal.json"
+_RESULT_FILENAME = "result.json"
+
 REPO = Path(__file__).resolve().parents[3]
 ACTIVE = frozenset({"queued", "running"})
 RETRYABLE = frozenset({"failed", "stopped", "timed_out"})
@@ -214,18 +218,18 @@ class ExperimentService:
         return info
 
     def _manifest(self, run_id: str) -> dict:
-        return read_json(self.run_dir(run_id) / "manifest.json")
+        return read_json(self.run_dir(run_id) / _MANIFEST_FILENAME)
 
     def _checkpoint(self, run_id: str, *, resume: bool = False):
         return latest_checkpoint(self.run_dir(run_id) / "training", resume=resume)
 
     def _check_report(self, run_id: str) -> dict | None:
         directory = self.run_dir(run_id)
-        seal_path = directory / "result-seal.json"
+        seal_path = directory / _RESULT_SEAL_FILENAME
         if not seal_path.is_file():
             return None
         seal = read_json(seal_path)
-        path = directory / "result.json"
+        path = directory / _RESULT_FILENAME
         if digest(path) != seal["result_sha256"]:
             raise ValueError("experiment_result_changed")
         return read_json(path)
@@ -256,12 +260,12 @@ class ExperimentService:
         generation = self.run_dir(run_id) / f"evaluation-{state['attempt']}"
         try:
             seal = read_json(generation / GENERATION_SEAL)
-            manifest = read_json(generation / "manifest.json")
-            manifest_sha256 = seal["manifest.json"]
+            manifest = read_json(generation / _MANIFEST_FILENAME)
+            manifest_sha256 = seal[_MANIFEST_FILENAME]
             files = ("blind.jsonl", "raw.jsonl", "unblind.json")
             if (
                 any(digest(generation / name) != seal[name] for name in files)
-                or digest(generation / "manifest.json") != manifest_sha256
+                or digest(generation / _MANIFEST_FILENAME) != manifest_sha256
                 or any(manifest["outputs"][name] != seal[name] for name in files)
             ):
                 return {}
@@ -456,13 +460,13 @@ class ExperimentService:
     ) -> dict:
         run_id = manifest["run_id"]
         with self.run_lock(run_id):
-            if (directory / "manifest.json").exists():
+            if (directory / _MANIFEST_FILENAME).exists():
                 if self._manifest(run_id) != manifest:
                     raise ValueError("experiment_run_identity_conflict")
                 if (directory / "state.json").exists():
                     return self.status(run_id)
             check_inputs(self.root, profile)
-            atomic_json(directory / "manifest.json", manifest)
+            atomic_json(directory / _MANIFEST_FILENAME, manifest)
             atomic_json(directory / "recipe.json", manifest["recipe"])
             now = time.time()
             state = {
@@ -711,10 +715,10 @@ class ExperimentService:
 
     @staticmethod
     def _publish_result(directory: Path, result: dict) -> None:
-        atomic_json(directory / "result.json", result)
+        atomic_json(directory / _RESULT_FILENAME, result)
         atomic_json(
-            directory / "result-seal.json",
-            {"result_sha256": digest(directory / "result.json")},
+            directory / _RESULT_SEAL_FILENAME,
+            {"result_sha256": digest(directory / _RESULT_FILENAME)},
         )
 
     def _finish_review(self, state: dict) -> None:
@@ -770,16 +774,16 @@ class ExperimentService:
         directory = self.run_dir(run_id)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self.run_lock(run_id):
-            if (directory / "manifest.json").exists():
+            if (directory / _MANIFEST_FILENAME).exists():
                 raise ValueError("experiment_run_identity_conflict")
             existing = self._check_report(run_id)
             if existing is not None and existing.get("source_sha256") != fingerprint:
                 raise ValueError("experiment_run_identity_conflict")
             if existing is None:
-                atomic_json(directory / "result.json", {**result, "run_id": run_id})
+                atomic_json(directory / _RESULT_FILENAME, {**result, "run_id": run_id})
                 atomic_json(
-                    directory / "result-seal.json",
-                    {"result_sha256": digest(directory / "result.json")},
+                    directory / _RESULT_SEAL_FILENAME,
+                    {"result_sha256": digest(directory / _RESULT_FILENAME)},
                 )
             if not (directory / "state.json").exists():
                 now = time.time()

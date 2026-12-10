@@ -33,7 +33,7 @@ export function campaignIsActive(status: string) {
 
 export function CampaignStatus({ status }: { readonly status: string }) {
   const t = useTranslation();
-  return <span role="status">{t(`academy.campaigns.status.${STATUSES.has(status) ? status : "unknown"}`)}</span>;
+  return <output>{t(`academy.campaigns.status.${STATUSES.has(status) ? status : "unknown"}`)}</output>;
 }
 
 function displayBytes(bytes: number, language: string) {
@@ -66,7 +66,7 @@ function Retention({ campaignId, disabled, onChanged }: {
   }
 
   async function apply() {
-    if (!plan || !plan.files.length || busy || disabled) return;
+    if (!plan?.files.length || busy || disabled) return;
     setBusy(true);
     setError(false);
     try {
@@ -90,7 +90,7 @@ function Retention({ campaignId, disabled, onChanged }: {
       </Button>
       {error && <p role="alert" className="text-sm text-red-400">{t("academy.campaigns.retentionError")}</p>}
       {removedBytes !== null && (
-        <p role="status" className="text-sm">{t("academy.campaigns.removed")} {displayBytes(removedBytes, language)}</p>
+        <output className="block text-sm">{t("academy.campaigns.removed")} {displayBytes(removedBytes, language)}</output>
       )}
       {plan && (plan.files.length ? (
         <div className="space-y-3 rounded-lg border border-[color:var(--ui-border)] p-3">

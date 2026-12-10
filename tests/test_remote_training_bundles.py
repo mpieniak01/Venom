@@ -6,6 +6,7 @@ import hashlib
 import json
 import stat
 import zipfile
+from functools import partial
 
 import pytest
 
@@ -513,27 +514,30 @@ def test_bundle_io_rejects_symlink_ancestors(tmp_path, source, identity, operati
     archive, _ = make_archive(tmp_path, source, identity)
     alias = tmp_path / "alias"
     alias.symlink_to(tmp_path, target_is_directory=True)
+    if operation == "source":
+        invoke = partial(
+            create_bundle,
+            alias / "source",
+            ["profile.json"],
+            tmp_path / "new.zip",
+            run_id="r",
+            identity=identity,
+        )
+    elif operation == "hash":
+        invoke = partial(sha256, alias / "source/profile.json")
+    elif operation == "archive":
+        invoke = partial(
+            create_bundle,
+            source,
+            ["profile.json"],
+            alias / "new.zip",
+            run_id="r",
+            identity=identity,
+        )
+    else:
+        invoke = partial(extract_bundle, archive, alias / "new-result")
     with pytest.raises(ValueError):
-        if operation == "source":
-            create_bundle(
-                alias / "source",
-                ["profile.json"],
-                tmp_path / "new.zip",
-                run_id="r",
-                identity=identity,
-            )
-        elif operation == "hash":
-            sha256(alias / "source/profile.json")
-        elif operation == "archive":
-            create_bundle(
-                source,
-                ["profile.json"],
-                alias / "new.zip",
-                run_id="r",
-                identity=identity,
-            )
-        else:
-            extract_bundle(archive, alias / "new-result")
+        invoke()
     assert not (tmp_path / "new.zip").exists()
     assert not (tmp_path / "new-result").exists()
 

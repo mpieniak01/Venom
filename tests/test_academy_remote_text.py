@@ -110,7 +110,8 @@ def test_api_start_is_idempotent_and_controller_collects_then_cleans(
     service.heartbeat()
     queued = client.post(f"{base}/night/start", json=start).json()
     assert queued["status"] == "queued"
-    assert queued["search_cutoff_at"] == 1420.0 and queued["deadline_at"] == 1600.0
+    assert queued["search_cutoff_at"] == 1420.0
+    assert queued["deadline_at"] == 1600.0
     assert client.post(f"{base}/night/start", json=start).json() == queued
     assert client.get(base).json()["campaigns"] == [queued]
     assert service.tick("night")["status"] == "running"
@@ -132,9 +133,8 @@ def test_api_start_is_idempotent_and_controller_collects_then_cleans(
     )
     result = service.tick("night")
     assert actions == ["synced", "destroyed"]
-    assert (
-        result["status"] == "completed" and result["result"]["outcome"] == "PROVISIONAL"
-    )
+    assert result["status"] == "completed"
+    assert result["result"]["outcome"] == "PROVISIONAL"
     assert client.get(f"{base}/night").json() == result
     assert service.tick("night") == result
     rental.cleanup.assert_called_once()
@@ -210,7 +210,8 @@ def test_partial_upload_retried_and_stop_intent_is_durable(setup, monkeypatch):
     assert service.tick("night")["status"] == "finalizing"
     result = service.tick("night")
     assert result["status"] == "completed"
-    assert result["stop_requested"] and RUN in result["evidence"]
+    assert result["stop_requested"]
+    assert RUN in result["evidence"]
     assert sync.call_count == 2
 
 

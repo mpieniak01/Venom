@@ -92,19 +92,23 @@ def _given_price(text: str) -> tuple[str, str, bool] | None:
     return facts["base"], facts["rate"], discount
 
 
+def _corrected_price(
+    previous: str, update: re.Match[str]
+) -> tuple[str, str, bool] | None:
+    original = _given_price(previous)
+    if original is None or original[2] != (update["previous"].casefold() == "rabatu"):
+        return None
+    discount = update["operation"].casefold() == "rabat"
+    if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
+        return None
+    return original[0], update["rate"], discount
+
+
 def _revised_price(turns: Sequence[str]) -> tuple[str, str, bool] | None:
     if len(turns) < 2:
         return None
     if update := _PRICE_CORRECTION.fullmatch(turns[-1]):
-        original = _given_price(turns[-2])
-        if original is None or original[2] != (
-            update["previous"].casefold() == "rabatu"
-        ):
-            return None
-        discount = update["operation"].casefold() == "rabat"
-        if update["verb"].casefold() == ("dolicz" if discount else "odejmij"):
-            return None
-        return original[0], update["rate"], discount
+        return _corrected_price(turns[-2], update)
 
     if reset := _PRICE_RESET.fullmatch(turns[-1]):
         original = _given_price(turns[-2])

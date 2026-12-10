@@ -15,7 +15,7 @@ from .profiles import digest, read_json, rows
 
 WEIGHTS = "adapter_model.safetensors"
 ADAPTER_FILES = ("adapter_config.json", WEIGHTS)
-CHECKPOINT_PATTERN = re.compile(r"checkpoint-([1-9][0-9]*)")
+CHECKPOINT_PATTERN = re.compile(r"checkpoint-([1-9]\d*)", re.ASCII)
 
 
 def inspect_checkpoint(directory: Path, *, resume: bool = False) -> dict:
@@ -54,7 +54,8 @@ def latest_checkpoint(
         try:
             return path, inspect_checkpoint(path, resume=resume)
         except (OSError, ValueError, TypeError, KeyError):
-            if resume and (path / "hashes.json").exists():
+            hashes_path = path / "hashes.json"
+            if resume and hashes_path.exists():
                 return None
             continue
     return None

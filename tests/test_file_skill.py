@@ -770,8 +770,9 @@ def test_operator_write_requires_matching_single_use_approval(tmp_path, monkeypa
     writes = OperatorFileWrites(tmp_path)
     content = b'  line="ok"\r\n'
     token = writes.prepare("session-a", "report.txt", content)
+    other_writes = OperatorFileWrites(tmp_path)
     with pytest.raises(PermissionError, match="approval_required"):
-        OperatorFileWrites(tmp_path).execute(token, "session-a", "report.txt", content)
+        other_writes.execute(token, "session-a", "report.txt", content)
     with pytest.raises(PermissionError, match="approval_required"):
         writes.execute(token, "session-b", "report.txt", content)
     assert list(tmp_path.iterdir()) == []

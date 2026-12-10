@@ -3157,6 +3157,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           }
         }
       }
@@ -3180,6 +3192,12 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
           }
         }
       }
@@ -3203,6 +3221,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           }
         }
       }
@@ -3226,6 +3256,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           }
         }
       },
@@ -3257,6 +3299,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           },
           "422": {
             "description": "Validation Error",
@@ -3302,6 +3356,18 @@
               }
             }
           },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3345,6 +3411,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           },
           "422": {
             "description": "Validation Error",
@@ -3390,6 +3468,18 @@
               }
             }
           },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3433,6 +3523,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           },
           "422": {
             "description": "Validation Error",
@@ -3478,6 +3580,18 @@
               }
             }
           },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3521,6 +3635,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           },
           "422": {
             "description": "Validation Error",
@@ -3576,6 +3702,18 @@
               }
             }
           },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3630,6 +3768,18 @@
               }
             }
           },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3673,6 +3823,18 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Access to Academy experiments denied"
+          },
+          "503": {
+            "description": "Academy disabled or experiment storage unavailable"
+          },
+          "404": {
+            "description": "Experiment input not found"
+          },
+          "409": {
+            "description": "Experiment request conflicts with the current state"
           },
           "422": {
             "description": "Validation Error",

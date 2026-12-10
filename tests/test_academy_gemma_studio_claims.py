@@ -228,7 +228,8 @@ def test_instrumental_name_must_agree_on_the_entire_recipient_name():
     bad_update = good_update.replace("Nowak", "Lis")
     good = prepare_studio_claim_check(f"{good_update} {_SMS_NOTE}", _history(initial))
     other = prepare_studio_claim_check(f"{bad_update} {_SMS_NOTE}", _history(initial))
-    assert good is not None and other is not None
+    assert good is not None
+    assert other is not None
     assert good.publish("SMS wysłany.") == (
         "Możesz odnotować rozmowę telefoniczną z Olą Nowak. "
         "Rozmowa nie potwierdza wysłania SMS-u."
@@ -253,7 +254,8 @@ def test_list_is_not_evidence_of_a_room_and_true_shelf_update_is_kept():
     safe = "Skoro statyw jest już na półce, to potwierdziliśmy jego zwrot.\n\nJedynym sprzętem, którego zwrotu jeszcze nie potwierdziliśmy, jest **projektor** (jego termin zwrotu przypada na jutro)."
     check = prepare_studio_claim_check(initial, [])
     checked_followup = prepare_studio_claim_check(followup, _history(initial))
-    assert check is not None and checked_followup is not None
+    assert check is not None
+    assert checked_followup is not None
     assert check.publish(draft) == (
         "Mikrofon: zwrot wpisany na liście. Projektor: zwrot niepotwierdzony "
         "(termin jutro). Statyw: brak wpisu potwierdzającego zwrot."

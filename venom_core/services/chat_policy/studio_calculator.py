@@ -677,6 +677,12 @@ def _rates_after_message(rates: dict[str, _Term], message: str) -> dict[str, _Te
     return rates
 
 
+def _excludes_rate(text: str) -> bool:
+    return bool(
+        _RATE_SCOPE_EXCLUSION.search(text) or _RATE_PRICE_EXCLUSION.search(text)
+    )
+
+
 def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     rates: dict[str, _Term] = {}
     for message in turns:
@@ -692,11 +698,7 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             if term is not None
             else None
         )
-    if (
-        len(rates) < 2
-        or not _RATE_TOTAL.search(turns[-1])
-        or _EXCLUDED_RATE.search(turns[-1])
-    ):
+    if len(rates) < 2 or not _RATE_TOTAL.search(turns[-1]) or _excludes_rate(turns[-1]):
         return None
     parts = [_polish(_decimal(calculate(term.expression))) for term in rates.values()]
     formula = " + ".join(f"{part} zł" for part in parts)
@@ -705,7 +707,7 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
 
 
 _GROUP_SPLIT = re.compile(
-    r"(?<=[.!?;])\s{1,32}|\s{1,32}(?:oraz|i|natomiast)\s{1,32}|,\s{1,32}(?:a\s{1,32})?",
+    r"(?:(?<=[.!?;])|\s{1,32}(?:oraz|i|natomiast))\s{1,32}|,\s{1,32}(?:a\s{1,32})?",
     re.I,
 )
 _RATE_QUESTION = re.compile(
@@ -715,8 +717,12 @@ _UNIT_PRICE = re.compile(
     r"\b(?:po|stawk[aię]|cen[ayę]|kosztuje|za (?:sztukę|paczkę|jedn(?:ą|o|ego))|każd\w*)\b",
     re.I,
 )
-_EXCLUDED_RATE = re.compile(
-    r"\b(?:nie|bez|oprócz|zamiast|(?:brak|połow|częś|pomij|raba[tc]|zniżk|dodatk|dopłat|podat|gratis|darmow|promoc|poprzedni|alternatyw)\w*)\b",
+_RATE_SCOPE_EXCLUSION = re.compile(
+    r"\b(?:nie|bez|oprócz|zamiast|(?:brak|połow|częś|pomij|poprzedni|alternatyw)\w*)\b",
+    re.I,
+)
+_RATE_PRICE_EXCLUSION = re.compile(
+    r"\b(?:raba[tc]|zniżk|dodatk|dopłat|podat|gratis|darmow|promoc)\w*\b",
     re.I,
 )
 _RATE_VALUE = re.compile(rf"(?<![\w.,-])(?P<amount>{_NUMBER})\s*zł\b", re.I)
@@ -754,7 +760,7 @@ class _NamedRate:
 
 def _rate_rows(facts: str) -> list[_NamedRate]:
     rows: list[_NamedRate] = []
-    if _EXCLUDED_RATE.search(facts) or len(_RATE_VALUE.findall(facts)) != 2:
+    if _excludes_rate(facts) or len(_RATE_VALUE.findall(facts)) != 2:
         return rows
     # Within a row a comma may introduce its price or its counted quantity.
     facts = re.sub(
@@ -800,7 +806,7 @@ def _adjust_named_rate(facts: str, rows: list[_NamedRate]) -> list[_NamedRate]:
     if (
         not price
         or len(selected) != 1
-        or _EXCLUDED_RATE.search(facts)
+        or _excludes_rate(facts)
         or re.search(r"\d", facts[: price.start()] + facts[price.end() :])
         or not _UNIT_PRICE.search(facts)
         or not _PRICE_ADJUST.search(facts)
@@ -823,7 +829,7 @@ def _bound_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             rows = []
             continue
         facts, query = turn[: intent.start()], turn[intent.start() :]
-        if re.search(rf"\b{_COUNT}\b|\d", query, re.I) or _EXCLUDED_RATE.search(query):
+        if re.search(rf"\b{_COUNT}\b|\d", query, re.I) or _excludes_rate(query):
             rows = []
             continue
         source = _rate_rows(facts)
@@ -880,7 +886,7 @@ def _completed_unit_cost(turns: Sequence[str]) -> StudioCalculation | None:
     if (
         request is None
         or not _GROUP_TOTAL.search(current[request.start() :])
-        or _EXCLUDED_RATE.search(current)
+        or _excludes_rate(current)
     ):
         return None
     change = _SECOND_UNIT_COST.fullmatch(current[: request.start()].strip(" .,:;"))

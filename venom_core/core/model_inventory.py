@@ -95,27 +95,29 @@ def manifest_size(manifest: Path) -> int:
         return _manifest_layer_size(payload, blob_root)
 
     for variant in payload.get("manifests", []):
-        if not isinstance(variant, dict):
-            continue
-        digest = variant.get("digest", "")
-        if not isinstance(digest, str) or not re.fullmatch(
-            r"sha256:[0-9a-f]{64}", digest
-        ):
-            continue
-        child = blob_root / digest.replace(":", "-")
-        try:
-            if (
-                child.is_symlink()
-                or not child.is_file()
-                or child.stat().st_size > 8 * 1024**2
-            ):
-                continue
-            size = _manifest_layer_size(json.loads(child.read_text()), blob_root)
-        except (OSError, ValueError, TypeError, AttributeError):
-            continue
+        size = _manifest_variant_size(variant, blob_root)
         if size:
             return size
     return 0
+
+
+def _manifest_variant_size(variant: object, blob_root: Path) -> int:
+    if not isinstance(variant, dict):
+        return 0
+    digest = variant.get("digest", "")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        return 0
+    child = blob_root / digest.replace(":", "-")
+    try:
+        if (
+            child.is_symlink()
+            or not child.is_file()
+            or child.stat().st_size > 8 * 1024**2
+        ):
+            return 0
+        return _manifest_layer_size(json.loads(child.read_text()), blob_root)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
 
 
 def _manifest_layer_size(payload: dict, blob_root: Path) -> int:

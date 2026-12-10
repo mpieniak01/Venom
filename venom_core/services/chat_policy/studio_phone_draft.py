@@ -55,17 +55,23 @@ def _revised_day(body: str, correction: re.Match[str]) -> str | None:
     return day_slots.sub(new, body, count=1)
 
 
+def _find_phone_request(turns: Sequence[str]) -> tuple[int, re.Match[str]] | None:
+    for index in range(len(turns) - 1, -1, -1):
+        if request := _REQUEST.fullmatch(turns[index].strip()):
+            return index, request
+    return None
+
+
 def phone_prerequisite_reply(
     text: str, history: Sequence[HistoryMessage]
 ) -> str | None:
     """Draft from a user-stated pickup or delivery and explicit follow-ups."""
     users = [message.content for message in history if message.role == "user"]
     turns = [*users[-4:], text]
-    for index in range(len(turns) - 1, -1, -1):
-        if request := _REQUEST.fullmatch(turns[index].strip()):
-            break
-    else:
+    opening = _find_phone_request(turns)
+    if opening is None:
         return None
+    index, request = opening
 
     body = request["body"]
     pending = True

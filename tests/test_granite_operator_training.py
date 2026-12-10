@@ -250,14 +250,15 @@ def test_smoke_rows_bound_new_families_without_changing_corpus(
         for variant in (0, 1)
         for language in ("pl", "en")
     ]
-    original = copy.deepcopy((train, validation))
+    original_train, original_validation = copy.deepcopy((train, validation))
     selected, heldout = worker._training_rows(
         {"stage": "smoke-first"}, train, validation, [], [], "unused"
     )
     assert (len(selected), len(heldout)) == (32, 8)
     assert {row["variant"] for row in selected + heldout} == {0}
     assert {row["language"] for row in selected + heldout} == {"pl", "en"}
-    assert (train, validation) == original
+    assert train == original_train
+    assert validation == original_validation
 
 
 def test_smoke_rows_reject_incomplete_qualification_corpus():
@@ -979,8 +980,9 @@ def test_row_order_profile_is_opt_in_and_preserves_legacy_identity():
     legacy = TrainingProfile()
     assert "row_order" not in legacy.identity()
     assert replace(legacy, row_order="family_epoch_v1").identity()["row_order"]
+    invalid_profile = replace(legacy, row_order="unknown")
     with pytest.raises(ValueError, match="row_order"):
-        replace(legacy, row_order="unknown").validate()
+        invalid_profile.validate()
 
 
 def test_worker_passes_actual_family_order_for_opt_in_profile(tmp_path, monkeypatch):

@@ -20,6 +20,9 @@ from venom_core.services.chat_policy.studio_quantity_series import (
 )
 from venom_core.services.grounded_calculator import calculate
 
+_SHORT_LENGTH_KEY = "krótk"
+_INCLUSIVE_WORD = "włącznie"
+
 _NUMBER = r"[0-9]{1,7}(?:[.,][0-9]{1,4})?"
 _WORD_COUNTS = {
     "dwa": 2,
@@ -67,12 +70,12 @@ _LENGTH_GAP = re.compile(
     re.I,
 )
 _LENGTH_CHANGE = re.compile(
-    rf"\b(?P<each>każd[ay]\s+)?(?P<label>krót(?:k|sz)\w*|dłu(?:g|ż)\w*)\s+"
+    rf"\b(?P<each>każd[ay]\s+)?(?P<label>krót(?:k|sz)\w*|dłu[gż]\w*)\s+"
     rf"(?:(?(each)(?:ma(?:\s+mieć)?|zmieniam\s+na)|mają\s+(?:jednak\s+|teraz\s+)?po)|(?:za)?mieniam\s+na)\s+{_LENGTH}",
     re.I,
 )
 _LENGTH_MEASURE_CHANGE = re.compile(
-    rf"(?:^|[.!]\s+)(?:po korekcie\s+)?(?P<label>krót(?:k|sz)\w*|dłu(?:g|ż)\w*)\s+"
+    rf"(?:^|[.!]\s+)(?:po korekcie\s+)?(?P<label>krót(?:k|sz)\w*|dłu[gż]\w*)\s+"
     rf"(?:(?:odcinki|elementy|taśmy|listwy|linki|rurki)\s+)?mierzą\s+po\s+{_LENGTH}"
     r"(?=(?:, reszta bez zmian)?(?:[.!](?:\s|$)|$))",
     re.I,
@@ -538,10 +541,10 @@ def _rate_key(text: str) -> str:
 
 
 def _length_key(text: str) -> str:
-    if re.search(r"\bdłu(?:g|ż)\w*", text, re.I):
+    if re.search(r"\bdłu[gż]\w*", text, re.I):
         return "dług"
     if re.search(r"\bkrót(?:k|sz)\w*", text, re.I):
-        return "krótk"
+        return _SHORT_LENGTH_KEY
     return ""
 
 
@@ -577,12 +580,12 @@ def _read_total_lengths(message: str) -> dict[str, _Term]:
         for m in groups
     ]
     keys = [_length_key(m["label"]) for m in groups]
-    if set(keys) == {"dług", "krótk"}:
+    if set(keys) == {"dług", _SHORT_LENGTH_KEY}:
         return dict(zip(keys, terms, strict=True))
     labels = {m["label"].casefold() for m in groups}
     if not any(keys) and len(labels) == 1 and terms[0].value != terms[1].value:
         shorter, longer = sorted(terms, key=lambda term: term.value)
-        return {"krótk": shorter, "dług": longer}
+        return {_SHORT_LENGTH_KEY: shorter, "dług": longer}
     return {}
 
 
@@ -632,45 +635,58 @@ def _length_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(total, "cm", lambda result: f"{formula} = {result}.")
 
 
+def _rates_after_message(rates: dict[str, _Term], message: str) -> dict[str, _Term]:
+    entries = list(_RATE.finditer(message))
+    changes = list(_RATE_CHANGE.finditer(message))
+    amount_count = len(_MONEY_VALUE.findall(message))
+    if (
+        len(entries) >= 2
+        and amount_count == len(entries)
+        and not re.search(r"\d", _RATE.sub("", message))
+    ):
+        parsed = {
+            _rate_key(match["label"]): _Term(
+                int(match["count"]), _decimal(match["value"])
+            )
+            for match in entries
+        }
+        return parsed if len(entries) == len(parsed) else {}
+    if amendment := _RATE_AMENDMENT.search(message):
+        key = _rate_key(amendment["label"])
+        if (
+            key not in rates
+            or _decimal(amendment["old"]) != rates[key].value
+            or re.search(r"\d", _RATE_AMENDMENT.sub("", message, count=1))
+        ):
+            return {}
+        rates[key] = replace(rates[key], value=_decimal(amendment["value"]))
+        return rates
+    if (
+        len(changes) == amount_count == 1
+        and not re.search(r"\d", _RATE_CHANGE.sub("", message))
+        and (key := _rate_key(changes[0]["label"])) in rates
+    ):
+        rates[key] = replace(rates[key], value=_decimal(changes[0]["value"]))
+        return rates
+    if (
+        entries
+        or re.search(r"\d", message)
+        or not (_RATE_ONLY.search(message) or _RATE_TOTAL.search(message))
+    ):
+        return {}
+    return rates
+
+
+def _excludes_rate(text: str) -> bool:
+    return bool(
+        _RATE_SCOPE_EXCLUSION.search(text) or _RATE_PRICE_EXCLUSION.search(text)
+    )
+
+
 def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     rates: dict[str, _Term] = {}
     for message in turns:
-        entries = list(_RATE.finditer(message))
-        changes = list(_RATE_CHANGE.finditer(message))
-        amount_count = len(_MONEY_VALUE.findall(message))
-        if (
-            len(entries) >= 2
-            and amount_count == len(entries)
-            and not re.search(r"\d", _RATE.sub("", message))
-        ):
-            rates = {
-                _rate_key(m["label"]): _Term(int(m["count"]), _decimal(m["value"]))
-                for m in entries
-            }
-            if len(entries) != len(rates):
-                rates = {}
-        elif amendment := _RATE_AMENDMENT.search(message):
-            key = _rate_key(amendment["label"])
-            if (
-                key not in rates
-                or _decimal(amendment["old"]) != rates[key].value
-                or re.search(r"\d", _RATE_AMENDMENT.sub("", message, count=1))
-            ):
-                rates = {}
-            else:
-                rates[key] = replace(rates[key], value=_decimal(amendment["value"]))
-        elif (
-            len(changes) == amount_count == 1
-            and not re.search(r"\d", _RATE_CHANGE.sub("", message))
-            and (key := _rate_key(changes[0]["label"])) in rates
-        ):
-            rates[key] = replace(rates[key], value=_decimal(changes[0]["value"]))
-        elif (
-            entries
-            or re.search(r"\d", message)
-            or not (_RATE_ONLY.search(message) or _RATE_TOTAL.search(message))
-        ):
-            rates = {}
+        rates = _rates_after_message(rates, message)
     if wanted := _RATE_ONLY.search(turns[-1]):
         term = rates.get(_rate_key(wanted["label"]))
         return (
@@ -682,11 +698,7 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             if term is not None
             else None
         )
-    if (
-        len(rates) < 2
-        or not _RATE_TOTAL.search(turns[-1])
-        or _EXCLUDED_RATE.search(turns[-1])
-    ):
+    if len(rates) < 2 or not _RATE_TOTAL.search(turns[-1]) or _excludes_rate(turns[-1]):
         return None
     parts = [_polish(_decimal(calculate(term.expression))) for term in rates.values()]
     formula = " + ".join(f"{part} zł" for part in parts)
@@ -694,28 +706,37 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(expression, "zł", lambda result: f"{formula} = {result}.")
 
 
-_GROUP_SPLIT = re.compile(
-    r"(?<=[.!?;])\s{1,32}|\s{1,32}(?:oraz|i|natomiast)\s{1,32}|,\s{1,32}(?:a\s{1,32})?",
+_GROUP_TEXT_SEPARATOR = re.compile(
+    r"(?<=[.!?;])\s{1,32}|\s{1,32}(?:oraz|i|natomiast)\s{1,32}",
     re.I,
 )
+_GROUP_COMMA_SEPARATOR = re.compile(r",\s{1,32}(?:a\s{1,32})?", re.I)
 _RATE_QUESTION = re.compile(
     r"\b(?:ile|jaki|jaka|jaki jest|oblicz|policz|podaj|wylicz|zsumuj)\b", re.I
 )
 _UNIT_PRICE = re.compile(
-    r"\b(?:po|stawk[aię]|cen[ayę]|kosztuje|za sztukę|za paczkę|za jedną|za jedno|za jednego|każd\w*)\b",
+    r"\b(?:po|stawk[aię]|cen[ayę]|kosztuje|za (?:sztukę|paczkę|jedn(?:ą|o|ego))|każd\w*)\b",
     re.I,
 )
-_EXCLUDED_RATE = re.compile(
-    r"\b(?:nie|brak\w*|bez|połow\w*|częś\w*|pomij\w*|oprócz|raba[tc]\w*|zniżk\w*|dodatk\w*|dopłat\w*|zamiast|podat\w*|gratis\w*|darmow\w*|promoc\w*|poprzedni\w*|alternatyw\w*)\b",
+_RATE_SCOPE_EXCLUSION = re.compile(
+    r"\b(?:nie|bez|oprócz|zamiast|(?:brak|połow|częś|pomij|poprzedni|alternatyw)\w*)\b",
+    re.I,
+)
+_RATE_PRICE_EXCLUSION = re.compile(
+    r"\b(?:raba[tc]|zniżk|dodatk|dopłat|podat|gratis|darmow|promoc)\w*\b",
     re.I,
 )
 _RATE_VALUE = re.compile(rf"(?<![\w.,-])(?P<amount>{_NUMBER})\s*zł\b", re.I)
-_GROUP_TOTAL = re.compile(
-    r"\b(?:łącznie|łączn\w* koszt|razem|ob(?:ie|ydw\w*|ydwóch|u|a)|wszystk\w*|cał\w*|w sumie|sumę obu|sumę po korekcie)\b",
+_GROUP_SUM_REQUEST = re.compile(
+    r"\b(?:łącznie|łączn\w* koszt|razem|w sumie|sumę (?:obu|po korekcie))\b",
+    re.I,
+)
+_GROUP_WHOLE_SCOPE = re.compile(
+    r"\b(?:ob(?:ie|ydw\w*|u|a)|wszystk\w*|cał\w*)\b",
     re.I,
 )
 _PRICE_ADJUST = re.compile(
-    r"\b(?:teraz|odtąd|now\w*|korekt\w*|korekc\w*|skoryg\w*|popraw\w*|zmien\w*|zmian\w*|podnos\w*|obniż\w*|wynosi|jednak)\b",
+    r"\b(?:teraz|odtąd|(?:now|korek[tc]|skoryg|popraw|zmien|zmian|podnos|obniż)\w*|wynosi|jednak)\b",
     re.I,
 )
 # Nouns common to the rows ("kartony", "bilety" etc.) fall out of the set
@@ -726,6 +747,32 @@ _RATE_STOP = set(
     "kupiono zamówiono pakiet pakiety pakietów paczka paczkę paczki paczek "
     "opakowania opakowań pudełka pudełek razy koszty koszt kwota wynosi liczba".split()
 )
+
+
+def _requests_group_total(text: str) -> bool:
+    return bool(_GROUP_SUM_REQUEST.search(text) or _GROUP_WHOLE_SCOPE.search(text))
+
+
+def _split_rate_groups(text: str) -> list[str]:
+    clauses: list[str] = []
+    position = 0
+    word_separator = _GROUP_TEXT_SEPARATOR.search(text)
+    comma_separator = _GROUP_COMMA_SEPARATOR.search(text)
+    while True:
+        separator = min(
+            (match for match in (word_separator, comma_separator) if match is not None),
+            key=lambda match: match.start(),
+            default=None,
+        )
+        if separator is None:
+            clauses.append(text[position:])
+            return clauses
+        clauses.append(text[position : separator.start()])
+        position = separator.end()
+        if word_separator is not None and word_separator.start() < position:
+            word_separator = _GROUP_TEXT_SEPARATOR.search(text, position)
+        if comma_separator is not None and comma_separator.start() < position:
+            comma_separator = _GROUP_COMMA_SEPARATOR.search(text, position)
 
 
 def _rate_words(text: str) -> set[str]:
@@ -744,7 +791,7 @@ class _NamedRate:
 
 def _rate_rows(facts: str) -> list[_NamedRate]:
     rows: list[_NamedRate] = []
-    if _EXCLUDED_RATE.search(facts) or len(_RATE_VALUE.findall(facts)) != 2:
+    if _excludes_rate(facts) or len(_RATE_VALUE.findall(facts)) != 2:
         return rows
     # Within a row a comma may introduce its price or its counted quantity.
     facts = re.sub(
@@ -753,7 +800,7 @@ def _rate_rows(facts: str) -> list[_NamedRate]:
         facts,
         flags=re.I,
     )
-    clauses = _GROUP_SPLIT.split(facts)
+    clauses = _split_rate_groups(facts)
     for clause in clauses:
         price = _RATE_VALUE.search(clause)
         if price is None:
@@ -784,6 +831,25 @@ def _matched_rows(words: str, rows: list[_NamedRate]) -> list[int]:
     ]
 
 
+def _adjust_named_rate(facts: str, rows: list[_NamedRate]) -> list[_NamedRate]:
+    price = _RATE_VALUE.search(facts)
+    selected = _matched_rows(facts, rows)
+    if (
+        not price
+        or len(selected) != 1
+        or _excludes_rate(facts)
+        or re.search(r"\d", facts[: price.start()] + facts[price.end() :])
+        or not _UNIT_PRICE.search(facts)
+        or not _PRICE_ADJUST.search(facts)
+    ):
+        return []
+    i = selected[0]
+    rows[i] = replace(
+        rows[i], term=replace(rows[i].term, value=_decimal(price["amount"]))
+    )
+    return rows
+
+
 def _bound_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     """Bind a unit price and count locally, then resolve scope from the question."""
     rows: list[_NamedRate] = []
@@ -794,35 +860,20 @@ def _bound_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             rows = []
             continue
         facts, query = turn[: intent.start()], turn[intent.start() :]
-        if re.search(rf"\b{_COUNT}\b|\d", query, re.I) or _EXCLUDED_RATE.search(query):
+        if re.search(rf"\b{_COUNT}\b|\d", query, re.I) or _excludes_rate(query):
             rows = []
             continue
         source = _rate_rows(facts)
         if source:
             rows = source
         elif rows and facts.strip(" .,:;"):
-            price = _RATE_VALUE.search(facts)
-            selected = _matched_rows(facts, rows)
-            if (
-                not price
-                or len(selected) != 1
-                or _EXCLUDED_RATE.search(facts)
-                or re.search(r"\d", facts[: price.start()] + facts[price.end() :])
-                or not _UNIT_PRICE.search(facts)
-                or not _PRICE_ADJUST.search(facts)
-            ):
-                rows = []
-                continue
-            i = selected[0]
-            rows[i] = replace(
-                rows[i], term=replace(rows[i].term, value=_decimal(price["amount"]))
-            )
+            rows = _adjust_named_rate(facts, rows)
     if not rows:
         return None
     selected = _matched_rows(query, rows)
     if len(selected) == 1:
         terms = [rows[selected[0]].term]
-    elif _GROUP_TOTAL.search(query):
+    elif _requests_group_total(query):
         terms = [row.term for row in rows]
     else:
         return None
@@ -847,7 +898,7 @@ _EQUAL_GROUPS = re.compile(
 )
 _INDIVIDUAL_COST = re.compile(rf"(?P<value>{_NUMBER}) zł za (?P<unit>{_WORD})", re.I)
 _MISSING_SECOND = re.compile(
-    r"(?:cen[ayę] (?:drug\w+|drug\w+ \w+) brak|brak ceny drug\w+|cen[ayę] drug\w+ (?:nie podano|nie znamy))",
+    r"cen[ayę] drug\w+(?: \w+)? brak|brak ceny drug\w+|cen[ayę] drug\w+ (?:nie podano|nie znamy)",
     re.I,
 )
 _SECOND_UNIT_COST = re.compile(
@@ -865,8 +916,8 @@ def _completed_unit_cost(turns: Sequence[str]) -> StudioCalculation | None:
     request = _RATE_QUESTION.search(current)
     if (
         request is None
-        or not _GROUP_TOTAL.search(current[request.start() :])
-        or _EXCLUDED_RATE.search(current)
+        or not _requests_group_total(current[request.start() :])
+        or _excludes_rate(current)
     ):
         return None
     change = _SECOND_UNIT_COST.fullmatch(current[: request.start()].strip(" .,:;"))
@@ -907,6 +958,33 @@ def _rate_group(text: str) -> str:
     return _RATE_GROUP_ACCUSATIVES.get(text, text)
 
 
+def _apply_relative_rate_update(
+    source: re.Match[str],
+    update: re.Match[str],
+    primary_group: str,
+    groups: list[_Term],
+) -> StudioCalculation | None:
+    index = int(update["range"].casefold() == "droższą")
+    current = groups[index]
+    new_rate = _decimal(update["new"])
+    direction = (update.groupdict().get("direction") or "").casefold()
+    if (
+        _RATE_KINDS[source["kind"].casefold()] != update["kind"].casefold()
+        or _decimal(update["old"]) != current.value
+        or primary_group != update["group"].casefold()
+        or (direction == "spada" and new_rate >= current.value)
+        or (direction == "rośnie" and new_rate <= current.value)
+    ):
+        return None
+    groups[index] = replace(current, value=new_rate)
+    parts = " + ".join(f"({term.readable('zł')})" for term in groups)
+    return StudioCalculation(
+        "+".join(term.expression for term in groups),
+        "zł",
+        lambda result: f"Razem {result}: {parts}.",
+    )
+
+
 def _relative_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     source = _RELATIVE_RATE.fullmatch(turns[-1])
     update = None
@@ -936,25 +1014,7 @@ def _relative_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None
         return StudioCalculation(
             term.expression, "zł", lambda result: f"{term.readable('zł')} = {result}."
         )
-    index = int(update["range"].casefold() == "droższą")
-    current = groups[index]
-    new_rate = _decimal(update["new"])
-    direction = (update.groupdict().get("direction") or "").casefold()
-    if (
-        _RATE_KINDS[source["kind"].casefold()] != update["kind"].casefold()
-        or _decimal(update["old"]) != current.value
-        or primary_group != update["group"].casefold()
-        or (direction == "spada" and new_rate >= current.value)
-        or (direction == "rośnie" and new_rate <= current.value)
-    ):
-        return None
-    groups[index] = replace(current, value=new_rate)
-    parts = " + ".join(f"({term.readable('zł')})" for term in groups)
-    return StudioCalculation(
-        "+".join(term.expression for term in groups),
-        "zł",
-        lambda result: f"Razem {result}: {parts}.",
-    )
+    return _apply_relative_rate_update(source, update, primary_group, groups)
 
 
 _FEE_SCOPE = re.compile(r"\b(?P<modifier>z|bez)\s+(?P<accessory>[^\W\d_]+)\b", re.I)
@@ -1053,65 +1113,99 @@ def _width_key(label: str) -> str:
     return label.casefold().rstrip("aąęy")
 
 
-def _width_calculation(turns: Sequence[str]) -> StudioCalculation | None:
-    widths: dict[str, tuple[str, Decimal]] = {}
-    last_question = None
-    for message in turns:
-        queried = list(_WIDTH_QUERY.finditer(message))
-        if len(queried) > 1:
+def _initial_widths(
+    message: str, header: re.Match[str]
+) -> dict[str, tuple[str, Decimal]] | None:
+    fields = message[header.end() :].split(". ", 1)[0].rstrip(".?!")
+    matches = list(_WIDTH.finditer(fields))
+    if not 2 <= len(matches) <= 6 or _WIDTH.sub("", fields).strip(" ,;"):
+        return None
+    if header["count"] and (
+        _count(header["count"]) != len(matches)
+        or not re.search(r"\bo szerokości\b", fields, re.I)
+    ):
+        return None
+    if header["measure_count"] and _count(header["measure_count"]) != len(matches):
+        return None
+    widths = {
+        _width_key(match["label"]): (match["label"], _length_in_cm(match))
+        for match in matches
+    }
+    return widths if len(widths) == len(matches) else None
+
+
+def _update_widths(
+    widths: dict[str, tuple[str, Decimal]],
+    message: str,
+    update: re.Match[str],
+) -> bool:
+    key = _width_key(update["label"])
+    if key not in widths or len(_LENGTH_VALUE.findall(message)) != 1:
+        return False
+    label = widths[key][0]
+    replacement = update.groupdict().get("replacement")
+    if (
+        update.re is _WIDTH_NAMED_REPLACEMENT
+        and replacement
+        and replacement[0].isupper()
+    ):
+        replacement_key = _width_key(replacement)
+        if replacement_key in widths and replacement_key != key:
+            return False
+        del widths[key]
+        key, label = replacement_key, replacement
+    widths[key] = (label, _length_in_cm(update))
+    return True
+
+
+def _find_width_update(message: str) -> re.Match[str] | None:
+    return (
+        _WIDTH_CHANGE.search(message)
+        or _WIDTH_REPLACEMENT.search(message)
+        or _WIDTH_NAMED_REPLACEMENT.search(message)
+        or _WIDTH_REMEASUREMENT.match(message)
+        or _WIDTH_OBJECT_REPLACED.match(message)
+    )
+
+
+def _width_message_state(
+    widths: dict[str, tuple[str, Decimal]],
+    last_question: re.Match[str] | None,
+    message: str,
+) -> tuple[dict[str, tuple[str, Decimal]], re.Match[str] | None] | None:
+    queried = list(_WIDTH_QUERY.finditer(message))
+    if len(queried) > 1:
+        return None
+    if header := _WIDTHS.search(message):
+        initial = _initial_widths(message, header)
+        if initial is None:
             return None
-        if header := _WIDTHS.search(message):
-            fields = message[header.end() :].split(". ", 1)[0].rstrip(".?!")
-            matches = list(_WIDTH.finditer(fields))
-            if (
-                not 2 <= len(matches) <= 6
-                or _WIDTH.sub("", fields).strip(" ,;")
-                or header["count"]
-                and (
-                    _count(header["count"]) != len(matches)
-                    or not re.search(r"\bo szerokości\b", fields, re.I)
-                )
-                or header["measure_count"]
-                and _count(header["measure_count"]) != len(matches)
-            ):
-                return None
-            widths = {
-                _width_key(m["label"]): (m["label"], _length_in_cm(m)) for m in matches
-            }
-            if len(widths) != len(matches):
-                return None
-            last_question = None
-        elif widths and (
-            update := _WIDTH_CHANGE.search(message)
-            or _WIDTH_REPLACEMENT.search(message)
-            or _WIDTH_NAMED_REPLACEMENT.search(message)
-            or _WIDTH_REMEASUREMENT.match(message)
-            or _WIDTH_OBJECT_REPLACED.match(message)
-        ):
-            key = _width_key(update["label"])
-            if key not in widths or len(_LENGTH_VALUE.findall(message)) != 1:
-                return None
-            candidate_name = update.groupdict().get("replacement")
-            replacement = (
-                candidate_name
-                if update.re is _WIDTH_NAMED_REPLACEMENT
-                and candidate_name
-                and candidate_name[:1].isupper()
-                else None
-            )
-            if replacement:
-                replacement_key = _width_key(replacement)
-                if replacement_key in widths and replacement_key != key:
-                    return None
-                del widths[key]
-                key = replacement_key
-            label = replacement or widths[key][0]
-            widths[key] = (label, _length_in_cm(update))
-        elif not queried or _LENGTH_VALUE.search(message):
-            widths = {}
-            last_question = None
-        if queried:
-            last_question = queried[0]
+        widths, last_question = initial, None
+    elif widths and (update := _find_width_update(message)):
+        if not _update_widths(widths, message, update):
+            return None
+    elif not queried or _LENGTH_VALUE.search(message):
+        widths, last_question = {}, None
+    return widths, queried[0] if queried else last_question
+
+
+def _read_width_history(
+    turns: Sequence[str],
+) -> tuple[dict[str, tuple[str, Decimal]], re.Match[str] | None] | None:
+    state: tuple[dict[str, tuple[str, Decimal]], re.Match[str] | None] = ({}, None)
+    for message in turns:
+        updated = _width_message_state(*state, message)
+        if updated is None:
+            return None
+        state = updated
+    return state
+
+
+def _width_calculation(turns: Sequence[str]) -> StudioCalculation | None:
+    history = _read_width_history(turns)
+    if history is None:
+        return None
+    widths, last_question = history
     question = _WIDTH_QUERY.search(turns[-1])
     if question is None and _WIDTH_REPEAT.search(turns[-1]):
         question = last_question
@@ -1145,33 +1239,9 @@ def _interval_choices(items: str) -> list[tuple[str, Decimal]]:
     return choices
 
 
-def _interval_calculation(turns: Sequence[str]) -> StudioCalculation | None:
-    match = _measurement_source(
-        turns, _INTERVAL_SOURCE, _INTERVAL_STRICT_LOWER, _INTERVAL_EXPLICIT
-    )
-    if match is None:
-        return None
-    source, followups = match
-    # Endpoints must be stated. "Do" alone does not say if the end belongs.
-    source_edges = source.groupdict()
-    explicit = "upper_edge" not in source_edges
-    if not explicit and bool(source_edges.get("less")) == bool(
-        source_edges["upper_edge"]
-    ):
-        return None
-    lower = _decimal(source["lower"]).scaleb(_SCALES[source["lower_unit"].casefold()])
-    upper = _decimal(source["upper"]).scaleb(_SCALES[source["upper_unit"].casefold()])
-    choices = _interval_choices(source["items"])
-    if (
-        lower >= upper
-        or len(choices) < 2
-        or len({label.casefold() for label, _ in choices}) != len(choices)
-    ):
-        return None
-    edges = (
-        source_edges.get("lower_edge") or "",
-        "włącznie" if explicit else source_edges["upper_edge"] or "",
-    )
+def _updated_interval_edges(
+    followups: Sequence[str], lower: Decimal, upper: Decimal, edges: tuple[str, str]
+) -> tuple[str, str] | None:
     for followup in followups:
         if update := _INTERVAL_UPDATE.fullmatch(followup):
             edges = (update["lower_edge"], update["upper_edge"])
@@ -1184,11 +1254,50 @@ def _interval_calculation(turns: Sequence[str]) -> StudioCalculation | None:
             )
             if updated_limits != (lower, upper):
                 return None
-            edges = ("włącznie", "wyłącznie")
+            edges = (_INCLUSIVE_WORD, "wyłącznie")
         else:
             return None
+    return edges
+
+
+def _interval_source_edges(source: re.Match[str]) -> tuple[str, str] | None:
+    # Endpoints must be stated. "Do" alone does not say if the end belongs.
+    source_edges = source.groupdict()
+    explicit = "upper_edge" not in source_edges
+    if not explicit and bool(source_edges.get("less")) == bool(
+        source_edges["upper_edge"]
+    ):
+        return None
+    return (
+        source_edges.get("lower_edge") or "",
+        _INCLUSIVE_WORD if explicit else source_edges["upper_edge"] or "",
+    )
+
+
+def _interval_calculation(turns: Sequence[str]) -> StudioCalculation | None:
+    match = _measurement_source(
+        turns, _INTERVAL_SOURCE, _INTERVAL_STRICT_LOWER, _INTERVAL_EXPLICIT
+    )
+    if match is None:
+        return None
+    source, followups = match
+    edges = _interval_source_edges(source)
+    if edges is None:
+        return None
+    lower = _decimal(source["lower"]).scaleb(_SCALES[source["lower_unit"].casefold()])
+    upper = _decimal(source["upper"]).scaleb(_SCALES[source["upper_unit"].casefold()])
+    choices = _interval_choices(source["items"])
+    if (
+        lower >= upper
+        or len(choices) < 2
+        or len({label.casefold() for label, _ in choices}) != len(choices)
+    ):
+        return None
+    edges = _updated_interval_edges(followups, lower, upper, edges)
+    if edges is None:
+        return None
     low_closed, high_closed = (
-        edge.casefold() in {"włącznie", "włączona"} for edge in edges
+        edge.casefold() in {_INCLUSIVE_WORD, "włączona"} for edge in edges
     )
     selected = [
         label
@@ -1208,19 +1317,23 @@ def _grams(match: re.Match[str]) -> Decimal:
     return value.scaleb(3) if match["unit"].casefold() == "kg" else value
 
 
+def _mass_parts(source: re.Match[str]) -> tuple[dict[str, Decimal], str] | None:
+    weights = {}
+    for phrase in re.split(r",\s+| (?:i|oraz) ", source["parts"]):
+        item = _PART.fullmatch(phrase)
+        if item is None or item["label"].casefold() in weights:
+            return None
+        weights[item["label"].casefold()] = _grams(item)
+    container = source["label"].casefold()
+    if len(weights) < 2 or container[:-1] != source["container"].casefold()[:-1]:
+        return None
+    weights[container] = _grams(source)
+    return weights, container
+
+
 def _mass_start(text: str) -> tuple[dict[str, Decimal], str] | None:
     if source := _PARTS.fullmatch(text):
-        weights = {}
-        for phrase in re.split(r",\s+| (?:i|oraz) ", source["parts"]):
-            item = _PART.fullmatch(phrase)
-            if item is None or item["label"].casefold() in weights:
-                return None
-            weights[item["label"].casefold()] = _grams(item)
-        container = source["label"].casefold()
-        if len(weights) < 2 or container[:-1] != source["container"].casefold()[:-1]:
-            return None
-        weights[container] = _grams(source)
-        return weights, container
+        return _mass_parts(source)
     *lead, rest = text.split(". ", 1)
     if not lead or not _MASS_SCOPE.search(lead[0]):
         return None
@@ -1233,6 +1346,27 @@ def _mass_start(text: str) -> tuple[dict[str, Decimal], str] | None:
     return (
         (weights, containers[0]) if len(weights) == 3 and len(containers) == 1 else None
     )
+
+
+def _apply_mass_update(
+    weights: dict[str, Decimal],
+    container: str,
+    current: str,
+    amendment: re.Match[str] | None,
+) -> bool:
+    update = amendment or _MASS_UPDATE.match(current)
+    if update is None or len(_MASS_VALUE.findall(current)) != 1:
+        return False
+    label = update["label"].casefold()
+    if (
+        label not in weights
+        or label == container
+        or amendment
+        and amendment["container"].casefold() != container
+    ):
+        return False
+    weights[label] = _grams(update)
+    return True
 
 
 def _mass_calculation(turns: Sequence[str]) -> StudioCalculation | None:
@@ -1250,19 +1384,10 @@ def _mass_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     if start is None:
         return None
     weights, container = start
-    if initial is None:
-        update = amendment or _MASS_UPDATE.match(current)
-        if update is None or len(_MASS_VALUE.findall(current)) != 1:
-            return None
-        label = update["label"].casefold()
-        if (
-            label not in weights
-            or label == container
-            or amendment
-            and amendment["container"].casefold() != container
-        ):
-            return None
-        weights[label] = _grams(update)
+    if initial is None and not _apply_mass_update(
+        weights, container, current, amendment
+    ):
+        return None
     if not include_container:
         del weights[container]
     expression = "+".join(_number(value) for value in weights.values())
@@ -1366,6 +1491,30 @@ _MIXED_AMENDED_SCOPE = re.compile(
 )
 
 
+def _apply_compound_mass_update(
+    correction: Sequence[str],
+    items: list[Decimal],
+    item: tuple[str, ...],
+    box: str,
+) -> bool:
+    if len(correction) != 2:
+        return False
+    edit = _MIXED_UPDATE.fullmatch(correction[0])
+    new_scope = _MIXED_AMENDED_SCOPE.fullmatch(correction[1])
+    if (
+        not edit
+        or not new_scope
+        or edit["item"].casefold() not in item
+        or new_scope["container"].casefold() != box
+    ):
+        return False
+    index = _ordinal_index(edit["ordinal"])
+    if index >= len(items):
+        return False
+    items[index] = _grams(edit)
+    return True
+
+
 def _compound_mass_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     initial, correction = turns[-1], []
     if len(turns) > 1 and not _MIXED_GROUP.match(initial):
@@ -1400,21 +1549,8 @@ def _compound_mass_calculation(turns: Sequence[str]) -> StudioCalculation | None
         return None
     extra = [_grams(match) for match in _MASS_VALUE.finditer(weights["extra"])]
     if correction:
-        if len(correction) != 2:
+        if not _apply_compound_mass_update(correction, items, item, box):
             return None
-        edit = _MIXED_UPDATE.fullmatch(correction[0])
-        new_scope = _MIXED_AMENDED_SCOPE.fullmatch(correction[1])
-        if (
-            not edit
-            or not new_scope
-            or edit["item"].casefold() not in item
-            or new_scope["container"].casefold() != box
-        ):
-            return None
-        index = _ordinal_index(edit["ordinal"])
-        if index >= len(items):
-            return None
-        items[index] = _grams(edit)
         extra.append(_grams(container))
     values = items + extra
     expression = "+".join(_number(value) for value in values)
@@ -1477,8 +1613,37 @@ def _distribution_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     )
 
 
-def _mean_calculation(turns: Sequence[str]) -> StudioCalculation | None:
-    current = turns[-1]
+def _apply_mean_update(
+    start: re.Match[str],
+    change: re.Match[str],
+    values: list[int],
+) -> bool:
+    measure = start["item"].casefold()
+    changed_measure = change["item"].casefold().rstrip("ęiy")
+    if changed_measure not in {measure, measure.removesuffix("ek") + "k"}:
+        return False
+    i = _ORDINALS.index(change["ordinal"].casefold())
+    if i >= len(values):
+        return False
+    delta = _count(change["delta"])
+    values[i] += delta if change["operation"].casefold() == "dolicz" else -delta
+    if values[i] < 0:
+        return False
+    return True
+
+
+def _mean_sequence_values(start: re.Match[str], source_text: str) -> list[int] | None:
+    if re.search(r"\d", source_text[start.end() :]) and not _PLACES.search(
+        source_text[start.end() :]
+    ):
+        return None
+    raw = re.findall(r"\d+", start["values"], flags=re.ASCII)
+    if any(len(value) > 6 for value in raw) or len(raw) != _count(start["groups"]):
+        return None
+    return [int(value) for value in raw]
+
+
+def _read_mean_values(turns: Sequence[str], current: str) -> list[int] | None:
     if not _MEAN.search(current):
         return None
     start = _COUNTED_SEQUENCE.search(current)
@@ -1492,26 +1657,19 @@ def _mean_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     if start is None:
         return None
     source_text = turns[-2] if change else current
-    if re.search(r"\d", source_text[start.end() :]) and not _PLACES.search(
-        source_text[start.end() :]
-    ):
+    values = _mean_sequence_values(start, source_text)
+    if values is None:
         return None
-    raw = re.findall(r"[0-9]+", start["values"])
-    if any(len(value) > 6 for value in raw) or len(raw) != _count(start["groups"]):
+    if change is not None and not _apply_mean_update(start, change, values):
         return None
-    values = [int(value) for value in raw]
-    if change is not None:
-        measure = start["item"].casefold()
-        changed_measure = change["item"].casefold().rstrip("ęiy")
-        if changed_measure not in {measure, measure.removesuffix("ek") + "k"}:
-            return None
-        i = _ORDINALS.index(change["ordinal"].casefold())
-        if i >= len(values):
-            return None
-        delta = _count(change["delta"])
-        values[i] += delta if change["operation"].casefold() == "dolicz" else -delta
-        if values[i] < 0:
-            return None
+    return values
+
+
+def _mean_calculation(turns: Sequence[str]) -> StudioCalculation | None:
+    current = turns[-1]
+    values = _read_mean_values(turns, current)
+    if values is None:
+        return None
     precision = _PLACES.search(current)
     if precision is None and _ROUNDING.search(current):
         return None
@@ -1613,6 +1771,37 @@ def _measured_mean_calculation(turns: Sequence[str]) -> StudioCalculation | None
     return StudioCalculation(f"({expression})/{len(values)}", unit, render)
 
 
+def _apply_day_move(
+    change: str, kind: str, ledger: dict[str, dict[str, int]]
+) -> dict[str, int] | None:
+    move = _DAY_MOVE.fullmatch(change)
+    if move is None or not _same_count_kind(move["kind"], kind):
+        return None
+    day, origin, target = (move[key].casefold() for key in ("day", "from", "to"))
+    cells = ledger.get(day, {})
+    count = _count(move["count"])
+    if (
+        origin == target
+        or origin not in cells
+        or target not in cells
+        or cells[origin] < count
+    ):
+        return None
+    cells[origin] -= count
+    cells[target] += count
+    return cells
+
+
+def _day_report_column(text: str, kind: str, labels: set[str]) -> str | None:
+    query = _DAY_SUM.fullmatch(text)
+    if query is None or (query["kind"] and not _same_count_kind(query["kind"], kind)):
+        return None
+    asked = query["column"].casefold()
+    if asked not in labels:
+        return None
+    return asked
+
+
 def _day_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     active = turns[-3:]
     for index in range(len(active) - 1, -1, -1):
@@ -1631,21 +1820,9 @@ def _day_calculation(turns: Sequence[str]) -> StudioCalculation | None:
         day2: {a: int(source["a2"]), b: int(source["b2"])},
     }
     if rest:
-        move = _DAY_MOVE.fullmatch(rest[0])
-        if move is None or not _same_count_kind(move["kind"], source["kind"]):
+        cells = _apply_day_move(rest[0], source["kind"], ledger)
+        if cells is None:
             return None
-        day, origin, target = (move[key].casefold() for key in ("day", "from", "to"))
-        cells = ledger.get(day, {})
-        count = _count(move["count"])
-        if (
-            origin == target
-            or origin not in cells
-            or target not in cells
-            or cells[origin] < count
-        ):
-            return None
-        cells[origin] -= count
-        cells[target] += count
         if len(rest) == 1:
             report = ", ".join(f"{col.upper()} {value}" for col, value in cells.items())
             return StudioCalculation(
@@ -1653,13 +1830,8 @@ def _day_calculation(turns: Sequence[str]) -> StudioCalculation | None:
                 source["kind"],
                 lambda result: f"Aktualny zapis: {report}. Razem {result}.",
             )
-        query = _DAY_SUM.fullmatch(rest[1])
-        if query is None or (
-            query["kind"] and not _same_count_kind(query["kind"], source["kind"])
-        ):
-            return None
-        asked = query["column"].casefold()
-        if asked not in {a, b}:
+        asked = _day_report_column(rest[1], source["kind"], {a, b})
+        if asked is None:
             return None
     left, right = ledger[day1][asked], ledger[day2][asked]
     return StudioCalculation(
@@ -1676,6 +1848,66 @@ def _pack_color_key(text: str) -> str:
     if color.endswith("e"):
         return color[:-1] + "ych"
     return color
+
+
+def _pack_adjusted_totals(
+    change: str,
+    labels: list[str],
+    scopes: dict[str, str],
+    terms: dict[str, _Term],
+) -> dict[str, int] | None:
+    exception = _PACK_EXCEPTION.fullmatch(change)
+    if exception:
+        label = exception["item"].casefold()
+    elif exception := _PACK_NAMED_EXCEPTION.fullmatch(
+        change
+    ) or _PACK_REPLACEMENT.fullmatch(change):
+        item = exception["item"].casefold()
+        feminine = {key[:-3] + "a": key for key in labels}
+        label = scopes.get(item, feminine.get(item, ""))
+    else:
+        return None
+    if label not in terms:
+        return None
+    changed = terms[label]
+    count = _count(exception["count"])
+    stated_old = exception.groupdict().get("old")
+    if (
+        (stated_old is None and count >= changed.value)
+        or stated_old is not None
+        and _count(stated_old) != changed.value
+    ):
+        return None
+    adjusted = {name: int(term.count * term.value) for name, term in terms.items()}
+    adjusted[label] += count - int(changed.value)
+    return adjusted
+
+
+def _pack_after_removal(
+    query: str,
+    adjusted: dict[str, int],
+    scopes: dict[str, str],
+    unit: str,
+) -> StudioCalculation | None:
+    removal = _PACK_TAKE.fullmatch(query)
+    if removal is None or (kind := _pack_color_key(removal["kind"])) not in adjusted:
+        return None
+    remaining = _count(removal["count"])
+    requested = (
+        [removal[key].casefold() for key in ("a", "b")]
+        if removal["a"]
+        else list(scopes)
+    )
+    if set(requested) != set(scopes) or remaining > adjusted[kind]:
+        return None
+    adjusted[kind] -= remaining
+    name = next(display for display in requested if scopes[display] == kind)
+    other = next(display for display in requested if display != name)
+    return StudioCalculation(
+        f"{adjusted[kind] + remaining}-{remaining}",
+        unit,
+        lambda result: f"Pozostałe: {name} {result}, {other} {adjusted[scopes[other]]} szt.",
+    )
 
 
 def _pack_calculation(turns: Sequence[str]) -> StudioCalculation | None:
@@ -1714,55 +1946,16 @@ def _pack_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     }
     if len(scopes) != len(labels):
         return None
-    exception = _PACK_EXCEPTION.fullmatch(updates[0])
-    if exception:
-        label = exception["item"].casefold()
-    elif exception := _PACK_NAMED_EXCEPTION.fullmatch(
-        updates[0]
-    ) or _PACK_REPLACEMENT.fullmatch(updates[0]):
-        item = exception["item"].casefold()
-        feminine = {key[:-3] + "a": key for key in labels}
-        label = scopes.get(item, feminine.get(item, ""))
-    else:
+    adjusted = _pack_adjusted_totals(updates[0], labels, scopes, terms)
+    if adjusted is None:
         return None
-    if label not in terms:
-        return None
-    changed = terms[label]
-    count = _count(exception["count"])
-    stated_old = exception.groupdict().get("old")
-    if (
-        (stated_old is None and count >= changed.value)
-        or stated_old is not None
-        and _count(stated_old) != changed.value
-    ):
-        return None
-    adjusted = {name: int(term.count * term.value) for name, term in terms.items()}
-    adjusted[label] += count - int(changed.value)
     if len(updates) == 1:
         formula = " + ".join(str(value) for value in adjusted.values())
         parts = ", ".join(f"{name}: {value}" for name, value in adjusted.items())
         return StudioCalculation(
             formula, unit, lambda result: f"Razem {result} ({parts})."
         )
-    removal = _PACK_TAKE.fullmatch(updates[1])
-    if removal is None or (kind := _pack_color_key(removal["kind"])) not in adjusted:
-        return None
-    remaining = _count(removal["count"])
-    requested = (
-        [removal[key].casefold() for key in ("a", "b")]
-        if removal["a"]
-        else list(scopes)
-    )
-    if set(requested) != set(scopes) or remaining > adjusted[kind]:
-        return None
-    adjusted[kind] -= remaining
-    name = next(display for display in requested if scopes[display] == kind)
-    other = next(display for display in requested if display != name)
-    return StudioCalculation(
-        f"{adjusted[kind] + remaining}-{remaining}",
-        unit,
-        lambda result: f"Pozostałe: {name} {result}, {other} {adjusted[scopes[other]]} szt.",
-    )
+    return _pack_after_removal(updates[1], adjusted, scopes, unit)
 
 
 def plan_studio_calculation(

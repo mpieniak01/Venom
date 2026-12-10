@@ -760,11 +760,12 @@ class BenchmarkService:
             start_time = time.time()
             time_to_first_token = None
 
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                # Wysyłamy request do modelu
-                # UWAGA: Obecnie używamy SETTINGS.LLM_MODEL_NAME jako fallback
-                # Po zaimplementowaniu activate_model(), model_name będzie dynamiczny
-                async with client.stream(
+            # Wysyłamy request do modelu
+            # UWAGA: Obecnie używamy SETTINGS.LLM_MODEL_NAME jako fallback
+            # Po zaimplementowaniu activate_model(), model_name będzie dynamiczny
+            async with (
+                httpx.AsyncClient(timeout=120.0) as client,
+                client.stream(
                     "POST",
                     f"{endpoint}/chat/completions",
                     json={
@@ -773,33 +774,34 @@ class BenchmarkService:
                         "stream": True,
                         "max_tokens": 200,
                     },
-                ) as response:
-                    response.raise_for_status()
+                ) as response,
+            ):
+                response.raise_for_status()
 
-                    tokens_generated = 0
-                    chunk_count = 0
-                    line_stream = response.aiter_lines()
-                    if hasattr(line_stream, "__aiter__"):
-                        line_iterator = line_stream
-                    else:
-                        line_iterator = self._iterate_sync_lines(line_stream)
-                    async for line in line_iterator:
-                        if not line.strip() or not line.startswith("data: "):
-                            continue
+                tokens_generated = 0
+                chunk_count = 0
+                line_stream = response.aiter_lines()
+                if hasattr(line_stream, "__aiter__"):
+                    line_iterator = line_stream
+                else:
+                    line_iterator = self._iterate_sync_lines(line_stream)
+                async for line in line_iterator:
+                    if not line.strip() or not line.startswith("data: "):
+                        continue
 
-                        chunk_count += 1
+                    chunk_count += 1
 
-                        # Pierwszy token
-                        if time_to_first_token is None:
-                            time_to_first_token = (time.time() - start_time) * 1000
+                    # Pierwszy token
+                    if time_to_first_token is None:
+                        time_to_first_token = (time.time() - start_time) * 1000
 
-                        # Szacunkowe zliczanie tokenów z chunków streamu
-                        # UWAGA: To jest tymczasowe rozwiązanie przybliżone!
-                        # Należy zastąpić właściwym zliczaniem tokenów (np. tiktoken
-                        # lub parsowanie pola 'usage' z odpowiedzi API)
-                        # Każdy chunk może zawierać ~1-3 tokeny w zależności od modelu
-                        # Używamy konserwatywnego przelicznika 1.5 tokena/chunk
-                        tokens_generated = int(chunk_count * 1.5)
+                    # Szacunkowe zliczanie tokenów z chunków streamu
+                    # UWAGA: To jest tymczasowe rozwiązanie przybliżone!
+                    # Należy zastąpić właściwym zliczaniem tokenów (np. tiktoken
+                    # lub parsowanie pola 'usage' z odpowiedzi API)
+                    # Każdy chunk może zawierać ~1-3 tokeny w zależności od modelu
+                    # Używamy konserwatywnego przelicznika 1.5 tokena/chunk
+                    tokens_generated = int(chunk_count * 1.5)
 
             duration_ms = (time.time() - start_time) * 1000
 

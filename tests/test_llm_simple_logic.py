@@ -1011,13 +1011,15 @@ def test_studio_percent_replacement_reuses_price_before_adjustment(
     )
 
     first = plan_studio_calculation(source, ())
-    assert first is not None and first.publish()["text"] == before
+    assert first is not None
+    assert first.publish()["text"] == before
     history = [
         HistoryMessage(role="user", content=source),
         HistoryMessage(role="assistant", content="Aktualna cena wynosi 999 zł."),
     ]
     revised = plan_studio_calculation(correction, history)
-    assert revised is not None and revised.publish()["text"] == after
+    assert revised is not None
+    assert revised.publish()["text"] == after
 
 
 @pytest.mark.parametrize(

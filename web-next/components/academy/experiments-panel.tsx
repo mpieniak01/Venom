@@ -49,10 +49,10 @@ function RunStatus({ run }: { readonly run: ExperimentRun }) {
   const status = STATUS_LABELS[run.status as keyof typeof STATUS_LABELS];
   const stage = STAGE_LABELS[run.stage as keyof typeof STAGE_LABELS];
   return (
-    <span role="status">
+    <output>
       {status ? t(status) : t("academy.experiments.status.unknown")}
       {stage && ACTIVE.has(run.status) ? ` · ${t(stage)}` : ""}
-    </span>
+    </output>
   );
 }
 

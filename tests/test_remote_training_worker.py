@@ -185,8 +185,9 @@ def test_qualification_does_not_transfer_to_changed_host(setup, monkeypatch):
     root, run, request, calls = setup
     worker.execute(request())
     monkeypatch.setattr(worker, "binding", lambda *args: "another-host")
+    training = request("train")
     with pytest.raises(ValueError, match="new_host_qualification"):
-        worker.execute(request("train"))
+        worker.execute(training)
     assert len(calls) == 2
 
 
@@ -205,8 +206,9 @@ def test_changed_qualification_artifact_blocks_training(setup):
     worker.execute(request())
     file = run / "attempts/0001/result/stages/smoke-first/metrics.json"
     file.write_text("{}")
+    training = request("train")
     with pytest.raises(ValueError, match="qualification_changed"):
-        worker.execute(request("train"))
+        worker.execute(training)
 
 
 def test_tokenizer_missing_and_explicit_host_init(tmp_path):
@@ -392,10 +394,11 @@ def test_smoke_resume_continues_sixteen_step_checkpoint(setup):
     assert len(calls) == 1
     assert calls[0]["stage"] == "smoke-resume"
     assert calls[0]["updates"] == 4
+    repeated_smoke = request(
+        "smoke", "attempts/0001/result/stages/smoke-resume/checkpoint"
+    )
     with pytest.raises(ValueError, match="smoke_resume_requires"):
-        worker.execute(
-            request("smoke", "attempts/0001/result/stages/smoke-resume/checkpoint")
-        )
+        worker.execute(repeated_smoke)
 
 
 def test_runtime_guard_rejects_cloud_python_and_wrong_interpreter(monkeypatch):

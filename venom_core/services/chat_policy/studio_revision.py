@@ -15,6 +15,10 @@ from venom_core.services.chat_policy.review_draft import parse_review_draft
 from venom_core.services.chat_policy.studio_publication import communication_note
 from venom_core.services.chat_policy.studio_revision_facts import studio_revision_facts
 
+_SHELF_GENITIVE = "półki"
+_TABLE_GENITIVE = "stołu"
+_BENCH_GENITIVE = "ławki"
+
 _WORD = r"[^\W\d_]+"
 _INITIAL_REWRITE = re.compile(
     r"(?P<command>uprość (?:to )?zdanie|skróć(?: (?:to )?zdanie)?)\s*:?\s*"
@@ -95,7 +99,11 @@ _CHANGE_VERB = {
     "chłodniej": "ochłodziło się",
 }
 _OPENED_ITEMS = {"drzwi": "drzwi", "okna": "okno"}
-_FROM_OBJECTS = {"ławki": "ławka", "półki": "półka", "stołu": "stół"}
+_FROM_OBJECTS = {
+    _BENCH_GENITIVE: "ławka",
+    _SHELF_GENITIVE: "półka",
+    _TABLE_GENITIVE: "stół",
+}
 _DEVICES = {
     "pompy": "pompę",
     "projektora": "projektor",
@@ -123,22 +131,22 @@ _REMOVED_ITEMS = {
 }
 _REMOVAL_PLACE_ANCHORS = {
     "blatu": "blat",
-    "ławki": "ławkę",
+    _BENCH_GENITIVE: "ławkę",
     "okna": "okno",
-    "półki": "półkę",
+    _SHELF_GENITIVE: "półkę",
     "regału": "regał",
-    "stołu": "stół",
+    _TABLE_GENITIVE: "stół",
 }
 _LOCATION_UPDATES = {
     ("na", "blacie"): ("z", "blatu"),
-    ("na", "ławce"): ("z", "ławki"),
-    ("na", "półce"): ("z", "półki"),
-    ("na", "stole"): ("ze", "stołu"),
-    ("pod", "ławką"): ("spod", "ławki"),
+    ("na", "ławce"): ("z", _BENCH_GENITIVE),
+    ("na", "półce"): ("z", _SHELF_GENITIVE),
+    ("na", "stole"): ("ze", _TABLE_GENITIVE),
+    ("pod", "ławką"): ("spod", _BENCH_GENITIVE),
     ("pod", "oknem"): ("spod", "okna"),
-    ("pod", "półką"): ("spod", "półki"),
+    ("pod", "półką"): ("spod", _SHELF_GENITIVE),
     ("pod", "regałem"): ("spod", "regału"),
-    ("pod", "stołem"): ("spod", "stołu"),
+    ("pod", "stołem"): ("spod", _TABLE_GENITIVE),
 }
 _WITHDRAW_FEEDBACK = re.compile(
     r"(?:(?:zrezygnuj|wycofuję) z prośby|wycofaj prośbę) o uwagi[.] "
@@ -324,6 +332,27 @@ def _compatible_shortening(text: str, revision: _Revision) -> bool:
     return False
 
 
+def _removal_at_user_location(
+    removal: _Removal, correction: re.Match[str], relation: str
+) -> str | None:
+    if correction["direction"] or removal.name == removal.object:
+        return None
+    # Keep the case of the location given by the user.
+    participle = {
+        "Usunięto": "usunięciu",
+        "Wyjęto": "wyjęciu",
+        "Zabrano": "zabraniu",
+    }
+    return (
+        (
+            f"{removal.name.capitalize()} leżała {relation} {correction['place']}, "
+            f"a po jej {participle[removal.action]} {removal.effect}."
+        )
+        if removal.name.endswith("ka")
+        else None
+    )
+
+
 def _correct_removal(correction: re.Match[str], prior: str, origin: str) -> str | None:
     revision = _revision_for_request(prior)
     compact = revision is None
@@ -335,7 +364,7 @@ def _correct_removal(correction: re.Match[str], prior: str, origin: str) -> str 
         return None
     removal = revision.removal
     if relative_place := correction["relative_place"]:
-        if {"ławka": "ławki", "półka": "półki"}[
+        if {"ławka": _BENCH_GENITIVE, "półka": _SHELF_GENITIVE}[
             relative_place.casefold()
         ] != removal.place:
             return None
@@ -352,22 +381,7 @@ def _correct_removal(correction: re.Match[str], prior: str, origin: str) -> str 
     }:
         return None
     if location is None:
-        if correction["direction"] or removal.name == removal.object:
-            return None
-        # Keep the case of the location given by the user.
-        participle = {
-            "Usunięto": "usunięciu",
-            "Wyjęto": "wyjęciu",
-            "Zabrano": "zabraniu",
-        }
-        return (
-            (
-                f"{removal.name.capitalize()} leżała {relation} {correction['place']}, "
-                f"a po jej {participle[removal.action]} {removal.effect}."
-            )
-            if removal.name.endswith("ka")
-            else None
-        )
+        return _removal_at_user_location(removal, correction, relation)
     source_relation, place = location
     return replace(
         removal,
@@ -566,6 +580,26 @@ _LITERAL_SLOT = re.compile(
 )
 
 
+def _replace_numbered_line(
+    lines: list[str], index: int, value: str, withdrawn: str | None, kept: str
+) -> str | None:
+    if withdrawn:
+        # Accept withdrawal only if its referent occurs uniquely in the edited rule.
+        noun = re.sub(r"^(?:wymóg|obowiązek|warunek)\s+", "", withdrawn, flags=re.I)
+        stem = noun.casefold().rstrip("ąęiaeyu")
+        if len(stem) < 3 or not re.fullmatch(_WORD, stem):
+            return None
+        mention = re.compile(rf"\b{re.escape(stem)}(?:[ąęiaeyu]|em)?\b", re.I)
+        if mention.search(lines[1 - index]):
+            return f"Czy mam wycofać {withdrawn} i zmienić {kept} punkt, czy zachować ten punkt dokładnie?"
+        if mention.search(value):
+            return f"Czy mam wycofać {withdrawn}, czy zachować podane brzmienie zastępcze, które nadal o tym mówi?"
+        if not mention.search(lines[index]):
+            return None
+    lines[index] = f"{index + 1}. {value}"
+    return "\n".join(lines)
+
+
 def _numbered_edit(text: str, history: Sequence[HistoryMessage]) -> str | None:
     if source := _NUMBERED_SOURCE.fullmatch(text):
         return f"1. {source['first']}\n2. {source['second']}"
@@ -586,21 +620,7 @@ def _numbered_edit(text: str, history: Sequence[HistoryMessage]) -> str | None:
     kept = update["keep"].casefold()
     if kept == update["slot"].casefold():
         return f"Czy mam zmienić {kept} punkt zgodnie z cytatem, czy zachować go dokładnie?"
-    if withdrawn := update["withdrawn"]:
-        # Accept withdrawal only if its referent occurs uniquely in the edited rule.
-        noun = re.sub(r"^(?:wymóg|obowiązek|warunek)\s+", "", withdrawn, flags=re.I)
-        stem = noun.casefold().rstrip("ąęiaeyu")
-        if len(stem) < 3 or not re.fullmatch(_WORD, stem):
-            return None
-        mention = re.compile(rf"\b{re.escape(stem)}(?:[ąęiaeyu]|em)?\b", re.I)
-        if mention.search(lines[1 - index]):
-            return f"Czy mam wycofać {withdrawn} i zmienić {kept} punkt, czy zachować ten punkt dokładnie?"
-        if mention.search(value):
-            return f"Czy mam wycofać {withdrawn}, czy zachować podane brzmienie zastępcze, które nadal o tym mówi?"
-        if not mention.search(lines[index]):
-            return None
-    lines[index] = f"{index + 1}. {value}"
-    return "\n".join(lines)
+    return _replace_numbered_line(lines, index, value, update["withdrawn"], kept)
 
 
 def _quoted_rules_reply(current: str, history: Sequence[HistoryMessage]) -> str | None:
@@ -947,7 +967,8 @@ def _room_notice_reply(current: str, history: Sequence[HistoryMessage]) -> str |
             continue
         text = " ".join(turn.content.split())
         if original := _room_notice_source(text):
-            return _apply_room_notice_edits(*original, updates)
+            kind, fields = original
+            return _apply_room_notice_edits(kind, fields, updates)
         if not (previous := _ROOM_NOTICE_EDIT.fullmatch(text)):
             return None
         updates.append(previous)

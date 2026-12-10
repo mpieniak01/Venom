@@ -341,9 +341,10 @@ def test_shared_worker_admission_has_exclusive_lease(tmp_path):
         with pytest.raises(RuntimeAdmissionError):
             worker.acquire(owner="training", run_id="r1", engine="omni", model="omni")
     lease = worker.acquire(owner="training", run_id="r1", engine="omni", model="omni")
+    generation = app.operation(kind="generation")
     with pytest.raises(RuntimeAdmissionError):
-        with app.operation(kind="generation"):
-            pytest.fail("generation admitted while training owns the host")
+        with generation:
+            pass
     with lease.operation(kind="lifecycle", confirm_quiescent=lambda: True):
         assert worker.snapshot()["status"] == "owned"
     assert lease.release()

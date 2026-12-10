@@ -88,9 +88,11 @@ def test_repeating_same_full_request_topic_preserves_execution_evidence():
     repeated = "Prośba o skan próbnej planszy nadal obowiązuje. Podsumuj stan."
     changed = "Prośba o skan kolorowej planszy nadal obowiązuje. Podsumuj stan."
     retained = studio_followup(repeated, _history(initial))
-    assert retained and "zakończono skan próbnej planszy" in retained
+    assert retained
+    assert "zakończono skan próbnej planszy" in retained
     reset = studio_followup(changed, _history(initial))
-    assert reset and "wykonania nie potwierdzono" in reset
+    assert reset
+    assert "wykonania nie potwierdzono" in reset
 
 
 def test_withdrawal_of_another_request_and_unrelated_status_fall_back():
@@ -1066,8 +1068,11 @@ def test_clause_evidence_preserves_source_time_and_unchecked_scope():
         .replace("sprawdził", "sprawdziła")
     )
     reply = studio_followup(simple, history)
-    assert reply is not None and "Według Oli" in reply and "13:42" in reply
-    assert "Ola nie sprawdziła" in reply and "Olek" not in reply
+    assert reply is not None
+    assert "Według Oli" in reply
+    assert "13:42" in reply
+    assert "Ola nie sprawdziła" in reply
+    assert "Olek" not in reply
     assert studio_followup(simple.replace("Według Oli", "Według Ewy"), history) is None
     assert (
         studio_followup(simple.replace("rejestr przepustek", "spis kluczy"), history)
@@ -1086,7 +1091,9 @@ def test_clause_evidence_rejects_unrelated_publication_gate_updates():
         "weryfikację o 10:23. Co jest wykonane, co widoczne?"
     )
     reply = studio_followup(update, _history(anchor))
-    assert reply is not None and "Iza z księgowości" in reply and "10:23" in reply
+    assert reply is not None
+    assert "Iza z księgowości" in reply
+    assert "10:23" in reply
     assert "poprzednia wersja" in reply
     assert studio_followup(update, []) is None
     assert (
@@ -1144,7 +1151,8 @@ def test_clause_opening_and_partial_batch_use_only_matching_evidence():
         "Kierownik potwierdził ustawienie bramy. Zapisz godziny z ich źródłami."
     )
     reply = studio_followup(after, _history(before))
-    assert reply is not None and "Obowiązuje godzina 12:30" in reply
+    assert reply is not None
+    assert "Obowiązuje godzina 12:30" in reply
     assert "W rozkładzie papierowym nadal podano 11:45" in reply
     assert studio_followup(after.replace("bramy", "furtki"), _history(before)) is None
     batch = "Przyjęto 12 paczek. Otworzono 5 paczek, a 7 jeszcze nie przejrzano. Podaj zakres."
@@ -1165,7 +1173,8 @@ def test_clause_shift_requires_the_same_person_and_explicit_registration():
         "na 16:10. Zapisz dzień, godzinę i stan."
     )
     status = studio_followup(second, _history(first))
-    assert status is not None and "Joannę do grafiku we wtorek o 16:10" in status
+    assert status is not None
+    assert "Joannę do grafiku we wtorek o 16:10" in status
     assert "czeka na potwierdzenie" in status
     assert (
         studio_followup(second.replace("wpisał Joannę", "wpisał Lenę"), _history(first))
@@ -1284,8 +1293,10 @@ def test_status_reports_preserve_actor_scope_and_latest_update(
     second = studio_followup(
         update, _history(initial, assistant="Cała sprawa zakończona wcześniej.")
     )
-    assert first and all(part in first for part in initial_facts)
-    assert second and all(part in second for part in updated_facts)
+    assert first
+    assert all((part in first for part in initial_facts))
+    assert second
+    assert all((part in second for part in updated_facts))
 
 
 def test_status_summary_requires_matching_polarity_action_and_object():
@@ -1294,20 +1305,22 @@ def test_status_summary_requires_matching_polarity_action_and_object():
     assert "11" in studio_followup(ask, _history(batch))
     for changed in (ask.replace("otwartych", "zamkniętych"), ask.replace("4", "3")):
         reply = studio_followup(changed, _history(batch))
-        assert reply and reply.startswith("Brak potwierdzenia takiego wpisu.")
-        assert "otwarto 4" in reply and "11" in reply and "odłożono" in reply
+        assert reply
+        assert reply.startswith("Brak potwierdzenia takiego wpisu.")
+        assert "otwarto 4" in reply
+        assert "11" in reply
+        assert "odłożono" in reply
     assert (
         studio_followup(ask.replace("pojemnikach", "regałach"), _history(batch)) is None
     )
     clock = "Zwykle biuro otwiera się o 10:20. W planie na 11:30 przesuwa się start, gdy ustawiony zostanie odbiornik. Nikt tego nie potwierdził. Kiedy rozpocząć?"
     new = "Ekipie nie udało się ustawić odbiornik, co potwierdził kierownik. Rozkład nadal pokazuje 10:20. Jaki czas obowiązuje?"
     failed = studio_followup(new, _history(clock))
-    assert failed and "Obowiązuje 10:20" in failed
-    assert (
-        "nie udało" in failed
-        and "Rozkład nadal pokazuje 10:20" in failed
-        and "11:30" in failed
-    )
+    assert failed
+    assert "Obowiązuje 10:20" in failed
+    assert "nie udało" in failed
+    assert "Rozkład nadal pokazuje 10:20" in failed
+    assert "11:30" in failed
     assert (
         studio_followup(
             new.replace("nie udało", "udało").replace("odbiornik", "nadajnik"),
@@ -1318,16 +1331,12 @@ def test_status_summary_requires_matching_polarity_action_and_object():
     record = "W notesie wpisano 11 urządzeń. Odbiór wymaga 10 sprawnych urządzeń i podpisu. Brakuje obu etapów. Co wiadomo?"
     signed = "Potwierdzili złożenie podpisu inspektora i 10 sprawnych urządzeń. Podpis inspektora zaplanowano na środę. Czy odbiór jest zamknięty?"
     conflict = studio_followup(signed, _history(record))
-    assert (
-        conflict
-        and "złożenie podpisu inspektora" in conflict
-        and "10 sprawnych urządzeń" in conflict
-    )
-    assert (
-        "na środę" in conflict
-        and "Czy" in conflict
-        and "Brakuje podpisu" not in conflict
-    )
+    assert conflict
+    assert "złożenie podpisu inspektora" in conflict
+    assert "10 sprawnych urządzeń" in conflict
+    assert "na środę" in conflict
+    assert "Czy" in conflict
+    assert "Brakuje podpisu" not in conflict
     assert (
         studio_followup(
             signed.replace("podpisu inspektora", "podpisu technika"), _history(record)
@@ -1433,12 +1442,10 @@ def test_status_tracks_witness_decision_and_missing_shipment_separately():
     change = "Brzeg także zatwierdzono. Nadawca opisał transport Klonu. Dla Brzegu nadal brak wpisu o transporcie. Oddziel status decyzji od transportu."
     assert "Brzeg dopiero zgłoszono" in studio_followup(initial, [])
     reply = studio_followup(change, _history(initial))
-    assert (
-        reply
-        and "Obie decyzje są zatwierdzone" in reply
-        and "Nadawca opisał" in reply
-        and "Brzegu nadal brak" in reply
-    )
+    assert reply
+    assert "Obie decyzje są zatwierdzone" in reply
+    assert "Nadawca opisał" in reply
+    assert "Brzegu nadal brak" in reply
     assert (
         studio_followup(
             change.replace("transport Klonu", "transport Brzegu"), _history(initial)
@@ -1452,11 +1459,9 @@ def test_status_signoff_updates_prerequisites_but_needs_receipt_of_actual_delive
     finish = "Ola podpisała, lecz brak pokwitowania przekazania. Co jest potwierdzone?"
     assert "potrzeba jeszcze podpisu Oli" in studio_followup(first, [])
     reply = studio_followup(finish, _history(first))
-    assert (
-        reply
-        and "Oba warunki są spełnione" in reply
-        and "Brak pokwitowania przekazania" in reply
-    )
+    assert reply
+    assert "Oba warunki są spełnione" in reply
+    assert "Brak pokwitowania przekazania" in reply
     assert studio_followup(finish.replace("Ola", "Ula"), _history(first)) is None
     assert (
         studio_followup(
@@ -1474,12 +1479,10 @@ def test_status_preserves_reported_first_person_and_distinguishes_evidence_from_
         "Otworzyłam magazyn o 11:40. Kwitu zwrotu klucza nikt nie odnotował. Podsumuj."
     )
     answer = studio_followup(assertion, _history(question))
-    assert (
-        answer
-        and "Zgłaszasz wykonanie" in answer
-        and "11:40" in answer
-        and "nikt nie odnotował" in answer
-    )
+    assert answer
+    assert "Zgłaszasz wykonanie" in answer
+    assert "11:40" in answer
+    assert "nikt nie odnotował" in answer
     assert (
         studio_followup("Przekazanie wpisano w scenariusz. Wymyśl filmowy tytuł.", [])
         is None

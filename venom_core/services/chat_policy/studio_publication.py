@@ -159,6 +159,22 @@ class PublicationCheck:
         return draft
 
 
+def _bulletin_timing(plan: re.Match[str], date_edit: re.Match[str]) -> str | None:
+    timing = plan["time"]
+    old = date_edit["old"].casefold()
+    old = _DAY_ACCUSATIVE.get(old, old)
+    new = date_edit["new"].casefold()
+    new = _DAY_ACCUSATIVE.get(new, new)
+    subject = date_edit.groupdict().get("subject")
+    if (
+        timing.casefold() != _DAYS.get(old)
+        or new not in _DAYS
+        or (subject is not None and subject.casefold() != plan["subject"].casefold())
+    ):
+        return None
+    return _DAYS[new]
+
+
 def _bulletin(
     source: str, *, date_edit: re.Match[str] | None = None
 ) -> PublicationCheck | None:
@@ -178,22 +194,9 @@ def _bulletin(
         opening = "Wstępna liczba to " + opening[len("przed nami wstępnie ") :]
     if _FIRST_PERSON.search(opening):
         return None
-    timing = plan["time"]
-    if date_edit:
-        old = date_edit["old"].casefold()
-        old = _DAY_ACCUSATIVE.get(old, old)
-        new = date_edit["new"].casefold()
-        new = _DAY_ACCUSATIVE.get(new, new)
-        subject = date_edit.groupdict().get("subject")
-        if (
-            timing.casefold() != _DAYS.get(old)
-            or new not in _DAYS
-            or (
-                subject is not None and subject.casefold() != plan["subject"].casefold()
-            )
-        ):
-            return None
-        timing = _DAYS[new]
+    timing = _bulletin_timing(plan, date_edit) if date_edit else plan["time"]
+    if timing is None:
+        return None
     detail = pending["detail"][:1].lower() + pending["detail"][1:]
     pending_fact = (
         lines[1][:1].lower() + lines[1][1:] if queue else f"nadal sprawdza się {detail}"
@@ -208,7 +211,7 @@ def _bulletin(
         rf"[^.!?]{{0,32}}\b{re.escape(plan['action'])}\b[^.!?]{{0,20}}"
         rf"\b{re.escape(timing)}\b"
     )
-    if passive or (pending and not queue):
+    if passive or not queue:
         # Keep the named detail explicitly under active verification.
         anchor = re.escape(pending["detail"])
         pending_pattern = (
@@ -217,7 +220,7 @@ def _bulletin(
         )
         plan_pattern = rf"(?=.*{pending_pattern})(?=.*{plan_pattern})"
     forbidden = _FIRST_PERSON
-    if date_edit and timing.casefold() != plan["time"].casefold():
+    if timing.casefold() != plan["time"].casefold():
         forbidden = re.compile(
             rf"(?:{_FIRST_PERSON.pattern}|\b{re.escape(plan['time'])}\b)", re.I
         )
@@ -320,9 +323,9 @@ def publication_check(
     if (
         _REMOVE_CAP_WORD.fullmatch(visible)
         and single_quoted_operand(text) == "maksymalnie"
+        and (source := _source(previous, _CAP_COMMAND))
     ):
-        if source := _source(previous, _CAP_COMMAND):
-            return _capped(source, remove_word=True)
+        return _capped(source, remove_word=True)
     return None
 
 

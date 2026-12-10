@@ -115,6 +115,36 @@ def _is_hidden(field: str, restrictions: set[str]) -> bool:
     )
 
 
+def _render_field_groups(
+    groups: dict[str, tuple[str, str]],
+    restrictions: dict[str, set[str]],
+    shared: str,
+) -> str:
+    lines = []
+    for key, (group, own) in groups.items():
+        fields = [
+            field
+            for field in (own, shared)
+            if not _is_hidden(field, restrictions.get(key, set()))
+        ]
+        rendered = ", ".join(fields) if fields else "brak jawnych pól do pokazania"
+        lines.append(f"- Dla {group}: {rendered}.")
+    return "\n".join(lines)
+
+
+def _matches_field_clarification(
+    clarification: str | None, groups: dict[str, tuple[str, str]], key: str
+) -> bool:
+    if not clarification:
+        return True
+    own = groups[key][1]
+    other = next((value[1] for name, value in groups.items() if name != key), "")
+    prefix = clarification.casefold() + " "
+    return (other.casefold() + " ").startswith(prefix) and not (
+        own.casefold() + " "
+    ).startswith(prefix)
+
+
 def _fields(text: str, users: Sequence[str]) -> str | None:
     selection = _FIELDS_FOR.fullmatch(text)
     hide = _HIDE_FIELD.fullmatch(text)
@@ -145,26 +175,12 @@ def _fields(text: str, users: Sequence[str]) -> str | None:
         return None
     restrictions = _hidden_fields(text, users)
     if current_pair:
-        lines = []
-        for key, (group, own) in groups.items():
-            fields = [
-                field
-                for field in (own, source["shared"])
-                if not _is_hidden(field, restrictions.get(key, set()))
-            ]
-            rendered = ", ".join(fields) if fields else "brak jawnych pól do pokazania"
-            lines.append(f"- Dla {group}: {rendered}.")
-        return "\n".join(lines)
+        return _render_field_groups(groups, restrictions, source["shared"])
     if selection is None or (key := _scope_key(selection["group"])) not in groups:
         return None
-    group, own = groups[key]
-    if clarification := selection["clarification"]:
-        other = next((value[1] for name, value in groups.items() if name != key), "")
-        prefix = clarification.casefold() + " "
-        if not (other.casefold() + " ").startswith(prefix) or (
-            own.casefold() + " "
-        ).startswith(prefix):
-            return None
+    _, own = groups[key]
+    if not _matches_field_clarification(selection["clarification"], groups, key):
+        return None
     fields = [
         field
         for field in (own, source["shared"])

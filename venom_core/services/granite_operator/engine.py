@@ -218,19 +218,25 @@ class Session:
             for k, v in collate([row], self.tokenizer.pad_token_id, self.torch).items()
         }
 
+    def _training_sampler(
+        self, rows, families: list[str] | None
+    ) -> FamilyEpochOrder | None:
+        if self.profile.row_order != FamilyEpochOrder.policy:
+            return None
+        if families is None or len(families) != len(rows):
+            raise ValueError("granite_sampling_families_required")
+        sampler = FamilyEpochOrder(families, self.profile.seed)
+        expected = sampler.identity(self.step * self.profile.accumulation)
+        if getattr(self, "sampling_state", expected) != expected:
+            raise ValueError("granite_sampling_checkpoint_changed")
+        self.sampling_state = expected
+        return sampler
+
     def train(self, rows, updates: int, *, families: list[str] | None = None):
         """Resume the selected row policy; dropout RNG is checkpointed separately."""
         if not rows or type(updates) is not int or updates < 1:
             raise ValueError("granite_training_rows_or_updates_invalid")
-        sampler = None
-        if self.profile.row_order == FamilyEpochOrder.policy:
-            if families is None or len(families) != len(rows):
-                raise ValueError("granite_sampling_families_required")
-            sampler = FamilyEpochOrder(families, self.profile.seed)
-            expected = sampler.identity(self.step * self.profile.accumulation)
-            if getattr(self, "sampling_state", expected) != expected:
-                raise ValueError("granite_sampling_checkpoint_changed")
-            self.sampling_state = expected
+        sampler = self._training_sampler(rows, families)
         self.model.train()
         start = time.monotonic()
         for _ in range(updates):

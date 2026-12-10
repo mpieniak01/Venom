@@ -359,23 +359,25 @@ async def synthesize_speech(
 ) -> bytes:
     client = OllamaClient(endpoint)
     body = bytearray()
-    async with asyncio.timeout(90):
-        async with TrafficControlledHttpClient(provider="ollama", timeout=90.0) as http:
-            async with http.astream(
-                "POST",
-                f"{client.endpoint}/v1/audio/speech",
-                json={
-                    "model": model,
-                    "input": text,
-                    "voice": voice,
-                    "response_format": "wav",
-                },
-                disable_retry=True,
-            ) as response:
-                async for chunk in response.aiter_bytes():
-                    if len(body) + len(chunk) > MAX_AUDIO_BYTES:
-                        raise ValueError("ollama_speech_too_large")
-                    body.extend(chunk)
+    async with (
+        asyncio.timeout(90),
+        TrafficControlledHttpClient(provider="ollama", timeout=90.0) as http,
+        http.astream(
+            "POST",
+            f"{client.endpoint}/v1/audio/speech",
+            json={
+                "model": model,
+                "input": text,
+                "voice": voice,
+                "response_format": "wav",
+            },
+            disable_retry=True,
+        ) as response,
+    ):
+        async for chunk in response.aiter_bytes():
+            if len(body) + len(chunk) > MAX_AUDIO_BYTES:
+                raise ValueError("ollama_speech_too_large")
+            body.extend(chunk)
     # Ollama writes an open-ended length in the streamed RIFF header.
     with wave.open(io.BytesIO(body), "rb") as source:
         if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (

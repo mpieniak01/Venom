@@ -28,6 +28,8 @@ from venom_core.services.vast_environments.ssh import ssh_args
 from venom_core.services.vast_environments.store import Journal
 from venom_core.utils.runtime_state import runtime_state_root
 
+_SANDBOX_UNQUALIFIED_ERROR = "vast.text_sandbox_unqualified"
+
 _CLEANUP_RESERVE_SECONDS = 180
 _RECEIPT_SUFFIX = ".academy-text.json"
 _CLEANUP_SUFFIX = ".academy-text-cleanup.json"
@@ -132,7 +134,7 @@ def _assert_checks(result: dict) -> None:
         or result.get("gpu_used") is not False
         or result.get("model_loaded") is not False
     ):
-        raise VastError("vast.text_sandbox_unqualified")
+        raise VastError(_SANDBOX_UNQUALIFIED_ERROR)
 
 
 def _qualify_over_ssh(prefix: list[str], host: dict[str, str]) -> dict:
@@ -157,9 +159,9 @@ def _qualify_over_ssh(prefix: list[str], host: dict[str, str]) -> dict:
         )
         value = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
-        raise VastError("vast.text_sandbox_unqualified") from None
+        raise VastError(_SANDBOX_UNQUALIFIED_ERROR) from None
     if not isinstance(value, dict):
-        raise VastError("vast.text_sandbox_unqualified")
+        raise VastError(_SANDBOX_UNQUALIFIED_ERROR)
     _assert_checks(value)
     return value
 
@@ -320,7 +322,7 @@ class VastTextRental:
         ]
         if (
             type(max_cost_microusd) is not int
-            or not _microusd(estimated) <= max_cost_microusd
+            or _microusd(estimated) > max_cost_microusd
             or estimated > plan.max_total_usd
         ):
             raise VastError("vast.text_budget_exceeded")
@@ -409,11 +411,9 @@ class VastTextRental:
                     else:
                         result["error"] = "vast.cleanup_unconfirmed"
             except (OSError, VastError) as error:
-                result["error"] = (
-                    error.code
-                    if isinstance(error, VastError)
-                    else "vast.cleanup_io_error"
-                )
+                result["error"] = "vast.cleanup_io_error"
+                if isinstance(error, VastError):
+                    result["error"] = error.code
             result["checked_at"] = now().isoformat()
             if result["state"] == "destroyed" and closed is None:
                 closed = datetime.fromisoformat(result["checked_at"])

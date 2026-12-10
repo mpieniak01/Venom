@@ -489,7 +489,8 @@ def test_sandbox_preflight_checks_exported_git_and_cleans_up(
     else:
         report = sandbox.check(tmp_path / "manifest.json")
         assert report["checks"] == {"writable": "PASS", "readonly": "PASS"}
-        assert not report["gpu_used"] and not report["model_loaded"]
+        assert not report["gpu_used"]
+        assert not report["model_loaded"]
     assert calls[-1] == "cleanup"
     assert calls.count("close") == calls.count("writable") + calls.count("readonly")
 

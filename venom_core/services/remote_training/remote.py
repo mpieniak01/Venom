@@ -77,6 +77,12 @@ def dispatch(store: JobStore, action: str, payload: dict[str, Any]) -> dict[str,
             from_attempt,
             timeout_seconds=payload.get("timeout_seconds", 3600),
         )
+    return _start_or_resume(store, action, run_id, payload)
+
+
+def _start_or_resume(
+    store: JobStore, action: str, run_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
     stage, timeout = payload.get("stage", "smoke"), payload.get("timeout_seconds", 3600)
     if stage not in {"smoke", "train"}:
         raise ValueError("remote_training_stage_invalid")

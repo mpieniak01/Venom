@@ -69,7 +69,17 @@ router = APIRouter(
     prefix="/api/v1/academy/experiments",
     tags=["academy"],
     dependencies=[Depends(require_experiment_access)],
+    responses={
+        403: {"description": "Access to Academy experiments denied"},
+        503: {"description": "Academy disabled or experiment storage unavailable"},
+    },
 )
+
+
+_EXPERIMENT_RESPONSES = {
+    404: {"description": "Experiment input not found"},
+    409: {"description": "Experiment request conflicts with the current state"},
+}
 
 
 def experiment_service() -> ExperimentService:
@@ -89,11 +99,9 @@ def call_experiment(operation: Callable[..., dict], *args, **kwargs) -> dict:
         ) from exc
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
         reason = str(exc)
-        code = (
-            reason
-            if reason.startswith(("experiment_", "campaign_")) and reason.isidentifier()
-            else "experiment_invalid_request"
-        )
+        code = "experiment_invalid_request"
+        if reason.startswith(("experiment_", "campaign_")) and reason.isidentifier():
+            code = reason
         raise HTTPException(status_code=409, detail={"code": code}) from exc
     except (OSError, RuntimeError) as exc:
         raise HTTPException(
@@ -101,7 +109,7 @@ def call_experiment(operation: Callable[..., dict], *args, **kwargs) -> dict:
         ) from exc
 
 
-@router.get("/profiles")
+@router.get("/profiles", responses=_EXPERIMENT_RESPONSES)
 def profiles() -> dict:
     return call_experiment(lambda: {"profiles": experiment_service().profiles()})
 
@@ -111,55 +119,55 @@ def model_specs() -> dict:
     return {"models": model_training_specs()}
 
 
-@router.get("/adapters")
+@router.get("/adapters", responses=_EXPERIMENT_RESPONSES)
 def adapters() -> dict:
     return call_experiment(lambda: {"adapters": experiment_service().adapters()})
 
 
-@router.get("/runs")
+@router.get("/runs", responses=_EXPERIMENT_RESPONSES)
 def runs() -> dict:
     return call_experiment(lambda: {"runs": experiment_service().list_runs()})
 
 
-@router.post("/runs")
+@router.post("/runs", responses=_EXPERIMENT_RESPONSES)
 def start_run(body: StartExperiment) -> dict:
     return call_experiment(
         experiment_service().start, body.profile_id, body.run_id, body.recipe
     )
 
 
-@router.get("/runs/{run_id}")
+@router.get("/runs/{run_id}", responses=_EXPERIMENT_RESPONSES)
 def run_status(run_id: str) -> dict:
     return call_experiment(experiment_service().status, run_id)
 
 
-@router.post("/runs/{run_id}/stop")
+@router.post("/runs/{run_id}/stop", responses=_EXPERIMENT_RESPONSES)
 def stop_run(run_id: str) -> dict:
     return call_experiment(experiment_service().stop, run_id)
 
 
-@router.post("/runs/{run_id}/resume")
+@router.post("/runs/{run_id}/resume", responses=_EXPERIMENT_RESPONSES)
 def resume_run(run_id: str) -> dict:
     return call_experiment(experiment_service().resume, run_id)
 
 
-@router.post("/runs/{run_id}/evaluate")
+@router.post("/runs/{run_id}/evaluate", responses=_EXPERIMENT_RESPONSES)
 def retry_evaluation(run_id: str) -> dict:
     return call_experiment(experiment_service().evaluate, run_id)
 
 
-@router.get("/runs/{run_id}/logs")
+@router.get("/runs/{run_id}/logs", responses=_EXPERIMENT_RESPONSES)
 def logs(run_id: str) -> dict:
     return call_experiment(experiment_service().logs, run_id)
 
 
-@router.get("/runs/{run_id}/review")
+@router.get("/runs/{run_id}/review", responses=_EXPERIMENT_RESPONSES)
 def review(run_id: str) -> dict:
     bundle = call_experiment(experiment_service().review, run_id)
     return {**bundle, "dialogue_judge": dialogue_judge.review_config(bundle)}
 
 
-@router.post("/runs/{run_id}/review/dialogue-judge")
+@router.post("/runs/{run_id}/review/dialogue-judge", responses=_EXPERIMENT_RESPONSES)
 def judge_dialogue(run_id: str, body: JudgeDialogue, request: Request) -> dict:
     require_operator_origin(request, "experiment_judge_origin_denied")
     return call_experiment(
@@ -172,7 +180,7 @@ def judge_dialogue(run_id: str, body: JudgeDialogue, request: Request) -> dict:
     )
 
 
-@router.post("/runs/{run_id}/judgments")
+@router.post("/runs/{run_id}/judgments", responses=_EXPERIMENT_RESPONSES)
 def submit_judgments(run_id: str, body: SubmitJudgments) -> dict:
     return call_experiment(
         experiment_service().submit,
@@ -182,6 +190,6 @@ def submit_judgments(run_id: str, body: SubmitJudgments) -> dict:
     )
 
 
-@router.get("/runs/{run_id}/report")
+@router.get("/runs/{run_id}/report", responses=_EXPERIMENT_RESPONSES)
 def report(run_id: str) -> dict:
     return call_experiment(experiment_service().report, run_id)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -322,21 +323,27 @@ def test_registration_sinks_validate_run_id_before_io(tmp_path, operation):
     from venom_core.services.remote_training import importer
 
     destination = tmp_path / "registry"
+    if operation == "registry":
+        invoke = partial(importer._register, destination, {"run_id": "../escaped"})
+    elif operation == "academy":
+        invoke = partial(
+            importer._academy_register,
+            tmp_path,
+            destination,
+            {"run_id": "../escaped"},
+            {},
+        )
+    else:
+        invoke = partial(
+            import_result,
+            tmp_path / "absent.zip",
+            tmp_path / "quarantine",
+            destination,
+            {},
+            "../escaped",
+        )
     with pytest.raises(ValueError, match="run_id_invalid"):
-        if operation == "registry":
-            importer._register(destination, {"run_id": "../escaped"})
-        elif operation == "academy":
-            importer._academy_register(
-                tmp_path, destination, {"run_id": "../escaped"}, {}
-            )
-        else:
-            import_result(
-                tmp_path / "absent.zip",
-                tmp_path / "quarantine",
-                destination,
-                {},
-                "../escaped",
-            )
+        invoke()
     assert not destination.exists()
     assert not (tmp_path / "quarantine").exists()
     assert not (tmp_path / "escaped.json").exists()
@@ -675,20 +682,19 @@ def test_experiment_select_validates_destination_before_creating_directories(
 
     archive, root = experiment_result
     destination = tmp_path / ".ssh" / "new" / "selected.json"
+    args = [
+        "select",
+        "--archive",
+        str(archive),
+        "--adapter-root",
+        str(root),
+        "--sha256",
+        sha256(archive),
+        "--step",
+        "125",
+        "--output",
+        str(destination),
+    ]
     with pytest.raises(ValueError, match="sensitive"):
-        ex.main(
-            [
-                "select",
-                "--archive",
-                str(archive),
-                "--adapter-root",
-                str(root),
-                "--sha256",
-                sha256(archive),
-                "--step",
-                "125",
-                "--output",
-                str(destination),
-            ]
-        )
+        ex.main(args)
     assert not destination.parent.exists()

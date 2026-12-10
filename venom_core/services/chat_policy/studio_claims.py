@@ -254,15 +254,9 @@ def _same_phone_recipient(genitive: str, instrumental: str) -> bool:
     )
 
 
-def _sms_check(text: str, users: Sequence[str]) -> StudioClaimCheck | None:
-    if not users or not (original := _SMS_DRAFT.match(users[-1])):
-        return None
-    pieces = _statements(text)
-    if not pieces or not _SMS_QUERY.fullmatch(pieces[-1]):
-        return None
-    subject = original["subject"]
+def _sms_evidence(pieces: Sequence[str], subject: str) -> list[Evidence]:
     evidence: list[Evidence] = []
-    for piece in pieces[:-1]:
+    for piece in pieces:
         if call := _PHONE.fullmatch(piece):
             evidence.append(Evidence(call["subject"] or subject, Proof.PHONE))
         if conversation := _PHONE_CONVERSATION.fullmatch(piece):
@@ -271,6 +265,17 @@ def _sms_check(text: str, users: Sequence[str]) -> StudioClaimCheck | None:
             evidence.append(Evidence(resolved, Proof.PHONE, caller))
         if sent := _SENT.fullmatch(piece):
             evidence.append(Evidence(sent["subject"], Proof.SENT_SMS))
+    return evidence
+
+
+def _sms_check(text: str, users: Sequence[str]) -> StudioClaimCheck | None:
+    if not users or not (original := _SMS_DRAFT.match(users[-1])):
+        return None
+    pieces = _statements(text)
+    if not pieces or not _SMS_QUERY.fullmatch(pieces[-1]):
+        return None
+    subject = original["subject"]
+    evidence = _sms_evidence(pieces[:-1], subject)
     if not evidence:
         return None
     return _SmsCheck(subject, tuple(evidence))
@@ -322,6 +327,36 @@ def _mentioned_subjects(clause: str, labels: Sequence[str]) -> list[str]:
     return result
 
 
+def _unsupported_shelf_claim(
+    clause: str,
+    subjects: list[str],
+    evidence: Sequence[Evidence],
+    scoped_place: re.Pattern[str] | None,
+) -> bool:
+    claim = (
+        _LOCATION.search(clause)
+        or (scoped_place.search(clause) if scoped_place else None)
+        or _OUTSIDE.search(clause)
+    )
+    if (
+        not subjects
+        or claim is None
+        or _QUESTION.match(clause)
+        or _GUARDED.search(clause)
+    ):
+        return False
+    location = claim[0].casefold()
+    if location.startswith(("wrócił", "zwrócono")) and _REGISTERED_RETURN.search(
+        clause[: claim.start()]
+    ):
+        return False
+    return (
+        location != "na półce"
+        or bool(_NEGATIVE_LOCATION.search(clause))
+        or any(not _supports(evidence, item, Proof.ON_SHELF) for item in subjects)
+    )
+
+
 def _has_unsupported_location(
     draft: str, labels: Sequence[str], evidence: Sequence[Evidence], place: str
 ) -> bool:
@@ -335,28 +370,7 @@ def _has_unsupported_location(
             subjects = list(labels) if _COLLECTIVE.search(clause) else previous
         if subjects:
             previous = subjects
-        claim = (
-            _LOCATION.search(clause)
-            or (scoped_place.search(clause) if scoped_place else None)
-            or _OUTSIDE.search(clause)
-        )
-        if (
-            not subjects
-            or claim is None
-            or _QUESTION.match(clause)
-            or _GUARDED.search(clause)
-        ):
-            continue
-        location = claim[0].casefold()
-        if location.startswith(("wrócił", "zwrócono")) and _REGISTERED_RETURN.search(
-            clause[: claim.start()]
-        ):
-            continue
-        if (
-            location != "na półce"
-            or _NEGATIVE_LOCATION.search(clause)
-            or any(not _supports(evidence, item, Proof.ON_SHELF) for item in subjects)
-        ):
+        if _unsupported_shelf_claim(clause, subjects, evidence, scoped_place):
             return True
     return False
 
@@ -475,6 +489,26 @@ class _PackagingCheck:
     subject: str
     evidence: tuple[Evidence, ...]
 
+    def _matches_earlier_packages(self, sentence: str, packages: Sequence[str]) -> bool:
+        earlier = {
+            row.subject
+            for row in self.evidence
+            if any(
+                re.search(rf"\b{re.escape(form)}\b", sentence, re.I)
+                for form in _package_subject_forms(row.subject)
+            )
+        }
+        return bool(
+            earlier
+            and self.subject not in earlier
+            and not re.search(rf"\b{re.escape(self.subject)}\b", sentence, re.I)
+            and all(
+                _supports(self.evidence, item, Proof.PACKAGE, value)
+                for item in earlier
+                for value in packages
+            )
+        )
+
     def publish(self, draft: str) -> str:
         for sentence in _clauses(draft):
             unsupported = _UNSUPPORTED_FIT.search(sentence)
@@ -490,26 +524,8 @@ class _PackagingCheck:
             ):
                 continue
             packages = _package_values(sentence)
-            if not packages and not packed_done:
-                continue
-            earlier = {
-                row.subject
-                for row in self.evidence
-                if any(
-                    re.search(rf"\b{re.escape(form)}\b", sentence, re.I)
-                    for form in _package_subject_forms(row.subject)
-                )
-            }
-            if (
-                earlier
-                and not packed_done
-                and self.subject not in earlier
-                and not re.search(rf"\b{re.escape(self.subject)}\b", sentence, re.I)
-                and all(
-                    _supports(self.evidence, item, Proof.PACKAGE, value)
-                    for item in earlier
-                    for value in packages
-                )
+            if not packed_done and (
+                not packages or self._matches_earlier_packages(sentence, packages)
             ):
                 continue
             if packed_done or any(

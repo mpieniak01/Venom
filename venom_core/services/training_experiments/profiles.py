@@ -106,6 +106,14 @@ def check_inputs(root: Path, profile: Profile) -> None:
     if digest(train) != profile.train_sha256 or digest(dev) != profile.dev_sha256:
         raise ValueError("experiment_data_changed")
     training, development = rows(train), rows(dev)
+    _validate_data_splits(training, development)
+    if not resolve_input(root, profile.snapshot).is_dir():
+        raise ValueError("experiment_snapshot_missing")
+    if not (resolve_input(root, profile.training_venv) / "bin/python").is_file():
+        raise ValueError("experiment_training_python_missing")
+
+
+def _validate_data_splits(training: list[dict], development: list[dict]) -> None:
     for data, split in ((training, "train"), (development, "dev")):
         keys = [row.get("record_id") for row in data]
         if any(not isinstance(key, str) or not key for key in keys):
@@ -121,7 +129,3 @@ def check_inputs(root: Path, profile: Profile) -> None:
             raise ValueError("experiment_missing_group")
         if left & right:
             raise ValueError("experiment_overlapping_splits")
-    if not resolve_input(root, profile.snapshot).is_dir():
-        raise ValueError("experiment_snapshot_missing")
-    if not (resolve_input(root, profile.training_venv) / "bin/python").is_file():
-        raise ValueError("experiment_training_python_missing")

@@ -545,7 +545,8 @@ def test_retention_penalty_is_differentiable_and_skipped_in_evaluation():
 
         def forward(self, input_ids, attention_mask, use_cache, logits_to_keep):
             """Return differentiable logits for the requested token positions."""
-            assert not use_cache and attention_mask.shape == input_ids.shape
+            assert not use_cache
+            assert attention_mask.shape == input_ids.shape
             return NS(
                 logits=self.bias.expand(input_ids.shape[0], len(logits_to_keep), -1)
             )
@@ -562,13 +563,15 @@ def test_retention_penalty_is_differentiable_and_skipped_in_evaluation():
     stock = trainer.compute_loss(model, {**inputs, "retention_anchors": []})
     loss = trainer.compute_loss(model, dict(inputs))
     normalized = trainer.compute_loss(model, dict(inputs), num_items_in_batch=4)
-    assert stock.item() == 2 and loss.item() > 2
+    assert stock.item() == 2
+    assert loss.item() > 2
     assert normalized.item() - 2 == pytest.approx((loss.item() - 2) / 4)
     loss.backward()
     assert model.bias.grad[0] < 0
     model.eval()
     evaluated, outputs = trainer.compute_loss(model, dict(inputs), return_outputs=True)
-    assert evaluated.item() == 2 and outputs == {"stock": True}
+    assert evaluated.item() == 2
+    assert outputs == {"stock": True}
 
 
 @pytest.mark.parametrize(

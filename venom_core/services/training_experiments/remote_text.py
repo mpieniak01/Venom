@@ -22,6 +22,8 @@ from .remote_text_evidence import artifact_path, summarize, sync_run
 from .remote_text_qualification import read_qualification
 from .retention import fingerprint, read_object
 
+_STATE_FILENAME = "state.json"
+
 _TERMINAL = frozenset({"succeeded", "timed_out", "stopped", "blocked", "failed"})
 _ERRORS = (OSError, RuntimeError, ValueError, KeyError, TypeError)
 _RECOVERY_LIMIT = 3
@@ -142,7 +144,7 @@ class RemoteTextService:
 
     def status(self, campaign_id: str) -> dict:
         directory = self.directory(campaign_id)
-        state = read_object(directory / "state.json")
+        state = read_object(directory / _STATE_FILENAME)
         if (directory / "stop.json").exists():
             state["stop_requested"] = True
         if state["status"] == "completed":
@@ -226,7 +228,7 @@ class RemoteTextService:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with file_lock(self.root / ".catalog.lock"):
             directory.mkdir(mode=0o700, exist_ok=True)
-            path = directory / "state.json"
+            path = directory / _STATE_FILENAME
             if path.exists():
                 state = self.status(campaign.campaign_id)
                 if state["plan_sha256"] != plan_hash:
@@ -302,7 +304,7 @@ class RemoteTextService:
                 search_cutoff_at=started + seconds - quote["cleanup_reserve_seconds"],
                 cleanup={"state": "pending"},
             )
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
             return state
 
     def stop(self, campaign_id: str) -> dict:
@@ -363,7 +365,7 @@ class RemoteTextService:
                 remaining -= receipt["archive_bytes"]
                 # Keep the report consistent if the next transfer fails.
                 state["result"] = summarize(remote, receipts)
-                atomic_json(directory / "state.json", state)
+                atomic_json(directory / _STATE_FILENAME, state)
 
     def _observe(self, state: dict, remote: dict) -> None:
         if (
@@ -399,7 +401,7 @@ class RemoteTextService:
         ):
             self._observe(state, remote)
             state["recovery_attempts"] += 1
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
             remote = host.resume(campaign_id)
         self._observe(state, remote)
         self._sync(host, directory, state, spec)
@@ -411,41 +413,47 @@ class RemoteTextService:
             state["status"] = "finalizing"
 
     def _finalize(self, directory: Path, state: dict, spec: RemoteTextSpec) -> None:
-        campaign_id = state["campaign_id"]
-        plan_id = spec.environment_plan_id
         # A lost start reply can leave a host campaign even before its first heartbeat.
-        if self.clock() < state["deadline_at"]:
-            try:
-                endpoint = self.rental.acquire(plan_id, campaign_id=campaign_id)
-                host = self.host(plan_id, campaign_id, endpoint)
-                remote = host.status(campaign_id)
-                self._observe(state, remote)
-                if remote["status"] not in _TERMINAL:
-                    remote = host.stop(campaign_id)
-                    self._observe(state, remote)
-                self._sync(host, directory, state, spec)
-                if remote["status"] not in _TERMINAL:
-                    state["status"] = "finalizing"
-                    return
-            except TransportError as exc:
-                state["error"] = "campaign_remote_final_sync_unavailable"
-                if (
-                    exc.code != "remote_text_not_found"
-                    and self.clock() < state["deadline_at"]
-                ):
-                    state["status"] = "finalizing"
-                    return
-            except (OSError, RuntimeError):
-                state["error"] = "campaign_remote_final_sync_unavailable"
-                if self.clock() < state["deadline_at"]:
-                    state["status"] = "finalizing"
-                    return
-            except (ValueError, KeyError, TypeError):
-                state["error"] = "campaign_remote_final_evidence_invalid"
+        if self.clock() < state["deadline_at"] and self._await_final_sync(
+            directory, state, spec
+        ):
+            state["status"] = "finalizing"
+            return
         state["status"] = "cleanup_pending"
         if state["result"] is None:
             state["result"] = summarize(state["remote"] or {}, state["evidence"])
-        atomic_json(directory / "state.json", state)
+        atomic_json(directory / _STATE_FILENAME, state)
+
+    def _await_final_sync(
+        self, directory: Path, state: dict, spec: RemoteTextSpec
+    ) -> bool:
+        try:
+            return not self._sync_terminal_campaign(directory, state, spec)
+        except TransportError as exc:
+            state["error"] = "campaign_remote_final_sync_unavailable"
+            already_missing = exc.code == "remote_text_not_found"
+            return not already_missing and self.clock() < state["deadline_at"]
+        except (OSError, RuntimeError):
+            state["error"] = "campaign_remote_final_sync_unavailable"
+            return self.clock() < state["deadline_at"]
+        except (ValueError, KeyError, TypeError):
+            state["error"] = "campaign_remote_final_evidence_invalid"
+            return False
+
+    def _sync_terminal_campaign(
+        self, directory: Path, state: dict, spec: RemoteTextSpec
+    ) -> bool:
+        campaign_id = state["campaign_id"]
+        plan_id = spec.environment_plan_id
+        endpoint = self.rental.acquire(plan_id, campaign_id=campaign_id)
+        host = self.host(plan_id, campaign_id, endpoint)
+        remote = host.status(campaign_id)
+        self._observe(state, remote)
+        if remote["status"] not in _TERMINAL:
+            remote = host.stop(campaign_id)
+            self._observe(state, remote)
+        self._sync(host, directory, state, spec)
+        return remote["status"] in _TERMINAL
 
     def _cleanup(self, state: dict, spec: RemoteTextSpec) -> None:
         campaign_id = state["campaign_id"]
@@ -473,16 +481,15 @@ class RemoteTextService:
                 if state["status"] in {"queued", "running"}:
                     self._execute(directory, state, spec)
             except _ERRORS as exc:
-                state["error"] = (
-                    str(exc)
-                    if str(exc).startswith("campaign_remote_")
-                    and str(exc).isidentifier()
-                    else "campaign_remote_poll_unavailable"
-                )
+                message = str(exc)
+                state["error"] = "campaign_remote_poll_unavailable"
+                if message.startswith("campaign_remote_") and message.isidentifier():
+                    state["error"] = message
+                invalid_request = isinstance(exc, (ValueError, KeyError, TypeError))
+                transport_failed = isinstance(exc, TransportError) and not exc.retryable
                 if (
-                    isinstance(exc, (ValueError, KeyError, TypeError))
-                    or isinstance(exc, TransportError)
-                    and not exc.retryable
+                    invalid_request
+                    or transport_failed
                     or self.clock() >= state["search_cutoff_at"]
                 ):
                     state["status"] = "finalizing"
@@ -493,7 +500,7 @@ class RemoteTextService:
                     self._cleanup(state, spec)
                 except _ERRORS:
                     state["error"] = "campaign_remote_cleanup_unavailable"
-            atomic_json(directory / "state.json", state)
+            atomic_json(directory / _STATE_FILENAME, state)
             return state
 
     def evidence_archive(self, campaign_id: str, run_id: str) -> Path:

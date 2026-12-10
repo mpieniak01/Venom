@@ -18,6 +18,9 @@ from venom_core.services.granite_operator.contract import (
     write_json,
 )
 
+_CHAT_TEMPLATE_FILENAME = "chat_template.jinja"
+_TOKENIZER_CONFIG_FILENAME = "tokenizer_config.json"
+
 FUNCTIONGEMMA_MODEL = "google/functiongemma-270m-it"
 
 
@@ -71,21 +74,21 @@ def tokenizer_identity(snapshot: Path) -> tuple[str, str]:
     """Bind input rendering to native tokenizer files, not a model name alone."""
     names = (
         "tokenizer.json",
-        "tokenizer_config.json",
+        _TOKENIZER_CONFIG_FILENAME,
         "special_tokens_map.json",
-        "chat_template.jinja",
+        _CHAT_TEMPLATE_FILENAME,
     )
     files = {
         name: file_digest(snapshot / name)
         for name in names
         if (snapshot / name).is_file()
     }
-    if "tokenizer_config.json" not in files:
+    if _TOKENIZER_CONFIG_FILENAME not in files:
         raise ValueError("remote_training_tokenizer_missing")
-    config = json.loads((snapshot / "tokenizer_config.json").read_text())
+    config = json.loads((snapshot / _TOKENIZER_CONFIG_FILENAME).read_text())
     template = (
-        (snapshot / "chat_template.jinja").read_text()
-        if (snapshot / "chat_template.jinja").exists()
+        (snapshot / _CHAT_TEMPLATE_FILENAME).read_text()
+        if (snapshot / _CHAT_TEMPLATE_FILENAME).exists()
         else config.get("chat_template")
     )
     if not template:

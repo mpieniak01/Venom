@@ -2371,8 +2371,10 @@ def test_granite_cpu_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
     assert {line.split("==")[0].split(" @ ")[0] for line in entries} == expected
     assert content.count("--hash=sha256:") == len(expected)
     torch = next(line for line in entries if line.startswith("torch @ "))
-    assert "/whl/cpu/" in torch and "cp314-cp314" in torch
-    assert "nvidia-" not in content and "triton==" not in content
+    assert "/whl/cpu/" in torch
+    assert "cp314-cp314" in torch
+    assert "nvidia-" not in content
+    assert "triton==" not in content
     assert (
         profiles.load_policy()["profiles"]["granite-operator-training"]["kind"]
         == "component"

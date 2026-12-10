@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from venom_core.services.remote_training.lifecycle import atomic_json
 from venom_core.services.remote_training.paths import data_directory, operator_path
 
-_CHECKPOINT = re.compile(r"checkpoint-[1-9][0-9]*\Z")
+_CHECKPOINT = re.compile(r"checkpoint-[1-9]\d*\Z", re.ASCII)
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 _BINARY_FILES = (
     "adapter_model.safetensors",
@@ -124,27 +124,33 @@ def _candidate_files(run_dir: Path, run_id: str) -> Iterator[dict]:
         if _CHECKPOINT.fullmatch(checkpoint.name) is None:
             continue
         checkpoint = operator_path(checkpoint)
-        hashes = read_object(checkpoint / "hashes.json")
-        for name in _BINARY_FILES:
-            path = checkpoint / name
-            digest = hashes.get(name)
-            if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
-                raise ValueError("campaign_artifact_checkpoint_invalid")
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                # A previous completed receipt may have removed these files.
-                continue
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise ValueError("campaign_artifact_file_unmanaged")
-            if file_fingerprint(path) != digest:
-                raise ValueError("campaign_artifact_file_changed")
-            yield {
-                "run_id": run_id,
-                "path": str(path.relative_to(run_dir)),
-                "size_bytes": info.st_size,
-                "sha256": digest,
-            }
+        yield from _candidate_checkpoint_files(checkpoint, run_dir, run_id)
+
+
+def _candidate_checkpoint_files(
+    checkpoint: Path, run_dir: Path, run_id: str
+) -> Iterator[dict]:
+    hashes = read_object(checkpoint / "hashes.json")
+    for name in _BINARY_FILES:
+        path = checkpoint / name
+        digest = hashes.get(name)
+        if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
+            raise ValueError("campaign_artifact_checkpoint_invalid")
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            # A previous completed receipt may have removed these files.
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("campaign_artifact_file_unmanaged")
+        if file_fingerprint(path) != digest:
+            raise ValueError("campaign_artifact_file_changed")
+        yield {
+            "run_id": run_id,
+            "path": str(path.relative_to(run_dir)),
+            "size_bytes": info.st_size,
+            "sha256": digest,
+        }
 
 
 class Retention:

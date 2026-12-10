@@ -47,6 +47,25 @@ def parser():
         )
     upload = sub.add_parser("upload")
     upload.add_argument("--bundle", type=operator_path, required=True)
+    _add_job_commands(sub)
+    for action in ("inspect-result", "import-result"):
+        cmd = sub.add_parser(action)
+        cmd.add_argument("--bundle", type=operator_path, required=True)
+        cmd.add_argument("--input-bundle", type=operator_path, required=True)
+        if action == "import-result":
+            cmd.add_argument("--quarantine", type=operator_path, required=True)
+            cmd.add_argument("--registry", type=operator_path, required=True)
+            cmd.add_argument("--academy-models", type=operator_path)
+            cmd.add_argument(
+                "--verify-local",
+                action="store_true",
+                help="Explicit fresh local GPU reload; requires offline target",
+            )
+            cmd.add_argument("--host-root", type=operator_path)
+    return value
+
+
+def _add_job_commands(sub):
     for action in (
         "start",
         "status",
@@ -78,21 +97,6 @@ def parser():
             cmd.add_argument("--output", type=operator_path, required=True)
             cmd.add_argument("--include-checkpoint", action="store_true")
             cmd.add_argument("--attempt", type=int)
-    for action in ("inspect-result", "import-result"):
-        cmd = sub.add_parser(action)
-        cmd.add_argument("--bundle", type=operator_path, required=True)
-        cmd.add_argument("--input-bundle", type=operator_path, required=True)
-        if action == "import-result":
-            cmd.add_argument("--quarantine", type=operator_path, required=True)
-            cmd.add_argument("--registry", type=operator_path, required=True)
-            cmd.add_argument("--academy-models", type=operator_path)
-            cmd.add_argument(
-                "--verify-local",
-                action="store_true",
-                help="Explicit fresh local GPU reload; requires offline target",
-            )
-            cmd.add_argument("--host-root", type=operator_path)
-    return value
 
 
 def dispatch(args):
@@ -103,20 +107,7 @@ def dispatch(args):
             raise ValueError("local_training_host_check_requires_local_root")
         return readiness(args.local_root)
     if args.action == "plan":
-        from .lifecycle import atomic_json, file_lock
-        from .milestones import plan
-
-        document = plan(args.run_id, args.milestones, args.max_seconds)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        with file_lock(
-            args.output.with_name(args.output.name + ".lock"), blocking=False
-        ):
-            if args.output.exists():
-                if json.loads(args.output.read_text()) != document:
-                    raise ValueError("remote_training_plan_exists")
-            else:
-                atomic_json(args.output, document)
-        return document
+        return _write_plan(args)
     if args.action == "pack":
         from .job import prepare
 
@@ -146,38 +137,61 @@ def dispatch(args):
             return {**configured, "readiness": readiness(args.root)}
         return configured
     if args.action in {"inspect-result", "import-result"}:
-        from .artifacts import verify_result_bundle
+        return _handle_result(args)
+    return _dispatch_job(args, RemoteClient(_training_transport(args)))
 
-        source = verify_bundle(args.input_bundle)
-        if source["kind"] != "input":
-            raise ValueError("remote_training_input_bundle_required")
-        if args.action == "inspect-result":
-            return verify_result_bundle(
-                args.bundle,
-                expected_identity=source["identity"],
-                expected_run_id=source["run_id"],
-            )
-        from .importer import import_result
 
-        verifier = None
-        if args.verify_local:
-            if args.host_root is None:
-                raise ValueError("remote_training_local_host_config_required")
-            from .verification import verify_local
+def _write_plan(args):
+    from .lifecycle import atomic_json, file_lock
+    from .milestones import plan
 
-            def local_reload(adapter, _identity):
-                return verify_local(adapter, args.host_root)
+    document = plan(args.run_id, args.milestones, args.max_seconds)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(args.output.with_name(args.output.name + ".lock"), blocking=False):
+        if args.output.exists():
+            if json.loads(args.output.read_text()) != document:
+                raise ValueError("remote_training_plan_exists")
+        else:
+            atomic_json(args.output, document)
+    return document
 
-            verifier = local_reload
-        return import_result(
+
+def _handle_result(args):
+    from .artifacts import verify_result_bundle
+
+    source = verify_bundle(args.input_bundle)
+    if source["kind"] != "input":
+        raise ValueError("remote_training_input_bundle_required")
+    if args.action == "inspect-result":
+        return verify_result_bundle(
             args.bundle,
-            args.quarantine,
-            args.registry,
-            source["identity"],
-            source["run_id"],
-            reload_verifier=verifier,
-            academy_models=args.academy_models,
+            expected_identity=source["identity"],
+            expected_run_id=source["run_id"],
         )
+    from .importer import import_result
+
+    verifier = None
+    if args.verify_local:
+        if args.host_root is None:
+            raise ValueError("remote_training_local_host_config_required")
+        from .verification import verify_local
+
+        def local_reload(adapter, _identity):
+            return verify_local(adapter, args.host_root)
+
+        verifier = local_reload
+    return import_result(
+        args.bundle,
+        args.quarantine,
+        args.registry,
+        source["identity"],
+        source["run_id"],
+        reload_verifier=verifier,
+        academy_models=args.academy_models,
+    )
+
+
+def _training_transport(args) -> Transport:
     transport: Transport
     if getattr(args, "execution", "remote") == "local":
         from .local_transport import LocalConfig, LocalTransport
@@ -199,7 +213,10 @@ def dispatch(args):
             args.ssh_config, args.host, args.remote_root, python=args.remote_python
         )
         transport = SSHTransport(config)
-    client = RemoteClient(transport)
+    return transport
+
+
+def _dispatch_job(args, client: RemoteClient):
     if args.action == "watch":
         from .progress import watch
 
@@ -218,28 +235,10 @@ def dispatch(args):
         return client.upload(manifest["run_id"], args.bundle)
     if args.action == "attempts":
         return client.attempt_history(args.run_id)
-    if args.action == "start":
-        return client.start(
-            args.run_id,
-            stage=args.stage,
-            **(
-                {"until_update": args.until_update}
-                if args.until_update is not None
-                else {}
-            ),
-        )
+    if args.action in {"start", "resume"}:
+        return _launch_job(args, client)
     if args.action == "retry":
         return client.retry(args.run_id, from_attempt=args.from_attempt)
-    if args.action == "resume":
-        return client.resume(
-            args.run_id,
-            args.checkpoint,
-            **(
-                {"until_update": args.until_update}
-                if args.until_update is not None
-                else {}
-            ),
-        )
     if args.action == "collect":
         return client.collect(
             args.run_id,
@@ -248,6 +247,15 @@ def dispatch(args):
             **({"attempt": args.attempt} if args.attempt is not None else {}),
         )
     return getattr(client, args.action)(args.run_id)
+
+
+def _launch_job(args, client: RemoteClient):
+    options = (
+        {"until_update": args.until_update} if args.until_update is not None else {}
+    )
+    if args.action == "start":
+        return client.start(args.run_id, stage=args.stage, **options)
+    return client.resume(args.run_id, args.checkpoint, **options)
 
 
 def main(argv=None):

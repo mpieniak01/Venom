@@ -488,6 +488,12 @@ def _shelf_reply(current: str, previous: str) -> str | None:
     if (limit_rule := _valid_shelf_limit(update or shelf)) is None:
         return None
     limit, inclusive = limit_rule
+    return _shelf_choice(options, preferred_handle, limit, inclusive)
+
+
+def _shelf_choice(
+    options: re.Match[str], preferred_handle: str, limit: Decimal, inclusive: bool
+) -> str | None:
     fits = []
     for side in ("first", "second"):
         size = _decimal(options[f"{side}_size"])
@@ -733,7 +739,7 @@ _MATERIAL_INQUIRY = re.compile(
     r"do którego materiału go odesłać i dlaczego\?",
     _FLAGS,
 )
-_WAY_NOUN = re.compile(r"\bdrog(?:a|ę|i|ą)\b", _FLAGS)
+_WAY_NOUN = re.compile(r"\bdrog[aęią]\b", _FLAGS)
 
 
 def _material_purpose(text: str) -> str:
@@ -872,13 +878,12 @@ def _path_reply(current: str, previous: str) -> str | None:
     )
     if wants_touch:
         return f"Wybierz drugą trasę. {confirmed}"
-    first_count = (
-        "jeden przystanek"
-        if first == 1
-        else f"{first} przystanki"
-        if first % 10 in {2, 3, 4} and first % 100 not in {12, 13, 14}
-        else f"{first} przystanków"
-    )
+    if first == 1:
+        first_count = "jeden przystanek"
+    elif first % 10 in {2, 3, 4} and first % 100 not in {12, 13, 14}:
+        first_count = f"{first} przystanki"
+    else:
+        first_count = f"{first} przystanków"
     return (
         f"Pierwsza trasa ma {first_count}. {confirmed} "
         "Dla pierwszej trasy nie podano, przy czym znajdują się przystanki."
@@ -947,6 +952,16 @@ def _bending_reply(current: str, previous: str) -> str | None:
         for side, size in sizes.items()
         if size < limit or (not strict and size == limit)
     ]
+    return _bending_choice(options, sizes, fits, limit, strict)
+
+
+def _bending_choice(
+    options: re.Match[str],
+    sizes: dict[str, Decimal],
+    fits: list[str],
+    limit: Decimal,
+    strict: bool,
+) -> str:
     limit_label = (
         f"poniżej {_display(limit)} cm"
         if strict
@@ -1192,30 +1207,39 @@ def _apply_labeled_list_update(
     return True
 
 
-def _named_list_comparison(current: str, users: Sequence[str]) -> str | None:
-    source = (
-        _TABLE_LISTS.fullmatch(current)
-        or _KIT_LISTS.fullmatch(current)
-        or _NAMED_LISTS.fullmatch(current)
+def _match_named_list_source(text: str) -> re.Match[str] | None:
+    return (
+        _TABLE_LISTS.fullmatch(text)
+        or _KIT_LISTS.fullmatch(text)
+        or _NAMED_LISTS.fullmatch(text)
     )
-    exclusive = _TABLE_ONLY.fullmatch(current) or _KIT_ONLY.fullmatch(current)
-    update = _LABELED_LIST_UPDATE.fullmatch(current)
-    if source is None and update is None and exclusive is None:
-        return None
 
+
+def _named_list_edits(
+    source: re.Match[str] | None, update: re.Match[str] | None, users: Sequence[str]
+) -> tuple[re.Match[str], list[re.Match[str]]] | None:
     edits = [update] if update is not None else []
     if source is None:
         for prior in reversed(users):
-            if (
-                source := _TABLE_LISTS.fullmatch(prior)
-                or _KIT_LISTS.fullmatch(prior)
-                or _NAMED_LISTS.fullmatch(prior)
-            ):
+            if source := _match_named_list_source(prior):
                 break
             if (previous := _LABELED_LIST_UPDATE.fullmatch(prior)) is None:
                 return None
             edits.append(previous)
-    if source is None or source["first"].casefold() == source["second"].casefold():
+    return (source, edits) if source is not None else None
+
+
+def _named_list_comparison(current: str, users: Sequence[str]) -> str | None:
+    source = _match_named_list_source(current)
+    exclusive = _TABLE_ONLY.fullmatch(current) or _KIT_ONLY.fullmatch(current)
+    update = _LABELED_LIST_UPDATE.fullmatch(current)
+    if source is None and update is None and exclusive is None:
+        return None
+    prepared = _named_list_edits(source, update, users)
+    if prepared is None:
+        return None
+    source, edits = prepared
+    if source["first"].casefold() == source["second"].casefold():
         return None
     lists = _item_lists(source)
     scope = f"{source['scope'].casefold()}u" if source.re is _KIT_LISTS else "listy"
@@ -1224,6 +1248,14 @@ def _named_list_comparison(current: str, users: Sequence[str]) -> str | None:
     ):
         return None
 
+    return _describe_named_list_items(source, lists, exclusive)
+
+
+def _describe_named_list_items(
+    source: re.Match[str],
+    lists: dict[str, dict[str, str]],
+    exclusive: re.Match[str] | None,
+) -> str | None:
     first, second = lists.values()
     if exclusive:
         selected = lists.get(exclusive["label"].casefold())
@@ -1250,7 +1282,9 @@ def _named_list_comparison(current: str, users: Sequence[str]) -> str | None:
     return f"{prefix} przygotuj: {', '.join(items)}."
 
 
-def _list_comparison(current: str, users: Sequence[str]) -> str | None:
+def _day_list_source(
+    current: str, users: Sequence[str]
+) -> tuple[re.Match[str] | None, re.Match[str] | None, re.Match[str] | None] | None:
     initial = _DAY_LISTS.fullmatch(current)
     if initial:
         addition, exclusive = None, None
@@ -1268,6 +1302,14 @@ def _list_comparison(current: str, users: Sequence[str]) -> str | None:
                 return None
         else:
             return None
+    return initial, addition, exclusive
+
+
+def _list_comparison(current: str, users: Sequence[str]) -> str | None:
+    prepared = _day_list_source(current, users)
+    if prepared is None:
+        return None
+    initial, addition, exclusive = prepared
     if initial is None or initial["first"].casefold() == initial["second"].casefold():
         return None
     lists = _item_lists(initial)

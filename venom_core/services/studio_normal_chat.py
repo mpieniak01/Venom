@@ -439,20 +439,36 @@ def _source_context_state(
         not setup.local_qualification and not _is_wikipedia_result(source_context)
     ):
         return source_context, headlines, scope_reply, None
-    evidence = None
-    if isinstance(source_context, PublicSourceContext):
-        evidence = source_context.evidence
-        if setup.local_qualification:
-            scope_reply = scope_reply or _qualified_source_reply(
-                request.content, source_context
-            )
-    elif isinstance(source_context, PublicSourceUnavailable):
-        evidence = PublicSourceEvidence("unavailable")
-        source_context = "\nW tej turze nie udało się odczytać publicznego źródła."
+    source_context, scope_reply, evidence = _normalize_source_context(
+        request,
+        source_context,
+        scope_reply,
+        local_qualification=setup.local_qualification,
+    )
     policy = _source_policy(request, source_context, evidence, setup.output_tokens)
     if len(policy) + 1 + len(source_context) <= setup.remaining:
         source_context = f"{policy}\n{source_context}"
     return source_context, headlines, scope_reply, evidence
+
+
+def _normalize_source_context(
+    request: SimpleChatRequest,
+    source_context: Any,
+    scope_reply: str | None,
+    *,
+    local_qualification: bool,
+) -> tuple[str, str | None, PublicSourceEvidence | None]:
+    if isinstance(source_context, PublicSourceContext):
+        if local_qualification and not scope_reply:
+            scope_reply = _qualified_source_reply(request.content, source_context)
+        return source_context, scope_reply, source_context.evidence
+    if isinstance(source_context, PublicSourceUnavailable):
+        return (
+            "\nW tej turze nie udało się odczytać publicznego źródła.",
+            scope_reply,
+            PublicSourceEvidence("unavailable"),
+        )
+    return source_context, scope_reply, None
 
 
 def _fit_source_context(

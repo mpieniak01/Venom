@@ -37,6 +37,7 @@ from venom_core.services.chat_policy.direct_calculator import (
     plan_studio_calculator_command,
 )
 from venom_core.services.conversation_providers import (
+    ConversationContext,
     conversation_turn,
     create_conversation_context,
     current_conversation_context,
@@ -986,6 +987,30 @@ async def _broadcast_intent(orch: "Orchestrator", task_id: UUID, intent: str) ->
     )
 
 
+async def _conversation_provider_response(
+    orch: "Orchestrator",
+    task_id: UUID,
+    intent: str,
+    request: TaskRequest,
+    turn: ConversationContext,
+) -> str | None:
+    if request.agent_mode == "single_model" or intent == DIAGNOSTICS_INTENT:
+        return None
+    if intent == "MODULE_CONVERSATION":
+        task = orch.state_manager.get_task(task_id)
+        if task is None:
+            raise RuntimeError("conversation_task_missing")
+        template = task.context_history["response_template"]
+        provider_id = template["template_id"].removesuffix(":conversation")
+        registry = get_conversation_registry()
+        if registry is None:
+            raise RuntimeError("conversation_provider_disabled")
+        return await registry.handle_selected(provider_id, request.content, turn)
+    if request.forced_tool is None:
+        return await handle_conversation_turn(request.content, turn)
+    return None
+
+
 async def _execute_with_stream_callback(
     orch: "Orchestrator",
     task_id: UUID,
@@ -1010,28 +1035,10 @@ async def _execute_with_stream_callback(
             conversation_id=request.session_id,
             language=request.preferred_language,
         )
-        response: str | None
         with conversation_turn(turn):
-            if request.agent_mode == "single_model" or intent == DIAGNOSTICS_INTENT:
-                response = None
-            elif intent == "MODULE_CONVERSATION":
-                task = orch.state_manager.get_task(task_id)
-                if task is None:
-                    raise RuntimeError("conversation_task_missing")
-                template = task.context_history["response_template"]
-                provider_id = template["template_id"].removesuffix(":conversation")
-                registry = get_conversation_registry()
-                if registry is None:
-                    raise RuntimeError("conversation_provider_disabled")
-                response = await registry.handle_selected(
-                    provider_id, request.content, turn
-                )
-            else:
-                response = (
-                    await handle_conversation_turn(request.content, turn)
-                    if request.forced_tool is None
-                    else None
-                )
+            response = await _conversation_provider_response(
+                orch, task_id, intent, request, turn
+            )
             if response is not None:
                 callback = orch.streaming_handler.create_stream_callback(task_id)
                 callback(response)

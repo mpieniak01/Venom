@@ -25,6 +25,9 @@ from .bundles import (
 )
 from .paths import operator_path
 
+_ADAPTER_WEIGHTS_FILENAME = "adapter_model.safetensors"
+_METADATA_FILENAME = "metadata.json"
+
 ReloadVerifier = Callable[[Path, dict[str, Any]], dict[str, Any]]
 
 
@@ -59,17 +62,48 @@ def _register(registry: Path, record: dict[str, Any]) -> None:
     if destination.parent != registry:
         raise ValueError("remote_training_registry_path_escape")
     with tempfile.TemporaryDirectory(prefix=".remote-import-", dir=registry) as folder:
-        staged = Path(folder) / "metadata.json"
+        staged = Path(folder) / _METADATA_FILENAME
         staged.write_bytes(canonical(record))
         staged.chmod(0o600)
         try:
             os.link(staged, destination)
         except FileExistsError:
-            if (
-                destination.is_symlink()
-                or json.loads(destination.read_text()) != record
-            ):
-                raise ValueError("remote_training_registry_conflict") from None
+            if not destination.is_symlink():
+                if json.loads(destination.read_text()) == record:
+                    return
+            raise ValueError("remote_training_registry_conflict") from None
+
+
+def _verify_registered_adapter(
+    destination: Path,
+    manifest: dict[str, Any],
+    payload: dict[str, Any],
+    provenance: dict[str, Any],
+) -> None:
+    if destination.is_symlink():
+        raise ValueError("remote_training_academy_conflict")
+    metadata = destination / _METADATA_FILENAME
+    if metadata.is_symlink() or not metadata.is_file():
+        raise ValueError("remote_training_academy_conflict")
+    saved = json.loads(metadata.read_text())
+    if (
+        saved.get("remote_training") != provenance
+        or saved.get("base_model") != payload["base_model"]
+        or saved.get("metadata_version") != payload["metadata_version"]
+        or saved.get("source_flow") != "remote_training"
+        or "chat_signature" in saved
+    ):
+        raise ValueError("remote_training_academy_conflict")
+    for name in (_ADAPTER_WEIGHTS_FILENAME, "adapter_config.json"):
+        target = destination / "adapter" / name
+        if (
+            target.is_symlink()
+            or (destination / "adapter").is_symlink()
+            or not target.is_file()
+        ):
+            raise ValueError("remote_training_academy_conflict")
+        if sha256(target) != manifest["files"][name]["sha256"]:
+            raise ValueError("remote_training_academy_conflict")
 
 
 def _academy_register(
@@ -115,44 +149,21 @@ def _academy_register(
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         if destination.exists() or destination.is_symlink():
-            if destination.is_symlink():
-                raise ValueError("remote_training_academy_conflict")
-            metadata = destination / "metadata.json"
-            if metadata.is_symlink() or not metadata.is_file():
-                raise ValueError("remote_training_academy_conflict")
-            saved = json.loads(metadata.read_text())
-            if (
-                saved.get("remote_training") != provenance
-                or saved.get("base_model") != payload["base_model"]
-                or saved.get("metadata_version") != payload["metadata_version"]
-                or saved.get("source_flow") != "remote_training"
-                or "chat_signature" in saved
-            ):
-                raise ValueError("remote_training_academy_conflict")
-            for name in ("adapter_model.safetensors", "adapter_config.json"):
-                target = destination / "adapter" / name
-                if (
-                    target.is_symlink()
-                    or (destination / "adapter").is_symlink()
-                    or not target.is_file()
-                ):
-                    raise ValueError("remote_training_academy_conflict")
-                if sha256(target) != manifest["files"][name]["sha256"]:
-                    raise ValueError("remote_training_academy_conflict")
+            _verify_registered_adapter(destination, manifest, payload, provenance)
             return destination
         with tempfile.TemporaryDirectory(
             prefix=".remote-training-import-", dir=models.parent
         ) as temporary:
             staged = Path(temporary) / manifest["run_id"]
             (staged / "adapter").mkdir(parents=True, mode=0o700)
-            for name in ("adapter_model.safetensors", "adapter_config.json"):
+            for name in (_ADAPTER_WEIGHTS_FILENAME, "adapter_config.json"):
                 target = staged / "adapter" / name
                 shutil.copyfile(root / name, target)
                 target.chmod(0o600)
                 if sha256(target) != manifest["files"][name]["sha256"]:
                     raise ValueError("remote_training_academy_copy_changed")
             write_canonical_adapter_metadata(adapter_dir=staged, payload=payload)
-            (staged / "metadata.json").chmod(0o600)
+            (staged / _METADATA_FILENAME).chmod(0o600)
             staged.rename(destination)
     finally:
         os.close(descriptor)
@@ -179,7 +190,7 @@ def finalize_import(
     if identity.get("model") == "google/functiongemma-270m-it":
         raise ValueError("remote_training_functiongemma_evaluation_required")
     identity_checksum = hashlib.sha256(canonical(identity)).hexdigest()
-    adapter_checksum = sha256(root / "adapter_model.safetensors")
+    adapter_checksum = sha256(root / _ADAPTER_WEIGHTS_FILENAME)
     proof = verifier(root, identity)
     if (
         not isinstance(proof, dict)

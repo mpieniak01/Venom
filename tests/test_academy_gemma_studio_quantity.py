@@ -40,7 +40,9 @@ def test_bundle_prices_are_subtracted_once_for_the_whole_order():
     reply = studio_quantity(_BUNDLE, [])
     assert reply is not None
     assert "Pracowni Północ" in reply
-    assert "96 zł" in reply and "22 zł" in reply and "44 zł" not in reply
+    assert "96 zł" in reply
+    assert "22 zł" in reply
+    assert "44 zł" not in reply
     assert "termin Ci odpowiada" in reply
 
 
@@ -53,7 +55,9 @@ def test_explicit_per_item_price_is_compared_only_after_resolving_count():
     )
     reply = studio_quantity(prompt, [])
     assert reply is not None
-    assert "72,75 zł" in reply and "26,75 zł" in reply and "Wrzosu" in reply
+    assert "72,75 zł" in reply
+    assert "26,75 zł" in reply
+    assert "Wrzosu" in reply
     assert studio_quantity(prompt.replace("trzy identyczne", "identyczne"), []) is None
     assert (
         studio_quantity(
@@ -95,8 +99,11 @@ def test_offer_followup_asks_for_pickup_availability(question, source, names):
     reply = studio_quantity(question, _history(source, "Punkt jest otwarty w weekend."))
     assert reply is not None
     assert all(name in reply for name in names)
-    assert "jutro" in reply and "do wtorku" in reply and "datę" in reply
-    assert "wydaje" in reply and "otwarty" not in reply
+    assert "jutro" in reply
+    assert "do wtorku" in reply
+    assert "datę" in reply
+    assert "wydaje" in reply
+    assert "otwarty" not in reply
     assert "wybierz" not in reply.casefold()
     assert studio_quantity(question, _history("Chcę zamówić ramy.")) is None
     cancelled = source.rsplit(". ", 1)[0] + ". Druga oferta jest już nieaktualna."
@@ -114,13 +121,14 @@ def test_route_comparison_keeps_walking_time_separate_from_entire_trip():
     first = studio_quantity(_ROUTE, [])
     assert first is not None
     walk, whole, _ = first.split(".")
-    assert "marsz" in walk and "rynek" in walk and "6 min" in walk and "13 min" in walk
-    assert (
-        "dojazd" in whole
-        and "wiadukt" in whole
-        and "27 min" in whole
-        and "35 min" in whole
-    )
+    assert "marsz" in walk
+    assert "rynek" in walk
+    assert "6 min" in walk
+    assert "13 min" in walk
+    assert "dojazd" in whole
+    assert "wiadukt" in whole
+    assert "27 min" in whole
+    assert "35 min" in whole
     answer = studio_quantity("No to tę krótszą.", _history(_ROUTE, "Jedź przez rynek."))
     assert answer == f"{first} Chodzi Ci o marsz czy cały dojazd?"
 
@@ -134,7 +142,8 @@ def test_new_route_names_and_explicit_full_trip_phrasing():
     )
     first = studio_quantity(prompt, [])
     assert first is not None
-    assert "marsz jest przez park" in first and "dojazd jest przez rondo" in first
+    assert "marsz jest przez park" in first
+    assert "dojazd jest przez rondo" in first
     assert studio_quantity(prompt.replace("31 minut", "8 minut"), []) is None
     assert (
         studio_quantity(
@@ -163,7 +172,8 @@ def test_printed_notice_keeps_exact_second_item_and_all_facts_after_revision():
     assert draft == "\n".join(expected)
     revised = studio_quantity(_NO_WE, _history(_NOTICE, "Dodatkowe mapy: 8 zł."))
     assert revised == "\n".join(["Mapy do odbioru w recepcji do 16:00.", *expected[1:]])
-    assert revised.count("\n") == 2 and "!" not in revised
+    assert revised.count("\n") == 2
+    assert "!" not in revised
 
 
 def test_every_later_item_stays_every_later_if_that_is_what_source_says():
@@ -439,11 +449,13 @@ def test_support_changes_weight_priority_instead_of_copying_previous_choice():
         "Bez stolika, rysuję na kolanach. Która lepsza?"
     )
     initial = studio_comparison(prompt, [])
-    assert initial is not None and "sztywny wariant „Paproć”" in initial
+    assert initial is not None
+    assert "sztywny wariant „Paproć”" in initial
     change = "A gdy pojawi się stół?"
     history = _history(prompt, "Nadal konieczna będzie Paproć.")
     reply = studio_comparison(change, history)
-    assert reply is not None and "lżejszy wariant „Śnieg” może wystarczyć" in reply
+    assert reply is not None
+    assert "lżejszy wariant „Śnieg” może wystarczyć" in reply
     assert "pełnym podparciu" in reply
     same = prompt.replace("410 g", "580 g")
     assert studio_comparison(change, _history(same)) == (
@@ -451,7 +463,8 @@ def test_support_changes_weight_priority_instead_of_copying_previous_choice():
     )
     reverse = prompt.replace("410 g", "600 g")
     response = studio_comparison(change, _history(reverse))
-    assert response is not None and "lżejszy wariant „Paproć”" in response
+    assert response is not None
+    assert "lżejszy wariant „Paproć”" in response
     assert studio_comparison(change, _history("Mam tylko jedną podkładkę.")) is None
 
 
@@ -461,7 +474,8 @@ def test_square_fit_keeps_equal_price_and_treats_cleaning_as_secondary():
         "Obie kosztują 21 zł. Podstawa ma 26 × 26 cm. Która zmieści się w całości?"
     )
     result = studio_comparison(prompt, [])
-    assert result is not None and "pierwsza opcja" in result
+    assert result is not None
+    assert "pierwsza opcja" in result
     assert all(
         value in result for value in ("z aksamitem", "24,5 × 24,5 cm", "33 cm", "21 zł")
     )
@@ -469,20 +483,23 @@ def test_square_fit_keeps_equal_price_and_treats_cleaning_as_secondary():
         "Ale z lnem czyści się łatwiej. Co wybrać, jeśli nie chcę wystających brzegów?"
     )
     chosen = studio_comparison(clean, _history(prompt, "Zamówiono lnianą."))
-    assert chosen is not None and "pierwszą" in chosen
+    assert chosen is not None
+    assert "pierwszą" in chosen
     assert "z lnem łatwiej czyścić, ale jej brzegi będą wystawać" in chosen
     assert (
         studio_comparison(clean.replace("z lnem", "ze skórą"), _history(prompt)) is None
     )
     same = studio_comparison(clean.replace("z lnem", "z aksamitem"), _history(prompt))
-    assert same is not None and "też łatwiejsza do czyszczenia" in same
+    assert same is not None
+    assert "też łatwiejsza do czyszczenia" in same
     both = prompt.replace("26 × 26", "33 × 33")
     assert studio_comparison(both, []) == (
         "Obie opcje mieszczą się w całości. Bok dostępnej powierzchni ma 33 cm. Obie opcje kosztują 21 zł."
     )
     neither = prompt.replace("26 × 26", "20 × 20")
     denied = studio_comparison(neither, [])
-    assert denied is not None and denied.startswith("Żadna opcja nie mieści się")
+    assert denied is not None
+    assert denied.startswith("Żadna opcja nie mieści się")
     assert studio_comparison(clean, _history(both)) is None
     assert studio_comparison(prompt.replace("26 × 26", "26 × 22"), []) is None
     assert studio_comparison(prompt.replace("Obie", "Jedna"), []) is None
@@ -722,16 +739,17 @@ def test_numeric_fit_is_required_before_flexibility_resolves_the_choice():
     )
     repick = "Futerał wymieniono, teraz mieści do 40 cm włącznie. Z tymi samymi priorytetami wskaż wybór."
     reply = studio_comparison(source, [])
-    assert reply and "Dalia" in reply and "39 cm" in reply and "poniżej 40 cm" in reply
+    assert reply
+    assert "Dalia" in reply
+    assert "39 cm" in reply
+    assert "poniżej 40 cm" in reply
     reply = studio_comparison(
         repick, _history(source, "Dalia od teraz się nie mieści.")
     )
-    assert (
-        reply
-        and "Oba warianty" in reply
-        and "Azalia" in reply
-        and "możliwość zgięcia" in reply
-    )
+    assert reply
+    assert "Oba warianty" in reply
+    assert "Azalia" in reply
+    assert "możliwość zgięcia" in reply
     assert (
         studio_comparison(repick.replace("Futerał", "Pokrowiec"), _history(source))
         is None

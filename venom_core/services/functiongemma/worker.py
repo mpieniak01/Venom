@@ -358,36 +358,7 @@ def _execute(
         dtype=torch.float32 if recipe.parameter_dtype == "fp32" else torch.bfloat16,
         device_map={"": 0},
     )
-    if model.config.architectures != ["Gemma3ForCausalLM"]:
-        raise ValueError("functiongemma_architecture_mismatch")
-    targets = sorted(
-        name
-        for name, _ in model.named_modules()
-        if name.rsplit(".", 1)[-1] in {"q_proj", "k_proj", "v_proj", "o_proj"}
-    )
-    if recipe.method == "lora":
-        from peft import LoraConfig, get_peft_model
-
-        if {name.rsplit(".", 1)[-1] for name in targets} != {
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "o_proj",
-        }:
-            raise ValueError("functiongemma_lora_targets_missing")
-        model = get_peft_model(
-            model,
-            LoraConfig(
-                r=recipe.rank,
-                lora_alpha=recipe.alpha,
-                lora_dropout=recipe.dropout,
-                target_modules=targets,
-                task_type="CAUSAL_LM",
-                bias="none",
-            ),
-        )
-    if any(p.device.type != "cuda" for p in model.parameters()):
-        raise RuntimeError("functiongemma_offload_forbidden")
+    model = _configure_training_model(model, recipe)
     tokenizer = AutoTokenizer.from_pretrained(
         snapshot, local_files_only=True, trust_remote_code=False
     )
@@ -429,11 +400,7 @@ def _execute(
         else None
     )
     checkpoint = output / ("checkpoint-" + str(trainer.state.global_step))
-    if recipe.checkpoint_interval and not smoke:
-        for saved in sorted(output.glob("checkpoint-*")):
-            if saved != checkpoint:
-                _seal(saved, fingerprint)
-    _seal(checkpoint, fingerprint)
+    _seal_training_checkpoints(output, checkpoint, fingerprint, recipe, smoke=smoke)
     probe = probe_logits(model, records["validation"][0])
     checks = {"save": True, "reload": False, "resume": False, "weights_updated": True}
     if smoke:
@@ -476,6 +443,50 @@ def _execute(
         output / "status.json", {"state": "succeeded", "activation_allowed": False}
     )
     return result
+
+
+def _configure_training_model(model, recipe):
+    if model.config.architectures != ["Gemma3ForCausalLM"]:
+        raise ValueError("functiongemma_architecture_mismatch")
+    targets = sorted(
+        name
+        for name, _ in model.named_modules()
+        if name.rsplit(".", 1)[-1] in {"q_proj", "k_proj", "v_proj", "o_proj"}
+    )
+    if recipe.method == "lora":
+        from peft import LoraConfig, get_peft_model
+
+        if {name.rsplit(".", 1)[-1] for name in targets} != {
+            "q_proj",
+            "k_proj",
+            "v_proj",
+            "o_proj",
+        }:
+            raise ValueError("functiongemma_lora_targets_missing")
+        model = get_peft_model(
+            model,
+            LoraConfig(
+                r=recipe.rank,
+                lora_alpha=recipe.alpha,
+                lora_dropout=recipe.dropout,
+                target_modules=targets,
+                task_type="CAUSAL_LM",
+                bias="none",
+            ),
+        )
+    if any(p.device.type != "cuda" for p in model.parameters()):
+        raise RuntimeError("functiongemma_offload_forbidden")
+    return model
+
+
+def _seal_training_checkpoints(
+    output, checkpoint, fingerprint, recipe, *, smoke: bool
+) -> None:
+    if recipe.checkpoint_interval and not smoke:
+        for saved in sorted(output.glob("checkpoint-*")):
+            if saved != checkpoint:
+                _seal(saved, fingerprint)
+    _seal(checkpoint, fingerprint)
 
 
 def _seal(checkpoint, fingerprint):

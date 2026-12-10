@@ -10,6 +10,8 @@ from venom_core.services.chat_policy.studio_delivery_evidence import (
     delivery_evidence_status,
 )
 
+_HOUR_WORD = "godzinę"
+
 _NAME = r"[^\W\d_]+(?:-[^\W\d_]+)?"
 _TIME = r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]"
 _DAY = r"(?:w poniedziałek|we wtorek|w środę|w czwartek|w piątek|w sobotę|w niedzielę)"
@@ -184,8 +186,39 @@ _PAIR_REPORT_BY = (
 _OFFER_NOUN = "ofertę"
 
 
+def _dispatch_update(
+    text: _Turn, *, offer: bool, approval_line: str, pending: str
+) -> str | None:
+    updated = text.bind(
+        approved=_PAIR_NEXT_ACCEPTANCE,
+        report=_PAIR_REPORT_BY if offer else _PAIR_REPORT,
+    )
+    if not updated:
+        return None
+    report = updated["report"]
+    if offer != updated["approved"][0].casefold().startswith("drugą"):
+        return None
+    sent_first = report["sent"].casefold().startswith("pierwsz")
+    noun = _OFFER_NOUN if offer else "kosztorys"
+    document_forms = (
+        ("pierwszej oferty", "drugiej oferty")
+        if offer
+        else ("pierwszego kosztorysu", "drugiego kosztorysu")
+    )
+    unsent = document_forms[1 if sent_first else 0]
+    return (
+        f"{approval_line} "
+        f"{pending} też zaakceptowano. {_sentence(report[0] + ' ' + noun)} "
+        f"Nie wysłano {unsent}."
+    )
+
+
 def _dispatch(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(approval=_PAIR_ACCEPTED, pending=_PAIR_PENDING, sent=_PAIR_NO_DISPATCH)
+    slots = {
+        "approval": _PAIR_ACCEPTED,
+        "pending": _PAIR_PENDING,
+        "sent": _PAIR_NO_DISPATCH,
+    }
     initial = text.bind(**slots)
     first = initial or previous.bind(**slots)
     if first is None:
@@ -207,27 +240,9 @@ def _dispatch(text: _Turn, previous: _Turn) -> str | None:
             f"{approved} {approval['decision']} {approval['actor']}. "
             f"{pending} {waiting} na zatwierdzenie. Żadnego dokumentu nie wysłano."
         )
-    updated = text.bind(
-        approved=_PAIR_NEXT_ACCEPTANCE,
-        report=_PAIR_REPORT_BY if offer else _PAIR_REPORT,
-    )
-    if not updated:
-        return None
-    report = updated["report"]
-    if offer != updated["approved"][0].casefold().startswith("drugą"):
-        return None
-    sent_first = report["sent"].casefold().startswith("pierwsz")
-    noun = _OFFER_NOUN if offer else "kosztorys"
-    document_forms = (
-        ("pierwszej oferty", "drugiej oferty")
-        if offer
-        else ("pierwszego kosztorysu", "drugiego kosztorysu")
-    )
-    unsent = document_forms[1 if sent_first else 0]
-    return (
-        f"{approved} {approval['decision']} {approval['actor']}. "
-        f"{pending} też zaakceptowano. {_sentence(report[0] + ' ' + noun)} "
-        f"Nie wysłano {unsent}."
+    approval_line = f"{approved} {approval['decision']} {approval['actor']}."
+    return _dispatch_update(
+        text, offer=offer, approval_line=approval_line, pending=pending
     )
 
 
@@ -360,37 +375,39 @@ _REPORT_VERIFICATION = (
 _CATALOG_OLD = r"(?:na portalu nadal wersja stara|w portalu wciąż widać poprzedni (?P<object>informator|cennik))"
 
 
-def _catalog_publication(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(
-        gate=_CATALOG_GATE, submitted=_CATALOG_SUBMITTED, missing=_CATALOG_MISSING
-    )
-
-    def bind(turn: _Turn) -> tuple[str, str] | None:
-        if parts := turn.bind(**slots):
-            obj = parts["gate"]["object"].casefold()
-            tax = parts["gate"]["check"].casefold() == "weryfikacji podatku"
-            if tax == ("protokołu" in parts["missing"][0].casefold()) and (
-                parts["submitted"]["file"] is None
-                or parts["submitted"]["file"].casefold()
-                in {"cennika" if tax else "informatora"}
-            ):
-                return obj, "weryfikacji podatku" if tax else "sprawdzenia daty"
-        # Permit an elliptical gate only when the submitted document is named.
-        if turn.bind(
-            gate=r"publikacja dopiero po (?P<check>sprawdzeniu daty)",
-            submitted=r"plik (?P<file>informatora) przyjęto w systemie",
-            missing=r"nadal brak zapisu kontroli daty",
+def _bind_catalog_publication(turn: _Turn) -> tuple[str, str] | None:
+    slots = {
+        "gate": _CATALOG_GATE,
+        "submitted": _CATALOG_SUBMITTED,
+        "missing": _CATALOG_MISSING,
+    }
+    if parts := turn.bind(**slots):
+        obj = parts["gate"]["object"].casefold()
+        tax = parts["gate"]["check"].casefold() == "weryfikacji podatku"
+        if tax == ("protokołu" in parts["missing"][0].casefold()) and (
+            parts["submitted"]["file"] is None
+            or parts["submitted"]["file"].casefold()
+            in {"cennika" if tax else "informatora"}
         ):
-            return "informator", "sprawdzenia daty"
-        return None
+            return obj, "weryfikacji podatku" if tax else "sprawdzenia daty"
+    # Permit an elliptical gate only when the submitted document is named.
+    if turn.bind(
+        gate=r"publikacja dopiero po (?P<check>sprawdzeniu daty)",
+        submitted=r"plik (?P<file>informatora) przyjęto w systemie",
+        missing=r"nadal brak zapisu kontroli daty",
+    ):
+        return "informator", "sprawdzenia daty"
+    return None
 
-    if initial := bind(text):
+
+def _catalog_publication(text: _Turn, previous: _Turn) -> str | None:
+    if initial := _bind_catalog_publication(text):
         obj, check = initial
         return (
             f"{obj.capitalize()} złożono w systemie. Brak potwierdzenia {check}. "
             f"Publikacja jest możliwa po zakończeniu {check} i jeszcze jej nie potwierdzono."
         )
-    prior = bind(previous)
+    prior = _bind_catalog_publication(previous)
     update = text.bind(report=_REPORT_VERIFICATION, publication=_CATALOG_OLD)
     if prior is None or update is None:
         return None
@@ -420,9 +437,9 @@ _FIELD_NAMES = {
     "datę": "datę",
     "data": "datę",
     "dacie": "datę",
-    "godzinę": "godzinę",
-    "godzina": "godzinę",
-    "godzinie": "godzinę",
+    _HOUR_WORD: _HOUR_WORD,
+    "godzina": _HOUR_WORD,
+    "godzinie": _HOUR_WORD,
 }
 _FIELDS_LIST = rf"(?:{'|'.join(_FIELD_NAMES)})(?:(?: i | oraz |, )(?:{'|'.join(_FIELD_NAMES)})){{0,2}}"
 _DRAFT_FIELDS = rf"(?:roboczy SMS zawiera|wersja robocza wiadomości obejmuje) tylko (?P<fields>{_FIELDS_LIST})"
@@ -460,7 +477,7 @@ def _field_status(text: _Turn, previous: _Turn) -> str | None:
     focus = update.get("focus")
     if focus is not None and focus[0].split()[-1].casefold() != field:
         return None
-    key = {_APPROVED_NAME_FIELD: "name", "datę": "date", "godzinę": "time"}[field]
+    key = {_APPROVED_NAME_FIELD: "name", "datę": "date", _HOUR_WORD: "time"}[field]
     value = prior["approved"][key]
     if field not in _field_set(update["sent"]["fields"]):
         return f"Zatwierdzono {field} {value}, ale nie ma jej w nadanej wiadomości."
@@ -510,7 +527,7 @@ _HOURS_PRINTED = rf"(?P<location>w papierowej ulotce|w rozkładzie papierowym) (
 
 
 def _opening_status(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(old=_HOURS_OLD, new=_HOURS_NEW, pending=_HOURS_UNCONFIRMED)
+    slots = {"old": _HOURS_OLD, "new": _HOURS_NEW, "pending": _HOURS_UNCONFIRMED}
     initial = text.bind(**slots)
     base = initial or previous.bind(**slots)
     if base is None:
@@ -594,7 +611,7 @@ def _case_forms(name: str) -> set[str]:
 
 
 def _shift_status(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(interest=_DUTY_INTEREST, register=_DUTY_EMPTY)
+    slots = {"interest": _DUTY_INTEREST, "register": _DUTY_EMPTY}
     initial = text.bind(**slots)
     details = initial or previous.bind(**slots)
     if details is None:
@@ -642,7 +659,7 @@ _FORM_DOCS = {"deklarację": "deklaracji", "formularz": "formularzu"}
 
 
 def _correction_status(text: _Turn, previous: _Turn) -> str | None:
-    first_slots = dict(reported=_RETURNED_FORM, gate=_CORRECTIVE_GATE)
+    first_slots = {"reported": _RETURNED_FORM, "gate": _CORRECTIVE_GATE}
     if initial := text.bind(**first_slots):
         return f"{_sentence(initial['reported'][0])} Do odbioru potrzebna jest korekta i ponowny podpis."
     original = previous.bind(**first_slots)
@@ -677,7 +694,7 @@ _POSTPONED = (
 
 
 def _planned_access(text: _Turn, previous: _Turn) -> str | None:
-    slots = dict(plan=_PLAN_GATE, check=_PLAN_MISSING)
+    slots = {"plan": _PLAN_GATE, "check": _PLAN_MISSING}
     initial = text.bind(**slots)
     base = initial or previous.bind(**slots)
     if base is None:

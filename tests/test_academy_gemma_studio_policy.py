@@ -66,7 +66,8 @@ def test_studio_buffers_claim_and_respects_the_client_limit(
     replies.append(native(_UNSUPPORTED))
     output = chat(_SMS, _HISTORY, verify_history=True, max_tokens=requested)
     assert output == _GROUNDED
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
     assert sent[0]["payload"]["options"]["num_predict"] == actual
     assert sent[0]["payload"]["stream"] is False
 
@@ -91,7 +92,8 @@ def test_studio_preserves_good_drafts_and_does_not_retry_a_claim(
     chat, sent, replies = studio_chat
     replies.append(native(draft, reason=finish))
     assert chat(_SMS, _HISTORY, verify_history=True, max_tokens=160) == expected
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_studio_flag_controls_quantity_and_claims(studio_chat, monkeypatch):
@@ -100,14 +102,16 @@ def test_studio_flag_controls_quantity_and_claims(studio_chat, monkeypatch):
         llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", True
     )
     result = chat(_ROUTE, verify_history=True, stream=False)
-    assert "6 min" in result and "27 min" in result
+    assert "6 min" in result
+    assert "27 min" in result
     assert not sent
     monkeypatch.setattr(
         llm_simple_service.SETTINGS, "ACADEMY_GEMMA_REVIEW_RETRY_ENABLED", False
     )
     replies.append(native(_UNSUPPORTED))
     assert chat(_SMS, _HISTORY, verify_history=True, stream=False) == _UNSUPPORTED
-    assert len(sent) == 1 and sent[0]["payload"]["options"]["num_predict"] == 256
+    assert len(sent) == 1
+    assert sent[0]["payload"]["options"]["num_predict"] == 256
 
 
 @pytest.mark.parametrize("studio_chat", [QUALIFIED_BOLT_MODEL], indirect=True)
@@ -118,7 +122,8 @@ def test_studio_claim_policy_keeps_bolt_streaming(studio_chat, monkeypatch):
     chat, sent, replies = studio_chat
     replies.append(streamed(_UNSUPPORTED))
     assert chat(_SMS, _HISTORY, verify_history=True) == _UNSUPPORTED
-    assert len(sent) == 1 and sent[0]["payload"]["stream"] is True
+    assert len(sent) == 1
+    assert sent[0]["payload"]["stream"] is True
 
 
 @pytest.mark.parametrize(
@@ -135,7 +140,8 @@ def test_studio_topic_only_sms_adds_no_claims(studio_chat, monkeypatch, prompt, 
     )
     chat, sent, replies = studio_chat
     assert chat(prompt, verify_history=True) == f"Cześć, piszę o {topic}."
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_studio_topic_sms_preserves_explicit_facts(studio_chat, monkeypatch):
@@ -150,7 +156,8 @@ def test_studio_topic_sms_preserves_explicit_facts(studio_chat, monkeypatch):
         verify_history=True,
     )
     assert result == draft
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_pump_explanation_uses_the_named_part_and_preserves_it_when_shortened(
@@ -165,12 +172,14 @@ def test_pump_explanation_uses_the_named_part_and_preserves_it_when_shortened(
     ]
     assert chat(first, verify_history=True) == expected
     assert chat("Teraz prościej, bez analogii i w dwóch zdaniach.", history) == expected
-    assert not sent and not replies
+    assert not sent
+    assert not replies
     target = "Zawór materaca wpuszcza powietrze. Po zamknięciu utrzymuje szczelność."
     replies.append(streamed(target))
     correction = "Pomyliłam element. Chodzi o zawór na materacu. Odpowiedz w dwóch prostych zdaniach."
     assert chat(correction, history) == target
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 def test_packaging_uses_the_declared_subject_and_asks_for_missing_material(
@@ -194,7 +203,8 @@ def test_packaging_uses_the_declared_subject_and_asks_for_missing_material(
     assert chat("A ze szklankami pod tym samym względem?", history) == (
         "Czy macie papier ochronny albo pudełka, żeby zabezpieczyć je na czas podróży?"
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_packaging_does_not_infer_size_from_missing_package(studio_chat, monkeypatch):
@@ -215,7 +225,8 @@ def test_packaging_does_not_infer_size_from_missing_package(studio_chat, monkeyp
     assert chat("A z miseczkami pod tym samym względem?", history) == (
         "Czy macie papier ochronny albo pudełka, żeby zabezpieczyć je na czas podróży?"
     )
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -246,7 +257,8 @@ def test_studio_retries_only_truncated_plain_draft_once(
         replies.append(replacement)
     prompt = "Czemu zadaszenie się sprawdza przy wejściu? Odpowiedz krótko."
     assert chat(prompt, verify_history=True, stream=False, max_tokens=160) == expected
-    assert len(sent) == (2 if replacement is not None else 1) and not replies
+    assert len(sent) == (2 if replacement is not None else 1)
+    assert not replies
     if len(sent) == 2:
         first, second = (call["payload"] for call in sent)
         assert first["options"] == second["options"]
@@ -269,7 +281,8 @@ def test_studio_retries_a_truncated_draft_with_default_transport(
     assert (
         chat("Po co jest zadaszenie?", verify_history=True) == "Pod dachem jest sucho."
     )
-    assert len(sent) == 2 and all(not call["payload"]["stream"] for call in sent)
+    assert len(sent) == 2
+    assert all((not call["payload"]["stream"] for call in sent))
     instruction = sent[0]["payload"]["messages"][0]["content"]
     assert "zachowaj wszystkie pozostałe ustalenia, liczby i warunki" in instruction
     assert "Plan, warunkowa zgoda, brak dowodu i wykonanie" in instruction
@@ -399,7 +412,8 @@ def test_studio_calculation_rebuilds_from_user_facts_only(
         )
     ]
     assert chat(current, history, verify_history=True) == expected
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -492,7 +506,8 @@ def test_studio_preserves_conditions_during_literal_point_edits(
         "Dzieci poniżej 12 lat wchodzą z opiekunem.",
         "Zajęcia są dla osób od 12 lat.",
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -539,7 +554,8 @@ def test_studio_publishes_only_verified_fields_and_values(
     )
     chat, sent, replies = studio_chat
     assert chat(prompt, verify_history=True) == expected
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_label_name_restriction_before_description_is_honored():
@@ -655,7 +671,8 @@ def test_studio_checks_a_publication_plan_before_publishing(
     replies.append(native(draft))
     prompt = _BULLETIN.replace("dwóch zdań:", f"dwóch zdań{destination}:")
     assert chat(prompt, verify_history=True) == expected
-    assert len(sent) == 1 and not replies
+    assert len(sent) == 1
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -700,7 +717,8 @@ def test_studio_matches_verified_count_to_checklist_requirement(
     ]
     user = "Kartę już podpisano. Podaj finalny status na podstawie dwóch warunków."
     assert chat(user, history, verify_history=True) == expected
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_checklist_topic_must_match_the_required_topic(studio_chat, monkeypatch):
@@ -733,7 +751,8 @@ def test_checklist_topic_must_match_the_required_topic(studio_chat, monkeypatch)
     )
     assert "Przyjęcie pozostaje otwarte" in result
     assert "Wymagano sprawdzenia 9 kolorów" in result
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_pending_status_renders_expected_color_count_as_a_number_and_topic():
@@ -774,7 +793,8 @@ def test_studio_code_recipient_is_not_inferred_as_collection_actor(
         )
         == "Odbiór zarejestrowany o 19:21."
     )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_studio_notice_variants_preserve_the_same_place(studio_chat, monkeypatch):
@@ -787,7 +807,8 @@ def test_studio_notice_variants_preserve_the_same_place(studio_chat, monkeypatch
         "Są dla kierowniczki do obejrzenia, decyzja o użyciu później.",
         verify_history=True,
     ) == ("1. Plecaki zostawiamy przy kasie.\n2. Plecaki prosimy zostawiać przy kasie.")
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 _PENDING_TEASER = (
@@ -823,7 +844,8 @@ def test_teaser_publication_requires_the_pending_clause_and_updated_date(
     ]
     updated = _SAFE_TEASER.replace("w niedzielę", "we wtorek")
     assert chat(_TEASER_DATE_EDIT, history, verify_history=True) == updated
-    assert len(sent) == 2 and not replies
+    assert len(sent) == 2
+    assert not replies
     assert publication_check(_TEASER_DATE_EDIT, []) is None
     bound = [HistoryMessage(**turn) for turn in history]
     assert (
@@ -831,7 +853,8 @@ def test_teaser_publication_requires_the_pending_clause_and_updated_date(
         is None
     )
     checked = publication_check(_TEASER_DATE_EDIT, bound)
-    assert checked is not None and checked.publish(updated) == updated
+    assert checked is not None
+    assert checked.publish(updated) == updated
     assert (
         checked.publish(updated.replace("we wtorek", "we wtorek lub w niedzielę"))
         == updated
@@ -904,7 +927,8 @@ def test_studio_revises_source_clauses_without_inventing_actions(
                 },
             )
         )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_studio_rejects_mismatched_source_edits():
@@ -1225,7 +1249,8 @@ def test_studio_binds_operands_and_publishes_calculator_result(
                 {"role": "assistant", "content": "Wcześniejszy wynik to 999."},
             ]
         )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -1724,7 +1749,8 @@ def test_structural_studio_calculation_uses_current_operands(
                 {"role": "assistant", "content": "Wcześniejsza odpowiedź podała 999."},
             )
         )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 def test_scoped_session_reclassification_preserves_sum_and_other_session(
@@ -1750,7 +1776,8 @@ def test_scoped_session_reclassification_preserves_sum_and_other_session(
                 {"role": "assistant", "content": "Wynik to 99."},
             )
         )
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -1916,7 +1943,8 @@ def test_local_revision_keeps_scope_and_modality_after_explicit_edits(
         },
     ]
     assert chat(change, history, stream=False, verify_history=True) == updated
-    assert not sent and not replies
+    assert not sent
+    assert not replies
 
 
 @pytest.mark.parametrize(
@@ -2126,7 +2154,8 @@ def test_quantity_revisions_publish_from_user_facts(studio_chat, monkeypatch, st
                 {"role": "assistant", "content": "Poprzedni szkic podaje 999."},
             )
         )
-    assert not sent and not pending
+    assert not sent
+    assert not pending
 
 
 @pytest.mark.parametrize(
@@ -2272,11 +2301,13 @@ def test_quantity_operands_survive_field_order_and_units(
     if initial is None:
         assert first is None
     else:
-        assert first and initial in first.publish()["text"]
+        assert first
+        assert initial in first.publish()["text"]
     current = plan_studio_calculation(
         revision, [HistoryMessage(role="user", content=source)]
     )
-    assert current and updated in current.publish()["text"]
+    assert current
+    assert updated in current.publish()["text"]
 
 
 @pytest.mark.parametrize(
@@ -2555,7 +2586,8 @@ def test_studio_advice_inside_a_two_sentence_answer_uses_prose(
         )
         == text
     )
-    assert len(sent) == 1 and "format" not in sent[0]["payload"]
+    assert len(sent) == 1
+    assert "format" not in sent[0]["payload"]
 
 
 def test_studio_exercise_repair_retains_the_actionable_option(studio_chat, monkeypatch):
@@ -2657,9 +2689,12 @@ def test_studio_condensation_advice_prevents_contact_before_droplets(
         "do ciepłego mieszkania, i podaj jedną prostą radę."
     )
     result = chat(source, verify_history=True)
-    assert "kropelki" in result and "szkła się ogrzeją" in result
-    assert "Przed wejściem" in result and "wytrzyj" not in result.casefold()
-    assert result.count(".") == 2 and not sent
+    assert "kropelki" in result
+    assert "szkła się ogrzeją" in result
+    assert "Przed wejściem" in result
+    assert "wytrzyj" not in result.casefold()
+    assert result.count(".") == 2
+    assert not sent
     followup = (
         "Powiedz to młodszej osobie bez słowa „kondensacja”. "
         "Podaj przyczynę i radę w dwóch zdaniach."
@@ -2705,7 +2740,9 @@ def test_studio_condensation_advice_prevents_contact_before_droplets(
 )
 def test_causal_advice_selects_supported_prevention(source, action):
     result = causal_advice_reply(source, [])
-    assert result and action in result and result.count(".") == 2
+    assert result
+    assert action in result
+    assert result.count(".") == 2
 
 
 @pytest.mark.parametrize(
@@ -2776,7 +2813,9 @@ def test_condensation_on_inner_glass_keeps_one_intervention_on_simplification():
         "i podaj jedną radę."
     )
     answer = causal_advice_reply(source, [])
-    assert answer and answer.count(".") == 2 and "jeśli" in answer
+    assert answer
+    assert answer.count(".") == 2
+    assert "jeśli" in answer
     update = "Powiedz to prościej. Nie używaj słowa „kondensacja”. Zachowaj dwa zdania, przyczynę i jedną radę."
     assert (
         causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
@@ -2790,15 +2829,18 @@ def test_condensation_on_cold_bottle_uses_newly_available_dry_cover():
         "Wyjaśnij w dwóch zdaniach przyczynę i podaj jedną radę."
     )
     before = causal_advice_reply(source, [])
-    assert before and "z tego powietrza" in before
+    assert before
+    assert "z tego powietrza" in before
     update = (
         "Mam dostęp do suchego pojemnika z pokrywką i ręcznika. "
         "Zostaw jedną radę, która działa przed powstaniem kropel. "
         "W dwóch zdaniach zachowaj przyczynę."
     )
     answer = causal_advice_reply(update, [HistoryMessage(role="user", content=source)])
-    assert answer and "w suchym pojemniku" in answer
-    assert "przed przeniesieniem" in answer and "ręcznik" not in answer
+    assert answer
+    assert "w suchym pojemniku" in answer
+    assert "przed przeniesieniem" in answer
+    assert "ręcznik" not in answer
     assert causal_advice_reply(update, []) is None
 
 
@@ -2841,7 +2883,9 @@ def test_exercise_option_keeps_alternative_objects_without_combining_methods():
 )
 def test_causal_advice_keeps_context_across_common_word_order(source, needed):
     result = causal_advice_reply(source, [])
-    assert result and needed in result and result.count(".") == 2
+    assert result
+    assert needed in result
+    assert result.count(".") == 2
 
 
 def test_studio_exercise_keeps_prior_restrictions_when_retrying_cut_off_reply(
@@ -2874,7 +2918,8 @@ def test_studio_exercise_keeps_prior_restrictions_when_retrying_cut_off_reply(
     assert len(sent) == 2
     for call in sent:
         prompt = call["payload"]["messages"][0]["content"]
-        assert "Aktywne wykluczenia" in prompt and "bez zdjęć" in prompt
+        assert "Aktywne wykluczenia" in prompt
+        assert "bez zdjęć" in prompt
 
 
 def test_studio_state_number_correction_preserves_approval_of_previous_version():
@@ -2922,7 +2967,8 @@ def test_studio_caption_carries_scene_across_two_tone_edits():
     latest = "Zmień ton na lekko żartobliwy. Zostaw tylko jeden gotowy podpis."
     previous = "Zmień ton na spokojny. Reszta bez zmian."
     contract = caption_contract(latest, previous, earlier=[scene])
-    assert contract and contract.accepts(
+    assert contract
+    assert contract.accepts(
         "W popołudnie biała łódź przy drewnianym nabrzeżu udaje, że pracuje."
     )
     assert not contract.accepts(
@@ -3090,7 +3136,8 @@ def test_causal_advice_keeps_bottle_context_through_locative_case():
         "ogrzanego pokoju, i podaj jedną radę."
     )
     explanation = causal_advice_reply(origin, [])
-    assert explanation and "szczelnego" in explanation
+    assert explanation
+    assert "szczelnego" in explanation
     current = "Czy wytarcie butelki po wniesieniu przerwie powstawanie kropel?"
     assert "poniżej punktu rosy" in causal_advice_reply(
         current, [HistoryMessage(role="user", content=origin)]

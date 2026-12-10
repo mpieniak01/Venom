@@ -16,7 +16,7 @@ from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from socket import create_connection
-from typing import Annotated, TypeVar
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -74,6 +74,9 @@ from .remote_text_local import collect_local, pin_local
 from .service import REPO
 from .worker import Worker
 
+_RESULT_SEAL_FILENAME = "result-seal.json"
+_RESULT_FILENAME = "result.json"
+
 _TARGET_RUNTIME = "omni-native-peft-text"
 _ENTRY = "final-qualification"
 _INPUTS = "remote-text-final-inputs"
@@ -81,7 +84,6 @@ _GPU_RELEASE_RECEIPT = "gpu-release.json"
 _HOLDOUT = "holdout.jsonl"
 _JUDGMENTS = "judgments.json"
 _MAX_PENDING_RETRIES = 3
-_Bound = TypeVar("_Bound", list, dict)
 _CAMPAIGN_ID: TypeAdapter[CampaignId] = TypeAdapter(CampaignId)
 
 
@@ -237,7 +239,9 @@ def _stage_parent(
     return target
 
 
-def _load_bound(path: Path, checksum: str, parser: Callable[[Path], _Bound]) -> _Bound:
+def _load_bound[Bound: (list, dict)](
+    path: Path, checksum: str, parser: Callable[[Path], Bound]
+) -> Bound:
     path = operator_path(path)
     if digest(path) != checksum:
         raise ValueError("remote_text_final_input_changed")
@@ -778,10 +782,10 @@ def _publish_adapter(
 
 
 def _read_result(directory: Path, binding: dict) -> dict | None:
-    if not (directory / "result-seal.json").exists():
+    if not (directory / _RESULT_SEAL_FILENAME).exists():
         return None
-    path = directory / "result.json"
-    if digest(path) != read_json(directory / "result-seal.json")["sha256"]:
+    path = directory / _RESULT_FILENAME
+    if digest(path) != read_json(directory / _RESULT_SEAL_FILENAME)["sha256"]:
         raise ValueError("remote_text_final_result_changed")
     result = read_json(path)
     if result["binding"] != binding:
@@ -842,7 +846,7 @@ def _catalog_published(
 ) -> bool:
     receipt = operator_path(directory / "catalog.json")
     if not receipt.is_file() or read_json(receipt)["result_sha256"] != digest(
-        directory / "result.json"
+        directory / _RESULT_FILENAME
     ):
         return False
     binding = result["binding"]
@@ -875,7 +879,7 @@ def read_qualification(
 ) -> dict | None:
     """Read the sealed controller decision without rehashing remote weight archives."""
     directory = operator_path(evidence_root / _ENTRY)
-    if not (directory / "result-seal.json").exists():
+    if not (directory / _RESULT_SEAL_FILENAME).exists():
         return None
     binding = _binding(
         remote, receipts, final_test_sha256, final_calibration_sha256, source=source
@@ -1126,7 +1130,7 @@ def _publish_qualified_result(
     _publish_adapter(academy_root, checkpoint, adapter, manifest["recipe"])
     atomic_json(
         directory / "catalog.json",
-        {"result_sha256": digest(directory / "result.json")},
+        {"result_sha256": digest(directory / _RESULT_FILENAME)},
     )
 
 
@@ -1299,9 +1303,10 @@ def _run_final(
         gpu_receipt.rename(run_dir / _GPU_RELEASE_RECEIPT)
     generation.rename(run_dir / "generation")
     result["evidence_name"] = run_dir.name
-    atomic_json(directory / "result.json", result)
+    atomic_json(directory / _RESULT_FILENAME, result)
     atomic_json(
-        directory / "result-seal.json", {"sha256": digest(directory / "result.json")}
+        directory / _RESULT_SEAL_FILENAME,
+        {"sha256": digest(directory / _RESULT_FILENAME)},
     )
     return result
 
@@ -1377,58 +1382,68 @@ def qualify_pending(
         raise ValueError("remote_text_final_queue_not_private")
     with file_lock(queue / ".pending.lock", blocking=False):
         for item in sorted(queue.glob("*.json")):
-            campaign_id = item.stem
-            try:
-                directory, state = _controller_state(academy_root, campaign_id)
-                current = read_qualification(
-                    directory / "evidence",
-                    state["remote"],
-                    state["evidence"],
-                    academy_root=academy_root,
-                    **_pins(state),
-                )
-            except (OSError, RuntimeError, TypeError, ValueError, KeyError):
-                continue
-            if current is not None and current["status"] != "catalog_pending":
-                continue
-            retry = operator_path(directory / "qualification-attempts.json")
-            previous = read_json(retry) if retry.exists() else {"attempts": 0}
-            if previous["attempts"] >= _MAX_PENDING_RETRIES:
-                continue
-            attempts = previous["attempts"] + 1
-            try:
-                inputs = QualificationInputs.model_validate(read_json(item))
-                _validate_final_review_requirement(state["remote"], inputs, "remote")
-                if current is None and not _review_published(
-                    directory / "evidence", inputs.conversation_review_id
-                ):
-                    continue
-                atomic_json(retry, {"attempts": attempts})
-                result = _dispatch(academy_root, directory, state, inputs, evaluator)
-            except MissingConversationReview:
-                # The review is published independently of this worker. Waiting
-                # must neither consume a retry nor prevent another job from running.
-                atomic_json(retry, previous)
-                continue
-            except _QualificationDeferred:
-                atomic_json(retry, previous)
-                return {"status": "busy", "campaign_id": campaign_id}
-            except (
-                OSError,
-                RuntimeError,
-                TypeError,
-                ValueError,
-                KeyError,
-                RuntimeAdmissionError,
-            ):
-                atomic_json(retry, {"attempts": attempts})
-                return {
-                    "status": "retry" if attempts < _MAX_PENDING_RETRIES else "failed",
-                    "campaign_id": campaign_id,
-                    "attempts": attempts,
-                }
-            return {"status": result["status"], "campaign_id": campaign_id}
+            outcome = _qualify_pending_item(academy_root, item, evaluator)
+            if outcome is not None:
+                return outcome
     return {"status": "idle"}
+
+
+def _qualify_pending_item(
+    academy_root: Path,
+    item: Path,
+    evaluator: Callable[[list[str], Path, int, str, str], None],
+) -> dict | None:
+    campaign_id = item.stem
+    try:
+        directory, state = _controller_state(academy_root, campaign_id)
+        current = read_qualification(
+            directory / "evidence",
+            state["remote"],
+            state["evidence"],
+            academy_root=academy_root,
+            **_pins(state),
+        )
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+        return None
+    if current is not None and current["status"] != "catalog_pending":
+        return None
+    retry = operator_path(directory / "qualification-attempts.json")
+    previous = read_json(retry) if retry.exists() else {"attempts": 0}
+    if previous["attempts"] >= _MAX_PENDING_RETRIES:
+        return None
+    attempts = previous["attempts"] + 1
+    try:
+        inputs = QualificationInputs.model_validate(read_json(item))
+        _validate_final_review_requirement(state["remote"], inputs, "remote")
+        if current is None and not _review_published(
+            directory / "evidence", inputs.conversation_review_id
+        ):
+            return None
+        atomic_json(retry, {"attempts": attempts})
+        result = _dispatch(academy_root, directory, state, inputs, evaluator)
+    except MissingConversationReview:
+        # The review is published independently of this worker. Waiting
+        # must neither consume a retry nor prevent another job from running.
+        atomic_json(retry, previous)
+        return None
+    except _QualificationDeferred:
+        atomic_json(retry, previous)
+        return {"status": "busy", "campaign_id": campaign_id}
+    except (
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        RuntimeAdmissionError,
+    ):
+        atomic_json(retry, {"attempts": attempts})
+        return {
+            "status": "retry" if attempts < _MAX_PENDING_RETRIES else "failed",
+            "campaign_id": campaign_id,
+            "attempts": attempts,
+        }
+    return {"status": result["status"], "campaign_id": campaign_id}
 
 
 def _pin_from_args(

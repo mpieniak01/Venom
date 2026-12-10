@@ -459,7 +459,7 @@ def _validate_review_batch(package: dict, private: dict, batch: object) -> None:
 
 
 def _review_batch_items(value: object, expected: dict):
-    if not isinstance(value, dict) or not value or not value.keys() <= expected.keys():
+    if not isinstance(value, dict) or not value or value.keys() - expected.keys():
         raise ValueError("conversation_review_blind_coverage_invalid")
     return value.items()
 

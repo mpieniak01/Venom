@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1046,8 +1047,9 @@ async def test_update_audio_tts_model_blocks_non_localhost(monkeypatch, tmp_path
 
 
 @pytest.mark.asyncio
-async def test_lifespan_schedules_audio_warmup_task(monkeypatch):
-    """lifespan should schedule warmup when audio_engine exists."""
+@pytest.mark.parametrize("interrupt_lifespan", [False, True])
+async def test_lifespan_schedules_audio_warmup_task(monkeypatch, interrupt_lifespan):
+    """Check audio warmup and teardown on both normal and exceptional exit."""
 
     class DummyApp:
         def __init__(self):
@@ -1077,7 +1079,8 @@ async def test_lifespan_schedules_audio_warmup_task(monkeypatch):
     monkeypatch.setattr(main_module, "_initialize_ghost_agent_if_enabled", noop_sync)
     monkeypatch.setattr(main_module, "setup_router_dependencies", noop_sync)
     monkeypatch.setattr(main_module, "_ensure_local_llm_ready", noop_async)
-    monkeypatch.setattr(main_module, "_shutdown_runtime_components", noop_async)
+    shutdown = AsyncMock()
+    monkeypatch.setattr(main_module, "_shutdown_runtime_components", shutdown)
     monkeypatch.setattr(main_module, "audio_engine", object())
 
     warmup_calls = []
@@ -1093,10 +1096,19 @@ async def test_lifespan_schedules_audio_warmup_task(monkeypatch):
     )
 
     app = DummyApp()
-    async with main_module.lifespan(app):
-        assert hasattr(app.state, "startup_audio_task")
-        await app.state.startup_audio_task
+    expected_exit = (
+        pytest.raises(RuntimeError, match="lifespan interrupted")
+        if interrupt_lifespan
+        else nullcontext()
+    )
+    with expected_exit:
+        async with main_module.lifespan(app):
+            assert hasattr(app.state, "startup_audio_task")
+            await app.state.startup_audio_task
+            if interrupt_lifespan:
+                raise RuntimeError("lifespan interrupted")
 
+    shutdown.assert_awaited_once()
     assert warmup_calls == [main_module.audio_engine]
 
 

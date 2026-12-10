@@ -289,6 +289,19 @@ def _group_amount_invalidated(text: str, pair: re.Match[str]) -> bool:
     )
 
 
+def _earlier_unscoped_duration(
+    previous: str, history: Sequence[HistoryMessage]
+) -> tuple[re.Match[str], int] | None:
+    if (history[-4].role, history[-3].role) != ("user", "assistant"):
+        return None
+    pair = _duration_pair(" ".join(history[-4].content.split()))
+    if pair is None or (update := _time_update(previous, pair)) is None:
+        return None
+    if update.scope is not None:
+        return None
+    return pair, update.minutes
+
+
 def _time_followup(
     current: str, previous: str, history: Sequence[HistoryMessage]
 ) -> str | None:
@@ -308,14 +321,10 @@ def _time_followup(
         return None
     replacement = None
     if pair is None and len(history) >= 4:
-        if (history[-4].role, history[-3].role) != ("user", "assistant"):
+        earlier = _earlier_unscoped_duration(previous, history)
+        if earlier is None:
             return None
-        pair = _duration_pair(" ".join(history[-4].content.split()))
-        if pair is None or (update := _time_update(previous, pair)) is None:
-            return None
-        if update.scope is not None:
-            return None
-        replacement = update.minutes
+        pair, replacement = earlier
     if (
         pair is None
         or _pair_scope(pair) is not None
@@ -408,6 +417,12 @@ def studio_followup(text: str, history: Sequence[HistoryMessage]) -> str | None:
     ):
         return None
     previous = " ".join(history[-2].content.split())
+    return _edit_followup(current, previous, history)
+
+
+def _edit_followup(
+    current: str, previous: str, history: Sequence[HistoryMessage]
+) -> str | None:
     if (edit_choice := _REPLACE_CHOICE.fullmatch(current)) and (
         options := _CHOICES.fullmatch(previous)
     ):
@@ -429,11 +444,15 @@ def studio_followup(text: str, history: Sequence[HistoryMessage]) -> str | None:
         action := _request_action(previous)
     ):
         return f"Prośbę o {action} wycofano, a wykonania nie potwierdzono."
-    if (reopen := _REOPEN_CHOICE.fullmatch(current)) and (
-        deferred := _DEFER_CHOICE.fullmatch(previous)
-    ):
-        if reopen["topic"].casefold() == deferred["topic"].casefold():
-            return f"Jaką opcję wybieramy w sprawie {reopen['topic']}?"
+    return _record_followup(current, previous)
+
+
+def _record_followup(current: str, previous: str) -> str | None:
+    if (
+        (reopen := _REOPEN_CHOICE.fullmatch(current))
+        and (deferred := _DEFER_CHOICE.fullmatch(previous))
+    ) and (reopen["topic"].casefold() == deferred["topic"].casefold()):
+        return f"Jaką opcję wybieramy w sprawie {reopen['topic']}?"
 
     if (status := _REQUEST_STATUS.fullmatch(current)) and (
         ownership := _OWNERSHIP.fullmatch(previous)

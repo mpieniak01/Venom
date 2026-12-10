@@ -19,6 +19,11 @@ from .bundles import (
     validate_run_id,
 )
 
+_ADAPTER_WEIGHTS_FILENAME = "adapter_model.safetensors"
+_IDENTITY_FILENAME = "identity.json"
+_QUALIFICATION_FILENAME = "qualification.json"
+_SUPERVISOR_FILENAME = "supervisor.json"
+
 DATA_MANIFEST = "data-manifest.json"
 DATA_MANIFEST_MAX_BYTES = 256 * 1024**2
 _LEGACY_MANIFEST_MAX_BYTES = 64 * 1024**2
@@ -26,19 +31,20 @@ METADATA_MAX_BYTES = 8 * 1024**2
 ADAPTER_CONFIG = "adapter_config.json"
 MODEL_WEIGHTS = "model.safetensors"
 MODEL_CONFIG = "config.json"
+_STATUS_FILENAME = "status.json"
 
 
 REQUIRED_FILES = (
-    "adapter_model.safetensors",
+    _ADAPTER_WEIGHTS_FILENAME,
     ADAPTER_CONFIG,
-    "identity.json",
+    _IDENTITY_FILENAME,
     "profile.json",
     DATA_MANIFEST,
     "metrics.json",
     "environment.json",
-    "qualification.json",
-    "status.json",
-    "supervisor.json",
+    _QUALIFICATION_FILENAME,
+    _STATUS_FILENAME,
+    _SUPERVISOR_FILENAME,
     "logs/training.log",
 )
 _EXTRA_FILES = (
@@ -72,32 +78,43 @@ def _files(root: Path, include_checkpoint: bool) -> list[str]:
             _source(root, name)
             selected.append(name)
     if include_checkpoint:
-        checkpoint = root / "checkpoint"
-        if checkpoint.is_symlink():
-            raise ValueError("remote_training_artifact_symlink")
-        if not (checkpoint / "receipt.json").is_file():
-            for stage in ("train-resume", "train-first", "smoke-resume", "smoke-first"):
-                candidate = root / "stages" / stage / "checkpoint"
-                receipt = candidate / "receipt.json"
-                if candidate.is_symlink() or receipt.is_symlink():
-                    raise ValueError("remote_training_artifact_symlink")
-                if receipt.is_file():
-                    _source(root, receipt.relative_to(root).as_posix())
-                    checkpoint = candidate
-                    break
-        if checkpoint.exists():
-            for path in sorted(checkpoint.rglob("*")):
-                if path.is_symlink():
-                    raise ValueError("remote_training_artifact_symlink")
-                allowed = (
-                    path.suffix in _CHECKPOINT_SUFFIXES
-                    or path == checkpoint / "README.md"
-                )
-                if path.is_file() and allowed:
-                    name = path.relative_to(root).as_posix()
-                    _source(root, name)
-                    selected.append(name)
+        selected.extend(_checkpoint_files(root))
     return selected
+
+
+def _checkpoint_files(root: Path) -> list[str]:
+    checkpoint = _checkpoint_directory(root)
+    if not checkpoint.exists():
+        return []
+    selected = []
+    for path in sorted(checkpoint.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("remote_training_artifact_symlink")
+        allowed = (
+            path.suffix in _CHECKPOINT_SUFFIXES or path == checkpoint / "README.md"
+        )
+        if path.is_file() and allowed:
+            name = path.relative_to(root).as_posix()
+            _source(root, name)
+            selected.append(name)
+    return selected
+
+
+def _checkpoint_directory(root: Path) -> Path:
+    checkpoint = root / "checkpoint"
+    if checkpoint.is_symlink():
+        raise ValueError("remote_training_artifact_symlink")
+    if (checkpoint / "receipt.json").is_file():
+        return checkpoint
+    for stage in ("train-resume", "train-first", "smoke-resume", "smoke-first"):
+        candidate = root / "stages" / stage / "checkpoint"
+        receipt = candidate / "receipt.json"
+        if candidate.is_symlink() or receipt.is_symlink():
+            raise ValueError("remote_training_artifact_symlink")
+        if receipt.is_file():
+            _source(root, receipt.relative_to(root).as_posix())
+            return candidate
+    return checkpoint
 
 
 def _document(
@@ -120,7 +137,7 @@ def _document(
             raise ValueError("metadata_type")
         canonical(value)
         return value
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, ValueError):
         errors.append("invalid_metadata:" + name)
         return {}
 
@@ -133,9 +150,71 @@ def required_files(identity):
         return tuple(
             name
             for name in REQUIRED_FILES
-            if name not in {"adapter_model.safetensors", ADAPTER_CONFIG}
+            if name not in {_ADAPTER_WEIGHTS_FILENAME, ADAPTER_CONFIG}
         ) + (MODEL_WEIGHTS, MODEL_CONFIG)
     return REQUIRED_FILES
+
+
+def _check_run_documents(
+    documents: dict[str, dict[str, Any]],
+    portable: dict[str, Any],
+    run_id: str,
+    missing: list[str],
+    errors: list[str],
+) -> str:
+    actual_identity = documents[_IDENTITY_FILENAME]
+    if _IDENTITY_FILENAME not in missing and actual_identity != portable:
+        errors.append("identity_mismatch")
+    status = documents[_STATUS_FILENAME]
+    state = status.get("state", "unknown")
+    if state not in {"succeeded", "failed", "stopped"}:
+        errors.append("status_invalid")
+    if status and status.get("run_id") != run_id:
+        errors.append("run_id_mismatch")
+    if type(status.get("exit_code")) is not int:
+        errors.append("exit_code_missing")
+    qualification = documents[_QUALIFICATION_FILENAME]
+    if _QUALIFICATION_FILENAME not in missing and qualification.get("status") != "PASS":
+        errors.append("qualification_not_passed")
+    return state
+
+
+def _check_artifact_files(
+    root: Path,
+    selected: list[str],
+    required: tuple[str, ...],
+    missing: list[str],
+    documents: dict[str, dict[str, Any]],
+    errors: list[str],
+) -> None:
+    if (
+        _ADAPTER_WEIGHTS_FILENAME in selected
+        and (root / _ADAPTER_WEIGHTS_FILENAME).stat().st_size == 0
+    ):
+        errors.append("adapter_empty")
+    if MODEL_WEIGHTS in selected and (root / MODEL_WEIGHTS).stat().st_size == 0:
+        errors.append("model_empty")
+    for name in (
+        MODEL_CONFIG,
+        ADAPTER_CONFIG,
+        "metrics.json",
+        "environment.json",
+        "profile.json",
+        DATA_MANIFEST,
+    ):
+        if name in required and name not in missing and not documents[name]:
+            errors.append("metadata_empty:" + name)
+
+
+def _invalid_supervisor(supervisor: dict[str, Any], run_id: str) -> bool:
+    return bool(supervisor) and (
+        supervisor.get("run_id") != run_id
+        or type(supervisor.get("attempt")) is not int
+        or supervisor["attempt"] < 1
+        or supervisor.get("status")
+        not in {"succeeded", "failed", "stopped", "timed_out"}
+        or type(supervisor.get("exit_code")) is not int
+    )
 
 
 def inspect_artifacts(
@@ -159,46 +238,11 @@ def inspect_artifacts(
         for name in required
         if name.endswith(".json")
     }
-    actual_identity = documents["identity.json"]
-    if "identity.json" not in missing and actual_identity != portable:
-        errors.append("identity_mismatch")
-    status = documents["status.json"]
-    state = status.get("state", "unknown")
-    if state not in {"succeeded", "failed", "stopped"}:
-        errors.append("status_invalid")
-    if status and status.get("run_id") != run_id:
-        errors.append("run_id_mismatch")
-    if type(status.get("exit_code")) is not int:
-        errors.append("exit_code_missing")
-    qualification = documents["qualification.json"]
-    if "qualification.json" not in missing and qualification.get("status") != "PASS":
-        errors.append("qualification_not_passed")
-    if (
-        "adapter_model.safetensors" in selected
-        and (root / "adapter_model.safetensors").stat().st_size == 0
-    ):
-        errors.append("adapter_empty")
-    if MODEL_WEIGHTS in selected and (root / MODEL_WEIGHTS).stat().st_size == 0:
-        errors.append("model_empty")
-    for name in (
-        MODEL_CONFIG,
-        ADAPTER_CONFIG,
-        "metrics.json",
-        "environment.json",
-        "profile.json",
-        DATA_MANIFEST,
-    ):
-        if name in required and name not in missing and not documents[name]:
-            errors.append("metadata_empty:" + name)
-    supervisor = documents["supervisor.json"]
-    if supervisor and (
-        supervisor.get("run_id") != run_id
-        or type(supervisor.get("attempt")) is not int
-        or supervisor["attempt"] < 1
-        or supervisor.get("status")
-        not in {"succeeded", "failed", "stopped", "timed_out"}
-        or type(supervisor.get("exit_code")) is not int
-    ):
+    state = _check_run_documents(documents, portable, run_id, missing, errors)
+    _check_artifact_files(root, selected, required, missing, documents, errors)
+    supervisor = documents[_SUPERVISOR_FILENAME]
+    status = documents[_STATUS_FILENAME]
+    if _invalid_supervisor(supervisor, run_id):
         errors.append("supervisor_invalid")
     complete = (
         not missing
@@ -246,7 +290,7 @@ def create_result_bundle(
     ) as temporary:
         staged = Path(temporary)
         for name in _files(root, include_checkpoint):
-            if name == "supervisor.json" and supervisor is not None:
+            if name == _SUPERVISOR_FILENAME and supervisor is not None:
                 continue
             target = staged / name
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -256,7 +300,7 @@ def create_result_bundle(
                 key: supervisor.get(key)
                 for key in ("run_id", "attempt", "status", "exit_code")
             }
-            (staged / "supervisor.json").write_bytes(canonical(proof))
+            (staged / _SUPERVISOR_FILENAME).write_bytes(canonical(proof))
         if coordinator_log is not None and coordinator_log.exists():
             if coordinator_log.is_symlink():
                 raise ValueError("remote_training_artifact_symlink")

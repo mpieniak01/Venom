@@ -20,6 +20,8 @@ from .lifecycle import file_lock
 from .milestones import plan
 from .paths import operator_path
 
+_INPUT_BUNDLE_FILENAME = "input.zip"
+
 REPO = Path(__file__).resolve().parents[3]
 METHODS = {"qlora": "nf4", "lora": "bf16"}
 TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj"]
@@ -203,7 +205,7 @@ def prepare_pair(
                 manifest,
                 folder / "profile.json",
                 snapshot,
-                folder / "input.zip",
+                folder / _INPUT_BUNDLE_FILENAME,
                 run_id=runs[method],
                 dataset="domain",
                 updates=updates,
@@ -215,7 +217,7 @@ def prepare_pair(
                 folder / "operator-commands.json",
                 operator_commands(
                     runs[method],
-                    folder / "input.zip",
+                    folder / _INPUT_BUNDLE_FILENAME,
                     folder,
                     updates,
                 ),
@@ -223,8 +225,8 @@ def prepare_pair(
             job = {
                 "run_id": runs[method],
                 "precision": profile.quantization,
-                "input": str(folder / "input.zip"),
-                "input_sha256": sha256(folder / "input.zip"),
+                "input": str(folder / _INPUT_BUNDLE_FILENAME),
+                "input_sha256": sha256(folder / _INPUT_BUNDLE_FILENAME),
                 "identity": packed["identity"],
                 "target_update": updates,
                 "initialization": "pinned_original_base_no_adapter_resume",

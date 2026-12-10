@@ -398,6 +398,58 @@ class Worker:
             )
         return calibrated_judgments(calibration, bundle)
 
+    def _validated_run_manifest(self, state: dict) -> dict:
+        manifest = self.service._manifest(self.run_id)
+        if stable_hash(manifest) != state["manifest_sha256"]:
+            raise ValueError("experiment_manifest_changed")
+        if read_json(self.directory / "recipe.json") != manifest["recipe"]:
+            raise ValueError("experiment_recipe_changed")
+        if state["mode"] != "evaluate":
+            self.service.verify_run_data_audit(manifest)
+        calibration = manifest["calibration"]
+        if calibration is not None and semantic_judge_dispatch.is_semantic(calibration):
+            semantic_judge_dispatch.preflight(calibration)
+        return manifest
+
+    def _run_with_gpu_lease(self, state: dict, manifest: dict) -> None:
+        host = get_runtime_admission()
+        host.database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        gpu_lock = host.database.parent / "academy-experiments.gpu.lock"
+        with file_lock(gpu_lock, blocking=False) as gpu_fd:
+            if not host.enabled:
+                raise ValueError("experiment_gpu_admission_disabled")
+            admission = RuntimeAdmission.for_training_worker(host.database)
+            offline = admission.claim_offline_host()
+            lease = admission.acquire(
+                owner=ACADEMY_TRAINING_OWNER,
+                run_id=self.run_id,
+                engine="omni-training",
+                model=manifest["profile"]["model"],
+            )
+            training_started = False
+            try:
+                self.update(stage="release_gpu")
+                self.prepare_gpu(lease, offline=offline)
+                self.check_budget()
+                with lease.operation(
+                    kind="lifecycle", confirm_quiescent=self.quiescent
+                ):
+                    self.update(status="running")
+                    training_started = True
+                    self.pipeline(state, manifest, gpu_fd)
+            finally:
+                if self.quiescent():
+                    try:
+                        atomic_json(
+                            self.directory / f"gpu-after-{self.attempt}.json",
+                            memory_snapshot(),
+                        )
+                    finally:
+                        if not lease.release():
+                            if training_started:
+                                raise ValueError("experiment_gpu_recovery_required")
+                            lease.defer_training_release()
+
     def run(self) -> None:
         with self.service.run_lock(self.run_id):
             state = self.service.store.read(self.run_id)
@@ -414,55 +466,9 @@ class Worker:
         terminal, error = "failed", None
         try:
             self.check_budget()
-            manifest = self.service._manifest(self.run_id)
-            if stable_hash(manifest) != state["manifest_sha256"]:
-                raise ValueError("experiment_manifest_changed")
-            if read_json(self.directory / "recipe.json") != manifest["recipe"]:
-                raise ValueError("experiment_recipe_changed")
-            if state["mode"] != "evaluate":
-                self.service.verify_run_data_audit(manifest)
+            manifest = self._validated_run_manifest(state)
             calibration = manifest["calibration"]
-            if calibration is not None and semantic_judge_dispatch.is_semantic(
-                calibration
-            ):
-                semantic_judge_dispatch.preflight(calibration)
-            host = get_runtime_admission()
-            host.database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            gpu_lock = host.database.parent / "academy-experiments.gpu.lock"
-            with file_lock(gpu_lock, blocking=False) as gpu_fd:
-                if not host.enabled:
-                    raise ValueError("experiment_gpu_admission_disabled")
-                admission = RuntimeAdmission.for_training_worker(host.database)
-                offline = admission.claim_offline_host()
-                lease = admission.acquire(
-                    owner=ACADEMY_TRAINING_OWNER,
-                    run_id=self.run_id,
-                    engine="omni-training",
-                    model=manifest["profile"]["model"],
-                )
-                training_started = False
-                try:
-                    self.update(stage="release_gpu")
-                    self.prepare_gpu(lease, offline=offline)
-                    self.check_budget()
-                    with lease.operation(
-                        kind="lifecycle", confirm_quiescent=self.quiescent
-                    ):
-                        self.update(status="running")
-                        training_started = True
-                        self.pipeline(state, manifest, gpu_fd)
-                finally:
-                    if self.quiescent():
-                        try:
-                            atomic_json(
-                                self.directory / f"gpu-after-{self.attempt}.json",
-                                memory_snapshot(),
-                            )
-                        finally:
-                            if not lease.release():
-                                if training_started:
-                                    raise ValueError("experiment_gpu_recovery_required")
-                                lease.defer_training_release()
+            self._run_with_gpu_lease(state, manifest)
             self.check_budget()
             if calibration is not None:
                 current = self.update(stage="score")
@@ -488,23 +494,22 @@ class Worker:
             httpx.HTTPError,
         ) as exc:
             code = str(exc)
-            error = (
-                code
-                if code.startswith("experiment_") and code.isidentifier()
-                else "experiment_stage_failed"
-            )
+            error = "experiment_stage_failed"
+            if code.startswith("experiment_") and code.isidentifier():
+                error = code
             from venom_core.services.remote_training.supervisor import _append
 
             _append(self.log, f"\n{type(exc).__name__}: {exc}\n".encode())
+        match terminal:
+            case "awaiting_review":
+                final_stage = "score"
+            case "succeeded":
+                final_stage = "done"
+            case _:
+                final_stage = self.service.store.read(self.run_id)["stage"]
         self.update(
             status=terminal,
-            stage="score"
-            if terminal == "awaiting_review"
-            else (
-                "done"
-                if terminal == "succeeded"
-                else self.service.store.read(self.run_id)["stage"]
-            ),
+            stage=final_stage,
             error=error,
             elapsed_seconds=state["elapsed_before"]
             + max(0, time.time() - state["attempt_started_at"]),

@@ -190,35 +190,46 @@ def _redirect_functiongemma_listing(
     if message.role != "assistant" or len(message.contents) != 1:
         return
     content = message.contents[0]
-    proposed_path = None
-    if content.type == "function_call" and content.name == READ_FILE:
-        try:
-            arguments = content.parse_arguments()
-        except (TypeError, ValueError):
-            return
-        if not isinstance(arguments, dict) or set(arguments) != {"file_path"}:
-            return
-        proposed_path = arguments["file_path"]
-        if not isinstance(proposed_path, str) or not proposed_path:
-            return
-        call_id = content.call_id
-        if not isinstance(call_id, str) or not call_id:
-            return
-    elif content.type == "text":
-        try:
-            decision = json.loads(content.text, object_pairs_hook=list)
-        except (TypeError, ValueError):
-            return
-        if decision not in ([("action", "read")], [("action", "list")]):
-            return
-        call_id = f"listing-{uuid4().hex}"
-    else:
+    proposal = _functiongemma_listing_proposal(content)
+    if proposal is None:
         return
+    call_id, proposed_path = proposal
     listing = directory_listing(request, skill.validate_path, proposed_path)
     if listing is not None:
         message.contents[:] = [
             Content.from_function_call(call_id, LIST_FILES, arguments=listing)
         ]
+
+
+def _functiongemma_listing_proposal(content: Any) -> tuple[str, str | None] | None:
+    if content.type == "function_call" and content.name == READ_FILE:
+        return _read_proposal(content)
+
+    if content.type != "text":
+        return None
+    try:
+        decision = json.loads(content.text, object_pairs_hook=list)
+    except (TypeError, ValueError):
+        return None
+    if decision not in ([("action", "read")], [("action", "list")]):
+        return None
+    return f"listing-{uuid4().hex}", None
+
+
+def _read_proposal(content: Any) -> tuple[str, str] | None:
+    try:
+        arguments = content.parse_arguments()
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(arguments, dict) or set(arguments) != {"file_path"}:
+        return None
+    proposed_path = arguments["file_path"]
+    if not isinstance(proposed_path, str) or not proposed_path:
+        return None
+    call_id = content.call_id
+    if not isinstance(call_id, str) or not call_id:
+        return None
+    return call_id, proposed_path
 
 
 class MafChatService:
@@ -367,10 +378,16 @@ class MafChatService:
             "::1",
         }:
             return None
-        provider = infer_local_provider(endpoint)
-        if provider == "local":
-            provider = self.runtime_provider
-        if provider not in {"ollama", "vllm", "multi_runtime", "onnx"}:
+        inferred_provider = infer_local_provider(endpoint)
+        provider = (
+            self.runtime_provider if inferred_provider == "local" else inferred_provider
+        )
+        if provider is None or provider not in {
+            "ollama",
+            "vllm",
+            "multi_runtime",
+            "onnx",
+        }:
             return None
         return compute_runtime_id(provider, endpoint)
 
@@ -395,57 +412,13 @@ class MafChatService:
                 and settings.function_choice_behavior is not None
                 and kernel is not None
             ):
-                from agent_framework import chat_middleware
-
-                filters = settings.function_choice_behavior.filters
-                functiongemma = is_functiongemma_model(self.ai_model_id)
-                if is_read_only_tool_model(self.ai_model_id):
-                    filters = file_read_filters(filters)
-                tools = kernel.native_tools(filters)
-                input_count = len(messages)
-                recorded_count = 0
-                listing_request = (
-                    messages[-1].text
-                    if functiongemma
-                    and any(tool.name == LIST_FILES for tool in tools)
-                    and messages
-                    and messages[-1].role == "user"
-                    else None
+                response = await self._generate_with_tools(
+                    chat_history,
+                    kernel,
+                    messages,
+                    options,
+                    settings.function_choice_behavior.filters,
                 )
-
-                def record_intermediate(native_messages: Sequence[Message]) -> None:
-                    nonlocal recorded_count
-                    for message in native_messages[recorded_count:]:
-                        chat_history.add_message(
-                            ConversationMessage(
-                                message.role, message.text, native_message=message
-                            )
-                        )
-                    recorded_count = len(native_messages)
-
-                @chat_middleware
-                async def preserve_tool_history(
-                    context: ChatContext, call_next: Callable[[], Awaitable[None]]
-                ) -> None:
-                    # Each call contains the generated prefix after the original inputs.
-                    # Save completed tool results before another provider await can fail.
-                    """Record completed tool calls and apply the listing rule only on the first response."""
-                    record_intermediate(context.messages[input_count:])
-                    await call_next()
-                    if (
-                        listing_request
-                        and len(context.messages) == input_count
-                        and context.result is not None
-                    ):
-                        _redirect_functiongemma_listing(
-                            context.result, listing_request, kernel
-                        )
-
-                response = await self.client.as_agent(
-                    tools=tools, middleware=[preserve_tool_history]
-                ).run(messages, options=options)
-                # The caller still owns persistence of the final assistant response.
-                record_intermediate(response.messages[:-1])
             else:
                 response = await self.client.get_response(messages, options=options)
             return ConversationMessage(
@@ -453,6 +426,64 @@ class MafChatService:
                 response.text,
                 native_message=response.messages[-1] if response.messages else None,
             )
+
+    async def _generate_with_tools(
+        self,
+        chat_history: ConversationHistory,
+        kernel: AgentRuntime,
+        messages: list[Any],
+        options: OpenAIChatCompletionOptions,
+        filters: dict[str, list[str]] | None,
+    ) -> AgentResponse[Any]:
+        from agent_framework import chat_middleware
+
+        functiongemma = is_functiongemma_model(self.ai_model_id)
+        if is_read_only_tool_model(self.ai_model_id):
+            filters = file_read_filters(filters)
+        tools = kernel.native_tools(filters)
+        input_count = len(messages)
+        recorded_count = 0
+        listing_request = (
+            messages[-1].text
+            if functiongemma
+            and any(tool.name == LIST_FILES for tool in tools)
+            and messages
+            and messages[-1].role == "user"
+            else None
+        )
+
+        def record_intermediate(native_messages: Sequence[Message]) -> None:
+            nonlocal recorded_count
+            for message in native_messages[recorded_count:]:
+                chat_history.add_message(
+                    ConversationMessage(
+                        message.role, message.text, native_message=message
+                    )
+                )
+            recorded_count = len(native_messages)
+
+        @chat_middleware
+        async def preserve_tool_history(
+            context: ChatContext, call_next: Callable[[], Awaitable[None]]
+        ) -> None:
+            # Each call contains the generated prefix after the original inputs.
+            # Save completed tool results before another provider await can fail.
+            """Record completed tool calls and apply the listing rule only on the first response."""
+            record_intermediate(context.messages[input_count:])
+            await call_next()
+            if (
+                listing_request
+                and len(context.messages) == input_count
+                and context.result is not None
+            ):
+                _redirect_functiongemma_listing(context.result, listing_request, kernel)
+
+        response = await self.client.as_agent(
+            tools=tools, middleware=[preserve_tool_history]
+        ).run(messages, options=options)
+        # The caller still owns persistence of the final assistant response.
+        record_intermediate(response.messages[:-1])
+        return response
 
     async def get_chat_message_contents(self, **kwargs):
         return [await self.get_chat_message_content(**kwargs)]

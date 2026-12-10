@@ -38,7 +38,7 @@ class Record:
             return cls((), "")
         if not (
             _STATUS_REQUEST.fullmatch(parts[-1])
-            or (_OPEN_STATE_REQUEST.match(parts[-1]) and _EVIDENCE_CUE.search(text))
+            or (_OPEN_STATE_REQUEST.match(parts[-1]) and _has_evidence_cue(text))
         ):
             return cls((), "")
         for part in parts:
@@ -344,6 +344,86 @@ def _written_order(current: Record) -> str | None:
     return None
 
 
+def _matches_closure_request(req: str, prior: str) -> bool:
+    requested = re.search(r"^czy (\w+) ", req)
+    if requested and requested[1] not in {
+        "odbiór",
+        "przyjęcie",
+        "dokument",
+        "karta",
+        "formularz",
+        "sprawa",
+    }:
+        return False
+    if requested and requested[1] in {"dokument", "karta", "formularz"}:
+        noun = requested[1][:4]
+        if not re.search(rf"\b{noun}\w*", prior):
+            return False
+    if "podpis" not in prior or not re.search(
+        r"przyjęcie|przyjęcia|odbiór|odbioru|warunkiem zamknięcia", prior
+    ):
+        return False
+    return True
+
+
+def _signed_despite_plan(
+    current: Record, pending: re.Match[str] | None, prior: str
+) -> str | None:
+    if pending and len(current.facts) == 2:
+        signed = current.fact(
+            rf"potwierd(?:zili|zono) złożenie podpisu {re.escape(pending['signer'])} i (?P<checked>\d+ {_WORD}(?: {_WORD})?)"
+        )
+        if signed and signed["checked"].casefold() in prior:
+            return (
+                f"{signed[0]}. Jednocześnie podano plan podpisu na {pending['when']}. "
+                "Czy ten plan dotyczył już złożonego podpisu, czy chodzi o dodatkowy podpis?"
+            )
+    return None
+
+
+def _earlier_closure_signature(
+    current: Record,
+    previous: Record,
+    pending: re.Match[str] | None,
+    missing: re.Match[str] | None,
+) -> str | None:
+    prior_signature, signature_fact = _prior_signature(previous)
+    if prior_signature is None:
+        return None
+    signer = (
+        prior_signature["actor"]
+        or prior_signature["signer"]
+        or prior_signature["required_signer"]
+    )
+    if pending:
+        if _name_related(signer, pending["signer"]):
+            return (
+                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
+                f"Plan podpisu {pending['signer']} nie rozstrzyga, czy chodzi o ten sam, "
+                "czy o dodatkowy podpis."
+            )
+        return (
+            f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
+            f"Plan podpisu {pending['signer']} nie dowodzi braku tamtego podpisu; "
+            "nie można na tej podstawie uznać odbioru za niezamknięty."
+        )
+    if missing:
+        missing_signer = re.search(
+            r"(?:ale|lecz) (?P<signer>[^.!?]+?) "
+            r"(?:nadal |jeszcze )?(?:niczego )?nie podpisał[ao]?",
+            missing[0],
+            re.I,
+        )
+        if missing_signer is None or not _name_related(
+            signer, missing_signer["signer"]
+        ):
+            return (
+                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
+                "Brak podpisu innej osoby nie unieważnia tego potwierdzenia."
+            )
+    return None
+
+
 def _closure(current: Record, previous: Record) -> str | None:
     req = current.request.casefold()
     initial = current.fact(r"(?:przyjęcie|odbiór|zamknięcie) wymaga .{1,120} podpisu")
@@ -358,70 +438,12 @@ def _closure(current: Record, previous: Record) -> str | None:
         r"[^.!?]{1,80} wykonano, (?:ale|lecz) [^.!?]{1,55} (?:nadal |jeszcze )?(?:niczego )?nie podpisał[ao]?"
     )
     prior = previous.statement.lower()
-    requested = re.search(r"^czy (\w+) ", req)
-    if requested and requested[1] not in {
-        "odbiór",
-        "przyjęcie",
-        "dokument",
-        "karta",
-        "formularz",
-        "sprawa",
-    }:
+    if not _matches_closure_request(req, prior):
         return None
-    if requested and requested[1] in {"dokument", "karta", "formularz"}:
-        noun = requested[1][:4]
-        if not re.search(rf"\b{noun}\w*", prior):
-            return None
-    if "podpis" not in prior or not re.search(
-        r"przyjęcie|przyjęcia|odbiór|odbioru|warunkiem zamknięcia", prior
-    ):
-        return None
-    if pending and len(current.facts) == 2:
-        signed = current.fact(
-            rf"potwierd(?:zili|zono) złożenie podpisu {re.escape(pending['signer'])} i (?P<checked>\d+ {_WORD}(?: {_WORD})?)"
-        )
-        if signed and signed["checked"].casefold() in prior:
-            return (
-                f"{signed[0]}. Jednocześnie podano plan podpisu na {pending['when']}. "
-                "Czy ten plan dotyczył już złożonego podpisu, czy chodzi o dodatkowy podpis?"
-            )
-    prior_signature, signature_fact = _prior_signature(previous)
-    if pending and prior_signature:
-        signer = (
-            prior_signature["actor"]
-            or prior_signature["signer"]
-            or prior_signature["required_signer"]
-        )
-        if _name_related(signer, pending["signer"]):
-            return (
-                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
-                f"Plan podpisu {pending['signer']} nie rozstrzyga, czy chodzi o ten sam, "
-                "czy o dodatkowy podpis."
-            )
-        return (
-            f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
-            f"Plan podpisu {pending['signer']} nie dowodzi braku tamtego podpisu; "
-            "nie można na tej podstawie uznać odbioru za niezamknięty."
-        )
-    if missing and prior_signature:
-        missing_signer = re.search(
-            r"(?:ale|lecz) (?P<signer>[^.!?]+?) "
-            r"(?:nadal |jeszcze )?(?:niczego )?nie podpisał[ao]?",
-            missing[0],
-            re.I,
-        )
-        signer = (
-            prior_signature["actor"]
-            or prior_signature["signer"]
-            or prior_signature["required_signer"]
-        )
-        if missing_signer is None or not _name_related(
-            signer, missing_signer["signer"]
-        ):
-            return (
-                f"{current.statement} Wcześniejszy zapis potwierdza: „{signature_fact}”. "
-                "Brak podpisu innej osoby nie unieważnia tego potwierdzenia."
-            )
+    if reply := _signed_despite_plan(
+        current, pending, prior
+    ) or _earlier_closure_signature(current, previous, pending, missing):
+        return reply
     confirmed = current.fact(r"potwierd(?:zili|zono) (?P<inspection>\d+ [^.!?]{1,65})")
     if (
         pending
@@ -480,6 +502,8 @@ class EvidenceClause:
         for role, pattern in _EVIDENCE:
             if pattern.search(text):
                 return cls(role, _impersonal(text))
+        if _has_gap_cue(text, re.I):
+            return cls(EvidenceRole.GAP, _impersonal(text))
         return None
 
 
@@ -492,7 +516,18 @@ _REPORT_BY = re.compile(r"według (?P<source>\S+(?: z \S+)?) (?P<event>.+)", re.
 _DIRECTIVE = re.compile(
     rf"(?P<actor>{_WORD}) (?:ma|powinien|powinna) (?P<event>[^\W\d_]+ć\b.*)", re.I
 )
-_GAP_CUE = r"\b(?:braku?j\w*|nikt nie (?:odnotował|sprawdził|poświadczył)|brak|pust[eya]|nieznan\w*|bez (?:dowodu|pokwitowania|potwierdzenia)|nie (?:ma potwierdzenia|potwierdz\w*|ustalono|wykonano|przyjechał[ao]?|podpisał[ao]?))\b"
+_GAP_CUES = (
+    r"\b(?:braku?j\w*|brak|pust[eya]|nieznan\w*)\b",
+    r"\b(?:nikt nie (?:odnotował|sprawdził|poświadczył)|bez (?:dowodu|pokwitowania|potwierdzenia))\b",
+    r"\bnie (?:ma potwierdzenia|potwierdz\w*|ustalono|wykonano)\b",
+    r"\bnie (?:przyjechał[ao]?|podpisał[ao]?)\b",
+)
+
+
+def _has_gap_cue(text: str, flags: int = 0) -> bool:
+    return any(re.search(pattern, text, flags) for pattern in _GAP_CUES)
+
+
 _EVIDENCE = tuple(
     (role, re.compile(pattern, re.I))
     for role, pattern in (
@@ -519,13 +554,28 @@ _EVIDENCE = tuple(
             EvidenceRole.OBSERVED,
             r"\b(?:potwierdził[ao]?|zweryfikował[ao]?|oddzwonił[ao]?|zadzwonił[ao]?|cofnięto bez podania|wykonan[aoey]|sprawdzon[aoey])\b",
         ),
-        (EvidenceRole.GAP, _GAP_CUE),
     )
 )
-_EVIDENCE_CUE = re.compile(
-    r"\b(?:potwierdz|protok|pokwit|odnot|odwoł|zlecen|polecen|dowód|dowod|przydz|udokument|szkic|rejestr|raport|relacj|wykon|decyzj|zatwierdz|weryfik|podpis|przewidz|zaplan|przełoż|przesyłk|nada[łn]|zgłosił|doniósł|wpisał|rozkład|zwróc|kontrol|niesprawdz|sprawdz|otwart|ustawiono|wstawiono|przywieziono|dostarczono)\w*",
-    re.I,
+_EVIDENCE_CUES = (
+    re.compile(
+        r"\b(?:potwierdz|protok|pokwit|odnot|dowód|dowod|udokument|rejestr|raport|relacj|zgłosił|doniósł|wpisał)\w*",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:odwoł|zlecen|polecen|przydz|szkic|decyzj|zatwierdz|weryfik|podpis|przewidz|zaplan|przełoż|rozkład)\w*",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:wykon|przesyłk|nada[łn]|zwróc|kontrol|niesprawdz|sprawdz|otwart|ustawiono|wstawiono|przywieziono|dostarczono)\w*",
+        re.I,
+    ),
 )
+
+
+def _has_evidence_cue(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _EVIDENCE_CUES)
+
+
 _OPEN_STATE_REQUEST = re.compile(
     r"(?:co |jak |jaki\w* |czy |kiedy |któr\w* |podsumuj|przedstaw|wymień|opisz|wskaż|rozróżnij|ustal|zapisz|podaj|zaktualizuj|oddziel)",
     re.I,
@@ -541,7 +591,7 @@ def evidence_hint(text: str) -> str | None:
     current = Record.parse(text)
     if (
         not current.facts
-        or not _EVIDENCE_CUE.search(current.statement)
+        or not _has_evidence_cue(current.statement)
         or not re.search(
             r"\b(?:stan|status|wykon|wiadom|dow[oó]d|potwierdz|udokument|etap|zamknię|zapisać|aktualn|ustalen|zrobion)\w*",
             current.request,
@@ -557,6 +607,72 @@ def evidence_hint(text: str) -> str | None:
     )
 
 
+def _is_state_summary_request(request: str) -> bool:
+    if re.match(r"(?:czy|kiedy|co ze słowem|jaki czas|co wiadomo o)\b", request):
+        return False
+    if (
+        request not in {"podsumuj", "opisz stan", "wypisz fakty"}
+        and not _STATUS_REQUEST.fullmatch(request)
+        and not re.search(
+            r"\b(?:udokumentowano|zapisano|wiadomo|pewne|dowody|status|stan|etapy|potwierdzone)\b",
+            request,
+        )
+    ):
+        return False
+    return True
+
+
+def _record_summary_qualification(
+    roles: set[EvidenceRole], low: str, request: str
+) -> str | None:
+    if (
+        EvidenceRole.DRAFT in roles
+        and EvidenceRole.CONDITION in roles
+        and EvidenceRole.GAP in roles
+    ):
+        return "Publikacja nadal czeka na weryfikację"
+    if EvidenceRole.PREFERENCE in roles and re.search(
+        r"(?:nie ma|brak) decyzji|decyzja jeszcze nie nadeszła", low
+    ):
+        return "Wskazano preferencję, wybór pozostaje otwarty"
+    if roles == {EvidenceRole.DECISION, EvidenceRole.CONDITION} and _has_gap_cue(low):
+        return "Realizacja nadal zależy od spełnienia warunku"
+    if {EvidenceRole.REGISTER, EvidenceRole.OBSERVED} == roles and re.search(
+        r"\b(?:poprzedni|star)\w*", low
+    ):
+        return "Brak potwierdzenia aktualizacji opublikowanych danych"
+    if EvidenceRole.RETURNED in roles and EvidenceRole.CONDITION in roles:
+        return "Sprawa pozostaje otwarta"
+    if _can_summarize_without_qualification(roles, low, request):
+        return ""
+    return None
+
+
+def _can_summarize_without_qualification(
+    roles: set[EvidenceRole], low: str, request: str
+) -> bool:
+    if EvidenceRole.GAP in roles and roles & {
+        EvidenceRole.REPORT,
+        EvidenceRole.DIRECTIVE,
+        EvidenceRole.PREFERENCE,
+        EvidenceRole.REGISTER,
+    }:
+        return True  # The qualified events answer the status request directly.
+    if (
+        roles == {EvidenceRole.OBSERVED}
+        and re.search(
+            r"\b(?:oddzwonił[ao]?|zadzwonił[ao]?|skontaktował[ao]? się)\b", low
+        )
+        and _has_gap_cue(low)
+    ):
+        return (
+            True  # One sentence already distinguishes the completed action and the gap.
+        )
+    return "jedn" in request and bool(
+        re.search(r"(?:cofnięto|odłożono|odwołano) bez podania|po kontroli", low)
+    )
+
+
 def _self_contained(current: Record) -> str | None:
     facts = [EvidenceClause.from_text(text) for text in current.facts]
     if not all(facts):
@@ -569,16 +685,7 @@ def _self_contained(current: Record) -> str | None:
     request = current.request.casefold()
     # Questions requiring a lookup, an amount or a specific decision need an
     # interpreter. A list of sourced events answers only a state-summary request.
-    if re.match(r"(?:czy|kiedy|co ze słowem|jaki czas|co wiadomo o)\b", request):
-        return None
-    if (
-        request not in {"podsumuj", "opisz stan", "wypisz fakty"}
-        and not _STATUS_REQUEST.fullmatch(request)
-        and not re.search(
-            r"\b(?:udokumentowano|zapisano|wiadomo|pewne|dowody|status|stan|etapy|potwierdzone)\b",
-            request,
-        )
-    ):
+    if not _is_state_summary_request(request):
         return None
     statements = [f.text for f in known]
     if any(_DIRECTIVE.fullmatch(f) for f in current.facts) and re.search(
@@ -597,45 +704,12 @@ def _self_contained(current: Record) -> str | None:
             "Brak potwierdzenia wykonania"
             + (" i jego godziny" if "godzin" in low else "")
         )
-    elif (
-        EvidenceRole.DRAFT in roles
-        and EvidenceRole.CONDITION in roles
-        and EvidenceRole.GAP in roles
-    ):
-        statements.append("Publikacja nadal czeka na weryfikację")
-    elif EvidenceRole.PREFERENCE in roles and re.search(
-        r"(?:nie ma|brak) decyzji|decyzja jeszcze nie nadeszła", low
-    ):
-        statements.append("Wskazano preferencję, wybór pozostaje otwarty")
-    elif roles == {EvidenceRole.DECISION, EvidenceRole.CONDITION} and re.search(
-        _GAP_CUE, low
-    ):
-        statements.append("Realizacja nadal zależy od spełnienia warunku")
-    elif {EvidenceRole.REGISTER, EvidenceRole.OBSERVED} == roles and re.search(
-        r"\b(?:poprzedni|star)\w*", low
-    ):
-        statements.append("Brak potwierdzenia aktualizacji opublikowanych danych")
-    elif EvidenceRole.RETURNED in roles and EvidenceRole.CONDITION in roles:
-        statements.append("Sprawa pozostaje otwarta")
-    elif EvidenceRole.GAP in roles and roles & {
-        EvidenceRole.REPORT,
-        EvidenceRole.DIRECTIVE,
-        EvidenceRole.PREFERENCE,
-        EvidenceRole.REGISTER,
-    }:
-        pass  # Joining the qualified events directly answers the status request.
-    elif (
-        roles == {EvidenceRole.OBSERVED}
-        and re.search(
-            r"\b(?:oddzwonił[ao]?|zadzwonił[ao]?|skontaktował[ao]? się)\b", low
-        )
-        and re.search(_GAP_CUE, low)
-    ):
-        pass  # A completed action and a different unknown within the same sentence.
-    elif "jedn" not in request or not re.search(
-        r"(?:cofnięto|odłożono|odwołano) bez podania|po kontroli", low
-    ):
-        return None
+    else:
+        qualification = _record_summary_qualification(roles, low, request)
+        if qualification is None:
+            return None
+        if qualification:
+            statements.append(qualification)
     if "jedn" in request:
         return (
             statements[0]

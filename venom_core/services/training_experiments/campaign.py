@@ -37,6 +37,8 @@ from .retention import (
     read_object,
 )
 
+_STATE_LOCK_FILENAME = ".state.lock"
+
 _CAMPAIGN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}\Z")
 _ACTIVE = frozenset(
     {"running", "awaiting_review", "stopping", "interrupted", "qualifying"}
@@ -1122,23 +1124,13 @@ class CampaignService:
         directory = self.directory(campaign_id)
         with (
             file_lock(self.root / ".catalog.lock"),
-            file_lock(directory / ".state.lock"),
+            file_lock(directory / _STATE_LOCK_FILENAME),
         ):
             state = self._state(directory)
-            if plan_sha256 is not None:
-                if plan_sha256 != state["plan"]["plan_sha256"]:
-                    raise ValueError("campaign_plan_changed")
-                if state["status"] != "planned":
-                    if state.get("cutoff_at") != cutoff_at:
-                        raise ValueError("campaign_execution_cutoff_changed")
-                    return state
-                review = state["plan"].get("conversation_review") or {}
-                if review.get("final_mode") == "remote" and cutoff_at is None:
-                    raise ValueError("campaign_remote_review_cutoff_required")
-                if cutoff_at is not None:
-                    if not math.isfinite(cutoff_at) or cutoff_at <= self._clock():
-                        raise ValueError("campaign_execution_cutoff_expired")
-                    state["cutoff_at"] = cutoff_at
+            if plan_sha256 is not None and not self._approve_activation(
+                state, plan_sha256, cutoff_at
+            ):
+                return state
             if state["status"] == "planned" and plan_sha256 is None:
                 raise ValueError("campaign_plan_not_approved")
             if state.get("phase") == "complete":
@@ -1148,25 +1140,42 @@ class CampaignService:
             if state["status"] in _ACTIVE and identity_alive(state["worker"]):
                 return state
             self._ensure_single_campaign(campaign_id)
-            if state.get("phase") == "qualification":
-                state["status"] = "qualifying"
-            elif state["status"] != "stopping":
-                if state["plan"].get("final_qualification"):
-                    from .local_campaign_final import pin_inputs
-
-                    pin_inputs(self.experiments.root, state)
-                self._prepare_activation(state)
-            if state["started_at"] is None:
-                state["started_at"] = self._clock()
-                if state["plan"].get("final_qualification"):
-                    deadline = (
-                        state["started_at"] + state["plan"]["budget"]["max_seconds"]
-                    )
-                    state["deadline_at"] = min(
-                        deadline, state.get("cutoff_at", deadline)
-                    )
+            self._prepare_worker_state(state)
             self._start_worker(directory, state)
             return state
+
+    def _approve_activation(
+        self, state: dict, plan_sha256: str, cutoff_at: float | None
+    ) -> bool:
+        if plan_sha256 != state["plan"]["plan_sha256"]:
+            raise ValueError("campaign_plan_changed")
+        if state["status"] != "planned":
+            if state.get("cutoff_at") != cutoff_at:
+                raise ValueError("campaign_execution_cutoff_changed")
+            return False
+        review = state["plan"].get("conversation_review") or {}
+        if review.get("final_mode") == "remote" and cutoff_at is None:
+            raise ValueError("campaign_remote_review_cutoff_required")
+        if cutoff_at is not None:
+            if not math.isfinite(cutoff_at) or cutoff_at <= self._clock():
+                raise ValueError("campaign_execution_cutoff_expired")
+            state["cutoff_at"] = cutoff_at
+        return True
+
+    def _prepare_worker_state(self, state: dict) -> None:
+        if state.get("phase") == "qualification":
+            state["status"] = "qualifying"
+        elif state["status"] != "stopping":
+            if state["plan"].get("final_qualification"):
+                from .local_campaign_final import pin_inputs
+
+                pin_inputs(self.experiments.root, state)
+            self._prepare_activation(state)
+        if state["started_at"] is None:
+            state["started_at"] = self._clock()
+            if state["plan"].get("final_qualification"):
+                deadline = state["started_at"] + state["plan"]["budget"]["max_seconds"]
+                state["deadline_at"] = min(deadline, state.get("cutoff_at", deadline))
 
     def _prepare_activation(self, state: dict) -> None:
         plan = state["plan"]
@@ -1294,7 +1303,7 @@ class CampaignService:
     def stop(self, campaign_id: str) -> dict:
         ensure_data_mutation_allowed("academy_campaign_stop")
         directory = self.directory(campaign_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             if (
                 state["status"] in _ACTIVE | {"blocked"}
@@ -1963,15 +1972,7 @@ class CampaignService:
             if run["status"] != "succeeded":
                 trial["checkpoint_evaluations"] = run["checkpoint_evaluations"]
         if run["status"] == "awaiting_review":
-            if remaining < 1:
-                self._finish_trial(
-                    directory, state, trial, {**run, "status": "timed_out"}
-                )
-            elif state["plan"]["review_mode"] == "automatic":
-                state["status"] = "blocked"
-                state["error"] = "campaign_automatic_evaluation_incomplete"
-            else:
-                state["status"] = "awaiting_review"
+            self._await_trial_review(directory, state, trial, run, remaining)
             return
         if run["status"] in _RUN_FINISHED:
             retry = self._retry(state, run) if remaining >= 1 else None
@@ -1984,6 +1985,17 @@ class CampaignService:
         if run["status"] not in _RUN_ACTIVE:
             raise ValueError("campaign_trial_state_unknown")
         state["status"] = "running"
+
+    def _await_trial_review(
+        self, directory: Path, state: dict, trial: dict, run: dict, remaining: float
+    ) -> None:
+        if remaining < 1:
+            self._finish_trial(directory, state, trial, {**run, "status": "timed_out"})
+        elif state["plan"]["review_mode"] == "automatic":
+            state["status"] = "blocked"
+            state["error"] = "campaign_automatic_evaluation_incomplete"
+        else:
+            state["status"] = "awaiting_review"
 
     def _prepare_trial(self, directory: Path, state: dict, trial: dict) -> None:
         if trial["status"] == "skipped" and _is_optuna(state["plan"]):
@@ -2088,7 +2100,7 @@ class CampaignService:
         self, campaign_id: str, directory: Path, state: dict
     ) -> dict:
         if state["plan"].get("conversation_review") is not None:
-            with file_lock(directory / ".state.lock"):
+            with file_lock(directory / _STATE_LOCK_FILENAME):
                 state = self._state(directory)
                 self._review_selection(state)
                 if state.get("phase") != "qualification":
@@ -2161,7 +2173,7 @@ class CampaignService:
             incomplete(state, reason)
 
     def _advance_conversation_review(self, directory: Path) -> dict:
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             self._review_selection(state)
             if state.get("error") != "campaign_quality_conversation_review_changed":
@@ -2180,7 +2192,7 @@ class CampaignService:
             return state
 
     def _advance_active(self, directory: Path) -> dict:
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             if state["status"] not in _ACTIVE:
                 return state
@@ -2196,14 +2208,12 @@ class CampaignService:
                     state.update(
                         selected_run_id=None, quality_policy_error=_quality_error(exc)
                     )
-                state["error"] = (
-                    code
-                    if re.fullmatch(
-                        r"(?:campaign_|experiment_initial_adapter_|experiment_data_audit_)[a-z0-9_]+",
-                        code,
-                    )
-                    else "campaign_stage_failed"
-                )
+                state["error"] = "campaign_stage_failed"
+                if re.fullmatch(
+                    r"(?:campaign_|experiment_initial_adapter_|experiment_data_audit_)[a-z0-9_]+",
+                    code,
+                ):
+                    state["error"] = code
             if not self._awaiting_conversation_review(state):
                 self._after_trial_advance(state)
             if state["status"] not in _ACTIVE:
@@ -2232,7 +2242,7 @@ class CampaignService:
 
     def retention_plan(self, campaign_id: str) -> dict:
         directory = self.directory(campaign_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             self._verify_quality_retention(state)
             return Retention(self.experiments, directory).plan(state)
@@ -2257,7 +2267,7 @@ class CampaignService:
     def retention_apply(self, campaign_id: str, plan_sha256: str) -> dict:
         ensure_data_mutation_allowed("academy_campaign_retention")
         directory = self.directory(campaign_id)
-        with file_lock(directory / ".state.lock"):
+        with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             if state["status"] in _ACTIVE:
                 raise ValueError("campaign_retention_while_active")

@@ -145,6 +145,16 @@ class RuntimeOperationRejection:
         )
 
 
+def _operation_outcome_uncertain(
+    error: BaseException, confirm_quiescent: Callable[[], bool] | None
+) -> bool:
+    if isinstance(error, RuntimeOperationRejection) and error.confirms_rejection(
+        _CURRENT_OPERATION.get()
+    ):
+        return False
+    return confirm_quiescent is None or not confirm_quiescent()
+
+
 class RuntimeAdmissionError(HTTPException):
     """Stable error code; presentation/translation belongs to the caller."""
 
@@ -699,12 +709,7 @@ class RuntimeAdmission:
         try:
             yield
         except BaseException as exc:
-            rejected = False
-            if isinstance(exc, RuntimeOperationRejection):
-                rejected = exc.confirms_rejection(_CURRENT_OPERATION.get())
-            uncertain = False
-            if not rejected:
-                uncertain = confirm_quiescent is None or not confirm_quiescent()
+            uncertain = _operation_outcome_uncertain(exc, confirm_quiescent)
             raise
         finally:
             self._operation_tasks.pop(task_key, None)

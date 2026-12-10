@@ -116,6 +116,14 @@ class _CorrectedVersion:
         )
 
 
+def _correction_targets_field(field: str | None, preceding_text: str) -> bool:
+    if not field:
+        return True
+    field_word = field.casefold().split()[-1]
+    words = re.findall(_WORD, preceding_text)
+    return bool(words and _matches_field(field_word, words[-1]))
+
+
 def _version_from_correction(
     facts: tuple[str, ...], current: tuple[str, ...]
 ) -> _CorrectedVersion | str | None:
@@ -143,11 +151,8 @@ def _version_from_correction(
         return "Które pole mam zmienić? W zapisanych danych nie ma podanej wcześniejszej wartości."
     if len(matches) > 1:
         return "Którego obiektu dotyczy zmiana? Tę wartość podano więcej niż raz."
-    if field := correction["field"]:
-        field_word = field.casefold().split()[-1]
-        words = re.findall(_WORD, fields[: matches[0].start()])
-        if not words or not _matches_field(field_word, words[-1]):
-            return "Które pole mam zmienić? Podana wartość należy do innego pola w zapisanych danych."
+    if not _correction_targets_field(correction["field"], fields[: matches[0].start()]):
+        return "Które pole mam zmienić? Podana wartość należy do innego pola w zapisanych danych."
     updated = value.sub(lambda _: new.strip(), fields, count=1)
     return _CorrectedVersion(
         fields=updated,

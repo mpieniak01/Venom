@@ -187,7 +187,7 @@ export function CampaignPanel({
           <h3 className="font-semibold">{t("academy.campaigns.title")}</h3>
           <Button type="button" size="sm" variant="outline" onClick={refreshData}>{t("academy.common.refresh")}</Button>
         </div>
-        {profiles && <div role="group" aria-label={t("academy.campaigns.executionHost")} className="flex flex-wrap gap-2">
+        {profiles && <fieldset aria-label={t("academy.campaigns.executionHost")} className="flex min-w-0 flex-wrap gap-2">
           <Button type="button" variant={showRemote ? "outline" : "secondary"}
             aria-pressed={!showRemote} onClick={() => setShowRemote(false)}>
             {t("academy.campaigns.localTraining")}
@@ -196,7 +196,7 @@ export function CampaignPanel({
             aria-pressed={showRemote} onClick={() => setShowRemote(true)}>
             {t("academy.remoteText.title")}
           </Button>
-        </div>}
+        </fieldset>}
         {(profilesFailed || (!showRemote && campaignsFailed)) &&
           <p role="alert" className="text-sm text-red-400">{t("academy.campaigns.loadError")}</p>}
         {!failed && (!profiles || (!showRemote && !campaigns)) &&

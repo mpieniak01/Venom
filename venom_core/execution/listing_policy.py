@@ -55,6 +55,35 @@ def directory_listing(
     request = request.strip()
     if not request or len(request) > 4096:
         return None
+    parts = _split_listing_path(request, proposed_path)
+    if parts is None:
+        return None
+    path, prefix, suffix = parts
+    prefix = prefix.strip().casefold()
+    explicit = bool(_EXPLICIT.fullmatch(prefix))
+    if not explicit and not _CONTENTS.fullmatch(prefix):
+        return None
+    clauses = _listing_clauses(suffix)
+    if clauses is None:
+        return None
+    recursive, depth = clauses
+    if not explicit and recursive is None and depth is None:
+        return None
+    try:
+        if not validate_path(path).is_dir():
+            return None
+    except (OSError, RuntimeError, SecurityError, ValueError):
+        return None
+    return {
+        "directory": path,
+        "recursive": False if recursive is None else recursive,
+        "max_depth": 3 if depth is None else depth,
+    }
+
+
+def _split_listing_path(
+    request: str, proposed_path: str | None
+) -> tuple[str, str, str] | None:
     paths = list(_PATH.finditer(request))
     if len(paths) == 1:
         match = paths[0]
@@ -77,10 +106,10 @@ def directory_listing(
         return None
     if not path.strip() or "\x00" in path:
         return None
-    prefix = prefix.strip().casefold()
-    explicit = bool(_EXPLICIT.fullmatch(prefix))
-    if not explicit and not _CONTENTS.fullmatch(prefix):
-        return None
+    return path, prefix, suffix
+
+
+def _listing_clauses(suffix: str) -> tuple[bool | None, int | None] | None:
     recursive, depth = None, None
     for clause in re.split(r"[.!?;]+", suffix.casefold()):
         clause = clause.strip()
@@ -94,15 +123,4 @@ def directory_listing(
             depth = int(match_depth[1])
             continue
         return None
-    if not explicit and recursive is None and depth is None:
-        return None
-    try:
-        if not validate_path(path).is_dir():
-            return None
-    except (OSError, RuntimeError, SecurityError, ValueError):
-        return None
-    return {
-        "directory": path,
-        "recursive": False if recursive is None else recursive,
-        "max_depth": 3 if depth is None else depth,
-    }
+    return recursive, depth

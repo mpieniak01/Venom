@@ -1345,3 +1345,67 @@ async def test_llm_recovery_handles_real_stream_ledger_only_with_daemon_proof(
         assert kinds == []
     else:
         assert (kind, 1) in kinds
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("preprod", "owner_alive", "daemon_verified", "recovered"),
+    [
+        (False, False, True, True),
+        (False, True, True, False),
+        (True, False, True, False),
+        (False, False, False, False),
+    ],
+)
+async def test_dev_recovers_orphaned_legacy_maf_only_after_all_daemons_verified(
+    world, monkeypatch, preprod, owner_alive, daemon_verified, recovered
+):
+    from unittest.mock import AsyncMock, call
+
+    dead_pid = 999999
+    with world._transaction() as db:
+        db.executemany(
+            "INSERT INTO operation (token,kind,pid,uncertain) VALUES (?,?,?,1)",
+            [(kind, kind, dead_pid) for kind in ("maf_generation", "maf_stream")],
+        )
+    monkeypatch.setattr(
+        admission_module,
+        "_owner_has_exited",
+        lambda pid: pid == dead_pid and not owner_alive,
+    )
+    monkeypatch.setattr(
+        service, "get_environment_policy", lambda: SimpleNamespace(is_preprod=preprod)
+    )
+    ollama = "http://127.0.0.1:11434"
+    vllm = "http://127.0.0.1:8001/v1"
+    probe = AsyncMock(side_effect=[False, False if daemon_verified else TimeoutError()])
+    monkeypatch.setattr(service, "_listening", probe)
+    controller = SimpleNamespace(
+        list_servers=lambda: [
+            {"name": "ollama", "endpoint": ollama},
+            {"name": "vllm", "endpoint": vllm},
+        ]
+    )
+    if recovered:
+        result = await service.release_all_runtime_models(
+            controller, runtime_ids={"ollama"}, include_registered=False
+        )
+        assert result["released"]
+        assert world.snapshot()["status"] == "available"
+        assert world.snapshot()["active_operations"] == 0
+    else:
+        with pytest.raises(HTTPException) as error:
+            await service.release_all_runtime_models(
+                controller, runtime_ids={"ollama"}, include_registered=False
+            )
+        assert error.value.status_code == 502
+        assert world.snapshot()["status"] == "quarantined"
+    assert probe.await_args_list == (
+        [call(ollama)] if preprod or owner_alive else [call(ollama), call(vllm)]
+    )
+
+
+def test_chat_preflight_reports_that_quarantine_requires_recovery(world):
+    uncertain(world)
+    with pytest.raises(RuntimeAdmissionError, match="runtime_recovery_required"):
+        world.assert_host_available()

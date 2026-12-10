@@ -13,6 +13,7 @@ import httpx
 import psutil
 from fastapi import HTTPException
 
+from venom_core.core.environment_policy import get_environment_policy
 from venom_core.services.model_resources import (
     prepare_registered_models,
     release_barrier,
@@ -44,6 +45,7 @@ _LLM_RECOVERY_KINDS = frozenset(
         "simple_chat_non_stream",
         "runtime_switch",
         "runtime_command",
+        "runtime_http",
         "llm_cleanup",
     }
 )
@@ -51,6 +53,7 @@ _LLM_RECOVERY_KINDS = frozenset(
 # These legacy guards only build local request metadata or query capabilities.
 # Even when interrupted, neither submits a generation to a daemon.
 _METADATA_ONLY_KINDS = frozenset({"maf_validation", "voice_audio_selection"})
+_LEGACY_MAF_KINDS = frozenset({"maf_generation", "maf_stream"})
 
 _LOCAL_RUNTIMES = frozenset({"ollama", "multi_runtime", "vllm", "onnx"})
 
@@ -181,7 +184,14 @@ async def _release_server(
             if await _listening(endpoint):
                 await _stop_worker(controller, server)
             result["state"] = "stopped"
-            identities = {compute_runtime_id(provider, endpoint)} if endpoint else set()
+            identities = (
+                {
+                    compute_runtime_id(provider, value)
+                    for value in (endpoint, endpoint.rstrip("/"))
+                }
+                if endpoint
+                else set()
+            )
         result["verified"] = True
         return result, frozenset(identities)
     except Exception as exc:
@@ -195,25 +205,28 @@ async def _release_server(
 
 def _recover_uncertainty(
     admission,
-    verified: bool,
     include_registered: bool,
     verified_runtime_ids: frozenset[str],
+    *,
+    verified_legacy_maf: bool,
 ) -> bool:
-    if not verified:
-        return False
     if not admission.enabled:
         return True
-    if include_registered:
-        return admission.recover(
-            confirm_quiescent=lambda: True,
-            verified_runtime_ids=verified_runtime_ids,
-            verified_unidentified_kinds=_METADATA_ONLY_KINDS,
-        )
     return admission.recover(
         confirm_quiescent=lambda: True,
-        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        allowed_operation_kinds=None if include_registered else _LLM_RECOVERY_KINDS,
         verified_runtime_ids=verified_runtime_ids,
+        verified_unidentified_kinds=_METADATA_ONLY_KINDS
+        if include_registered
+        else frozenset(),
+        verified_orphaned_kinds=_LEGACY_MAF_KINDS
+        if verified_legacy_maf
+        else frozenset(),
     )
+
+
+class _UnattributedRuntimeWork(HTTPException):
+    """The cleanup finished, but existing work could not be reconciled."""
 
 
 async def _release_all_models(
@@ -225,14 +238,21 @@ async def _release_all_models(
 ) -> dict[str, Any]:
     """Keep failed LLM-only cleanup distinct from unverified global releases."""
     kind = "cleanup" if include_registered else "llm_cleanup"
+    unresolved: _UnattributedRuntimeWork
     with get_runtime_admission().operation(kind=kind, mutation=True, _cleanup=True):
-        return await _release_models(
-            controller,
-            failures,
-            runtime_ids,
-            include_registered=include_registered,
-            for_training=False,
-        )
+        try:
+            return await _release_models(
+                controller,
+                failures,
+                runtime_ids,
+                include_registered=include_registered,
+                for_training=False,
+            )
+        except _UnattributedRuntimeWork as exc:
+            # A completed cleanup must not create another uncertain operation
+            # just because it could not reconcile old entries.
+            unresolved = exc
+    raise unresolved
 
 
 async def _release_models(
@@ -246,9 +266,22 @@ async def _release_models(
     """Release only under a host barrier; retain evidence on every partial failure."""
     results = []
     verified_ids: set[str] = set()
-    selected = _LOCAL_RUNTIMES if runtime_ids is None else runtime_ids
-    servers = [s for s in controller.list_servers() if s["name"] in selected]
     admission = get_runtime_admission()
+    selected = _LOCAL_RUNTIMES if runtime_ids is None else frozenset(runtime_ids)
+    known_servers = controller.list_servers()
+    verify_legacy_maf = (
+        not for_training
+        and not get_environment_policy().is_preprod
+        and admission.has_unidentified_orphans(_LEGACY_MAF_KINDS)
+    )
+    if verify_legacy_maf:
+        # Legacy MAF rows have no endpoint. Verify the complete managed LLM set.
+        selected |= {
+            server["name"]
+            for server in known_servers
+            if server["name"] in _LOCAL_RUNTIMES and server.get("endpoint")
+        }
+    servers = [server for server in known_servers if server["name"] in selected]
     pending = frozenset() if for_training else admission.pending_host_runtime_ids()
     for server in servers:
         result, identities = await _release_server(controller, server, pending)
@@ -268,17 +301,18 @@ async def _release_models(
     verified = all(row["verified"] for row in results) and (
         include_registered or bool(results)
     )
-    if not (
-        verified
-        if for_training
-        else _recover_uncertainty(
-            admission,
-            verified,
-            include_registered,
-            frozenset(verified_ids),
-        )
-    ):
+    if not verified:
         raise HTTPException(
+            status_code=502,
+            detail={"code": "runtime_release_failed", "runtimes": results},
+        )
+    if not for_training and not _recover_uncertainty(
+        admission,
+        include_registered,
+        frozenset(verified_ids),
+        verified_legacy_maf=verify_legacy_maf and bool(verified_ids),
+    ):
+        raise _UnattributedRuntimeWork(
             status_code=502,
             detail={"code": "runtime_release_failed", "runtimes": results},
         )

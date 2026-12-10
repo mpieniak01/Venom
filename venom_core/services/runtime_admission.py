@@ -419,7 +419,11 @@ class RuntimeAdmission:
             return
         self._require_supported()
         snapshot = self.snapshot()
-        if "owner" in snapshot or snapshot["status"] == "quarantined":
+        if snapshot["status"] == "quarantined":
+            raise RuntimeAdmissionError(
+                snapshot.get("code", "runtime_recovery_required")
+            )
+        if "owner" in snapshot:
             raise RuntimeAdmissionError()
 
     @staticmethod
@@ -804,6 +808,20 @@ class RuntimeAdmission:
                 )
             )
 
+    def has_unidentified_orphans(self, kinds: frozenset[str]) -> bool:
+        """Check whether cleanup needs to verify all managed local LLM workers."""
+        if not self.enabled:
+            return False
+        with self._transaction() as db:
+            return any(
+                row["kind"] in kinds and _owner_has_exited(row["pid"])
+                for row in db.execute(
+                    "SELECT kind, pid FROM operation WHERE lease_token IS NULL "
+                    "AND runtime_identity IS NULL AND pid<>?",
+                    (os.getpid(),),
+                )
+            )
+
     def recover(
         self,
         *,
@@ -812,6 +830,7 @@ class RuntimeAdmission:
         allowed_operation_kinds: frozenset[str] | None = None,
         verified_runtime_ids: frozenset[str] | None = None,
         verified_unidentified_kinds: frozenset[str] = frozenset(),
+        verified_orphaned_kinds: frozenset[str] = frozenset(),
     ) -> bool:
         """Trusted host-only recovery after verified daemon/worker quiescence.
 
@@ -855,10 +874,17 @@ class RuntimeAdmission:
                 row["runtime_identity"] not in verified_runtime_ids
                 and not (
                     row["runtime_identity"] is None
-                    and row["kind"] in verified_unidentified_kinds
+                    and (
+                        row["kind"] in verified_unidentified_kinds
+                        or (
+                            current is None
+                            and row["kind"] in verified_orphaned_kinds
+                            and _owner_has_exited(row["pid"])
+                        )
+                    )
                 )
                 for row in db.execute(
-                    "SELECT kind, runtime_identity FROM operation WHERE token<>? "
+                    "SELECT kind, runtime_identity, pid FROM operation WHERE token<>? "
                     "AND lease_token IS NULL AND kind NOT IN ('cleanup', 'llm_cleanup')",
                     (cleanup_token,),
                 )
@@ -1007,6 +1033,7 @@ def admitted_operation(
     mutation: bool = False,
     when: Callable[..., bool] | None = None,
     cleanup: bool = False,
+    runtime_identity: Callable[..., str | None] | None = None,
 ) -> Callable[[Any], Any]:
     """Guard sync, async and streaming host entrypoints without changing results."""
 
@@ -1014,7 +1041,12 @@ def admitted_operation(
         if when is not None and not when(*args, **kwargs):
             return nullcontext()
         return get_runtime_admission().operation(
-            kind=kind, mutation=mutation, _cleanup=cleanup
+            kind=kind,
+            mutation=mutation,
+            _cleanup=cleanup,
+            runtime_identity=runtime_identity(*args, **kwargs)
+            if runtime_identity
+            else None,
         )
 
     def decorate(function: Any) -> Any:

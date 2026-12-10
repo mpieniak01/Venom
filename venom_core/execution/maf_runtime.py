@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing
 from functools import wraps
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from venom_core.execution.agent_contracts import (
@@ -32,6 +33,11 @@ from venom_core.execution.model_tool_policy import (
 from venom_core.services.runtime_admission import (
     admitted_operation,
     get_runtime_admission,
+)
+from venom_core.utils.llm_runtime import (
+    compute_runtime_id,
+    infer_local_provider,
+    resolve_local_worker_endpoint,
 )
 from venom_core.utils.ollama_tuning import normalize_ollama_keep_alive
 
@@ -353,7 +359,25 @@ class MafChatService:
             options=options,
         )
 
-    @admitted_operation("maf_generation", mutation=False)
+    def _local_runtime_identity(self) -> str | None:
+        endpoint = resolve_local_worker_endpoint(self._owned_client.base_url)
+        if not endpoint or urlsplit(endpoint).hostname not in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }:
+            return None
+        provider = infer_local_provider(endpoint)
+        if provider == "local":
+            provider = self.runtime_provider
+        if provider not in {"ollama", "vllm", "multi_runtime", "onnx"}:
+            return None
+        return compute_runtime_id(provider, endpoint)
+
+    @admitted_operation(
+        "maf_generation",
+        runtime_identity=lambda service, **_: service._local_runtime_identity(),
+    )
     async def _generate(
         self,
         *,
@@ -452,7 +476,10 @@ class MafChatService:
             async for chunk in stream:
                 yield chunk
 
-    @admitted_operation("maf_stream", mutation=False)
+    @admitted_operation(
+        "maf_stream",
+        runtime_identity=lambda service, *_: service._local_runtime_identity(),
+    )
     async def _stream(
         self, messages: list[Any], options: OpenAIChatCompletionOptions
     ) -> AsyncIterator[list[ConversationMessage]]:

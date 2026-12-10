@@ -217,6 +217,9 @@ def test_current_sources_require_recent_publication(monkeypatch):
 @pytest.mark.asyncio
 async def test_search_uses_free_provider_and_requires_urls(monkeypatch):
     monkeypatch.setattr(chat_grounding, "_today_utc", lambda: date(2026, 11, 14))
+    monkeypatch.setattr(
+        chat_grounding.RSSReaderSkill, "read_feed", AsyncMock(return_value=[])
+    )
     seen = []
 
     class FakeSearch:

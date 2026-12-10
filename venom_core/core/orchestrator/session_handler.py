@@ -30,6 +30,7 @@ from .constants import (
     DEFAULT_USER_ID,
     HISTORY_SUMMARY_TRIGGER_CHARS,
     HISTORY_SUMMARY_TRIGGER_MSGS,
+    MAX_CONTEXT_CHARS,
     SESSION_FULL_HISTORY_LIMIT,
     SESSION_HISTORY_LIMIT,
     SUMMARY_MAX_CHARS,
@@ -211,6 +212,25 @@ class SessionHandler:
             logger.warning(f"Nie udało się zbudować historii sesji: {exc}")
 
         return "\n\n".join(parts).strip()
+
+    def build_conversation_facts_context(
+        self, request: TaskRequest, task_id: UUID
+    ) -> str:
+        """Supply user statements without treating earlier assistant replies as facts."""
+        task = self.state_manager.get_task(task_id)
+        if task is None:
+            return request.content
+        _, history = self._load_session_summary_and_history(task, request.session_id)
+        statements = [
+            str(entry["content"])
+            for entry in history
+            if entry.get("role") == "user" and entry.get("content")
+        ]
+        if not statements:
+            return request.content
+        previous = "\n".join(f"- {statement}" for statement in statements)
+        previous = previous[-MAX_CONTEXT_CHARS // 2 :]
+        return f"[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n{previous}\n\n[BIEŻĄCA WIADOMOŚĆ]\n{request.content}"
 
     def _build_session_meta_block(self, request: TaskRequest) -> str:
         session_id = request.session_id

@@ -27,6 +27,10 @@ MAX_HEALING_COST = 0.50
 MAX_ERROR_REPEATS = MAX_REPAIR_ATTEMPTS + 1
 
 
+class CodeReviewFailed(RuntimeError):
+    """The review loop stopped without approving a result."""
+
+
 class CodeReviewLoop:
     """Pętla generowania kodu z oceną przez CriticAgent."""
 
@@ -73,32 +77,6 @@ class CodeReviewLoop:
         if len(text) > limit:
             return text[:limit] + "..."
         return text
-
-    def _build_budget_exceeded_result(self, generated_code: str) -> str:
-        budget_msg = (
-            f"⚠️ Przekroczono budżet sesji ({self.session_cost:.2f}$ > "
-            f"{MAX_HEALING_COST}$). Przerywam samonaprawę."
-        )
-        return f"{budget_msg}\n\nOSTATNI KOD:\n{generated_code or 'Brak kodu'}"
-
-    def _build_loop_detected_result(
-        self, loop_msg: str, critic_feedback: str, generated_code: str
-    ) -> str:
-        feedback_summary = self._summarize_text(critic_feedback)
-        return (
-            f"⚠️ OSTRZEŻENIE: {loop_msg}\n\n"
-            f"UWAGI KRYTYKA:\n{feedback_summary}\n\n---\n\n{generated_code}"
-        )
-
-    def _build_max_attempts_result(
-        self, generated_code: str, critic_feedback: str
-    ) -> str:
-        feedback_summary = self._summarize_text(critic_feedback)
-        return (
-            "⚠️ OSTRZEŻENIE: Kod nie został w pełni zaakceptowany po "
-            f"{MAX_REPAIR_ATTEMPTS} próbach.\n\nUWAGI KRYTYKA:\n{feedback_summary}"
-            f"\n\n---\n\n{generated_code}"
-        )
 
     async def _generate_code_for_attempt(
         self,
@@ -172,7 +150,7 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
             user_request: Żądanie użytkownika
 
         Returns:
-            Zaakceptowany kod lub kod po naprawach
+            Zaakceptowany kod
         """
         self.state_manager.add_log(
             task_id, "Rozpoczynam pętlę Coder-Critic (samonaprawa kodu)"
@@ -194,7 +172,7 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
             if budget_warning:
                 self.state_manager.add_log(task_id, budget_warning)
                 logger.warning(f"Zadanie {task_id}: {budget_warning}")
-                return self._build_budget_exceeded_result(generated_code)
+                raise CodeReviewFailed(budget_warning)
 
             generated_code = await self._run_coder_iteration(
                 task_id=task_id,
@@ -217,14 +195,7 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
                 return generated_code
 
             # Krok 4: Wykrywanie pętli błędów (Loop Detection)
-            loop_result = self._check_error_loop(
-                task_id=task_id,
-                attempt=attempt,
-                critic_feedback=critic_feedback,
-                generated_code=generated_code,
-            )
-            if loop_result is not None:
-                return loop_result
+            self._check_error_loop(task_id=task_id, critic_feedback=critic_feedback)
 
             self._log_rejected_feedback(task_id=task_id, diagnostic=diagnostic)
             current_file = self._resolve_target_file_change(
@@ -233,16 +204,9 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
                 diagnostic=diagnostic,
             )
 
-            # Jeśli to była ostatnia próba
-            if attempt > MAX_REPAIR_ATTEMPTS:
-                return self._finalize_attempt_result(
-                    task_id=task_id,
-                    generated_code=generated_code,
-                    critic_feedback=critic_feedback,
-                )
-
-        # Nie powinno się tu dostać, ale dla bezpieczeństwa
-        return generated_code or "Błąd: nie udało się wygenerować kodu"
+        message = f"Wyczerpano limit prób naprawy ({MAX_REPAIR_ATTEMPTS}). Kod nie został zaakceptowany."
+        self.state_manager.add_log(task_id, message)
+        raise CodeReviewFailed(message)
 
     def _log_approved_result(self, *, task_id: UUID, attempt: int) -> None:
         self.state_manager.add_log(
@@ -251,32 +215,16 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
         )
         logger.info(f"Zadanie {task_id}: Kod zaakceptowany po {attempt} próbach")
 
-    def _check_error_loop(
-        self, *, task_id: UUID, attempt: int, critic_feedback: str, generated_code: str
-    ) -> str | None:
+    def _check_error_loop(self, *, task_id: UUID, critic_feedback: str) -> None:
         error_hash = hash(critic_feedback)
-        # Wykrywamy pętlę, jeśli ten sam błąd pojawił się już MAX_ERROR_REPEATS-1 razy
-        # (łącznie z bieżącym wystąpieniem będzie MAX_ERROR_REPEATS)
-        if self.previous_errors.count(error_hash) < MAX_ERROR_REPEATS - 1:
-            self.previous_errors.append(error_hash)
-            return None
-
-        loop_msg = (
-            "🔄 Wykryto pętlę błędów: ten sam błąd wystąpił "
-            f"{MAX_ERROR_REPEATS} razy. Model nie potrafi tego naprawić."
-        )
-        self.state_manager.add_log(task_id, loop_msg)
-        logger.warning(f"Zadanie {task_id}: {loop_msg}")
-        if attempt > MAX_REPAIR_ATTEMPTS:
-            self.state_manager.add_log(
-                task_id,
-                f"⚠️ Wyczerpano limit prób ({MAX_REPAIR_ATTEMPTS}). Zwracam ostatnią wersję z ostrzeżeniem.",
+        self.previous_errors.append(error_hash)
+        if self.previous_errors.count(error_hash) >= MAX_ERROR_REPEATS:
+            message = (
+                "Wyczerpano limit prób naprawy. Ten sam błąd recenzji wystąpił "
+                f"{MAX_ERROR_REPEATS} razy."
             )
-        return self._build_loop_detected_result(
-            loop_msg=loop_msg,
-            critic_feedback=critic_feedback,
-            generated_code=generated_code,
-        )
+            self.state_manager.add_log(task_id, message)
+            raise CodeReviewFailed(message)
 
     def _log_rejected_feedback(self, *, task_id: UUID, diagnostic: dict) -> None:
         analysis_preview = diagnostic.get("analysis", "Brak analizy")[:100]
@@ -351,19 +299,4 @@ Popraw kod zgodnie z feedbackiem. Wygeneruj poprawioną wersję."""
 
     @staticmethod
     def _is_feedback_approved(critic_feedback: str) -> bool:
-        return "APPROVED" in critic_feedback
-
-    def _finalize_attempt_result(
-        self, *, task_id: UUID, generated_code: str, critic_feedback: str
-    ) -> str:
-        self.state_manager.add_log(
-            task_id,
-            f"⚠️ Wyczerpano limit prób ({MAX_REPAIR_ATTEMPTS}). Zwracam ostatnią wersję z ostrzeżeniem.",
-        )
-        logger.warning(
-            f"Zadanie {task_id}: Przekroczono limit napraw, zwracam kod z ostrzeżeniem"
-        )
-        return self._build_max_attempts_result(
-            generated_code=generated_code,
-            critic_feedback=critic_feedback,
-        )
+        return critic_feedback.strip() == "APPROVED"

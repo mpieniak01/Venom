@@ -1779,7 +1779,7 @@ def test_ollama_direct_calculator_persists_verified_receipt_without_academy(
     [
         {"content": "Zacytuj «Oblicz 19 × 11» bez liczenia."},
         {"content": "Mnożnik może wynosić 8 albo 12. Dopytaj."},
-        {"studio_normal": True},
+        {"studio_normal": True, "use_notes": True},
         {"tools": []},
         {"format": "json"},
         {"material_ids": ["file-1"]},

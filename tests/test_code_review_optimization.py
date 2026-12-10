@@ -12,6 +12,7 @@ from venom_core.core.flows.code_review import (
     MAX_ERROR_REPEATS,
     MAX_HEALING_COST,
     MAX_REPAIR_ATTEMPTS,
+    CodeReviewFailed,
     CodeReviewLoop,
 )
 from venom_core.core.state_manager import StateManager
@@ -95,11 +96,8 @@ async def test_error_loop_detection(
     }
 
     # Execute
-    result = await loop.execute(task_id, "Napisz kod")
-
-    # Assert - powinno wykryć pętlę i przerwać
-    assert "🔄 Wykryto pętlę błędów" in result
-    assert f"{MAX_ERROR_REPEATS} razy" in result
+    with pytest.raises(CodeReviewFailed, match=f"{MAX_ERROR_REPEATS} razy"):
+        await loop.execute(task_id, "Napisz kod")
     # Powinno wykonać dokładnie MAX_ERROR_REPEATS wywołań (pierwsze + naprawy do wykrycia pętli)
     assert mock_coder_agent.process.call_count == MAX_ERROR_REPEATS
 
@@ -140,11 +138,8 @@ async def test_budget_exceeded(
     }
 
     # Execute
-    result = await loop.execute(task_id, "Napisz kod")
-
-    # Assert - powinno przerwać z powodu budżetu
-    assert "Przekroczono budżet sesji" in result
-    assert f"{MAX_HEALING_COST}" in result
+    with pytest.raises(CodeReviewFailed, match="Przekroczono budżet sesji"):
+        await loop.execute(task_id, "Napisz kod")
     # Powinno wykonać tylko jedną iterację
     assert mock_coder_agent.process.call_count == 1
 
@@ -378,6 +373,7 @@ async def test_code_review_read_file_falls_back_to_file_skill(
 def test_is_feedback_approved():
     assert CodeReviewLoop._is_feedback_approved("APPROVED") is True
     assert CodeReviewLoop._is_feedback_approved("ODRZUCONO") is False
+    assert CodeReviewLoop._is_feedback_approved("NOT APPROVED") is False
 
 
 def test_check_error_loop_logs_exhaustion_when_attempt_exceeds_limit(
@@ -398,14 +394,9 @@ def test_check_error_loop_logs_exhaustion_when_attempt_exceeds_limit(
     repeated_feedback = "ODRZUCONO - to samo"
     loop.previous_errors = [hash(repeated_feedback)] * (MAX_ERROR_REPEATS - 1)
 
-    result = loop._check_error_loop(
-        task_id=task_id,
-        attempt=MAX_REPAIR_ATTEMPTS + 1,
-        critic_feedback=repeated_feedback,
-        generated_code="code",
-    )
+    with pytest.raises(CodeReviewFailed, match="Wyczerpano limit prób"):
+        loop._check_error_loop(task_id=task_id, critic_feedback=repeated_feedback)
 
-    assert result is not None
     log_messages = [call.args[1] for call in mock_state_manager.add_log.call_args_list]
     assert any("Wyczerpano limit prób" in message for message in log_messages)
 
@@ -445,18 +436,12 @@ async def test_max_attempts_exceeded_with_new_features(
         "target_file_change": None,
     }
 
-    # Execute
-    result = await loop.execute(task_id, "Napisz kod")
-
-    # Assert
-    assert "⚠️ OSTRZEŻENIE" in result
-    assert (
-        "Wyczerpano limit prób" in result or f"{MAX_REPAIR_ATTEMPTS} próbach" in result
-    )
+    with pytest.raises(CodeReviewFailed, match="Wyczerpano limit prób"):
+        await loop.execute(task_id, "Napisz kod")
     assert mock_coder_agent.process.call_count == MAX_REPAIR_ATTEMPTS + 1
 
 
-def test_summary_and_result_builders():
+def test_summary_is_bounded():
     loop = CodeReviewLoop(
         state_manager=MagicMock(spec=StateManager),
         coder_agent=MagicMock(spec=CoderAgent),
@@ -469,24 +454,6 @@ def test_summary_and_result_builders():
     summary = loop._summarize_text(long_text)
     assert summary.endswith("...")
     assert len(summary) <= 503
-
-    budget_result = loop._build_budget_exceeded_result("print('ok')")
-    assert "Przekroczono budżet sesji" in budget_result
-    assert "print('ok')" in budget_result
-
-    loop_result = loop._build_loop_detected_result(
-        loop_msg="loop detected",
-        critic_feedback="feedback " + ("z" * 700),
-        generated_code="code()",
-    )
-    assert "loop detected" in loop_result
-    assert "code()" in loop_result
-
-    max_attempts = loop._build_max_attempts_result(
-        generated_code="generated()", critic_feedback="critic " + ("y" * 700)
-    )
-    assert "nie został w pełni zaakceptowany" in max_attempts
-    assert "generated()" in max_attempts
 
 
 @pytest.mark.asyncio

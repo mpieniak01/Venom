@@ -94,10 +94,10 @@ function renderMessageBody(input: {
   showTyping: boolean;
   visibleText: string;
   text: string;
-  isUser: boolean;
+  emptyLabel: string;
   t: ReturnType<typeof useTranslation>;
 }): ReactNode {
-  const { showTyping, visibleText, text, isUser, t } = input;
+  const { showTyping, visibleText, text, emptyLabel, t } = input;
   if (showTyping) {
     return (
       <p className="whitespace-pre-wrap text-sm text-white/90">
@@ -116,7 +116,7 @@ function renderMessageBody(input: {
     );
   }
   return (
-    <p className="text-sm text-zinc-400">{isUser ? "…" : t("cockpit.chatLabels.generating")}</p>
+    <p className="text-sm text-zinc-400">{emptyLabel}</p>
   );
 }
 
@@ -287,14 +287,15 @@ export function ConversationBubble({
 }: ConversationBubbleProps) {
   const t = useTranslation();
   const isUser = role === "user";
-  const terminalStatuses = ["COMPLETED", "FAILED", "LOST"];
-  const isTerminal =
-    typeof status === "string" && terminalStatuses.includes(status);
-  const showTyping = !isUser && (pending || (!!status && !isTerminal));
+  const normalizedStatus = status?.toUpperCase();
+  const isTerminal = ["COMPLETED", "FAILED", "CANCELLED", "LOST"].includes(normalizedStatus ?? "");
+  const isPending = !isTerminal && pending;
+  const showTyping = !isUser && (isPending ||
+    ["PENDING", "PROCESSING", "W TOKU", "W KOLEJCE"].includes(normalizedStatus ?? ""));
   const displayText = isUser ? text : normalizeAssistantDisplayText(text);
   const showComputationLabel =
     !isUser && !showTyping && isComputationContent(displayText);
-  const disabled = pending || !onSelect;
+  const disabled = isPending || !onSelect;
   const typingText =
     displayText.trim().length > 0 ? displayText : t("cockpit.chatLabels.generating");
   const [visibleText, setVisibleText] = useState(displayText);
@@ -323,7 +324,7 @@ export function ConversationBubble({
   }, [isUser, showTyping, typingText]);
   const statusLabel = resolveStatusLabel(status, t);
   const modeLabelText = resolveModeLabelText(modeLabel, t);
-  const footerClickable = !disabled && !pending && !isUser;
+  const footerClickable = !disabled && !isUser;
   const timeLabel = resolveTimeLabel(timestamp);
   const showFooter = shouldRenderFooter({
     footerActions,
@@ -331,7 +332,7 @@ export function ConversationBubble({
     forcedLabel,
     policyBlocked,
     isUser,
-    pending,
+    pending: isPending,
     status,
     requestId,
   });
@@ -339,7 +340,11 @@ export function ConversationBubble({
     showTyping,
     visibleText,
     text: displayText,
-    isUser,
+    emptyLabel: isUser ? "…" : t(
+      normalizedStatus === "CANCELLED" ? "cockpit.chatLabels.responseInterrupted"
+        : normalizedStatus === "FAILED" || normalizedStatus === "LOST" ? "cockpit.chatLabels.responseFailed"
+        : "cockpit.chatLabels.emptyContent"
+    ),
     t,
   });
 
@@ -370,7 +375,7 @@ export function ConversationBubble({
         footerExtra,
         forcedLabel,
         sourceLabel,
-        pending,
+        pending: isPending,
         role,
         isUser,
         status,

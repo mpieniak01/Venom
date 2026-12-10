@@ -19,6 +19,12 @@ _PREFIX = re.compile(
     r"(?:oblicz|policz|użyj kalkulatora)(?:[ \t]*:[ \t]*|[ \t]+|(?=[.!]?$))",
     re.IGNORECASE,
 )
+_QUESTION_PREFIX = re.compile(
+    r"(?:ile[ \t]+(?:to|jest|wynosi)|policz|oblicz)(?:[ \t]*:[ \t]*|[ \t]+)",
+    re.IGNORECASE,
+)
+_BINARY_OPERATOR = re.compile(r"[0-9)][ \t]*[+*/×÷−-]")
+_DATE = re.compile(r"[0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}")
 _STUDIO_PREFIX = re.compile(r"kalkulator[ \t]*:[ \t]*", re.IGNORECASE)
 _UNIT_CLAUSE = re.compile(
     r"[.;][ \t]*jednostka[ \t]*:[ \t]*|"
@@ -113,6 +119,20 @@ def plan_studio_calculator_command(content: str) -> CalculatorRequest | None:
     if _STUDIO_PREFIX.match(content.lstrip()) is None:
         return None
     return _command(content, _STUDIO_PREFIX) or CalculatorRequest("")
+
+
+def plan_simple_calculation(content: str) -> CalculatorRequest | None:
+    """Recognize a standalone arithmetic expression or a short Polish question."""
+    text = content.strip()
+    if len(text) > MAX_COMMAND_CHARS:
+        return None
+    prefix = _QUESTION_PREFIX.match(text)
+    expression = (text[prefix.end() :] if prefix else text).rstrip(" \t?!=.")
+    if prefix is None and _DATE.fullmatch(expression):
+        return None
+    if not _ARITHMETIC.fullmatch(expression) or not _BINARY_OPERATOR.search(expression):
+        return None
+    return CalculatorRequest(expression.translate(_OPERATORS))
 
 
 def plan_calculator(

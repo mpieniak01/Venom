@@ -39,7 +39,7 @@
         "kannst du helfen"
       ],
       "regex": [
-        ".*(hilfe).*"
+        "^(?:hilfe(?: bitte)?|ich brauche hilfe|was kannst du|wer bist du|kannst du (?:mir )?helfen)$"
       ]
     },
     "STATUS_REPORT": {

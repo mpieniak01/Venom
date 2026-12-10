@@ -14,6 +14,7 @@ from venom_core.config import SETTINGS
 from venom_core.core import metrics as metrics_module
 from venom_core.core.learning_log import ensure_learning_log_boot_id
 from venom_core.core.models import TaskRequest, TaskStatus
+from venom_core.core.permission_guard import permission_guard
 from venom_core.core.policy_autonomy_contract import (
     build_policy_block_payload,
     to_audit_details,
@@ -24,8 +25,16 @@ from venom_core.core.policy_gate import (
     policy_gate,
 )
 from venom_core.core.tracer import TraceStatus
-from venom_core.memory.chat_retrieval import is_saved_note_lookup
+from venom_core.memory.chat_retrieval import (
+    is_conversation_fact_request,
+    is_saved_note_lookup,
+)
 from venom_core.services.audit_stream import get_audit_stream
+from venom_core.services.chat_policy.direct_calculator import (
+    execute_calculator,
+    plan_simple_calculation,
+    plan_studio_calculator_command,
+)
 from venom_core.services.conversation_providers import (
     conversation_turn,
     create_conversation_context,
@@ -51,6 +60,10 @@ from venom_core.services.operator_diagnostics import (
     DIAGNOSTICS_INTENT,
     is_workspace_listing_task,
     parse_diagnostic_request,
+)
+from venom_core.services.polish_wikipedia import (
+    MAX_QUERY_CHARS,
+    search_polish_wikipedia,
 )
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
@@ -79,7 +92,7 @@ _RISK_FILEOPS_INTENTS = frozenset(
 )
 _RISK_SHELL_TOOLS = frozenset({"shell", "bash", "terminal", "command"})
 _RISK_SHELL_INTENTS = frozenset({"SHELL_EXECUTION", "SYSTEM_DIAGNOSTICS"})
-_RISK_NETWORK_TOOLS = frozenset({"browser", "web", "http", "network"})
+_RISK_NETWORK_TOOLS = frozenset({"browser", "web", "http", "network", "wiki"})
 _RISK_NETWORK_INTENTS = frozenset({"RESEARCH", "WEB_RESEARCH", "NETWORK_OPERATION"})
 
 
@@ -270,9 +283,14 @@ async def _prepare_intent_and_context(
         orch, task_id, request, request_content
     )
 
-    context = await _build_context_for_intent(
-        orch, task_id, request, request_content, intent, fast_path
-    )
+    if intent_debug.get("source") == "conversation_facts":
+        context = orch.session_handler.build_conversation_facts_context(
+            request, task_id
+        )
+    else:
+        context = await _build_context_for_intent(
+            orch, task_id, request, request_content, intent, fast_path
+        )
 
     context_updates: dict[str, object] = {}
     if intent_debug:
@@ -504,17 +522,45 @@ async def _run_task(
             task_id, request.forced_tool, request.forced_intent
         )
 
-        # Prepare intent and context
-        (
-            intent,
-            context,
-            tool_required,
-            intent_debug,
-        ) = await _prepare_intent_and_context(
-            orch, task_id, request, request_content, fast_path
-        )
+        wikipedia = request.agent_mode == "auto" and request.forced_tool == "wiki"
+        calculation = None
+        if request.agent_mode == "auto" and request.forced_tool == "kalkulator":
+            calculation = plan_studio_calculator_command(
+                f"Kalkulator: {request_content}"
+            )
+        elif request.agent_mode == "auto" and not any(
+            (
+                request.forced_tool,
+                request.forced_intent,
+                request.forced_provider,
+                request.images,
+                request.extra_context,
+                request.use_notes,
+            )
+        ):
+            calculation = plan_simple_calculation(request_content)
 
-        if intent not in orch.NON_LEARNING_INTENTS and not tool_required:
+        if calculation is None and not wikipedia:
+            (
+                intent,
+                context,
+                tool_required,
+                intent_debug,
+            ) = await _prepare_intent_and_context(
+                orch, task_id, request, request_content, fast_path
+            )
+        else:
+            intent = "WIKIPEDIA_LOOKUP" if wikipedia else "SIMPLE_CALCULATION"
+            intent_debug = {"source": "wikipedia" if wikipedia else "calculator"}
+            tool_required = wikipedia
+            orch.state_manager.update_context(task_id, {"intent_debug": intent_debug})
+
+        if (
+            calculation is None
+            and intent_debug.get("source") != "conversation_facts"
+            and intent not in orch.NON_LEARNING_INTENTS
+            and not tool_required
+        ):
             if request.agent_mode != "single_model":
                 context = await orch.context_builder.enrich_context_with_lessons(
                     task_id, context, intent=intent
@@ -557,6 +603,28 @@ async def _run_task(
         ):
             return
 
+        if wikipedia:
+            await _complete_local_conversation(
+                orch,
+                task_id,
+                request,
+                await _read_wikipedia_article(request_content),
+                operation="wikipedia",
+                user_history_recorded=True,
+            )
+            return
+
+        if calculation is not None:
+            await _complete_local_conversation(
+                orch,
+                task_id,
+                request,
+                execute_calculator(calculation)["text"],
+                operation="calculator",
+                user_history_recorded=True,
+            )
+            return
+
         result = await _execute_with_stream_callback(
             orch,
             task_id,
@@ -564,7 +632,8 @@ async def _run_task(
             context,
             request,
             tool_required=tool_required,
-            note_lookup=intent_debug.get("source") == "saved_note_lookup",
+            note_lookup=intent_debug.get("source")
+            in {"saved_note_lookup", "conversation_facts"},
         )
 
         await orch.result_processor.process_success(
@@ -575,6 +644,24 @@ async def _run_task(
         await orch.result_processor.process_error(task_id, exc, request, context)
 
 
+async def _read_wikipedia_article(content: str) -> str:
+    title = content.strip()
+    if not title or len(title) > MAX_QUERY_CHARS or len(title.splitlines()) != 1:
+        raise ValueError("Podaj tytuł publicznego hasła, np. /wiki Grąd.")
+    if not permission_guard.can_access_network():
+        raise PermissionError("Odczyt Wikipedii wymaga włączonego dostępu do sieci.")
+    matches = await search_polish_wikipedia(title, limit=2)
+    article = next(
+        (source for source in matches if source.title.casefold() == title.casefold()),
+        None,
+    )
+    if article is None:
+        raise RuntimeError(
+            "Nie udało się odczytać dokładnego hasła w polskiej Wikipedii."
+        )
+    return f"{article.extract}\n\nŹródło: [Polska Wikipedia]({article.url})"
+
+
 async def _complete_local_conversation(
     orch: "Orchestrator",
     task_id: UUID,
@@ -582,11 +669,13 @@ async def _complete_local_conversation(
     response: str,
     *,
     operation: str,
+    user_history_recorded: bool = False,
 ) -> None:
     """Complete a trusted local operation without inference or learning."""
-    orch._append_session_history(
-        task_id, role="user", content=request.content, session_id=request.session_id
-    )
+    if not user_history_recorded:
+        orch._append_session_history(
+            task_id, role="user", content=request.content, session_id=request.session_id
+        )
     orch.streaming_handler.create_stream_callback(task_id)(response)
     await orch.state_manager.update_status(
         task_id, TaskStatus.COMPLETED, result=response
@@ -691,6 +780,17 @@ async def _resolve_task_intent(
         and is_saved_note_lookup(request_content)
     ):
         return "GENERAL_CHAT", {"source": "saved_note_lookup", "intent": "GENERAL_CHAT"}
+
+    if (
+        not request.forced_tool
+        and not request.forced_provider
+        and not request.images
+        and not request.extra_context
+        and is_conversation_fact_request(
+            request_content, in_session=bool(request.session_id)
+        )
+    ):
+        return "GENERAL_CHAT", {"source": "conversation_facts"}
 
     intent = await orch.intent_manager.classify_intent(request_content)
     intent_debug = getattr(orch.intent_manager, "last_intent_debug", {})

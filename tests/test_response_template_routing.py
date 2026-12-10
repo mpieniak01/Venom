@@ -426,3 +426,70 @@ def test_unsupported_retains_skipped_metadata_only_without_llm_classification(
         assert updates == {}
     else:
         assert updates["llm_runtime"]["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "classified", "expected"),
+    [
+        ("Kto dostał przesyłkę i o której godzinie?", "TIME_REQUEST", "GENERAL_CHAT"),
+        ("Jaki jest teraz kolor sukienki?", "STATUS_REPORT", "GENERAL_CHAT"),
+        ("Z jakiego materiału jest stół?", "KNOWLEDGE_SEARCH", "GENERAL_CHAT"),
+        ("Czy podałem cenę płaszcza?", "RESEARCH", "GENERAL_CHAT"),
+        (
+            "Napisz kod funkcji add(a, b). Potwierdź krótko.",
+            "CODE_GENERATION",
+            "CODE_GENERATION",
+        ),
+        (
+            "Ewa ma szalik. Powtórz tylko podane fakty.",
+            "KNOWLEDGE_SEARCH",
+            "GENERAL_CHAT",
+        ),
+        ("Podaj aktualną godzinę.", "TIME_REQUEST", "TIME_REQUEST"),
+        ("Jaki jest status projektu?", "STATUS_REPORT", "STATUS_REPORT"),
+        ("Napisz kod funkcji add(a, b).", "CODE_GENERATION", "CODE_GENERATION"),
+    ],
+)
+async def test_contextual_facts_do_not_invoke_operational_templates(
+    text, classified, expected
+):
+    from venom_core.core.orchestrator.orchestrator_dispatch import _resolve_task_intent
+
+    orch = SimpleNamespace(
+        intent_manager=SimpleNamespace(
+            classify_intent=AsyncMock(return_value=classified),
+            last_intent_debug={"source": "llm"},
+        )
+    )
+    request = TaskRequest(content=text, session_id="active-chat")
+    intent, debug = await _resolve_task_intent(orch, request, text)
+    assert intent == expected
+    if expected == "GENERAL_CHAT":
+        assert debug == {"source": "conversation_facts"}
+        orch.intent_manager.classify_intent.assert_not_awaited()
+    else:
+        orch.intent_manager.classify_intent.assert_awaited_once_with(text)
+
+
+def test_fact_context_uses_user_statements_and_skips_assistant_claims():
+    from venom_core.core.orchestrator.session_handler import SessionHandler
+
+    handler = SessionHandler.__new__(SessionHandler)
+    handler.state_manager = Mock()
+    handler.state_manager.get_task.return_value = SimpleNamespace(context_history={})
+    handler.session_store = Mock()
+    handler.session_store.get_summary.return_value = None
+    handler.session_store.get_history.return_value = [
+        {"role": "user", "content": "Ula ma szary parasol."},
+        {"role": "assistant", "content": "Parasol jest z jedwabiu."},
+        {"role": "user", "content": "Korekta: parasol jest czarny."},
+    ]
+    content = "Z jakiego materiału jest parasol?"
+    context = handler.build_conversation_facts_context(
+        TaskRequest(content=content, session_id="check"), uuid4()
+    )
+    assert "szary parasol" in context
+    assert "parasol jest czarny" in context
+    assert "jedwabiu" not in context
+    assert context.endswith(content)

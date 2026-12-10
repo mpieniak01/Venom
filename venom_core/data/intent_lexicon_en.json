@@ -45,7 +45,7 @@
         "can you help"
       ],
       "regex": [
-        ".*(help).*"
+        "^(?:help(?: me)?|(?:can|could) you help(?: me)?|what can you do|who are you|show (?:your|available) capabilities)$"
       ]
     },
     "STATUS_REPORT": {

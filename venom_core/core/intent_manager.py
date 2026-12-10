@@ -296,7 +296,7 @@ class IntentManager:
 
 1. CODE_GENERATION - użytkownik prosi o kod, skrypt, refactoring, implementację funkcji, debugowanie kodu
 2. KNOWLEDGE_SEARCH - użytkownik zadaje pytanie o wiedzę, fakty, informacje, wyjaśnienia
-3. GENERAL_CHAT - rozmowa ogólna, powitanie, żarty, pytania o samopoczucie systemu
+3. GENERAL_CHAT - rozmowa ogólna, powitanie, żarty, potwierdzenia, poprawki i pytania odnoszące się do wcześniejszej rozmowy
 4. RESEARCH - użytkownik potrzebuje aktualnych informacji z Internetu, dokumentacji, najnowszej wiedzy o technologii
 5. COMPLEX_PLANNING - użytkownik prosi o stworzenie złożonego projektu wymagającego wielu kroków i koordynacji
 6. VERSION_CONTROL - użytkownik chce zarządzać Git: tworzyć branch, commitować zmiany, synchronizować kod
@@ -306,7 +306,7 @@ class IntentManager:
 10. START_CAMPAIGN - użytkownik chce uruchomić tryb autonomiczny (kampania), gdzie system sam realizuje roadmapę
 11. STATUS_REPORT - użytkownik pyta o status projektu, postęp realizacji celów, aktualny milestone
 12. INFRA_STATUS - użytkownik prosi o status infrastruktury i usług Venom (ServiceMonitor, serwery, integracje)
-13. HELP_REQUEST - użytkownik prosi o pomoc, pytania o możliwości systemu, dostępne funkcje
+13. HELP_REQUEST - użytkownik pyta o możliwości Venoma, dostępne funkcje lub ogólną pomoc w obsłudze
 14. TIME_REQUEST - użytkownik prosi o podanie aktualnej godziny/czasu
 15. UNSUPPORTED_TASK - zadanie poza dostępnymi umiejętnościami/narzędziami
 
@@ -388,7 +388,7 @@ KIEDY WYBIERAĆ HELP_REQUEST:
 - "Jakie umiejętności posiadasz?"
 - "Pokaż dostępne funkcje"
 - "Co umiesz robić?"
-- Zapytania zawierające: "pomoc", "help", "możliwości", "umiejętności", "co potrafisz", "funkcje"
+- Krótka prośba o pomoc w obsłudze Venoma. Prośbę o wykonanie konkretnego zadania klasyfikuj według tego zadania.
 
 KIEDY WYBIERAĆ TIME_REQUEST:
 - "Która godzina?"
@@ -397,8 +397,7 @@ KIEDY WYBIERAĆ TIME_REQUEST:
 - "Wie spät ist es?"
 
 KIEDY WYBIERAĆ UNSUPPORTED_TASK:
-- Zapytanie nie pasuje do żadnej z kategorii
-- Użytkownik prosi o funkcję, której system nie posiada
+- Użytkownik żąda działania, którego system nie obsługuje. W razie niejasnego pytania lub odwołania do wcześniejszej wypowiedzi wybierz GENERAL_CHAT.
 
 Przykłady:
 - "Napisz funkcję w Pythonie do sortowania" → CODE_GENERATION
@@ -422,7 +421,9 @@ Przykłady:
     LOCAL_SYSTEM_PROMPT = """Klasyfikuj intencję użytkownika. Zwróć TYLKO jedną etykietę:
 CODE_GENERATION, KNOWLEDGE_SEARCH, GENERAL_CHAT, RESEARCH, COMPLEX_PLANNING,
 VERSION_CONTROL, E2E_TESTING, DOCUMENTATION, RELEASE_PROJECT, START_CAMPAIGN,
-STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK."""
+STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK.
+GENERAL_CHAT obejmuje potwierdzenia, poprawki, pytania o wcześniej podane fakty
+i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej Venoma."""
 
     def __init__(self, kernel: Optional[Kernel] = None):
         """
@@ -548,9 +549,14 @@ STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK."""
                 exc,
             )
             self.last_intent_debug["source"] = "fallback"
-            if self._contains_keyword(normalized, self.HELP_KEYWORDS):
+            if self._matches_help_keyword(normalized):
                 return "HELP_REQUEST"
             return "GENERAL_CHAT"
+
+    def _matches_help_keyword(self, normalized: str) -> bool:
+        return normalized in {
+            self._normalize_text(keyword) for keyword in self.HELP_KEYWORDS
+        }
 
     def _contains_keyword(self, normalized: str, keywords: List[str]) -> bool:
         return any(self._normalize_text(keyword) in normalized for keyword in keywords)
@@ -624,7 +630,7 @@ STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK."""
     def _classify_from_keywords(
         self, normalized: str, user_input: str, language: str
     ) -> str:
-        if self._contains_keyword(normalized, self.HELP_KEYWORDS):
+        if self._matches_help_keyword(normalized):
             logger.debug("Wykryto słowa kluczowe pomocy - zwracam HELP_REQUEST")
             self.last_intent_debug["source"] = "keyword"
             self._append_user_phrase("HELP_REQUEST", user_input, language)
@@ -744,12 +750,14 @@ STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK."""
         intent = self._normalize_llm_intent(str(response).strip().upper())
         logger.info(f"Sklasyfikowana intencja: {intent}")
         self.last_intent_debug["source"] = "llm"
-        if intent != "UNSUPPORTED_TASK":
-            self._append_user_phrase(intent, user_input, language)
-        if intent in ("HELP_REQUEST", "GENERAL_CHAT") and self._contains_keyword(
-            normalized, self.HELP_KEYWORDS
+        if intent == "UNSUPPORTED_TASK" or (
+            intent == "HELP_REQUEST" and not self._matches_help_keyword(normalized)
         ):
-            return "HELP_REQUEST"
+            # A classifier guess alone cannot establish that a capability is unavailable.
+            # Ordinary dialogue can answer from history or ask for clarification.
+            self.last_intent_debug["source"] = "llm_dialogue_fallback"
+            return "GENERAL_CHAT"
+        self._append_user_phrase(intent, user_input, language)
         return intent
 
     def _normalize_llm_intent(self, intent: str) -> str:

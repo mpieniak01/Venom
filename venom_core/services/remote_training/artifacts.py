@@ -31,6 +31,7 @@ METADATA_MAX_BYTES = 8 * 1024**2
 ADAPTER_CONFIG = "adapter_config.json"
 MODEL_WEIGHTS = "model.safetensors"
 MODEL_CONFIG = "config.json"
+_STATUS_FILENAME = "status.json"
 
 
 REQUIRED_FILES = (
@@ -42,7 +43,7 @@ REQUIRED_FILES = (
     "metrics.json",
     "environment.json",
     _QUALIFICATION_FILENAME,
-    "status.json",
+    _STATUS_FILENAME,
     _SUPERVISOR_FILENAME,
     "logs/training.log",
 )
@@ -164,7 +165,7 @@ def _check_run_documents(
     actual_identity = documents[_IDENTITY_FILENAME]
     if _IDENTITY_FILENAME not in missing and actual_identity != portable:
         errors.append("identity_mismatch")
-    status = documents["status.json"]
+    status = documents[_STATUS_FILENAME]
     state = status.get("state", "unknown")
     if state not in {"succeeded", "failed", "stopped"}:
         errors.append("status_invalid")
@@ -240,7 +241,7 @@ def inspect_artifacts(
     state = _check_run_documents(documents, portable, run_id, missing, errors)
     _check_artifact_files(root, selected, required, missing, documents, errors)
     supervisor = documents[_SUPERVISOR_FILENAME]
-    status = documents["status.json"]
+    status = documents[_STATUS_FILENAME]
     if _invalid_supervisor(supervisor, run_id):
         errors.append("supervisor_invalid")
     complete = (

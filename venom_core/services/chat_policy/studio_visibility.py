@@ -178,7 +178,7 @@ def _fields(text: str, users: Sequence[str]) -> str | None:
         return _render_field_groups(groups, restrictions, source["shared"])
     if selection is None or (key := _scope_key(selection["group"])) not in groups:
         return None
-    group, own = groups[key]
+    _, own = groups[key]
     if not _matches_field_clarification(selection["clarification"], groups, key):
         return None
     fields = [

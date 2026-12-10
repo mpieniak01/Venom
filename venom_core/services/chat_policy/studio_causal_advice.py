@@ -60,10 +60,11 @@ _UNSUPPORTED = re.compile(
     r"\b(?:bez|nie|brak|zamiast|albo|lub|czy|porównaj|drugą metodę|z ciepła do zimna|po obu stronach|"
     r"przeciek\w*|wyciek\w*|środek szyb\w*|między szybami|od zewnątrz|na zewnątrz szyby)\b"
 )
-_OMIT_WORD = re.compile(
-    r'(?:,\s++|(?<!\s)\s++(?:,\s++)?)(?:bez słowa |nie używaj słowa )(?:„(?P<pl>[^\W\d_]+)”|"(?P<en>[^\W\d_]+)"|«(?P<fr>[^\W\d_]+)»)[.]?',
+_OMIT_PREFIX = re.compile(
+    r"(?:,\s++|(?<!\s)\s++(?:,\s++)?)(?:bez słowa |nie używaj słowa )",
     re.I,
 )
+_OMIT_QUOTED_WORD = re.compile(r'(„[^\W\d_]+”|"[^\W\d_]+"|«[^\W\d_]+»)[.]?')
 _RESTATE = re.compile(
     r"(?:(?:powiedz|wyjaśnij|wytłumacz|napisz|opowiedz) to "
     r"(?:prościej|(?:dziecku|młodszej osobie)(?: prościej)?|prostszym językiem)[,.!]?\s*)?"
@@ -147,8 +148,16 @@ def _surface_answer(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _without_omission(text: str) -> str:
-    return _OMIT_WORD.sub("", " ".join(text.split()), count=1).casefold().strip()
+def _read_omission(text: str) -> tuple[str, str | None]:
+    raw = " ".join(text.split())
+    position = 0
+    while prefix := _OMIT_PREFIX.search(raw, position):
+        if quoted := _OMIT_QUOTED_WORD.match(raw, prefix.end()):
+            visible = raw[: prefix.start()] + raw[quoted.end() :]
+            return visible.casefold().strip(), quoted[1][1:-1]
+        # An invalid quote can be followed by a prefix sharing its first space.
+        position = prefix.start() + 1
+    return raw.casefold().strip(), None
 
 
 def _wipe_recurrence(text: str, users: list[str]) -> str | None:
@@ -164,7 +173,7 @@ def _wipe_recurrence(text: str, users: list[str]) -> str | None:
     ):
         return None
     for turn in reversed(users[-2:]):
-        candidate = _without_omission(turn)
+        candidate, _ = _read_omission(turn)
         if _RESTATE.fullmatch(candidate):
             continue
         origin = _CONTAINER.search(candidate)
@@ -198,8 +207,7 @@ def _adapt_surface_answer(
     return answer
 
 
-def _contains_omitted_word(reply: str, omitted: re.Match[str]) -> bool:
-    word = next(word for word in omitted.groups() if word is not None)
+def _contains_omitted_word(reply: str, word: str) -> bool:
     return bool(re.search(rf"\b{re.escape(word.casefold())}\b", reply.casefold()))
 
 
@@ -207,9 +215,7 @@ def causal_advice_reply(text: str, history: Sequence[HistoryMessage]) -> str | N
     """Answer an explicit two-sentence request with one supported intervention."""
     if is_text_transformation(text):
         return None
-    raw = " ".join(text.split())
-    omitted = _OMIT_WORD.search(raw)
-    visible = _without_omission(text)
+    visible, omitted = _read_omission(text)
     users = [turn.content for turn in history if turn.role == "user"]
     if not omitted and visible == without_quotes(visible):
         if recurrence := _wipe_recurrence(visible, users):

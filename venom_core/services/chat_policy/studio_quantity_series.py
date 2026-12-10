@@ -561,9 +561,10 @@ def _allocation_plan(turns: Sequence[str]) -> StudioCalculation | None:
         used = f"{source.count}*{_number(source.quantity)}"
     elif len(turns) > 1 and (source := _allocation_source(turns[-2])) is not None:
         source_text = turns[-2]
-        used = _revised_allocation(source, turns[-1])
-        if used is None:
+        revised = _revised_allocation(source, turns[-1])
+        if revised is None:
             return None
+        used = revised
     else:
         return None
     consumption = (

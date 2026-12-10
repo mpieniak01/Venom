@@ -12,7 +12,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO, Callable, Protocol
+from typing import IO, Any, BinaryIO, Callable, Protocol
 
 ACTIONS = frozenset(
     {
@@ -198,7 +198,7 @@ def _read_ssh_output(
 def _write_ssh_input(
     selector: selectors.BaseSelector,
     key: selectors.SelectorKey,
-    stream: BinaryIO,
+    stream: IO[bytes],
     payload: bytes,
     sent: int,
 ) -> int:

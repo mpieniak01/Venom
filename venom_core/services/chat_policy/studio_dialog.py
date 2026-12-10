@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Literal
+from typing import Final, Literal
 
 from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_policy.qualified_chat import GENERATION_TRUNCATED
@@ -14,10 +14,10 @@ from venom_core.services.chat_policy.qualified_chat_quote import (
 )
 from venom_core.services.chat_policy.studio_dialog_layout import layout_reply
 
-_WEIGHT_GENITIVE = "ciężaru"
-_USE_FREQUENCY_GENITIVE = "częstości użycia"
-_BOTTOM_LOCATION = "na dole"
-_TOP_LOCATION = "na górze"
+_WEIGHT_GENITIVE: Final = "ciężaru"
+_USE_FREQUENCY_GENITIVE: Final = "częstości użycia"
+_BOTTOM_LOCATION: Final = "na dole"
+_TOP_LOCATION: Final = "na górze"
 
 _WORD = r"[^\W\d_]+"
 _PHRASE = rf"{_WORD}(?: {_WORD}){{0,3}}"
@@ -47,8 +47,8 @@ _SORTING_CHANGE = re.compile(
     rf"{_PLACEMENT}\. Podaj jeden (?:krótki )?sposób[.!]",
     re.I,
 )
-_SortingCriterion = Literal[_WEIGHT_GENITIVE, "rozmiaru", _USE_FREQUENCY_GENITIVE]
-_SortingPosition = Literal[_BOTTOM_LOCATION, _TOP_LOCATION, "na wysokości ręki"]
+_SortingCriterion = Literal["ciężaru", "rozmiaru", "częstości użycia"]
+_SortingPosition = Literal["na dole", "na górze", "na wysokości ręki"]
 _SortingPlan = tuple[_SortingCriterion, str, _SortingPosition]
 _SORTING_CRITERION: dict[str, _SortingCriterion] = {
     _WEIGHT_GENITIVE: _WEIGHT_GENITIVE,

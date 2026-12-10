@@ -378,10 +378,16 @@ class MafChatService:
             "::1",
         }:
             return None
-        provider = infer_local_provider(endpoint)
-        if provider == "local":
-            provider = self.runtime_provider
-        if provider not in {"ollama", "vllm", "multi_runtime", "onnx"}:
+        inferred_provider = infer_local_provider(endpoint)
+        provider = (
+            self.runtime_provider if inferred_provider == "local" else inferred_provider
+        )
+        if provider is None or provider not in {
+            "ollama",
+            "vllm",
+            "multi_runtime",
+            "onnx",
+        }:
             return None
         return compute_runtime_id(provider, endpoint)
 

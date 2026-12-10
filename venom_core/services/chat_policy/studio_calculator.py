@@ -706,10 +706,11 @@ def _rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(expression, "zł", lambda result: f"{formula} = {result}.")
 
 
-_GROUP_SPLIT = re.compile(
-    r"(?:(?<=[.!?;])|\s{1,32}(?:oraz|i|natomiast))\s{1,32}|,\s{1,32}(?:a\s{1,32})?",
+_GROUP_TEXT_SEPARATOR = re.compile(
+    r"(?<=[.!?;])\s{1,32}|\s{1,32}(?:oraz|i|natomiast)\s{1,32}",
     re.I,
 )
+_GROUP_COMMA_SEPARATOR = re.compile(r",\s{1,32}(?:a\s{1,32})?", re.I)
 _RATE_QUESTION = re.compile(
     r"\b(?:ile|jaki|jaka|jaki jest|oblicz|policz|podaj|wylicz|zsumuj)\b", re.I
 )
@@ -726,8 +727,12 @@ _RATE_PRICE_EXCLUSION = re.compile(
     re.I,
 )
 _RATE_VALUE = re.compile(rf"(?<![\w.,-])(?P<amount>{_NUMBER})\s*zł\b", re.I)
-_GROUP_TOTAL = re.compile(
-    r"\b(?:łącznie|łączn\w* koszt|razem|ob(?:ie|ydw\w*|u|a)|wszystk\w*|cał\w*|w sumie|sumę (?:obu|po korekcie))\b",
+_GROUP_SUM_REQUEST = re.compile(
+    r"\b(?:łącznie|łączn\w* koszt|razem|w sumie|sumę (?:obu|po korekcie))\b",
+    re.I,
+)
+_GROUP_WHOLE_SCOPE = re.compile(
+    r"\b(?:ob(?:ie|ydw\w*|u|a)|wszystk\w*|cał\w*)\b",
     re.I,
 )
 _PRICE_ADJUST = re.compile(
@@ -742,6 +747,32 @@ _RATE_STOP = set(
     "kupiono zamówiono pakiet pakiety pakietów paczka paczkę paczki paczek "
     "opakowania opakowań pudełka pudełek razy koszty koszt kwota wynosi liczba".split()
 )
+
+
+def _requests_group_total(text: str) -> bool:
+    return bool(_GROUP_SUM_REQUEST.search(text) or _GROUP_WHOLE_SCOPE.search(text))
+
+
+def _split_rate_groups(text: str) -> list[str]:
+    clauses: list[str] = []
+    position = 0
+    word_separator = _GROUP_TEXT_SEPARATOR.search(text)
+    comma_separator = _GROUP_COMMA_SEPARATOR.search(text)
+    while True:
+        separator = min(
+            (match for match in (word_separator, comma_separator) if match is not None),
+            key=lambda match: match.start(),
+            default=None,
+        )
+        if separator is None:
+            clauses.append(text[position:])
+            return clauses
+        clauses.append(text[position : separator.start()])
+        position = separator.end()
+        if word_separator is not None and word_separator.start() < position:
+            word_separator = _GROUP_TEXT_SEPARATOR.search(text, position)
+        if comma_separator is not None and comma_separator.start() < position:
+            comma_separator = _GROUP_COMMA_SEPARATOR.search(text, position)
 
 
 def _rate_words(text: str) -> set[str]:
@@ -769,7 +800,7 @@ def _rate_rows(facts: str) -> list[_NamedRate]:
         facts,
         flags=re.I,
     )
-    clauses = _GROUP_SPLIT.split(facts)
+    clauses = _split_rate_groups(facts)
     for clause in clauses:
         price = _RATE_VALUE.search(clause)
         if price is None:
@@ -842,7 +873,7 @@ def _bound_rate_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     selected = _matched_rows(query, rows)
     if len(selected) == 1:
         terms = [rows[selected[0]].term]
-    elif _GROUP_TOTAL.search(query):
+    elif _requests_group_total(query):
         terms = [row.term for row in rows]
     else:
         return None
@@ -867,7 +898,7 @@ _EQUAL_GROUPS = re.compile(
 )
 _INDIVIDUAL_COST = re.compile(rf"(?P<value>{_NUMBER}) zł za (?P<unit>{_WORD})", re.I)
 _MISSING_SECOND = re.compile(
-    r"(?:cen[ayę] (?:drug\w+(?: \w+)?) brak|brak ceny drug\w+|cen[ayę] drug\w+ (?:nie podano|nie znamy))",
+    r"cen[ayę] drug\w+(?: \w+)? brak|brak ceny drug\w+|cen[ayę] drug\w+ (?:nie podano|nie znamy)",
     re.I,
 )
 _SECOND_UNIT_COST = re.compile(
@@ -885,7 +916,7 @@ def _completed_unit_cost(turns: Sequence[str]) -> StudioCalculation | None:
     request = _RATE_QUESTION.search(current)
     if (
         request is None
-        or not _GROUP_TOTAL.search(current[request.start() :])
+        or not _requests_group_total(current[request.start() :])
         or _excludes_rate(current)
     ):
         return None

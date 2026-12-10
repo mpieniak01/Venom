@@ -77,6 +77,10 @@ class CalculatorRequest:
 type CalculatorPlan = CalculatorRequest | DistanceCalculation | DistanceClarification
 
 
+def _normalize_expression(expression: str) -> str:
+    return _LEADING_ZEROS.sub("", expression.translate(_OPERATORS))
+
+
 def _command(
     content: str, prefix_pattern: re.Pattern[str] = _PREFIX
 ) -> CalculatorRequest | None:
@@ -104,7 +108,7 @@ def _command(
     if expression and _ARITHMETIC.fullmatch(expression) is None:
         return None
     return CalculatorRequest(
-        expression.translate(_OPERATORS), _UNITS.get(unit.casefold())
+        _normalize_expression(expression), _UNITS.get(unit.casefold())
     )
 
 
@@ -133,8 +137,7 @@ def plan_simple_calculation(content: str) -> CalculatorRequest | None:
         return None
     if not _ARITHMETIC.fullmatch(expression) or not _BINARY_OPERATOR.search(expression):
         return None
-    normalized = _LEADING_ZEROS.sub("", expression.translate(_OPERATORS))
-    return CalculatorRequest(normalized)
+    return CalculatorRequest(_normalize_expression(expression))
 
 
 def plan_calculator(

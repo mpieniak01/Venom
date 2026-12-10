@@ -277,6 +277,8 @@ async def test_non_code_generation_bypasses_critic(
         ("Policz: 12,5 ÷ 2", "6,25"),
         ("9 + 6 =", "15"),
         ("/kalkulator (7 + 3) × 4", "40"),
+        ("/kalkulator 02+3", "5"),
+        ("/kalkulator 0.02+3", "3,02"),
         ("ile to 02+3?", "5"),
         ("7 / 0", "Nie udało się obliczyć wyniku. Sprawdź liczby i znaki działania."),
     ],

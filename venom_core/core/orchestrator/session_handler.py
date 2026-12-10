@@ -47,6 +47,36 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _format_conversation_facts(statements: list[str], query: str, budget: int) -> str:
+    terms = conversation_fact_terms(query)
+    matches = {
+        index
+        for index, statement in enumerate(statements)
+        if terms & conversation_fact_terms(statement)
+    }
+    lines = [f"- {statement}" for statement in statements]
+    if not matches:
+        return "\n".join(lines)[-budget:]
+
+    # A follow-up can correct a fact without naming its subject. Fit matching
+    # statements first so a long unrelated follow-up cannot crowd them out.
+    follow_ups = {index + 1 for index in matches if index + 1 < len(lines)}
+    priority = sorted(matches, reverse=True) + sorted(
+        follow_ups - matches, reverse=True
+    )
+    selected: dict[int, str] = {}
+    remaining = budget
+    for index in priority:
+        if index not in matches and index - 1 not in selected:
+            continue
+        if len(lines[index]) <= remaining:
+            selected[index] = lines[index]
+            remaining -= len(lines[index]) + 1
+    if not selected:
+        return lines[max(matches)][:budget]
+    return "\n".join(selected[index] for index in sorted(selected))
+
+
 class MemoryStoreLike(Protocol):
     def search(
         self,
@@ -243,16 +273,6 @@ class SessionHandler:
             request.session_id,
             history.get("session_history_full") or history.get("session_history"),
         )
-        terms = conversation_fact_terms(request.content)
-        matches = [
-            bool(terms & conversation_fact_terms(statement)) for statement in statements
-        ]
-        # A follow-up can correct the previous statement without naming its subject.
-        relevant = [
-            statement
-            for index, statement in enumerate(statements)
-            if matches[index] or (index > 0 and matches[index - 1])
-        ]
         question = "[BIEŻĄCA WIADOMOŚĆ]\n" + current
         budget = limit - len(question) - 2
         if budget <= 0:
@@ -262,8 +282,10 @@ class SessionHandler:
         heading = "[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n"
         facts_budget = budget - len(heading)
         if statements and facts_budget > 0:
-            prior = "\n".join(f"- {statement}" for statement in relevant or statements)
-            context.append(heading + prior[-facts_budget:])
+            facts = _format_conversation_facts(
+                statements, request.content, facts_budget
+            )
+            context.append(heading + facts)
             budget -= len(context[0]) + 2
         if budget > 0 and request.use_notes is True and not self._testing_mode:
             notes: list[str] = []

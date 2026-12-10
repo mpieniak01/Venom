@@ -523,6 +523,7 @@ def test_fact_context_keeps_older_user_facts_and_explicit_notes_within_budget(
     instance.session_store = Mock()
     history = [
         {"role": "user", "content": "Torba Uli jest turkusowa."},
+        {"role": "user", "content": "Opis spaceru: " + "las " * 2500},
         *[{"role": "user", "content": "X" * 100} for _ in range(25)],
         {"role": "assistant", "content": "Torba Uli jest czerwona."},
     ]
@@ -537,6 +538,7 @@ def test_fact_context_keeps_older_user_facts_and_explicit_notes_within_budget(
     context = instance.build_conversation_facts_context(request, uuid4(), limit=650)
     assert "turkusowa" in context
     assert "czarną walizkę" in context
+    assert "Opis spaceru" not in context
     assert "czerwona" not in context
     assert context.endswith(request.content)
     assert len(context) <= 650

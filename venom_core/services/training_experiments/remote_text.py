@@ -487,11 +487,8 @@ class RemoteTextService:
                     state["error"] = message
                 invalid_request = isinstance(exc, (ValueError, KeyError, TypeError))
                 transport_failed = isinstance(exc, TransportError) and not exc.retryable
-                if (
-                    invalid_request
-                    or transport_failed
-                    or self.clock() >= state["search_cutoff_at"]
-                ):
+                terminal_error = invalid_request or transport_failed
+                if terminal_error or self.clock() >= state["search_cutoff_at"]:
                     state["status"] = "finalizing"
             if state["status"] == "finalizing":
                 self._finalize(directory, state, spec)

@@ -148,7 +148,7 @@ _EXERCISE_PROCEDURE = re.compile(
     re.I,
 )
 _EXERCISE_HEADING = re.compile(r"^(?:ćwiczeni[ae]|trening|próba)\b", re.I)
-_EXERCISE_TITLE_BREAK = re.compile(r":\s++|(?<!\s)\s++[-–—]\s++")
+_EXERCISE_TITLE_BREAK = re.compile(r":(?=\s)|(?<=\s)[-–—](?=\s)")
 _EXERCISE_GENERIC_COMMAND = re.compile(
     r"^(?:zrób|wykonaj|przeprowadź) (?:to )?ćwiczenie\b", re.I
 )
@@ -203,7 +203,7 @@ def brief_exercise_fits(text: str) -> bool:
 
 def is_exercise_instruction(text: str) -> bool:
     """Recognize an actionable command or a short procedure in an exercise option."""
-    body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1]
+    body = _EXERCISE_TITLE_BREAK.split(text.strip(), maxsplit=1)[-1].lstrip()
     generic = _EXERCISE_GENERIC_COMMAND.match(body)
     if _EXERCISE_COMMAND.search(body[generic.end() :] if generic else body):
         return True

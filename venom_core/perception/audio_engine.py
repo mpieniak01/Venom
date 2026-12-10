@@ -63,6 +63,9 @@ class WhisperSkill:
         model_size: str = "base",
         device: str = "cpu",
         compute_type: str = "int8",
+        *,
+        beam_size: int = 5,
+        cpu_fallback: bool = False,
     ):
         """
         Inicjalizacja Whisper STT.
@@ -75,6 +78,8 @@ class WhisperSkill:
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
+        self.beam_size = beam_size
+        self.cpu_fallback = cpu_fallback
         self.model: Optional[Any] = None
         self._inference_lock = threading.RLock()
         register_model_resource(self, "stt", "release_model_resource")
@@ -89,27 +94,47 @@ class WhisperSkill:
             self.model = None
         return self.model is None
 
+    def _new_model(self):
+        from faster_whisper import WhisperModel
+
+        return WhisperModel(
+            self.model_size, device=self.device, compute_type=self.compute_type
+        )
+
+    def _switch_to_cpu(self, exc: BaseException) -> bool:
+        if not self.cpu_fallback or self.device != "cuda":
+            return False
+        if not any(
+            marker in str(exc).casefold() for marker in ("cuda", "cublas", "cudnn")
+        ):
+            return False
+        logger.warning("Whisper CUDA unavailable, switching to CPU INT8: {}", exc)
+        self.model = None
+        self.device = "cpu"
+        self.compute_type = "int8"
+        return True
+
     @model_operation
     def _load_model(self):
-        """Lazy loading modelu (tylko gdy potrzebny)."""
-        if self.model is None:
-            try:
-                from faster_whisper import WhisperModel
+        """Load the selected Whisper model on first use."""
+        if self.model is not None:
+            return
+        try:
+            self.model = self._new_model()
+        except (RuntimeError, OSError) as exc:
+            if not self._switch_to_cpu(exc):
+                raise
+            self.model = self._new_model()
+        logger.info("Model Whisper załadowany pomyślnie, urządzenie={}", self.device)
 
-                self.model = WhisperModel(
-                    self.model_size,
-                    device=self.device,
-                    compute_type=self.compute_type,
-                )
-                logger.info("Model Whisper załadowany pomyślnie")
-            except ImportError:
-                logger.error(
-                    "faster-whisper nie jest zainstalowany. Użyj: pip install faster-whisper"
-                )
-                raise
-            except Exception as e:
-                logger.error(f"Błąd podczas ładowania modelu Whisper: {e}")
-                raise
+    def _decode(self, audio: np.ndarray, language: str) -> str:
+        model = self.model
+        if model is None:
+            raise RuntimeError("Model Whisper nie został zainicjalizowany.")
+        segments, _ = model.transcribe(
+            audio, language=language, beam_size=self.beam_size, vad_filter=False
+        )
+        return " ".join(segment.text for segment in segments).strip()
 
     @model_operation
     def _transcribe_buffer_sync(
@@ -137,10 +162,6 @@ class WhisperSkill:
         self._load_model()
 
         try:
-            model = self.model
-            if model is None:
-                raise RuntimeError("Model Whisper nie został zainicjalizowany.")
-
             audio_buffer = self._prepare_audio_buffer(
                 audio_buffer, sample_rate=sample_rate
             )
@@ -151,15 +172,15 @@ class WhisperSkill:
                 logger.info(
                     f"Audio STT stats: samples={audio_buffer.size}, sample_rate={sample_rate}, rms={rms:.6f}, peak={peak:.6f}"
                 )
-            segments, _ = model.transcribe(
-                audio_buffer,
-                language=language,
-                beam_size=5,
-                vad_filter=False,
-            )
-            transcription = " ".join(segment.text for segment in segments)
+            try:
+                transcription = self._decode(audio_buffer, language)
+            except (RuntimeError, OSError) as exc:
+                if not self._switch_to_cpu(exc):
+                    raise
+                self._load_model()
+                transcription = self._decode(audio_buffer, language)
             logger.info(f"Transkrypcja: {transcription}")
-            return transcription.strip()
+            return transcription
         except Exception as e:
             logger.error(f"Błąd podczas transkrypcji: {e}")
             if raise_on_error:
@@ -579,6 +600,10 @@ class AudioEngine:
         tts_model_path: Optional[str] = None,
         device: str = "cpu",
         tts_use_cuda: bool = False,
+        *,
+        whisper_beam_size: int = 5,
+        whisper_compute_type: str = "int8",
+        whisper_cpu_fallback: bool = False,
     ):
         """
         Inicjalizacja silnika audio.
@@ -591,6 +616,9 @@ class AudioEngine:
         self.whisper = WhisperSkill(
             model_size=whisper_model_size,
             device=device,
+            compute_type=whisper_compute_type,
+            beam_size=whisper_beam_size,
+            cpu_fallback=whisper_cpu_fallback,
         )
         self.voice = VoiceSkill(model_path=tts_model_path, use_cuda=tts_use_cuda)
         logger.info("AudioEngine zainicjalizowany")

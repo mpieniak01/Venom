@@ -427,6 +427,9 @@ class Settings(BaseSettings):
     WHISPER_MODEL_SIZE: str = (
         "base"  # Rozmiar modelu Whisper ('tiny', 'base', 'small', 'medium', 'large')
     )
+    WHISPER_BEAM_SIZE: int = Field(default=5, ge=1)
+    WHISPER_COMPUTE_TYPE: str = "int8"
+    WHISPER_CPU_FALLBACK: bool = False
     TTS_USE_CUDA: bool = True  # GPU by default; never silently fall back to CPU
     TTS_MODEL_PATH: str = ""  # Ścieżka do modelu Piper TTS (ONNX), puste = mock mode
     AUDIO_DEVICE: str = "cuda"  # Urządzenie dla modeli audio ('cpu', 'cuda')

@@ -138,15 +138,18 @@ class ContextBuilder:
                 details=f"tool={tool}, provider={provider}, intent={intent}",
             )
 
+    def runtime_context_char_limit(self) -> int:
+        return min(
+            MAX_CONTEXT_CHARS,
+            self.orch._get_runtime_context_char_limit(get_active_llm_runtime()),
+        )
+
     async def build_context(
         self, task_id: UUID, request: TaskRequest, fast_path: bool
     ) -> str:
         """Buduje kontekst niezależnie od kolejki fast path."""
         del fast_path
-        runtime_info = get_active_llm_runtime()
-        limit = min(
-            MAX_CONTEXT_CHARS, self.orch._get_runtime_context_char_limit(runtime_info)
-        )
+        limit = self.runtime_context_char_limit()
         full_context, trimmed = trim_to_char_limit(
             await self.prepare_context(task_id, request), limit
         )

@@ -15,6 +15,9 @@ test("empty assistant turns only show typing for active generation", () => {
   }
   try {
     const view = render(turn("PROCESSING", true));
+    const announcement = view.container.querySelector('[aria-live="polite"]');
+    assert.ok(announcement);
+    assert.equal(announcement.textContent?.trim(), "");
     assert.ok(view.container.querySelector(".typing-dots"));
     for (const [status, message] of [
       ["FAILED", "Nie udało się wygenerować odpowiedzi."],
@@ -25,6 +28,8 @@ test("empty assistant turns only show typing for active generation", () => {
     ] as const) {
       view.rerender(turn(status, status === "CANCELLED"));
       assert.ok(view.container.textContent?.includes(message));
+      assert.equal(view.container.querySelector('[aria-live="polite"]'), announcement);
+      assert.equal(announcement.textContent?.trim(), status === "CANCELLED" ? message : "");
       assert.ok(!view.container.querySelector(".typing-dots"));
       assert.ok(!view.container.textContent?.includes("Generuję odpowiedź"));
     }

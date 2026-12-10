@@ -2,7 +2,8 @@ export type SlashCommand = {
   id: string;
   command: string;
   label: string;
-  detail: string;
+  detail?: string;
+  detailKey?: string;
   type: "agent" | "provider" | "tool" | "action";
   value: string;
 };
@@ -27,7 +28,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "gcal", command: "/gcal", label: "Calendar", detail: "Google Calendar", type: "tool", value: "gcal" },
   { id: "hf", command: "/hf", label: "HuggingFace", detail: "HuggingFace API", type: "tool", value: "hf" },
   { id: "input", command: "/input", label: "Input", detail: "Mysz/klawiatura", type: "tool", value: "input" },
-  { id: "kalkulator", command: "/kalkulator", label: "Kalkulator", detail: "Oblicz wyrażenie", type: "tool", value: "kalkulator" },
+  { id: "kalkulator", command: "/kalkulator", label: "Kalkulator", detailKey: "cockpit.chatLabels.calculatorCommandDetail", type: "tool", value: "kalkulator" },
   { id: "media", command: "/media", label: "Media", detail: "Media: obraz/audio", type: "tool", value: "media" },
   { id: "parallel", command: "/parallel", label: "Parallel", detail: "Rownolegla egzekucja", type: "tool", value: "parallel" },
   { id: "platform", command: "/platform", label: "Platform", detail: "Integracje platformowe", type: "tool", value: "platform" },
@@ -36,7 +37,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "shell", command: "/shell", label: "Shell", detail: "Polecenia shell", type: "tool", value: "shell" },
   { id: "test", command: "/test", label: "Test", detail: "Testy i raporty", type: "tool", value: "test" },
   { id: "web", command: "/web", label: "Web", detail: "Wyszukiwanie web", type: "tool", value: "web" },
-  { id: "wiki", command: "/wiki", label: "Wikipedia", detail: "Odczytaj hasło z polskiej Wikipedii", type: "tool", value: "wiki" },
+  { id: "wiki", command: "/wiki", label: "Wikipedia", detailKey: "cockpit.chatLabels.wikipediaCommandDetail", type: "tool", value: "wiki" },
 ];
 
 export type ParsedSlashCommand = {

@@ -558,6 +558,21 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
             self._normalize_text(keyword) for keyword in self.HELP_KEYWORDS
         }
 
+    def _asks_about_application_help(self, normalized: str) -> bool:
+        if self._matches_help_keyword(normalized):
+            return True
+        return bool(
+            re.search(r"\bvenom(?:a|ie|owi)?\b", normalized)
+            and re.match(
+                r"(?:what|which|how|where|list|co|jak\w*|gdzie|pokaz|wymien|was|welche|wie|wo)\b",
+                normalized,
+            )
+            and re.search(
+                r"\b(?:feature|capabilit|tool|skill|plugin|funkcj|mozliw|potraf|narzedz|hilf|fahig|werkzeug)",
+                normalized,
+            )
+        )
+
     def _contains_keyword(self, normalized: str, keywords: List[str]) -> bool:
         return any(self._normalize_text(keyword) in normalized for keyword in keywords)
 
@@ -751,7 +766,8 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
         logger.info(f"Sklasyfikowana intencja: {intent}")
         self.last_intent_debug["source"] = "llm"
         if intent == "UNSUPPORTED_TASK" or (
-            intent == "HELP_REQUEST" and not self._matches_help_keyword(normalized)
+            intent == "HELP_REQUEST"
+            and not self._asks_about_application_help(normalized)
         ):
             # A classifier guess alone cannot establish that a capability is unavailable.
             # Ordinary dialogue can answer from history or ask for clarification.

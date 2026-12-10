@@ -808,20 +808,6 @@ class RuntimeAdmission:
                 )
             )
 
-    def has_unidentified_orphans(self, kinds: frozenset[str]) -> bool:
-        """Check whether cleanup needs to verify all managed local LLM workers."""
-        if not self.enabled:
-            return False
-        with self._transaction() as db:
-            return any(
-                row["kind"] in kinds and _owner_has_exited(row["pid"])
-                for row in db.execute(
-                    "SELECT kind, pid FROM operation WHERE lease_token IS NULL "
-                    "AND runtime_identity IS NULL AND pid<>?",
-                    (os.getpid(),),
-                )
-            )
-
     def recover(
         self,
         *,
@@ -830,7 +816,6 @@ class RuntimeAdmission:
         allowed_operation_kinds: frozenset[str] | None = None,
         verified_runtime_ids: frozenset[str] | None = None,
         verified_unidentified_kinds: frozenset[str] = frozenset(),
-        verified_orphaned_kinds: frozenset[str] = frozenset(),
     ) -> bool:
         """Trusted host-only recovery after verified daemon/worker quiescence.
 
@@ -874,17 +859,10 @@ class RuntimeAdmission:
                 row["runtime_identity"] not in verified_runtime_ids
                 and not (
                     row["runtime_identity"] is None
-                    and (
-                        row["kind"] in verified_unidentified_kinds
-                        or (
-                            current is None
-                            and row["kind"] in verified_orphaned_kinds
-                            and _owner_has_exited(row["pid"])
-                        )
-                    )
+                    and row["kind"] in verified_unidentified_kinds
                 )
                 for row in db.execute(
-                    "SELECT kind, runtime_identity, pid FROM operation WHERE token<>? "
+                    "SELECT kind, runtime_identity FROM operation WHERE token<>? "
                     "AND lease_token IS NULL AND kind NOT IN ('cleanup', 'llm_cleanup')",
                     (cleanup_token,),
                 )

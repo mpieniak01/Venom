@@ -342,3 +342,16 @@ async def test_explicit_application_help_keeps_help_route(monkeypatch, tmp_path,
 
     assert await manager.classify_intent(text) == "HELP_REQUEST"
     classify.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_llm_can_identify_a_question_about_venom_features(monkeypatch, tmp_path):
+    manager = IntentManager(kernel=MagicMock())
+    monkeypatch.setattr(manager, "USER_LEXICON_DIR", tmp_path)
+    monkeypatch.setattr(manager, "embedding_router", None)
+    classify = AsyncMock(return_value="HELP_REQUEST")
+    monkeypatch.setattr(manager, "_request_intent_response", classify)
+    assert (
+        await manager.classify_intent("What features are available in Venom?")
+        == "HELP_REQUEST"
+    )

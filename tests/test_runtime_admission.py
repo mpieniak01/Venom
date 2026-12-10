@@ -1357,12 +1357,16 @@ def test_direct_runtime_http_recovery_requires_actual_target(admission, monkeypa
     assert admission.snapshot()["status"] == "available"
 
 
+def _interrupted_runtime_http(admission):
+    with admission.operation(kind="runtime_http"):
+        raise RuntimeError("unknown outcome")
+
+
 def test_legacy_runtime_http_without_target_stays_quarantined(admission):
     from venom_core.services.runtime_release_service import _LLM_RECOVERY_KINDS
 
     with pytest.raises(RuntimeError, match="unknown outcome"):
-        with admission.operation(kind="runtime_http"):
-            raise RuntimeError("unknown outcome")
+        _interrupted_runtime_http(admission)
     assert not admission.recover(
         confirm_quiescent=lambda: True,
         allowed_operation_kinds=_LLM_RECOVERY_KINDS,
@@ -1382,8 +1386,7 @@ async def test_verified_cleanup_does_not_add_quarantine_to_unattributed_work(
     from venom_core.services import runtime_release_service
 
     with pytest.raises(RuntimeError, match="unknown outcome"):
-        with admission.operation(kind="runtime_http"):
-            raise RuntimeError("unknown outcome")
+        _interrupted_runtime_http(admission)
 
     async def verified_release(_controller, server, _pending):
         return {"runtime": server["name"], "verified": True}, frozenset(

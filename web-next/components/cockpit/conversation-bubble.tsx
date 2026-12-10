@@ -8,7 +8,7 @@ import { statusTone } from "@/lib/status";
 import { TYPING_EFFECT } from "@/lib/ui-config";
 import { useTranslation } from "@/lib/i18n";
 import { normalizeAssistantDisplayText } from "@/components/cockpit/cockpit-utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 type ConversationBubbleProps = Readonly<{
@@ -94,7 +94,7 @@ function renderMessageBody(input: {
   showTyping: boolean;
   visibleText: string;
   text: string;
-  emptyLabel: string;
+  emptyLabel?: string;
   t: ReturnType<typeof useTranslation>;
 }): ReactNode {
   const { showTyping, visibleText, text, emptyLabel, t } = input;
@@ -115,9 +115,31 @@ function renderMessageBody(input: {
       <MarkdownPreview content={text} emptyState={t("cockpit.chatLabels.emptyContent")} mode="final" />
     );
   }
-  return (
-    <p className="text-sm text-zinc-400">{emptyLabel}</p>
-  );
+  return emptyLabel ? <p className="text-sm text-zinc-400">{emptyLabel}</p> : null;
+}
+
+function useVisibleTypingText(text: string, active: boolean, displayText: string) {
+  const [visibleText, setVisibleText] = useState(displayText);
+  useEffect(() => {
+    if (!active) return;
+    const timer = globalThis.setInterval(() => {
+      setVisibleText((previous) => {
+        if (!text.startsWith(previous)) return "";
+        if (previous.length >= text.length) return previous;
+        const step = Math.max(1, Math.ceil(text.length / TYPING_EFFECT.MAX_STEPS));
+        return text.slice(0, previous.length + step);
+      });
+    }, TYPING_EFFECT.INTERVAL_MS);
+    return () => globalThis.clearInterval(timer);
+  }, [active, text]);
+  return visibleText;
+}
+
+function messagePlaceholder(isUser: boolean, status: string | undefined, t: ReturnType<typeof useTranslation>) {
+  if (isUser) return "…";
+  if (status === "CANCELLED") return undefined;
+  if (status === "FAILED" || status === "LOST") return t("cockpit.chatLabels.responseFailed");
+  return t("cockpit.chatLabels.emptyContent");
 }
 
 function shouldRenderFooter(input: {
@@ -298,30 +320,8 @@ export function ConversationBubble({
   const disabled = isPending || !onSelect;
   const typingText =
     displayText.trim().length > 0 ? displayText : t("cockpit.chatLabels.generating");
-  const [visibleText, setVisibleText] = useState(displayText);
-  const typingTimerRef = useRef<ReturnType<typeof globalThis.setInterval> | null>(null);
-  useEffect(() => {
-    if (isUser || !showTyping) return undefined;
-    typingTimerRef.current = globalThis.setInterval(() => {
-      setVisibleText((prev) => {
-        if (prev.length >= typingText.length) return prev;
-        if (!typingText.startsWith(prev)) return "";
-        const remaining = typingText.length - prev.length;
-        const step = Math.max(
-          1,
-          Math.min(Math.ceil(typingText.length / TYPING_EFFECT.MAX_STEPS), remaining),
-        );
-        const next = typingText.slice(0, Math.min(prev.length + step, typingText.length));
-        return next === prev ? prev : next;
-      });
-    }, TYPING_EFFECT.INTERVAL_MS);
-    return () => {
-      if (typingTimerRef.current) {
-        globalThis.clearInterval(typingTimerRef.current);
-        typingTimerRef.current = null;
-      }
-    };
-  }, [isUser, showTyping, typingText]);
+  const visibleText = useVisibleTypingText(typingText, showTyping, displayText);
+  const interrupted = !isUser && normalizedStatus === "CANCELLED" && !displayText.trim();
   const statusLabel = resolveStatusLabel(status, t);
   const modeLabelText = resolveModeLabelText(modeLabel, t);
   const footerClickable = !disabled && !isUser;
@@ -340,11 +340,7 @@ export function ConversationBubble({
     showTyping,
     visibleText,
     text: displayText,
-    emptyLabel: isUser ? "…" : t(
-      normalizedStatus === "CANCELLED" ? "cockpit.chatLabels.responseInterrupted"
-        : normalizedStatus === "FAILED" || normalizedStatus === "LOST" ? "cockpit.chatLabels.responseFailed"
-        : "cockpit.chatLabels.emptyContent"
-    ),
+    emptyLabel: messagePlaceholder(isUser, normalizedStatus, t),
     t,
   });
 
@@ -367,6 +363,11 @@ export function ConversationBubble({
           </p>
         )}
         {messageBody}
+        {!isUser && (
+          <p aria-live="polite" className={interrupted ? "text-sm text-zinc-400" : "sr-only"}>
+            {interrupted ? t("cockpit.chatLabels.responseInterrupted") : ""}
+          </p>
+        )}
       </div>
       {renderPolicyBlockedNotice({ policyBlocked, userMessage, t })}
       {renderBubbleFooter({

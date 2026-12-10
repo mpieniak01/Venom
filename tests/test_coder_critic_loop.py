@@ -277,6 +277,7 @@ async def test_non_code_generation_bypasses_critic(
         ("Policz: 12,5 ÷ 2", "6,25"),
         ("9 + 6 =", "15"),
         ("/kalkulator (7 + 3) × 4", "40"),
+        ("ile to 02+3?", "5"),
         ("7 / 0", "Nie udało się obliczyć wyniku. Sprawdź liczby i znaki działania."),
     ],
 )
@@ -530,3 +531,25 @@ async def test_wiki_command_reports_network_policy_without_query(
         result="Błąd: Odczyt Wikipedii wymaga włączonego dostępu do sieci.",
     )
     mock_intent_manager.classify_intent.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("title", "language", "permission", "kind", "message"),
+    [
+        ("", "en", True, ValueError, "Enter a public article title"),
+        ("Grąd", "de", False, PermissionError, "ist Netzwerkzugriff erforderlich"),
+        ("Grąd", "en", True, RuntimeError, "Could not read the exact article"),
+    ],
+)
+async def test_localizes_explicit_wikipedia_errors(
+    monkeypatch, title, language, permission, kind, message
+):
+    from venom_core.core.orchestrator import orchestrator_dispatch as dispatch
+
+    monkeypatch.setattr(
+        dispatch.permission_guard, "can_access_network", lambda: permission
+    )
+    monkeypatch.setattr(dispatch, "search_polish_wikipedia", AsyncMock(return_value=[]))
+    with pytest.raises(kind, match=message):
+        await dispatch._read_wikipedia_article(title, language)

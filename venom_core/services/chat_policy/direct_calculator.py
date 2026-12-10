@@ -24,7 +24,8 @@ _QUESTION_PREFIX = re.compile(
     re.IGNORECASE,
 )
 _BINARY_OPERATOR = re.compile(r"[0-9)][ \t]*[+*/×÷−-]")
-_DATE = re.compile(r"[0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}")
+_DATE = re.compile(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}", re.ASCII)
+_LEADING_ZEROS = re.compile(r"(?<![\d.,])0+(?=\d)", re.ASCII)
 _STUDIO_PREFIX = re.compile(r"kalkulator[ \t]*:[ \t]*", re.IGNORECASE)
 _UNIT_CLAUSE = re.compile(
     r"[.;][ \t]*jednostka[ \t]*:[ \t]*|"
@@ -132,7 +133,8 @@ def plan_simple_calculation(content: str) -> CalculatorRequest | None:
         return None
     if not _ARITHMETIC.fullmatch(expression) or not _BINARY_OPERATOR.search(expression):
         return None
-    return CalculatorRequest(expression.translate(_OPERATORS))
+    normalized = _LEADING_ZEROS.sub("", expression.translate(_OPERATORS))
+    return CalculatorRequest(normalized)
 
 
 def plan_calculator(

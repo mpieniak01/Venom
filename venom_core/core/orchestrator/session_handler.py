@@ -13,6 +13,7 @@ from venom_core.infrastructure.traffic_control.http_client import (
 from venom_core.memory.chat_retrieval import (
     CHAT_NOTE_POLICY,
     CHAT_NOTES_DISABLED_POLICY,
+    conversation_fact_terms,
     named_memory_subject,
     note_request_language,
     retrieve_chat_memory,
@@ -213,24 +214,59 @@ class SessionHandler:
 
         return "\n\n".join(parts).strip()
 
+    def conversation_user_statements(
+        self, session_id: str | None, fallback: list[Dict[str, Any]] | None = None
+    ) -> list[str]:
+        history = (
+            self.session_store.get_history(session_id, SESSION_FULL_HISTORY_LIMIT)
+            if (session_id and self.session_store)
+            else []
+        )
+        return [
+            str(entry["content"])
+            for entry in history or fallback or []
+            if entry.get("role") == "user"
+            and entry.get("content")
+            and not entry.get("policy_blocked")
+        ]
+
     def build_conversation_facts_context(
-        self, request: TaskRequest, task_id: UUID
+        self, request: TaskRequest, task_id: UUID, limit: int = MAX_CONTEXT_CHARS
     ) -> str:
-        """Supply user statements without treating earlier assistant replies as facts."""
+        """Fit user statements and explicitly requested notes in the runtime budget."""
+        current = request.content[:limit]
         task = self.state_manager.get_task(task_id)
         if task is None:
-            return request.content
-        _, history = self._load_session_summary_and_history(task, request.session_id)
-        statements = [
-            str(entry["content"])
-            for entry in history
-            if entry.get("role") == "user" and entry.get("content")
+            return current
+        history = task.context_history
+        statements = self.conversation_user_statements(
+            request.session_id,
+            history.get("session_history_full") or history.get("session_history"),
+        )
+        terms = conversation_fact_terms(request.content)
+        relevant = [
+            statement
+            for statement in statements
+            if terms & conversation_fact_terms(statement)
         ]
-        if not statements:
-            return request.content
-        previous = "\n".join(f"- {statement}" for statement in statements)
-        previous = previous[-MAX_CONTEXT_CHARS // 2 :]
-        return f"[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n{previous}\n\n[BIEŻĄCA WIADOMOŚĆ]\n{request.content}"
+        notes: list[str] = []
+        if request.use_notes is True and not self._testing_mode:
+            self._attach_memory_block(task_id, task, request, [], notes)
+        if not (statements or notes):
+            return current
+
+        question = "[BIEŻĄCA WIADOMOŚĆ]\n" + current
+        budget = limit - len(question) - 2
+        if budget <= 0:
+            return current
+        context = ["\n\n".join(notes)[:budget]] if notes else []
+        budget -= sum(len(part) + 2 for part in context)
+        heading = "[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n"
+        budget -= len(heading)
+        if statements and budget > 0:
+            prior = "\n".join(f"- {statement}" for statement in relevant or statements)
+            context.insert(0, heading + prior[-budget:])
+        return "\n\n".join([*context, question])
 
     def _build_session_meta_block(self, request: TaskRequest) -> str:
         session_id = request.session_id

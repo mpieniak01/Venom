@@ -1430,15 +1430,15 @@ async def test_maf_uncertain_work_records_the_actual_local_endpoint(
     )
     model = MafChatService("local", "fixture", async_client=client)
     history = ConversationHistory(system_message="fixture")
+    if stream:
+        generation = anext(
+            model.get_streaming_chat_message_contents(chat_history=history)
+        )
+    else:
+        generation = model.get_chat_message_content(chat_history=history)
     try:
         with pytest.raises(Exception, match="fixture busy"):
-            if stream:
-                async for _ in model.get_streaming_chat_message_contents(
-                    chat_history=history
-                ):
-                    pytest.fail("failed provider response produced content")
-            else:
-                await model.get_chat_message_content(chat_history=history)
+            await generation
         assert maf_admission.pending_host_runtime_ids() == frozenset(
             {f"ollama@{endpoint}"}
         )

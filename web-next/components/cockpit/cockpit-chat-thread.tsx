@@ -863,7 +863,7 @@ export const ChatComposer = memo(
                   className={suggestionOptionClassName(index === slashIndex)}
                 >
                   <span className="font-semibold text-[color:var(--text-heading)]">{suggestion.command}</span>
-                  <span className="text-[11px] text-hint">{suggestion.detail}</span>
+                  <span className="text-[11px] text-hint">{suggestion.detailKey ? t(suggestion.detailKey) : suggestion.detail}</span>
                 </button>
               ))}
             </div>

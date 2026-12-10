@@ -13,7 +13,6 @@ import httpx
 import psutil
 from fastapi import HTTPException
 
-from venom_core.core.environment_policy import get_environment_policy
 from venom_core.services.model_resources import (
     prepare_registered_models,
     release_barrier,
@@ -53,7 +52,6 @@ _LLM_RECOVERY_KINDS = frozenset(
 # These legacy guards only build local request metadata or query capabilities.
 # Even when interrupted, neither submits a generation to a daemon.
 _METADATA_ONLY_KINDS = frozenset({"maf_validation", "voice_audio_selection"})
-_LEGACY_MAF_KINDS = frozenset({"maf_generation", "maf_stream"})
 
 _LOCAL_RUNTIMES = frozenset({"ollama", "multi_runtime", "vllm", "onnx"})
 
@@ -207,8 +205,6 @@ def _recover_uncertainty(
     admission,
     include_registered: bool,
     verified_runtime_ids: frozenset[str],
-    *,
-    verified_legacy_maf: bool,
 ) -> bool:
     if not admission.enabled:
         return True
@@ -218,9 +214,6 @@ def _recover_uncertainty(
         verified_runtime_ids=verified_runtime_ids,
         verified_unidentified_kinds=_METADATA_ONLY_KINDS
         if include_registered
-        else frozenset(),
-        verified_orphaned_kinds=_LEGACY_MAF_KINDS
-        if verified_legacy_maf
         else frozenset(),
     )
 
@@ -268,20 +261,9 @@ async def _release_models(
     verified_ids: set[str] = set()
     admission = get_runtime_admission()
     selected = _LOCAL_RUNTIMES if runtime_ids is None else frozenset(runtime_ids)
-    known_servers = controller.list_servers()
-    verify_legacy_maf = (
-        not for_training
-        and not get_environment_policy().is_preprod
-        and admission.has_unidentified_orphans(_LEGACY_MAF_KINDS)
-    )
-    if verify_legacy_maf:
-        # Legacy MAF rows have no endpoint. Verify the complete managed LLM set.
-        selected |= {
-            server["name"]
-            for server in known_servers
-            if server["name"] in _LOCAL_RUNTIMES and server.get("endpoint")
-        }
-    servers = [server for server in known_servers if server["name"] in selected]
+    servers = [
+        server for server in controller.list_servers() if server["name"] in selected
+    ]
     pending = frozenset() if for_training else admission.pending_host_runtime_ids()
     for server in servers:
         result, identities = await _release_server(controller, server, pending)
@@ -310,7 +292,6 @@ async def _release_models(
         admission,
         include_registered,
         frozenset(verified_ids),
-        verified_legacy_maf=verify_legacy_maf and bool(verified_ids),
     ):
         raise _UnattributedRuntimeWork(
             status_code=502,

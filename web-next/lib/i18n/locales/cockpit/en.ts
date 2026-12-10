@@ -109,6 +109,8 @@ export const cockpitLocale = {
       streamError: "Stream error",
     },
     chatLabels: {
+      calculatorCommandDetail: "Calculate an expression",
+      wikipediaCommandDetail: "Read an article from Polish Wikipedia",
       user: "User",
       generating: "Generating response",
       computationResult: "Computation result",

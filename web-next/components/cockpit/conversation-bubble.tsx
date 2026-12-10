@@ -135,11 +135,22 @@ function useVisibleTypingText(text: string, active: boolean, displayText: string
   return visibleText;
 }
 
-function messagePlaceholder(isUser: boolean, status: string | undefined, t: ReturnType<typeof useTranslation>) {
-  if (isUser) return "…";
-  if (status === "CANCELLED") return undefined;
-  if (status === "FAILED" || status === "LOST") return t("cockpit.chatLabels.responseFailed");
-  return t("cockpit.chatLabels.emptyContent");
+function emptyResponseAnnouncement(
+  isUser: boolean,
+  status: string | undefined,
+  text: string,
+  t: ReturnType<typeof useTranslation>,
+) {
+  if (isUser || text.trim()) return "";
+  switch (status) {
+    case "CANCELLED":
+      return t("cockpit.chatLabels.responseInterrupted");
+    case "FAILED":
+    case "LOST":
+      return t("cockpit.chatLabels.responseFailed");
+    default:
+      return "";
+  }
 }
 
 function shouldRenderFooter(input: {
@@ -321,7 +332,7 @@ export function ConversationBubble({
   const typingText =
     displayText.trim().length > 0 ? displayText : t("cockpit.chatLabels.generating");
   const visibleText = useVisibleTypingText(typingText, showTyping, displayText);
-  const interrupted = !isUser && normalizedStatus === "CANCELLED" && !displayText.trim();
+  const announcement = emptyResponseAnnouncement(isUser, normalizedStatus, displayText, t);
   const statusLabel = resolveStatusLabel(status, t);
   const modeLabelText = resolveModeLabelText(modeLabel, t);
   const footerClickable = !disabled && !isUser;
@@ -336,11 +347,12 @@ export function ConversationBubble({
     status,
     requestId,
   });
+  const emptyLabel = isUser ? "…" : t("cockpit.chatLabels.emptyContent");
   const messageBody = renderMessageBody({
     showTyping,
     visibleText,
     text: displayText,
-    emptyLabel: messagePlaceholder(isUser, normalizedStatus, t),
+    emptyLabel: announcement ? undefined : emptyLabel,
     t,
   });
 
@@ -364,8 +376,8 @@ export function ConversationBubble({
         )}
         {messageBody}
         {!isUser && (
-          <p aria-live="polite" className={interrupted ? "text-sm text-zinc-400" : "sr-only"}>
-            {interrupted ? t("cockpit.chatLabels.responseInterrupted") : ""}
+          <p aria-live="polite" className={announcement ? "text-sm text-zinc-400" : "sr-only"}>
+            {announcement}
           </p>
         )}
       </div>

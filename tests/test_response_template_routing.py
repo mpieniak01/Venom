@@ -499,14 +499,14 @@ def test_fact_context_uses_user_statements_and_skips_assistant_claims():
     handler.session_store.get_history.return_value = [
         {"role": "user", "content": "Ula ma szary parasol."},
         {"role": "assistant", "content": "Parasol jest z jedwabiu."},
-        {"role": "user", "content": "Korekta: parasol jest czarny."},
+        {"role": "user", "content": "Jednak jest czarny."},
     ]
     content = "Z jakiego materiału jest parasol?"
     context = handler.build_conversation_facts_context(
         TaskRequest(content=content, session_id="check"), uuid4()
     )
     assert "szary parasol" in context
-    assert "parasol jest czarny" in context
+    assert "Jednak jest czarny." in context
     assert "jedwabiu" not in context
     assert context.endswith(content)
 
@@ -529,7 +529,7 @@ def test_fact_context_keeps_older_user_facts_and_explicit_notes_within_budget(
     instance.session_store.get_history.side_effect = lambda _, limit: history[-limit:]
     monkeypatch.setattr(session_handler.SETTINGS, "CHAT_NOTES_ENABLED", True)
     instance._retrieve_relevant_memory = Mock(
-        return_value=("Ula ma też czarną walizkę.", [])
+        return_value=("Ula ma też czarną walizkę. " + "Dłuższa notatka " * 100, [])
     )
     request = TaskRequest(
         content="Jaki kolor ma torba Uli?", session_id="check", use_notes=True

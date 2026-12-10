@@ -19,17 +19,17 @@ test("empty assistant turns only show typing for active generation", () => {
     assert.ok(announcement);
     assert.equal(announcement.textContent?.trim(), "");
     assert.ok(view.container.querySelector(".typing-dots"));
-    for (const [status, message] of [
-      ["FAILED", "Nie udało się wygenerować odpowiedzi."],
-      ["CANCELLED", "Generowanie odpowiedzi zostało przerwane."],
-      ["LOST", "Nie udało się wygenerować odpowiedzi."],
-      ["COMPLETED", "Brak treści."],
-      [undefined, "Brak treści."],
+    for (const [status, message, announces] of [
+      ["FAILED", "Nie udało się wygenerować odpowiedzi. Możesz wysłać wiadomość ponownie.", true],
+      ["CANCELLED", "Generowanie odpowiedzi zostało przerwane.", true],
+      ["LOST", "Nie udało się wygenerować odpowiedzi. Możesz wysłać wiadomość ponownie.", true],
+      ["COMPLETED", "Brak treści.", false],
+      [undefined, "Brak treści.", false],
     ] as const) {
       view.rerender(turn(status, status === "CANCELLED"));
       assert.ok(view.container.textContent?.includes(message));
       assert.equal(view.container.querySelector('[aria-live="polite"]'), announcement);
-      assert.equal(announcement.textContent?.trim(), status === "CANCELLED" ? message : "");
+      assert.equal(announcement.textContent?.trim(), announces ? message : "");
       assert.ok(!view.container.querySelector(".typing-dots"));
       assert.ok(!view.container.textContent?.includes("Generuję odpowiedź"));
     }

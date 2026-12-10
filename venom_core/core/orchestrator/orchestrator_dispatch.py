@@ -31,6 +31,7 @@ from venom_core.memory.chat_retrieval import (
 )
 from venom_core.services.audit_stream import get_audit_stream
 from venom_core.services.chat_policy.direct_calculator import (
+    CalculatorPlan,
     execute_calculator,
     plan_simple_calculation,
     plan_studio_calculator_command,
@@ -487,40 +488,9 @@ async def _run_task(
     tool_required = False
 
     try:
-        task = await _initialize_task_execution(orch, task_id)
-        if task is None:
+        if not await _prepare_task_for_routing(orch, task_id, request):
             return
-
-        orch._persist_session_context(task_id, request)
-        if request._academy_operator:
-            response = await orch.task_dispatcher.dispatch_academy_campaign(
-                request.content, request.preferred_language
-            )
-            await _complete_local_conversation(
-                orch, task_id, request, response, operation="academy_campaign"
-            )
-            return
-
-        turn = current_conversation_context()
-        if turn is not None:
-            urgent_response = await urgent_conversation_turn(request.content, turn)
-            if urgent_response is not None:
-                await _complete_local_conversation(
-                    orch, task_id, request, urgent_response, operation="urgent"
-                )
-                return
-
-        await orch.context_builder.preprocess_request(task_id, request)
         request_content = request.content
-
-        if orch._is_perf_test_prompt(request_content):
-            await orch._complete_perf_test_task(task_id)
-            logger.info("Zadanie %s zakończone w trybie perf-test", task_id)
-            return
-
-        orch.validator.validate_forced_tool(
-            task_id, request.forced_tool, request.forced_intent
-        )
 
         wikipedia = request.agent_mode == "auto" and request.forced_tool == "wiki"
         calculation = _plan_local_calculation(request, request_content)
@@ -578,28 +548,9 @@ async def _run_task(
         ):
             return
 
-        if wikipedia:
-            await _complete_local_conversation(
-                orch,
-                task_id,
-                request,
-                await _read_wikipedia_article(
-                    request_content, request.preferred_language
-                ),
-                operation="wikipedia",
-                user_history_recorded=True,
-            )
-            return
-
-        if calculation is not None:
-            await _complete_local_conversation(
-                orch,
-                task_id,
-                request,
-                execute_calculator(calculation)["text"],
-                operation="calculator",
-                user_history_recorded=True,
-            )
+        if await _complete_local_tool_route(
+            orch, task_id, request, request_content, wikipedia, calculation
+        ):
             return
 
         result = await _execute_with_stream_callback(
@@ -621,7 +572,76 @@ async def _run_task(
         await orch.result_processor.process_error(task_id, exc, request, context)
 
 
-def _plan_local_calculation(request: TaskRequest, content: str):
+async def _prepare_task_for_routing(
+    orch: "Orchestrator", task_id: UUID, request: TaskRequest
+) -> bool:
+    """Initialize the task and return whether routing should continue."""
+    if await _initialize_task_execution(orch, task_id) is None:
+        return False
+
+    orch._persist_session_context(task_id, request)
+    if request._academy_operator:
+        response = await orch.task_dispatcher.dispatch_academy_campaign(
+            request.content, request.preferred_language
+        )
+        await _complete_local_conversation(
+            orch, task_id, request, response, operation="academy_campaign"
+        )
+        return False
+
+    turn = current_conversation_context()
+    if turn is not None:
+        urgent_response = await urgent_conversation_turn(request.content, turn)
+        if urgent_response is not None:
+            await _complete_local_conversation(
+                orch, task_id, request, urgent_response, operation="urgent"
+            )
+            return False
+
+    await orch.context_builder.preprocess_request(task_id, request)
+
+    if orch._is_perf_test_prompt(request.content):
+        await orch._complete_perf_test_task(task_id)
+        logger.info("Zadanie %s zakończone w trybie perf-test", task_id)
+        return False
+
+    orch.validator.validate_forced_tool(
+        task_id, request.forced_tool, request.forced_intent
+    )
+    return True
+
+
+async def _complete_local_tool_route(
+    orch: "Orchestrator",
+    task_id: UUID,
+    request: TaskRequest,
+    content: str,
+    wikipedia: bool,
+    calculation: CalculatorPlan | None,
+) -> bool:
+    if wikipedia:
+        response = await _read_wikipedia_article(content, request.preferred_language)
+        operation = "wikipedia"
+    elif calculation is not None:
+        response = execute_calculator(calculation)["text"]
+        operation = "calculator"
+    else:
+        return False
+
+    await _complete_local_conversation(
+        orch,
+        task_id,
+        request,
+        response,
+        operation=operation,
+        user_history_recorded=True,
+    )
+    return True
+
+
+def _plan_local_calculation(
+    request: TaskRequest, content: str
+) -> CalculatorPlan | None:
     if request.agent_mode != "auto":
         return None
     if request.forced_tool == "kalkulator":

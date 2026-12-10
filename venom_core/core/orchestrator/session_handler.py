@@ -244,29 +244,33 @@ class SessionHandler:
             history.get("session_history_full") or history.get("session_history"),
         )
         terms = conversation_fact_terms(request.content)
+        matches = [
+            bool(terms & conversation_fact_terms(statement)) for statement in statements
+        ]
+        # A follow-up can correct the previous statement without naming its subject.
         relevant = [
             statement
-            for statement in statements
-            if terms & conversation_fact_terms(statement)
+            for index, statement in enumerate(statements)
+            if matches[index] or (index > 0 and matches[index - 1])
         ]
-        notes: list[str] = []
-        if request.use_notes is True and not self._testing_mode:
-            self._attach_memory_block(task_id, task, request, [], notes)
-        if not (statements or notes):
-            return current
-
         question = "[BIEŻĄCA WIADOMOŚĆ]\n" + current
         budget = limit - len(question) - 2
         if budget <= 0:
             return current
-        context = ["\n\n".join(notes)[:budget]] if notes else []
-        budget -= sum(len(part) + 2 for part in context)
+
+        context: list[str] = []
         heading = "[WCZEŚNIEJSZE WYPOWIEDZI UŻYTKOWNIKA]\n"
-        budget -= len(heading)
-        if statements and budget > 0:
+        facts_budget = budget - len(heading)
+        if statements and facts_budget > 0:
             prior = "\n".join(f"- {statement}" for statement in relevant or statements)
-            context.insert(0, heading + prior[-budget:])
-        return "\n\n".join([*context, question])
+            context.append(heading + prior[-facts_budget:])
+            budget -= len(context[0]) + 2
+        if budget > 0 and request.use_notes is True and not self._testing_mode:
+            notes: list[str] = []
+            self._attach_memory_block(task_id, task, request, [], notes)
+            if notes:
+                context.append("\n\n".join(notes)[:budget])
+        return "\n\n".join([*context, question]) if context else current
 
     def _build_session_meta_block(self, request: TaskRequest) -> str:
         session_id = request.session_id

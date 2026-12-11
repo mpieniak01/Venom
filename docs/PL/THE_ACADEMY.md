@@ -239,6 +239,18 @@ for version in genealogy['versions']:
    └─> Dashboard: wykresy Loss, statystyki, genealogia
 ```
 
+## Academy Operator – kontynuacja treningu po zmianie danych
+
+W ścieżce Gemma 4 Operator użyj `prepare-session --continue-from <katalog-wyniku>`, gdy dodajesz lub poprawiasz przykłady treningowe i chcesz zachować wagi adaptera, stan optymalizatora i globalny licznik kroków. Nowy zbiór jest czytany od początku swojego harmonogramu próbkowania. Użyj tej samej przypiętej bazy i receptury treningowej.
+
+1. Przygotuj zaktualizowany zakodowany zbiór danych. W `--continue-from` wskaż katalog `result` poprzedniego przebiegu. Możesz też wskazać katalog `payload` ze zweryfikowanego archiwum wyniku pobranego z opcją `--include-checkpoint`.
+2. Podaj w `--max-updates` docelowy globalny krok. Aby wykonać 33 dodatkowe aktualizacje po kroku 29, ustaw `--max-updates 62`.
+3. Przeprowadź kwalifikację nowego przebiegu na etapie `smoke`, a potem uruchom etap treningu. Academy zapisuje hash potwierdzenia checkpointu źródłowego w tożsamości nowego przebiegu.
+
+Jeśli nowy trening zostanie przerwany, użyj zwykłego wznowienia z checkpointu tego przebiegu. Wznowienie wymaga identycznego fingerprintu i wraca do zapisanej pozycji w harmonogramie próbkowania.
+
+[Przygotowanie i polecenia Gemma 4 Operator](../GEMMA4_OPERATOR.md#continue-on-a-changed-dataset)
+
 ## Ścieżka deployu LoRA do Ollama (trening zewnętrzny)
 
 Kontrakt Academy rozdziela trening i deploy runtime:

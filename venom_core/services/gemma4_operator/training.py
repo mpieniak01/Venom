@@ -41,7 +41,12 @@ VERSIONS = {
     "bitsandbytes": "0.50.2",
 }
 CHECKPOINT_RECEIPT = "receipt.json"
-STAGES = frozenset({"preflight", "smoke", "smoke-resume", "train", "resume", "seal"})
+STAGES = frozenset(
+    {"preflight", "smoke", "smoke-resume", "train", "continue", "resume", "seal"}
+)
+CONTINUATION_DIRECTORY = "continuation"
+CONTINUATION_RECEIPT = f"{CONTINUATION_DIRECTORY}/checkpoint/{CHECKPOINT_RECEIPT}"
+CONTINUATION_HASH = "continuation_receipt_sha256"
 
 
 def _validate_numbers(learning_rate: float, dropout: float) -> None:
@@ -402,18 +407,40 @@ def validate_request(request: dict[str, Any]) -> tuple[str, int]:
         raise ValueError("gemma_training_updates_invalid")
     if stage in {"smoke", "smoke-resume"} and not 1 <= updates <= 16:
         raise ValueError("gemma_training_smoke_budget_invalid")
-    if stage in {"train", "resume"} and updates < 1:
+    if stage in {"train", "continue", "resume"} and updates < 1:
         raise ValueError("gemma_training_explicit_budget_required")
     if stage in {"preflight", "seal"} and updates != 0:
         raise ValueError("gemma_training_nontraining_stage_budget")
-    resumed = stage in {"smoke-resume", "resume", "seal"}
+    resumed = stage in {"smoke-resume", "continue", "resume", "seal"}
     if bool(request.get("checkpoint")) != resumed:
         raise ValueError("gemma_training_checkpoint_stage_mismatch")
+    source_hash = request.get(CONTINUATION_HASH)
+    if (source_hash is None and stage == "continue") or (
+        source_hash is not None
+        and (
+            not isinstance(source_hash, str)
+            or re.fullmatch(r"[a-f0-9]{64}", source_hash) is None
+        )
+    ):
+        raise ValueError("gemma_training_continuation_hash_invalid")
     return stage, updates
 
 
 def identity_fingerprint(identity: dict[str, Any], hardware: dict[str, Any]) -> str:
     return digest({"identity": identity, "hardware": hardware})
+
+
+def continuation_source(checkpoint: Path, receipt_sha256: str) -> tuple[dict, dict]:
+    """Verify the sealed checkpoint against the execution that produced it."""
+    receipt_path = operator_path(checkpoint / CHECKPOINT_RECEIPT)
+    if file_digest(receipt_path) != receipt_sha256:
+        raise ValueError("gemma_training_continuation_receipt_changed")
+    environment = read_json(checkpoint.parent / "environment.json")
+    identity, hardware = environment.get("identity"), environment.get("hardware")
+    if not isinstance(identity, dict) or not isinstance(hardware, dict):
+        raise ValueError("gemma_training_continuation_identity_invalid")
+    fingerprint = identity_fingerprint(identity, hardware)
+    return identity, verified_checkpoint(checkpoint, fingerprint)
 
 
 def qualification(metrics: dict, first: dict, artifacts: dict) -> dict:

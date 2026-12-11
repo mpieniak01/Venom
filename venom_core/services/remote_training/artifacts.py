@@ -106,7 +106,13 @@ def _checkpoint_directory(root: Path) -> Path:
         raise ValueError("remote_training_artifact_symlink")
     if (checkpoint / "receipt.json").is_file():
         return checkpoint
-    for stage in ("train-resume", "train-first", "smoke-resume", "smoke-first"):
+    for stage in (
+        "train-resume",
+        "continue",
+        "train-first",
+        "smoke-resume",
+        "smoke-first",
+    ):
         candidate = root / "stages" / stage / "checkpoint"
         receipt = candidate / "receipt.json"
         if candidate.is_symlink() or receipt.is_symlink():

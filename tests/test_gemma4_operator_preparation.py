@@ -650,3 +650,49 @@ def test_bolt_smoke_rejects_snapshot_revision_before_reading_encoded_data(
             run_id="bolt-smoke",
             max_seconds=1200,
         )
+
+
+def test_continuation_package_binds_sealed_source_checkpoint(inputs):
+    from venom_core.services.gemma4_operator import training
+
+    source = inputs["tmp"] / "source-result"
+    checkpoint = source / "checkpoint"
+    checkpoint.mkdir(parents=True)
+    old = copy.deepcopy(inputs["encoded"])
+    old["records"]["train"][0]["input_ids"][1] = 4
+    _rehash(old)
+    _write(source / "data-manifest.json", old)
+    identity = {
+        "recipe": GemmaTrainingRecipe.for_profile(inputs["profile"]).identity(),
+        "encoded_release_sha256": old["encoded_release_sha256"],
+    }
+    hardware = {"gpu": "fixture"}
+    _write(source / "environment.json", {"identity": identity, "hardware": hardware})
+    for name in (
+        "adapter_config.json",
+        "adapter_model.safetensors",
+        "training-state.pt",
+    ):
+        (checkpoint / name).write_bytes(b"fixture")
+    receipt = checkpoint / "receipt.json"
+    _write(
+        receipt,
+        {
+            "fingerprint": training.identity_fingerprint(identity, hardware),
+            "step": 29,
+            "files": {p.name: preparation.sha256(p) for p in checkpoint.iterdir()},
+        },
+    )
+    with pytest.raises(ValueError, match="budget_exhausted"):
+        _run(inputs, continue_from=source, max_updates=29)
+    report = _run(inputs, continue_from=source, max_updates=62)
+    manifest = verify_bundle(inputs["tmp"] / "session/input.zip")
+    assert report["weights_in_bundle"]
+    assert report["identity"][training.CONTINUATION_HASH] == preparation.sha256(receipt)
+    assert manifest["files"][training.CONTINUATION_RECEIPT][
+        "sha256"
+    ] == preparation.sha256(receipt)
+    assert "continuation/checkpoint/training-state.pt" in manifest["files"]
+    (checkpoint / "training-state.pt").write_bytes(b"modified")
+    with pytest.raises(ValueError, match="checkpoint_hash_mismatch"):
+        _run(inputs, continue_from=source, destination=inputs["tmp"] / "corrupt")

@@ -563,3 +563,44 @@ def test_invalid_milestone_does_not_run_training_stage(setup, until):
     with pytest.raises(ValueError):
         worker.execute(req)
     assert len(calls) == 2
+
+
+def test_gemma_continuation_dispatches_once_and_then_uses_ordinary_resume(
+    setup, monkeypatch
+):
+    from venom_core.services.gemma4_operator.profile import MODEL
+    from venom_core.services.gemma4_operator.training import (
+        CONTINUATION_HASH,
+        CONTINUATION_RECEIPT,
+    )
+
+    _, run, request, calls = setup
+    train = request("train")
+    manifest = train["manifest"]
+    manifest["identity"].update(
+        model=MODEL, limits={"max_updates": 45, "max_seconds": 100}
+    )
+    source = run / "input" / CONTINUATION_RECEIPT
+    write_json(source, {"step": 29})
+    manifest["files"] = {CONTINUATION_RECEIPT: {"sha256": worker.file_digest(source)}}
+    write_json(run / "input/.bundle-manifest.json", manifest)
+    proof = run / "qualification.json"
+    write_json(proof, {})
+    monkeypatch.setattr(worker, "proof_for", lambda *args: proof)
+    with pytest.raises(ValueError, match="continuation_input_mismatch"):
+        worker.execute(train)
+    assert not calls
+
+    manifest["identity"][CONTINUATION_HASH] = worker.file_digest(source)
+    write_json(run / "input/.bundle-manifest.json", manifest)
+    train = request("train")
+    worker.execute(train)
+    assert [(row["stage"], row["updates"]) for row in calls] == [
+        ("continue", 12),
+        ("train-resume", 4),
+    ]
+    assert Path(calls[0]["checkpoint"]) == source.parent
+    assert Path(calls[1]["checkpoint"]) == Path(calls[0]["output"]) / "checkpoint"
+    assert all(row[CONTINUATION_HASH] == worker.file_digest(source) for row in calls)
+    result = Path(train["attempt_root"]) / "result"
+    assert json.loads((result / "checkpoint/receipt.json").read_text())["step"] == 45

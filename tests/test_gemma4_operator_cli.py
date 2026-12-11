@@ -575,6 +575,8 @@ def test_session_cli_passes_frozen_evaluation_manifest_file(
     ]
     for path in (encoded, binding, evaluation):
         path.write_text("{}")
+    source_result = tmp_path / "old-result"
+    source_result.mkdir()
     observed = {}
 
     def prepare(*args, **kwargs):
@@ -599,6 +601,8 @@ def test_session_cli_passes_frozen_evaluation_manifest_file(
             str(tmp_path / "session"),
             "--evaluation-cases",
             str(evaluation),
+            "--continue-from",
+            str(source_result),
             "--precision",
             "nf4",
             "--run-id",
@@ -612,4 +616,5 @@ def test_session_cli_passes_frozen_evaluation_manifest_file(
     assert result == 0
     assert observed["evaluation_cases"] == evaluation
     assert observed["max_updates"] == 125
+    assert observed["continue_from"] == source_result
     assert json.loads(capsys.readouterr().out)["status"] == "SESSION_PACKAGE_PREPARED"

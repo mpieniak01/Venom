@@ -328,7 +328,8 @@ pilot settings. `encode-material --profile ... --input release.json --snapshot
 
 Session preparation verifies canonical data, encoding, binding, recipe, actual
 source hashes and dependencies. Its training ZIP contains only recipe,
-encoded train/validation and binding: no holdout, retention answers or weights.
+encoded train/validation and binding by default. It excludes holdout and
+retention answers.
 Freeze code before final packaging. Optional report `--output` must be outside
 the self-publishing destination and is checked before any artifact creation.
 
@@ -361,6 +362,23 @@ Failures retain the host and checkpoints. Attachment/activation is a separate
 operator task. Source preparation and mock tests do not certify GPU performance
 or model quality. The existing shared hash lock includes the exact vision
 dependency closure as well as Torch, Transformers and PEFT.
+
+### Continue on a changed dataset
+
+Prepare a new run with `prepare-session --continue-from <source-result>`.
+Use the successful source run's `result` directory or the `payload` directory
+from its verified result archive collected with `--include-checkpoint`.
+The package includes the sealed source checkpoint, its environment identity,
+and its encoded train/validation data so the worker can verify the original
+validation probe. Use the same base snapshot and training recipe.
+
+Qualify the new package with the usual smoke stage, then start its train stage.
+`--max-updates` is the final global step. To add 33 updates after step 29,
+set it to 62. The worker restores the optimizer, global step and RNG, then
+starts the new dataset's sampling order at position zero. It records the
+source receipt hash in the new run's identity. Ordinary resume uses the
+new run's checkpoint, requires its exact fingerprint, and resumes the saved
+position in the new sampling order.
 
 ## Training stack upgrades and retained checkpoints
 

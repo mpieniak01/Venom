@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,13 @@ from .identity import bind_ollama
 from .material import digest, prepare_material
 from .paths import checked_directory, checked_file
 from .profile import BOLT_MODEL, GemmaProfile
-from .training import GemmaTrainingRecipe
+from .training import (
+    CHECKPOINT_RECEIPT,
+    CONTINUATION_DIRECTORY,
+    CONTINUATION_HASH,
+    GemmaTrainingRecipe,
+    continuation_source,
+)
 
 Json = dict[str, Any]
 MAX_METADATA_BYTES = 64 * 1024 * 1024
@@ -281,6 +288,31 @@ def _evaluation_bundle(
     }
 
 
+def _continuation_input(
+    result: Path, recipe: GemmaTrainingRecipe, encoded: Json, max_updates: int
+) -> tuple[str, list[str]]:
+    checkpoint = result / "checkpoint"
+    checksum = sha256(checkpoint / CHECKPOINT_RECEIPT)
+    source, receipt = continuation_source(checkpoint, checksum)
+    if source.get("recipe") != recipe.identity():
+        raise ValueError("gemma_training_continuation_incompatible")
+    old_encoded = _read(result / "data-manifest.json")
+    if old_encoded.get("encoded_release_sha256") != source.get(
+        "encoded_release_sha256"
+    ):
+        raise ValueError("gemma_training_continuation_source_data_mismatch")
+    if old_encoded["encoded_release_sha256"] == encoded["encoded_release_sha256"]:
+        raise ValueError("gemma_training_continuation_data_unchanged")
+    if max_updates <= receipt["step"]:
+        raise ValueError("remote_training_checkpoint_budget_exhausted")
+    return checksum, [
+        "environment.json",
+        "data-manifest.json",
+        f"checkpoint/{CHECKPOINT_RECEIPT}",
+        *(f"checkpoint/{name}" for name in sorted(receipt["files"])),
+    ]
+
+
 def prepare_session(
     corpus_root: Path,
     encoded_path: Path,
@@ -293,6 +325,7 @@ def prepare_session(
     max_updates: int,
     max_seconds: int,
     evaluation_cases: Path | None = None,
+    continue_from: Path | None = None,
 ) -> Json:
     """Package validated inputs; remote GPU admission and smoke stay mandatory.
 
@@ -300,7 +333,8 @@ def prepare_session(
     native train/validation tensors and the observed variant binding, never the
     canonical holdout, capability answers, raw chats, credentials or weights.
     An optional separate evaluation archive contains the hidden frozen oracles and
-    their image fixtures; it never changes the three-file training input archive.
+    their image fixtures. A continuation explicitly adds the source checkpoint
+    and its encoded data for verified restoration.
     """
     _budget(run_id, max_updates, max_seconds)
     recipe.validate()
@@ -335,6 +369,14 @@ def prepare_session(
         snapshot,
         {"max_updates": max_updates, "max_seconds": max_seconds},
     )
+    names = list(INPUT_FILES)
+    source_files: list[str] = []
+    if continue_from is not None:
+        continue_from = checked_directory(continue_from)
+        source_hash, source_files = _continuation_input(
+            continue_from, recipe, encoded, max_updates
+        )
+        identity[CONTINUATION_HASH] = source_hash
     # Reserve the immutable destination only after all input checks have passed.
     # If disk publication fails, leave this incomplete directory for diagnosis.
     output.mkdir(mode=0o700)
@@ -344,13 +386,20 @@ def prepare_session(
         INPUT_FILES, (recipe.identity(), encoded, binding), strict=True
     ):
         _publish(staging / name, document)
+    if continue_from is not None:
+        for name in source_files:
+            archived_name = f"{CONTINUATION_DIRECTORY}/{safe_relative(name)}"
+            target = staging / archived_name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(operator_path(continue_from / name), target)
+            names.append(archived_name)
     bundle = create_bundle(
         staging,
-        INPUT_FILES,
+        names,
         output / INPUT_ARCHIVE,
         run_id=run_id,
         identity=identity,
-        max_bytes=MAX_METADATA_BYTES,
+        max_bytes=2 * 1024**3 if source_files else MAX_METADATA_BYTES,
     )
     evaluation = _evaluation_bundle(evaluation_source, output, identity)
     report = {
@@ -363,7 +412,7 @@ def prepare_session(
         "source_release_sha256": release["release_sha256"],
         "source_training_records_sha256": release["training_payload"]["records_sha256"],
         "split_summary": encoded["split_summary"],
-        "input_files": list(INPUT_FILES),
+        "input_files": names,
         "transfer_archive": INPUT_ARCHIVE,
         "transfer_sha256": sha256(output / INPUT_ARCHIVE),
         "bundle_manifest_sha256": bundle["manifest_sha256"],
@@ -385,7 +434,7 @@ def prepare_session(
         ],
         "canonical_holdout_in_bundle": False,
         "capability_answers_in_bundle": False,
-        "weights_in_bundle": False,
+        "weights_in_bundle": bool(source_files),
         "host_created": False,
         "model_loaded": False,
         "gpu_qualified": False,

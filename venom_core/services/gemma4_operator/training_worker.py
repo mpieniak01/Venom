@@ -41,7 +41,9 @@ from .profile import (
     loader_for_model,
 )
 from .training import (
+    CONTINUATION_HASH,
     GemmaTrainingRecipe,
+    continuation_source,
     execution_identity,
     identity_fingerprint,
     read_json,
@@ -357,6 +359,11 @@ class GemmaSession(Session):
         )
         self.initial_adapter_hash = self.adapter_hash()
 
+    def start_dataset(self) -> None:
+        """Reset only the sampler after restoring the old training state."""
+        self.dataset_start_step = self.step
+        del self.sampling_state
+
     def context_backward(self, row: dict) -> dict[str, Any]:
         """Full-context memory/backward stress, unsupervised padding, no update."""
         count = self.profile.context - len(row["input_ids"])
@@ -445,6 +452,28 @@ def _validate_training_qualification(
             raise ValueError("gemma_training_qualification_artifact_changed")
 
 
+def _continuation_checkpoint(
+    checkpoint: Path, identity: dict, profile: GemmaProfile
+) -> tuple[dict, dict]:
+    source, receipt = continuation_source(checkpoint, identity[CONTINUATION_HASH])
+    compatible = (
+        "model_profile",
+        "recipe",
+        "weights",
+        "weights_index",
+        "generation_config_sha256",
+    )
+    if any(key not in source or source[key] != identity[key] for key in compatible):
+        raise ValueError("gemma_training_continuation_incompatible")
+    document, records = load_encoded(checkpoint.parent / "data-manifest.json", profile)
+    source_data = document["encoded_release_sha256"]
+    if source.get("encoded_release_sha256") != source_data:
+        raise ValueError("gemma_training_continuation_source_data_mismatch")
+    if source_data == identity["encoded_release_sha256"]:
+        raise ValueError("gemma_training_continuation_data_unchanged")
+    return receipt, records["validation"][0]
+
+
 def _training_stage(
     request: dict,
     output: Path,
@@ -456,22 +485,30 @@ def _training_stage(
     fingerprint: str,
     session_factory: Callable,
     mask_evidence: dict,
+    continuation: tuple[dict, dict] | None,
 ) -> dict:
     checkpoint = request.get("checkpoint")
     adapter = operator_path(checkpoint) if checkpoint else None
-    previous = verified_checkpoint(adapter, fingerprint) if adapter else None
-    if stage in {"train", "resume"}:
+    training = records["train"]
+    validation = records["validation"]
+    previous, probe_row = continuation or (
+        verified_checkpoint(adapter, fingerprint) if adapter else None,
+        validation[0],
+    )
+    if stage in {"train", "continue", "resume"}:
         _validate_training_qualification(
             request["qualification"],
             fingerprint,
             mask_evidence,
         )
     session = session_factory(recipe, snapshot, adapter)
-    training = records["train"]
-    validation = records["validation"]
     reload_ok = (
-        session.restore(adapter, validation[0], fingerprint) if adapter else False
+        session.restore(adapter, probe_row, previous["fingerprint"])
+        if previous is not None
+        else False
     )
+    if continuation is not None:
+        session.start_dataset()
     initial = session.step
     if previous is not None and initial != previous["step"]:
         raise ValueError("gemma_training_resume_step_changed")
@@ -495,6 +532,11 @@ def _training_stage(
     if session.step != initial + updates:
         raise RuntimeError("gemma_training_update_count_mismatch")
     details = {}
+    if continuation is not None:
+        details["continuation"] = {
+            "source_fingerprint": continuation[0]["fingerprint"],
+            "dataset_start_step": initial,
+        }
     if stage == "smoke-resume":
         details["context_backward"] = session.context_backward(validation[0])
         checks.update(
@@ -603,6 +645,8 @@ def run(
     # Admission is required even for a CUDA probe: no local or CI GPU surprises.
     owner_check()
     hardware = runtime_probe()
+    if source_hash := request.get(CONTINUATION_HASH):
+        identity[CONTINUATION_HASH] = source_hash
     fingerprint = identity_fingerprint(identity, hardware)
     output = operator_path(request["output"])
     output.mkdir(parents=True, exist_ok=False)
@@ -629,6 +673,13 @@ def run(
             hardware,
         )
     else:
+        continuation = (
+            _continuation_checkpoint(
+                operator_path(request["checkpoint"]), identity, profile
+            )
+            if stage == "continue"
+            else None
+        )
         result = _training_stage(
             request,
             output,
@@ -640,6 +691,7 @@ def run(
             fingerprint,
             session_factory,
             mask_evidence(document, records),
+            continuation,
         )
     write_json(output / "status.json", {"state": "succeeded", "stage": stage})
     return result

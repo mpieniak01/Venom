@@ -226,11 +226,16 @@ class Session:
         if families is None or len(families) != len(rows):
             raise ValueError("granite_sampling_families_required")
         sampler = FamilyEpochOrder(families, self.profile.seed)
-        expected = sampler.identity(self.step * self.profile.accumulation)
+        expected = sampler.identity(self._sample_position())
         if getattr(self, "sampling_state", expected) != expected:
             raise ValueError("granite_sampling_checkpoint_changed")
         self.sampling_state = expected
         return sampler
+
+    def _sample_position(self) -> int:
+        return (self.step - getattr(self, "dataset_start_step", 0)) * (
+            self.profile.accumulation
+        )
 
     def train(self, rows, updates: int, *, families: list[str] | None = None):
         """Resume the selected row policy; dropout RNG is checkpointed separately."""
@@ -244,7 +249,7 @@ class Session:
             total = 0.0
             tokens = 0
             for micro in range(self.profile.accumulation):
-                position = self.step * self.profile.accumulation + micro
+                position = self._sample_position() + micro
                 index = sampler.index(position) if sampler else position % len(rows)
                 loss, count = loss_for(self.model, self.batch(rows[index]))
                 total += finite(loss.detach(), "loss") / self.profile.accumulation
@@ -256,9 +261,7 @@ class Session:
             self.step += 1
             self.target_tokens += tokens
             if sampler:
-                self.sampling_state = sampler.identity(
-                    self.step * self.profile.accumulation
-                )
+                self.sampling_state = sampler.identity(self._sample_position())
             event = {
                 "step": self.step,
                 "loss": total,
@@ -323,6 +326,8 @@ class Session:
         }
         if self.profile.row_order != "sequential":
             state["sampling"] = self.sampling_state
+            if dataset_start := getattr(self, "dataset_start_step", 0):
+                state["dataset_start_step"] = dataset_start
         self.torch.save(state, path / "training-state.pt")
         write_json(
             path / "receipt.json",
@@ -355,20 +360,25 @@ class Session:
         }:
             raise RuntimeError("granite_scheduler_mismatch")
         sampling = state.get("sampling")
+        dataset_start = state.get("dataset_start_step", 0)
+        if type(dataset_start) is not int or not 0 <= dataset_start <= state["step"]:
+            raise ValueError("granite_sampling_checkpoint_invalid")
         if self.profile.row_order == "sequential":
-            if sampling is not None:
+            if sampling is not None or dataset_start:
                 raise ValueError("granite_sampling_policy_mismatch")
         elif (
             not isinstance(sampling, dict)
             or sampling.get("policy") != self.profile.row_order
             or sampling.get("seed") != self.profile.seed
-            or sampling.get("samples_seen") != state["step"] * self.profile.accumulation
+            or sampling.get("samples_seen")
+            != (state["step"] - dataset_start) * self.profile.accumulation
         ):
             raise ValueError("granite_sampling_checkpoint_invalid")
         else:
             self.sampling_state = sampling
         self.optimizer.load_state_dict(state["optimizer"])
         self.step = state["step"]
+        self.dataset_start_step = dataset_start
         self.target_tokens = state["target_tokens"]
         self.torch.set_rng_state(state["cpu_rng"])
         self.torch.cuda.set_rng_state_all(state["cuda_rng"])

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venom Core",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "paths": {
     "/api/v1/tasks": {

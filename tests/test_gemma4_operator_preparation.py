@@ -652,7 +652,7 @@ def test_bolt_smoke_rejects_snapshot_revision_before_reading_encoded_data(
         )
 
 
-def test_continuation_package_binds_sealed_source_checkpoint(inputs):
+def test_continuation_package_binds_sealed_source_checkpoint(inputs, monkeypatch):
     from venom_core.services.gemma4_operator import training
 
     source = inputs["tmp"] / "source-result"
@@ -663,11 +663,11 @@ def test_continuation_package_binds_sealed_source_checkpoint(inputs):
     _rehash(old)
     _write(source / "data-manifest.json", old)
     identity = {
+        "model_profile": inputs["profile"].identity(),
         "recipe": GemmaTrainingRecipe.for_profile(inputs["profile"]).identity(),
         "encoded_release_sha256": old["encoded_release_sha256"],
     }
     hardware = {"gpu": "fixture"}
-    _write(source / "environment.json", {"identity": identity, "hardware": hardware})
     for name in (
         "adapter_config.json",
         "adapter_model.safetensors",
@@ -675,14 +675,38 @@ def test_continuation_package_binds_sealed_source_checkpoint(inputs):
     ):
         (checkpoint / name).write_bytes(b"fixture")
     receipt = checkpoint / "receipt.json"
-    _write(
-        receipt,
-        {
-            "fingerprint": training.identity_fingerprint(identity, hardware),
-            "step": 29,
-            "files": {p.name: preparation.sha256(p) for p in checkpoint.iterdir()},
-        },
-    )
+    checkpoint_files = {p.name: preparation.sha256(p) for p in checkpoint.iterdir()}
+
+    def seal_source(profile_identity):
+        environment = {**identity, "model_profile": profile_identity}
+        _write(
+            source / "environment.json", {"identity": environment, "hardware": hardware}
+        )
+        _write(
+            receipt,
+            {
+                "fingerprint": training.identity_fingerprint(environment, hardware),
+                "step": 29,
+                "files": checkpoint_files,
+            },
+        )
+
+    incompatible = {**identity["model_profile"], "files": {}}
+    seal_source(incompatible)
+    with pytest.raises(ValueError, match="gemma_training_continuation_incompatible"):
+        _run(inputs, continue_from=source, max_updates=62)
+
+    seal_source(identity["model_profile"])
+    corrupt = copy.deepcopy(old)
+    corrupt["records"]["train"][0]["input_ids"][1] = 3
+    _write(source / "data-manifest.json", corrupt)
+    with pytest.raises(
+        ValueError, match="gemma_encoding_encoded_release_hash_mismatch"
+    ):
+        _run(inputs, continue_from=source, max_updates=62)
+    assert not (inputs["tmp"] / "session").exists()
+
+    _write(source / "data-manifest.json", old)
     with pytest.raises(ValueError, match="budget_exhausted"):
         _run(inputs, continue_from=source, max_updates=29)
     report = _run(inputs, continue_from=source, max_updates=62)
@@ -693,6 +717,18 @@ def test_continuation_package_binds_sealed_source_checkpoint(inputs):
         "sha256"
     ] == preparation.sha256(receipt)
     assert "continuation/checkpoint/training-state.pt" in manifest["files"]
-    (checkpoint / "training-state.pt").write_bytes(b"modified")
+    copyfile = preparation.shutil.copyfile
+
+    def change_during_copy(src, dst):
+        if src == checkpoint / "training-state.pt":
+            src.write_bytes(b"modified")
+        return copyfile(src, dst)
+
+    racing = inputs["tmp"] / "racing"
+    with monkeypatch.context() as patch:
+        patch.setattr(preparation.shutil, "copyfile", change_during_copy)
+        with pytest.raises(ValueError, match="checkpoint_hash_mismatch"):
+            _run(inputs, continue_from=source, destination=racing)
+    assert not (racing / "input.zip").exists()
     with pytest.raises(ValueError, match="checkpoint_hash_mismatch"):
         _run(inputs, continue_from=source, destination=inputs["tmp"] / "corrupt")

@@ -322,7 +322,11 @@ def frozen_evaluation_identity(
 
 
 def _parent_judgments(
-    calibration: dict, bundle: dict, judgments_path: Path | None
+    calibration: dict,
+    bundle: dict,
+    judgments_path: Path | None,
+    *,
+    allow_cutoff: bool = False,
 ) -> list[dict]:
     if not semantic_judge_dispatch.is_semantic(calibration):
         if judgments_path is not None:
@@ -350,7 +354,8 @@ def _parent_judgments(
             semantic_judge_dispatch.verify_review_receipt(
                 pin, calibration["cases"][case_id], case, answer, grade
             )
-            if grade["reason"] == UNCERTAIN:
+            cutoff = answer.get("error") is None and answer.get("finish") == "length"
+            if grade["reason"] == UNCERTAIN and not (allow_cutoff and cutoff):
                 raise ValueError("campaign_parent_semantic_judgments_incomplete")
     return judgments
 
@@ -421,6 +426,7 @@ def register_parent_reference(
                 "identity": f"parent:{adapter_id}:{checkpoint_step}",
                 "sha256": stable_hash(seal),
                 "kind": "academy",
+                "judgments_sha256": stable_hash(grades) if judgments_path else None,
             },
             "cases": evaluated_cases(report, categories, grades, mapping),
             "candidate_sha256": adapter["weights_sha256"],

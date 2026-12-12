@@ -315,6 +315,18 @@ def _freeze_plan_quality_policy(
     )
 
 
+def _omit_default_plan_fields(spec: CampaignSpec, payload: dict) -> None:
+    """Keep the plan hash compatible with earlier default settings."""
+    review = spec.conversation_review
+    if review is not None:
+        if review.final_mode == "local":
+            payload["conversation_review"].pop("final_mode")
+        if review.automatic is None:
+            payload["conversation_review"].pop("automatic")
+    if not spec.selection.protect_parent_full_pass:
+        payload["selection"].pop("protect_parent_full_pass")
+
+
 def _plan(spec: CampaignSpec, experiments: CampaignExperiments) -> dict:
     extra: dict = {}
     if spec.strategy == "optuna":
@@ -355,18 +367,7 @@ def _plan(spec: CampaignSpec, experiments: CampaignExperiments) -> dict:
         "profile_identity": identity,
         "variants": variants,
     }
-    if (
-        spec.conversation_review is not None
-        and spec.conversation_review.final_mode == "local"
-    ):
-        payload["conversation_review"].pop("final_mode")
-    if (
-        spec.conversation_review is not None
-        and spec.conversation_review.automatic is None
-    ):
-        payload["conversation_review"].pop("automatic")
-    if not spec.selection.protect_parent_full_pass:
-        payload["selection"].pop("protect_parent_full_pass")
+    _omit_default_plan_fields(spec, payload)
     if extension is not None:
         payload["extension"] = extension
     _freeze_plan_quality_policy(spec, experiments, variants, payload)

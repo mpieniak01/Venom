@@ -23,6 +23,7 @@ COUNT = r"(?P<count>[1-9]\d{0,5})"
 COUNT_WORDS = {
     "jeden": "1",
     "jedna": "1",
+    "jedno": "1",
     "jedną": "1",
     "dwa": "2",
     "dwie": "2",
@@ -47,7 +48,7 @@ COUNT_WORDS = {
 QUANTITY = rf"(?:[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)})"
 ROW_COUNT = rf"(?P<quantity>{QUANTITY})"
 PRICE = r"(?P<price>(?:0|[1-9]\d{0,6})(?:[.,]\d{1,2})?) (?:zł|pln)"
-_GROSZE = re.compile(r"(?<![\w.,])([0-9]{1,7}) (?:gr|groszy)\b")
+_GROSZE = re.compile(r"(?<![\w.,])((?a:\d{1,7})) (?:gr|groszy)\b")
 _EXPLICIT_COST = re.compile(
     r"^(?:oblicz|policz) kalkulatorem koszt (?=" + QUANTITY + r" )", re.I
 )
@@ -261,7 +262,7 @@ class Bill:
             )
         self.items[name] = Item(count, price)
 
-    def apply(self, text: str) -> None:
+    def apply(self, text: str, *, clarify_price: bool = False) -> None:
         text = _checked_text(text)
         self.amount_only = self.fixed_precision = False
         short_answer = text.rstrip(".!").rstrip()
@@ -275,7 +276,7 @@ class Bill:
             return
         offer: str | None = None
         selected_in_turn = None
-        for clause in _clauses(text):
+        for index, clause in enumerate(_clauses(text)):
             if selected := SUBSET.fullmatch(clause):
                 selected_in_turn = self._select_once(selected["name"], selected_in_turn)
             if match := UNIT_OFFER.fullmatch(clause):
@@ -285,7 +286,7 @@ class Bill:
             if offer and (match := ORDER_COUNT.fullmatch(clause)):
                 self.items[offer].count = match["count"]
             else:
-                self._apply_clause(clause)
+                self._apply_clause(clause, clarify_price=clarify_price and index == 0)
             offer = None
 
     def _select_once(self, name: str, previous: str | None) -> str:
@@ -296,7 +297,7 @@ class Bill:
             )
         return selected
 
-    def _apply_clause(self, clause: str) -> None:
+    def _apply_clause(self, clause: str, *, clarify_price: bool) -> None:
         if _bare_value(clause):
             raise BillQuestion(GENERIC)
         if match := ROW.fullmatch(
@@ -304,7 +305,11 @@ class Bill:
         ) or _FIXED_ITEM.fullmatch(clause):
             amount = match["quantity"]
             self.add(match["name"], COUNT_WORDS.get(amount, amount), match["price"])
-        elif not (self._revise(clause) or self._scope(clause) or clause == FILLER):
+        elif not (
+            self._revise(clause, clarify_price=clarify_price)
+            or self._scope(clause)
+            or clause == FILLER
+        ):
             raise BillQuestion(GENERIC)
 
     def _fill_missing(self, match: re.Match[str]) -> None:
@@ -333,7 +338,7 @@ class Bill:
             )
         return item
 
-    def _revise(self, clause: str) -> bool:
+    def _revise(self, clause: str, *, clarify_price: bool) -> bool:
         if match := ADD_WITHOUT_PRICE.fullmatch(clause):
             count = COUNT_WORDS.get(match["quantity"], match["quantity"])
             self.add(match["name"], count, None)
@@ -348,9 +353,7 @@ class Bill:
         elif match := _UNCHANGED_ITEM.fullmatch(clause):
             self._active(match["name"])
         elif match := _REMAINING_COUNT.fullmatch(clause):
-            item = self._active(match["name"])
-            if item.count != COUNT_WORDS.get(match["quantity"], match["quantity"]):
-                raise BillQuestion(GENERIC)
+            self._confirm_remaining_count(match)
         elif match := CHANGE_FROM.fullmatch(clause):
             self._change_from(match)
         elif (
@@ -360,17 +363,29 @@ class Bill:
         ):
             self._price(match, correction=True)
         elif match := CHANGE_PRICE.fullmatch(clause):
-            self._price(match, correction=" jednak " in clause or " teraz " in clause)
+            self._price(
+                match,
+                correction=clarify_price or " jednak " in clause or " teraz " in clause,
+            )
         elif match := ITEM_PRICE.fullmatch(clause):
-            self._price(match, correction=False)
+            self._price(match, correction=clarify_price)
         elif match := UNKNOWN_COUNT.fullmatch(clause):
-            if self.candidates(match["name"]):
-                self.items[self.resolve(match["name"])].count = None
-            else:
-                self.add(match["name"], None, None)
+            self._clear_count(match["name"])
         else:
             return False
         return True
+
+    def _confirm_remaining_count(self, match: re.Match[str]) -> None:
+        item = self._active(match["name"])
+        quantity = match["quantity"]
+        if item.count != COUNT_WORDS.get(quantity, quantity):
+            raise BillQuestion(GENERIC)
+
+    def _clear_count(self, name: str) -> None:
+        if self.candidates(name):
+            self.items[self.resolve(name)].count = None
+        else:
+            self.add(name, None, None)
 
     def _change_from(self, match: re.Match[str]) -> None:
         item = self._active(match["name"])
@@ -450,23 +465,30 @@ class Bill:
                 " ".join(missing_values) or "Które pozycje uwzględnić w rachunku?"
             )
 
-        def render(result: str) -> str:
-            if self.amount_only:
-                if self.fixed_precision:
-                    amount = Decimal(result.removesuffix(" zł").replace(",", "."))
-                    return f"{amount:.2f} zł".replace(".", ",")
-                return result
-            if missing_values:
-                return "\n".join(
-                    [
-                        *lines,
-                        f"Suma znanych pozycji: {result}.",
-                        "Pełna kwota jest nieznana. " + " ".join(missing_values),
-                    ]
-                )
-            return "\n".join([*lines, f"Razem: {result}"])
+        return StudioCalculation(
+            "+".join(terms),
+            "zł",
+            lambda result: self._render_total(result, lines, missing_values),
+            failure_reply=GENERIC,
+        )
 
-        return StudioCalculation("+".join(terms), "zł", render, failure_reply=GENERIC)
+    def _render_total(
+        self, result: str, lines: list[str], missing_values: list[str]
+    ) -> str:
+        if self.amount_only and self.fixed_precision:
+            amount = Decimal(result.removesuffix(" zł").replace(",", "."))
+            result = f"{amount:.2f} zł".replace(".", ",")
+        if missing_values:
+            return "\n".join(
+                [
+                    *lines,
+                    f"Suma znanych pozycji: {result}.",
+                    "Pełna kwota jest nieznana. " + " ".join(missing_values),
+                ]
+            )
+        if self.amount_only:
+            return result
+        return "\n".join([*lines, f"Razem: {result}"])
 
 
 def _missing_bill_value(name: str, *, count_missing: bool) -> str:
@@ -520,6 +542,7 @@ def _follow(text: str) -> bool:
     return bool(
         FOLLOW.match(text)
         or _UNKNOWN_PRICE_INCREASE.fullmatch(clause)
+        or _PRINT_RATE.fullmatch(clause.rstrip(".!"))
         or CHANGE_COUNT.fullmatch(clause)
         or _BILL_CLARIFICATION.fullmatch(text.strip().lower().rstrip("?!."))
         or TOTAL.fullmatch(clause)
@@ -649,6 +672,7 @@ def _clarifies(text: str, field: str | None) -> bool:
         CHANGE_PRICE.fullmatch(clause)
         or ITEM_PRICE.fullmatch(clause)
         or ITEM_PRICE_REVISION.fullmatch(clause)
+        or _PRINT_RATE.fullmatch(clause)
         or REVISE_UNIT_PRICE.fullmatch(clause)
         or _CHANGE_UNIT_PRICE.fullmatch(clause)
     )
@@ -669,7 +693,9 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
         # only after every clause has been accounted for.
         proposed = deepcopy(bill)
         try:
-            proposed.apply(text)
+            proposed.apply(
+                text, clarify_price=bool(question and disputed_field == "named_price")
+            )
         except BillQuestion as exc:
             question, disputed_field = str(exc), _short_field(text)
         else:

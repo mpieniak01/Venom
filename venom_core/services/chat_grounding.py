@@ -244,6 +244,7 @@ _LOCATION = re.compile(
 )
 _RESULT_URL = re.compile(r"^URL:\s*(https?://\S+)", re.M)
 PUBLIC_SOURCE_BLOCK = "\n[PUBLIC_SOURCES]"
+_PUBLIC_SOURCE_END = "\n[/PUBLIC_SOURCES]"
 _SEARCH_FAILURE = ("Wystąpił błąd", "Nie znaleziono wyników")
 
 
@@ -458,7 +459,7 @@ async def _feed_headline_context(
                 "Oznacz odpowiedź jako «Nagłówek RSS». Dołącz datę publikacji "
                 "i pełny link do tej pozycji. Zachowaj zakres informacji "
                 "z nagłówka i zaznacz, że artykułu nie odczytano.\n"
-                f"{lines}\n[/PUBLIC_SOURCES]",
+                f"{lines}{_PUBLIC_SOURCE_END}",
                 PublicSourceEvidence("rss_headlines"),
                 headlines=tuple(headlines),
             )
@@ -524,7 +525,7 @@ async def _weather_context(message: str, policy: str) -> str:
         "weather" if result.verified else "unavailable"
     )
     context = (
-        f"{policy}{result.excerpt}\n[/PUBLIC_SOURCES]"
+        f"{policy}{result.excerpt}{_PUBLIC_SOURCE_END}"
         if result.verified
         else result.excerpt
     )
@@ -571,7 +572,7 @@ async def _wiki_question_field(question: re.Match[str], policy: str) -> str:
     fact = f"{label}: {match[1]}"
     excerpt = f"[1] {page.title} | {page.url} | {fact}"
     return PublicSourceContext(
-        policy + excerpt + "\n[/PUBLIC_SOURCES]",
+        policy + excerpt + _PUBLIC_SOURCE_END,
         PublicSourceEvidence("wiki", excerpt=excerpt),
     )
 
@@ -584,24 +585,34 @@ async def _wiki_exact_title(message: re.Match[str], policy: str) -> str:
     if not result:
         reply = "Nie znaleziono dokładnego hasła w polskiej Wikipedii."
         return PublicSourceContext(
-            policy + reply + "\n[/PUBLIC_SOURCES]",
+            policy + reply + _PUBLIC_SOURCE_END,
             PublicSourceEvidence("wiki_title_missing"),
             reply=reply,
         )
     source = result[0]
     excerpt = f"[1] {source.title} | {source.url} | {source.extract}"
     return PublicSourceContext(
-        policy + excerpt + "\n[/PUBLIC_SOURCES]",
+        policy + excerpt + _PUBLIC_SOURCE_END,
         PublicSourceEvidence("wiki", excerpt=excerpt),
         reply=f"Znaleziono dokładne hasło: {source.title}. {source.url}",
     )
 
 
 def _wiki_topic(message: str) -> str:
+    topic = message
     explicit = _WIKI_EXPLICIT_QUESTION.match(message)
     if explicit and (question := _WIKI_QUESTION_TOPIC.match(message, explicit.end())):
-        return question["topic"].strip()
-    return message
+        topic = question["topic"].strip()
+    lookup = _WIKI_LOOKUP.match(message)
+    definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
+    if prefix := _WIKI_TOPIC_PREFIX.match(definition):
+        first_question = _WIKI_FORMAT_TRAILER.sub("", definition[prefix.end() :]).split(
+            "?", 1
+        )[0]
+        first_question = _WIKI_ENTRY_TERMS.sub(" ", first_question).strip(" .!")
+        if first_question:
+            return first_question
+    return topic
 
 
 async def _mission_sources(
@@ -633,36 +644,31 @@ async def _mission_sources(
     ]
 
 
+async def _wiki_compare_articles(comparison: re.Match[str], policy: str) -> str:
+    articles = await asyncio.gather(
+        *(
+            search_polish_wikipedia(comparison[key], limit=1)
+            for key in ("first", "second")
+        )
+    )
+    if not all(articles):
+        return PublicSourceUnavailable.WIKIPEDIA
+    first, second = (article[0] for article in articles)
+    section = await search_wikipedia_section(second, ("wody", "hydrografia"))
+    return _wiki_article_context(policy, [first, section or second])
+
+
 async def _wiki_context(message: str, policy: str) -> str:
     if exact := _WIKI_EXACT_TITLE.fullmatch(message.strip()):
         return await _wiki_exact_title(exact, policy)
     field_question = _WIKI_FIELD_QUESTION.fullmatch(message.strip())
     if comparison := _WIKI_COMPARISON.fullmatch(message.strip()):
-        articles = await asyncio.gather(
-            *(
-                search_polish_wikipedia(comparison[key], limit=1)
-                for key in ("first", "second")
-            )
-        )
-        if all(articles):
-            first, second = (article[0] for article in articles)
-            section = await search_wikipedia_section(second, ("wody", "hydrografia"))
-            return _wiki_article_context(policy, [first, section or second])
-        return PublicSourceUnavailable.WIKIPEDIA
+        return await _wiki_compare_articles(comparison, policy)
     if field_question is not None and not _WIKI_FIELD_EXTRA.search(
         field_question["start"] or field_question["region"]
     ):
         return await _wiki_question_field(field_question, policy)
     topic = _wiki_topic(message)
-    lookup = _WIKI_LOOKUP.match(message)
-    definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
-    if prefix := _WIKI_TOPIC_PREFIX.match(definition):
-        first_question = _WIKI_FORMAT_TRAILER.sub("", definition[prefix.end() :]).split(
-            "?", 1
-        )[0]
-        first_question = _WIKI_ENTRY_TERMS.sub(" ", first_question).strip(" .!")
-        if first_question:
-            topic = first_question
     kind = requested_unit_fact(message)
     if kind is not None:
         topic = unit_spec(kind).topic
@@ -713,7 +719,7 @@ def _wiki_article_context(
         for index, item in enumerate(sources, 1)
     )
     return PublicSourceContext(
-        policy + excerpt + "\n[/PUBLIC_SOURCES]",
+        policy + excerpt + _PUBLIC_SOURCE_END,
         PublicSourceEvidence("wiki", excerpt=excerpt, wiki_unit=unit),
         reply=reply,
     )
@@ -810,6 +816,6 @@ async def _news_context(message: str, policy: str) -> str:
         f"{policy}Only the dated article excerpts below were read and checked. "
         "Cite the source URL for each current claim; distinguish its publication "
         "date from the retrieval time.\n"
-        f"{article_context[:4900]}\n[/PUBLIC_SOURCES]",
+        f"{article_context[:4900]}{_PUBLIC_SOURCE_END}",
         PublicSourceEvidence("article_excerpt"),
     )

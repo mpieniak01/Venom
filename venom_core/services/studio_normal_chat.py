@@ -509,6 +509,34 @@ def _fit_source_context(
     return system_context, scope_reply, headlines, evidence
 
 
+def _retain_source_evidence(
+    plan: StudioSourcePlan,
+    evidence: PublicSourceEvidence | None,
+    scope_reply: str | None,
+    remaining: int,
+    message: str,
+) -> PublicSourceEvidence | None:
+    previous = plan.retained_evidence
+    if previous is None:
+        return evidence
+    if (
+        evidence is not None
+        and evidence.scope == "wiki"
+        and previous.scope == "wiki"
+        and plan.query is not None
+    ):
+        return combine_wikipedia_reads(previous, evidence)
+    if (plan.prior_context and len(plan.prior_context) <= remaining) or (
+        scope_reply
+        and (
+            previous.scope in {"wiki", "wiki_title_missing", "unavailable"}
+            or asks_for_used_wikipedia_link(message)
+        )
+    ):
+        return evidence or previous
+    return evidence
+
+
 async def prepare_studio_normal(
     request: SimpleChatRequest,
     store: SessionStore | None,
@@ -553,26 +581,9 @@ async def prepare_studio_normal(
         evidence,
         setup.remaining,
     )
-    previous = plan.retained_evidence
-    if (
-        evidence is not None
-        and evidence.scope == "wiki"
-        and previous is not None
-        and previous.scope == "wiki"
-        and plan.query is not None
-    ):
-        evidence = combine_wikipedia_reads(previous, evidence)
-    elif previous is not None and (
-        (plan.prior_context and len(plan.prior_context) <= setup.remaining)
-        or (
-            scope_reply
-            and (
-                previous.scope in {"wiki_title_missing", "unavailable"}
-                or asks_for_used_wikipedia_link(request.content)
-            )
-        )
-    ):
-        evidence = evidence or previous
+    evidence = _retain_source_evidence(
+        plan, evidence, scope_reply, setup.remaining, request.content
+    )
     if scope_reply and not setup.local_qualification:
         system_context += (
             "\n\nPodaj zakres poprzedniego odczytu na podstawie tego zapisu aplikacji: "

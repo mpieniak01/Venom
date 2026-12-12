@@ -37,7 +37,7 @@ _DECIMAL_UNIT = re.compile(
 )
 
 _EXPLICIT_POSITIVE_QUANTITY = re.compile(
-    r"(?<![\w.,+−-])\+\d+(?:[.,]\d+)?\s*(?:mA|A|mV|V|kg|km|cm|mm|ml|mg|zł|PLN|EUR|USD|%)(?!\w)",
+    r"(?<![\w.,+−-])\+\d+(?:[.,]\d+)?\s*(?:m[AVlmg]|[AV]|k[gm]|cm|zł|PLN|EUR|USD|%)(?!\w)",
     re.IGNORECASE,
 )
 _EXPLICIT_POSITIVE_RULE = (

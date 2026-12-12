@@ -7,7 +7,6 @@ import importlib.metadata
 import json
 import math
 import platform
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,7 +18,7 @@ from venom_core.services.granite_operator.contract import (
 )
 from venom_core.services.remote_training.paths import operator_path
 
-from .material import digest
+from .material import SHA256, digest
 from .profile import (
     BOLT_MODEL,
     BOLT_WEIGHT_SHA256,
@@ -47,6 +46,10 @@ STAGES = frozenset(
 CONTINUATION_DIRECTORY = "continuation"
 CONTINUATION_RECEIPT = f"{CONTINUATION_DIRECTORY}/checkpoint/{CHECKPOINT_RECEIPT}"
 CONTINUATION_HASH = "continuation_receipt_sha256"
+
+
+def _valid_sha256(value: object) -> bool:
+    return isinstance(value, str) and SHA256.fullmatch(value) is not None
 
 
 def _validate_numbers(learning_rate: float, dropout: float) -> None:
@@ -359,18 +362,14 @@ def _qualified_metrics(receipt: dict, fingerprint: str) -> None:
         not isinstance(evidence, dict)
         or evidence != resumed.get("mask_evidence")
         or evidence.get("basis") != "validated_native_token_spans"
-        or not isinstance(evidence.get("encoded_release_sha256"), str)
-        or re.fullmatch(r"[a-f0-9]{64}", evidence["encoded_release_sha256"]) is None
+        or not _valid_sha256(evidence.get("encoded_release_sha256"))
     ):
         raise ValueError("gemma_training_mask_evidence_missing")
 
 
 def require_qualification(document: dict[str, Any], fingerprint: str) -> None:
     """A smoke receipt has scoped evidence, never model activation permission."""
-    if (
-        not isinstance(fingerprint, str)
-        or re.fullmatch(r"[a-f0-9]{64}", fingerprint) is None
-    ):
+    if not _valid_sha256(fingerprint):
         raise ValueError("gemma_training_remote_smoke_required")
     checks = document.get("checks")
     required = {
@@ -415,12 +414,8 @@ def validate_request(request: dict[str, Any]) -> tuple[str, int]:
     if bool(request.get("checkpoint")) != resumed:
         raise ValueError("gemma_training_checkpoint_stage_mismatch")
     source_hash = request.get(CONTINUATION_HASH)
-    if (source_hash is None and stage == "continue") or (
-        source_hash is not None
-        and (
-            not isinstance(source_hash, str)
-            or re.fullmatch(r"[a-f0-9]{64}", source_hash) is None
-        )
+    if (stage == "continue" or source_hash is not None) and not _valid_sha256(
+        source_hash
     ):
         raise ValueError("gemma_training_continuation_hash_invalid")
     return stage, updates

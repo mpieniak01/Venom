@@ -719,16 +719,16 @@ async def test_service_stream_single_attempt_wrapper_covers_retry_config(monkeyp
     state = SimpleStreamState(chunks=[])
     runtime_telemetry = {"prompt_eval_count": 3}
     events = []
+    runtime = DummyRuntime("ollama")
     async for event in llm_simple_service._stream_single_attempt(
         completions_url="http://localhost/v1/chat/completions",
         payload={"messages": []},
-        runtime=DummyRuntime("ollama"),
+        runtime=runtime,
         request_id=uuid4(),
         model_name="model-x",
         stream_start=0.0,
         attempt=1,
-        max_attempts=2,
-        retry_backoff=0.1,
+        retry=llm_simple_service._stream_retry_config(runtime, 2, 0.1),
         state=state,
         runtime_telemetry=runtime_telemetry,
     ):

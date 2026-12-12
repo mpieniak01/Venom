@@ -342,6 +342,7 @@ def test_register_parent_verifies_saved_semantic_receipts(
     else:
         registered = quality_native.register_parent_reference(*args, **kwargs)
         assert registered == quality_native.register_parent_reference(*args, **kwargs)
+        assert registered["source"]["judgments_sha256"] == stable_hash(grades)
         assert registered["cases"]["a"]["base"]["critical"]
         assert registered["cases"]["a"]["candidate"]["passed"]
 

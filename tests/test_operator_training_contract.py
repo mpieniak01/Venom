@@ -642,6 +642,30 @@ def test_collected_checkpoint_preserves_peft_card_and_full_resume_receipt(
     assert session.step == result["global_step"]
 
 
+def test_checkpoint_collection_recovers_latest_numbered_resume(tmp_path):
+    from venom_core.services.remote_training.artifacts import _files
+
+    for stage, step in (
+        ("train-resume", 169),
+        ("train-resume-0256", 256),
+        ("train-resume-0257", 255),
+    ):
+        checkpoint = tmp_path / "stages" / stage / "checkpoint"
+        checkpoint.mkdir(parents=True)
+        write_json(checkpoint / "receipt.json", {"step": step})
+        (checkpoint / "training-state.pt").touch()
+    selected = _files(tmp_path, include_checkpoint=True)
+    assert selected == [
+        "stages/train-resume-0256/checkpoint/receipt.json",
+        "stages/train-resume-0256/checkpoint/training-state.pt",
+    ]
+
+    normalized = tmp_path / "checkpoint"
+    normalized.mkdir()
+    write_json(normalized / "receipt.json", {"step": 256})
+    assert _files(tmp_path, include_checkpoint=True) == ["checkpoint/receipt.json"]
+
+
 def test_checkpoint_collection_only_allows_root_peft_card_markdown(tmp_path):
     from venom_core.services.remote_training.artifacts import _files
 

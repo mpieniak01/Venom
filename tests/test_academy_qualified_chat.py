@@ -263,6 +263,30 @@ def test_studio_bill_keeps_full_item_names_across_edits(studio_chat, monkeypatch
     assert not sent
 
 
+def test_studio_bill_normalizes_one_and_labels_precise_subtotal(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    assert chat("Rachunek: jedno pudełko za 7 zł.") == (
+        "pudełko: 1 × 7 zł\nRazem: 7 zł"
+    )
+    subtotal = chat(
+        "Rachunek: 2 torby po 3 zł i 3 lampy. Co wiadomo o kwocie? "
+        "Podaj wynik z dokładnością do grosza."
+    )
+    assert "Suma znanych pozycji: 6,00 zł." in subtotal
+    assert "Pełna kwota jest nieznana." in subtotal
+    assert "Podaj cenę za sztukę w zł dla pozycji „lampy”." in subtotal
+    assert not sent
+
+
 def test_studio_bill_keeps_subtotal_until_multiword_item_price(
     studio_chat, monkeypatch
 ):
@@ -4672,13 +4696,17 @@ def test_studio_source_link_follows_verified_citation(
         session=session,
     )
     chat("Podaj tylko jedną mierzoną wielkość z odczytu.", session=session)
+    if not gemma_proof:
+        replies.append(streamed("Odczyt obejmował fragment hasła Wikipedii."))
+    assert "Wikiped" in chat("Podaj zakres odczytu.", session=session)
+    assert not replies
     assert (
         chat("Na końcu zostaw samo użyte źródło.", session=session, verify_history=True)
         == link
     )
     lookup.assert_awaited_once_with("higrometr", limit=2)
-    assert len(sent) == 2
-    assert link in sent[-1]["payload"]["messages"][0]["content"]
+    assert len(sent) == (2 if gemma_proof else 3)
+    assert link in sent[1]["payload"]["messages"][0]["content"]
 
 
 def test_studio_source_link_has_no_proof_without_previous_read(
@@ -4808,11 +4836,15 @@ def test_studio_mission_summary_keeps_verified_section(studio_chat, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    ("count", "before", "after"),
-    [("czterech", "44", "48"), ("pięciu", "52", "57")],
+    ("count", "before", "after", "correction"),
+    [
+        ("czterech", "44", "48", "Cena plakatów teraz 9 zł."),
+        ("pięciu", "52", "57", "Plakaty kosztują po 9 zł za sztukę."),
+        ("pięciu", "52", "57", "Druk będzie kosztował po 9 zł za plakat."),
+    ],
 )
 def test_studio_price_increase_waits_for_the_item_and_corrected_price(
-    studio_chat, monkeypatch, count, before, after
+    studio_chat, monkeypatch, count, before, after, correction
 ):
     from venom_core.services import studio_normal_chat
 
@@ -4827,7 +4859,7 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
     )
     session = str(uuid4())
     assert chat(
-        f"Policz koszt {count} pudeł po 8 zł i dwóch rolek po 6 zł.",
+        f"Policz koszt {count} plakatów po 8 zł i dwóch rolek po 6 zł.",
         session=session,
         expected_calculation=(before, "zł"),
         verify_history=True,
@@ -4841,7 +4873,7 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
             "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
         )
     assert chat(
-        "Cena pudeł teraz 9 zł.",
+        correction,
         session=session,
         expected_calculation=(after, "zł"),
         verify_history=True,

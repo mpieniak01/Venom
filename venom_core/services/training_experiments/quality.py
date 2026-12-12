@@ -45,6 +45,8 @@ def quality_record_view(record: QualityRecord | dict) -> dict:
     ):
         if view[key] is None:
             del view[key]
+    if view["source"]["judgments_sha256"] is None:
+        del view["source"]["judgments_sha256"]
     for case in view["cases"].values():
         for role in ("base", "candidate"):
             if case[role]["passed"] is None:

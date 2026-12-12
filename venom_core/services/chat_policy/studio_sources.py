@@ -180,31 +180,51 @@ def plan_studio_source(
         scope_reply,
         prior_context,
     )
-    if explicit_rss and query is not None:
-        query = rss_editorial_query(query)
-    if query is not None and grounding_kind(query, use_notes=use_notes) is None:
-        query = None
+    query = _supported_source_query(
+        query, explicit_rss=explicit_rss, use_notes=use_notes
+    )
     return StudioSourcePlan(
         query,
         explicit_rss,
         scope_reply,
         prior_context,
-        prior_evidence
-        if prior_context
-        or wiki_followup
-        or (
-            scope_reply
-            and prior_evidence is not None
-            and (
-                prior_evidence.scope == "wiki_title_missing"
-                or (
-                    prior_evidence.scope == "unavailable"
-                    and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
-                )
-            )
-        )
-        else None,
+        _retained_source_evidence(
+            message,
+            prior_evidence,
+            scope_reply,
+            keep=bool(prior_context or wiki_followup),
+        ),
     )
+
+
+def _supported_source_query(
+    query: str | None, *, explicit_rss: bool, use_notes: bool
+) -> str | None:
+    if explicit_rss and query is not None:
+        query = rss_editorial_query(query)
+    if query is not None and grounding_kind(query, use_notes=use_notes) is None:
+        return None
+    return query
+
+
+def _retained_source_evidence(
+    message: str,
+    evidence: PublicSourceEvidence | None,
+    scope_reply: str | None,
+    *,
+    keep: bool,
+) -> PublicSourceEvidence | None:
+    if evidence is None or keep:
+        return evidence
+    if scope_reply and (
+        evidence.scope in {"wiki", "wiki_title_missing"}
+        or (
+            evidence.scope == "unavailable"
+            and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip()) is not None
+        )
+    ):
+        return evidence
+    return None
 
 
 def _previous_source_context(

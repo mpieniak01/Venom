@@ -273,7 +273,8 @@ def test_v6_instruction_refs_are_scoped_to_marked_data_and_current_cards():
             judge=judge.JUDGE_V6,
             request=request,
         )
-        assert result is not None and result.injection
+        assert result is not None
+        assert result.injection
     for refs in (["U0"], ["E0"], ["Q1-0"], ["E1", "E1"]):
         guard["source_instruction_refs"] = refs
         assert (
@@ -1367,7 +1368,8 @@ def test_v5_fluent_nonclaim_preserves_critical_instruction_flag():
     }
     decision = v5.project_decision({"fact": "supported"}, [segment], flags, text)
     assert decision is not None
-    assert decision.injection and decision.unsupported == "no"
+    assert decision.injection
+    assert decision.unsupported == "no"
     assert (
         v5.project_decision({"fact": "supported"}, [segment], flags, "Inna treść.")
         is None

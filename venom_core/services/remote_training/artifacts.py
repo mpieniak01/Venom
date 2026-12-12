@@ -106,21 +106,37 @@ def _checkpoint_directory(root: Path) -> Path:
         raise ValueError("remote_training_artifact_symlink")
     if (checkpoint / "receipt.json").is_file():
         return checkpoint
+
+    stages = root / "stages"
+    numbered = sorted(stages.glob("train-resume-[0-9][0-9][0-9][0-9]"), reverse=True)
     for stage in (
-        "train-resume",
-        "continue",
-        "train-first",
-        "smoke-resume",
-        "smoke-first",
+        *numbered,
+        stages / "train-resume",
+        stages / "continue",
+        stages / "train-first",
+        stages / "smoke-resume",
+        stages / "smoke-first",
     ):
-        candidate = root / "stages" / stage / "checkpoint"
-        receipt = candidate / "receipt.json"
-        if candidate.is_symlink() or receipt.is_symlink():
-            raise ValueError("remote_training_artifact_symlink")
-        if receipt.is_file():
-            _source(root, receipt.relative_to(root).as_posix())
+        candidate = stage / "checkpoint"
+        if _collected_stage_has_receipt(root, candidate):
             return candidate
     return checkpoint
+
+
+def _collected_stage_has_receipt(root: Path, checkpoint: Path) -> bool:
+    receipt = checkpoint / "receipt.json"
+    if checkpoint.is_symlink() or receipt.is_symlink():
+        raise ValueError("remote_training_artifact_symlink")
+    if not receipt.is_file():
+        return False
+
+    relative = receipt.relative_to(root).as_posix()
+    _source(root, relative)
+    target = checkpoint.parent.name.removeprefix("train-resume-")
+    if target.isascii() and target.isdecimal():
+        step = _document(root, relative, []).get("step")
+        return type(step) is int and step == int(target)
+    return True
 
 
 def _document(

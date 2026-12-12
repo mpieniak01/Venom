@@ -378,6 +378,26 @@ def _add_candidate_step(
     final["planned_max_updates"] = identity["limits"]["max_updates"]
 
 
+def _verified_continuation(
+    input_root: Path, expected_manifest: dict, identity: dict
+) -> str | None:
+    from .bundles import verify_directory
+
+    manifest = json.loads((input_root / ".bundle-manifest.json").read_text())
+    if manifest != expected_manifest:
+        raise ValueError("remote_training_input_changed")
+    verify_directory(input_root, manifest)
+    continuation_hash = identity.get(CONTINUATION_HASH)
+    source = manifest.get("files", {}).get(CONTINUATION_RECEIPT)
+    if (continuation_hash is not None or source is not None) and (
+        not is_gemma_model(identity["model"])
+        or source is None
+        or continuation_hash != source["sha256"]
+    ):
+        raise ValueError("remote_training_continuation_input_mismatch")
+    return continuation_hash
+
+
 def execute(request: dict) -> dict:
     """Qualification, controlled updates and resume preserve the native G01 contract."""
     host_root = operator_path(request["host_root"])
@@ -404,21 +424,9 @@ def execute(request: dict) -> dict:
     try:
         _validate_worker_environment(host_root, host, result)
         input_root = run_root / "input"
-        manifest = json.loads((input_root / ".bundle-manifest.json").read_text())
-        if manifest != request["manifest"]:
-            raise ValueError("remote_training_input_changed")
-        from .bundles import verify_directory
-
-        verify_directory(input_root, manifest)
-        continuation_hash = identity.get(CONTINUATION_HASH)
-        source = manifest.get("files", {}).get(CONTINUATION_RECEIPT)
-        if continuation_hash is not None or source is not None:
-            if (
-                not is_gemma_model(identity["model"])
-                or source is None
-                or continuation_hash != source["sha256"]
-            ):
-                raise ValueError("remote_training_continuation_input_mismatch")
+        continuation_hash = _verified_continuation(
+            input_root, request["manifest"], identity
+        )
         profile, document = preflight(host, input_root, identity)
         for name, value in [
             ("profile.json", profile.identity()),

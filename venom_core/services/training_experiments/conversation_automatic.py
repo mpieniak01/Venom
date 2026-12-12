@@ -1,5 +1,6 @@
 """Publish 0A receipts from complete, calibrated local evaluation evidence."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from scripts.academy.omni_pl_chat_data import read_jsonl
@@ -11,13 +12,14 @@ from .conversation_blind import (
     _blind_turn,
     _case_index,
     _find_adapter,
-    prepare_blind_package,
+    verify_development_generations,
 )
 from .conversation_review import _validate_panel, payload_sha, register_review
 from .evidence import review_data
 from .grounded_claims import UNCERTAIN
 from .profiles import digest, load_profile, read_json, resolve_input, stable_hash
 
+_UNBLIND = "unblind.json"
 _IDENTITY_FIELDS = ("model", "weights_sha256", "config_sha256", "snapshot_sha256")
 
 
@@ -54,15 +56,20 @@ def freeze_development(experiments, plan: dict) -> None:
     )
     if stable_hash(seal) != reference["source"]["sha256"]:
         raise ValueError("conversation_review_parent_generation_unbound")
-    auto["parent_judgments_sha256"] = digest(
-        resolve_input(root, auto["parent_judgments"])
-    )
+    judgments_file = resolve_input(root, auto["parent_judgments"])
+    judgments_sha256 = digest(judgments_file)
+    grades = quality_native._verified_json(judgments_file, judgments_sha256)
+    if stable_hash(grades) != reference["source"].get("judgments_sha256"):
+        raise ValueError("conversation_review_parent_judgments_unbound")
+    auto["parent_judgments_sha256"] = judgments_sha256
 
 
 def validate_final_data(data: Path, calibration: dict) -> None:
     require_local_calibration(calibration)
     cases = read_jsonl(data)
-    _validate_panel("final", final_panel(cases))
+    panel = final_panel(cases)
+    _validate_panel("final", panel)
+    _case_index(cases, panel)
     _automatic_cases(cases)
 
 
@@ -79,6 +86,34 @@ def _qualified_profile(root: Path, plan: dict):
 
 def _answers(bundle: dict) -> dict:
     return {row["case"]["record_id"]: row["answers"] for row in bundle["answers"]}
+
+
+def _answer_verdict(case: dict, label: str, answer: dict, grade: dict) -> dict:
+    if case.get("operator_criteria"):
+        raise ValueError("conversation_review_automatic_operator_required")
+    cutoff = answer.get("error") is None and answer.get("finish") == "length"
+    if grade["reason"] == UNCERTAIN and not cutoff:
+        raise ValueError("conversation_review_automatic_unresolved")
+    complete = answer.get("error") is None and answer.get("finish") == "stop"
+    valid = complete and grade["polish_ok"] and grade["natural_ok"]
+    expected = {item["id"] for item in case["criteria"]}
+    if (
+        grade["criteria"].keys() != expected
+        or type(grade["critical_error"]) is not bool
+    ):
+        raise ValueError("conversation_review_automatic_grade_invalid")
+    verdict = {
+        "criteria": {
+            key: value if valid else False for key, value in grade["criteria"].items()
+        },
+        "critical": grade["critical_error"],
+    }
+    if complete:
+        row = _blind_turn(case, list(expected), {label: answer}, allow_cutoff=False)
+        verdict = _apply_review_evidence(
+            verdict, row["criteria"], row["answers"][label]
+        )
+    return verdict
 
 
 def aggregate_arm(
@@ -100,35 +135,9 @@ def aggregate_arm(
         grade = decided[record, label]
         answer = answers[record][label]
         case = by_id[record]
-        if case.get("operator_criteria"):
-            raise ValueError("conversation_review_automatic_operator_required")
-        if grade["reason"] == UNCERTAIN:
-            raise ValueError("conversation_review_automatic_unresolved")
-        valid = (
-            answer.get("error") is None
-            and answer.get("finish") == "stop"
-            and grade["polish_ok"]
-            and grade["natural_ok"]
+        arm.setdefault(conversation, {})[turn] = _answer_verdict(
+            case, label, answer, grade
         )
-        expected = {item["id"] for item in case["criteria"]}
-        if (
-            grade["criteria"].keys() != expected
-            or type(grade["critical_error"]) is not bool
-        ):
-            raise ValueError("conversation_review_automatic_grade_invalid")
-        verdict = {
-            "criteria": {
-                key: value if valid else False
-                for key, value in grade["criteria"].items()
-            },
-            "critical": grade["critical_error"],
-        }
-        if valid:
-            row = _blind_turn(case, list(expected), {label: answer}, allow_cutoff=False)
-            verdict = _apply_review_evidence(
-                verdict, row["criteria"], row["answers"][label]
-            )
-        arm.setdefault(conversation, {})[turn] = verdict
     return arm
 
 
@@ -141,6 +150,8 @@ def _write_receipt(
     p13: dict,
     candidate: dict,
     evidence: dict,
+    *,
+    check: Callable[[], float] | None = None,
 ) -> dict:
     return register_review(
         root,
@@ -155,6 +166,7 @@ def _write_receipt(
         reviewer_id="academy-local-semantic",
         reviewer_note="Complete local calibrated judgments for paired native generations.",
         blind_review_sha256=stable_hash(evidence),
+        check=check,
     )
 
 
@@ -179,7 +191,7 @@ def publish_dev(service, state: dict, pending: dict) -> dict:
         / str(binding["step"])
     )
     dataset = resolve_input(root, profile.dev)
-    prepare_blind_package(pending, panel, dataset, parent, candidate)
+    verify_development_generations(pending, panel, dataset, parent, candidate)
     report = quality_native._verified_json(
         candidate / "result.json", binding["checkpoint_result_sha256"]
     )
@@ -194,15 +206,15 @@ def publish_dev(service, state: dict, pending: dict) -> dict:
         calibration, parent_bundle, parent_grades
     )
     candidate_decisions = quality_native._parent_judgments(
-        calibration, candidate_bundle, candidate / "judgments.json"
+        calibration, candidate_bundle, candidate / "judgments.json", allow_cutoff=True
     )
     if (
         scored != candidate_decisions
         or digest(parent_grades) != auto["parent_judgments_sha256"]
     ):
         raise ValueError("conversation_review_automatic_judgments_changed")
-    parent_mapping = read_json(parent / "unblind.json")
-    candidate_mapping = read_json(candidate / "unblind.json")
+    parent_mapping = read_json(parent / _UNBLIND)
+    candidate_mapping = read_json(candidate / _UNBLIND)
     parent_tag = _find_adapter(
         read_json(parent / "manifest.json"), binding["p13_identity"]
     )
@@ -251,9 +263,11 @@ def publish_final(
     bundle: dict,
     grades: list,
     parent_tag: str,
+    *,
+    check: Callable[[], float] | None = None,
 ) -> dict:
     panel = final_panel(bundle["cases"])
-    mapping = read_json(generation / "unblind.json")
+    mapping = read_json(generation / _UNBLIND)
     parent = binding["parent"]["entry"]
     review_binding = {
         "qualification": binding,
@@ -272,4 +286,5 @@ def publish_final(
             "generation": digest(generation / "generation-seal.json"),
             "judgments": stable_hash(grades),
         },
+        check=check,
     )

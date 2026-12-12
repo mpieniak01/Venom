@@ -992,6 +992,7 @@ async def test_native_ollama_fails_on_incomplete_or_failed_stream(last_line, err
     lines = ['{"message":{"content":"Początek"},"done":false}']
     if last_line is not None:
         lines.append(last_line)
+    packets = transport.iter_ollama_chat_packets(_LinesResponse(lines))
     with pytest.raises(transport.UpstreamStreamError, match=error):
-        async for _ in transport.iter_ollama_chat_packets(_LinesResponse(lines)):
+        async for _ in packets:
             pass

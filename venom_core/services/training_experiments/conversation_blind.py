@@ -120,6 +120,25 @@ def prepare_blind_package(
     and dialogue.id/turn_index. The package proves integrity and binding, while
     actual execution provenance depends on trust in the native evaluator.
     """
+    panel_data = verify_development_generations(
+        pending, panel, dataset, parent_generation, candidate_generation
+    )
+    return _render_blind_package(
+        panel,
+        *panel_data,
+        pending["conversation_review_id"],
+        stable_hash(pending["conversation_review_binding"]),
+    )
+
+
+def verify_development_generations(
+    pending: object,
+    panel: dict,
+    dataset: Path,
+    parent_generation: Path,
+    candidate_generation: Path,
+) -> tuple[list[dict], dict, dict, dict, str]:
+    """Bind the automatic and manual DEV paths to the same generation evidence."""
     if (
         not isinstance(pending, dict)
         or pending.get("conversation_review_status") != "pending"
@@ -167,16 +186,7 @@ def prepare_blind_package(
         or digest(result_file) != binding["checkpoint_result_sha256"]
     ):
         raise ValueError("conversation_review_generation_changed")
-    return _render_blind_package(
-        panel,
-        cases,
-        index,
-        parent,
-        candidate,
-        dataset_hash,
-        pending["conversation_review_id"],
-        stable_hash(binding),
-    )
+    return cases, index, parent, candidate, dataset_hash
 
 
 def _operator_criteria(case: dict) -> list[str]:

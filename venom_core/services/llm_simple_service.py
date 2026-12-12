@@ -867,6 +867,19 @@ def _stream_final_text(
     return f"\n\n{GENERATION_TRUNCATED}" if state.length_limited else ""
 
 
+def _stream_retry_config(
+    runtime: LLMRuntimeInfo, max_attempts: int, retry_backoff: float
+) -> _StreamRetryConfig:
+    return _StreamRetryConfig(
+        http_status_error_type=llm_simple_transport.httpx_module().HTTPStatusError,
+        max_attempts=max_attempts,
+        is_retryable_status_fn=_is_retryable_runtime_status,
+        runtime_provider=runtime.provider,
+        retry_backoff=retry_backoff,
+        sleep_fn=asyncio.sleep,
+    )
+
+
 async def _stream_single_attempt(
     *,
     completions_url: str,
@@ -876,8 +889,7 @@ async def _stream_single_attempt(
     model_name: str,
     stream_start: float,
     attempt: int,
-    max_attempts: int,
-    retry_backoff: float,
+    retry: _StreamRetryConfig,
     state: _SimpleStreamState,
     runtime_telemetry: dict[str, int],
     guard_calendar: bool = False,
@@ -895,14 +907,6 @@ async def _stream_single_attempt(
         completions_url=completions_url,
         payload=payload,
         provider_name=provider_name,
-    )
-    retry = _StreamRetryConfig(
-        http_status_error_type=llm_simple_transport.httpx_module().HTTPStatusError,
-        max_attempts=max_attempts,
-        is_retryable_status_fn=_is_retryable_runtime_status,
-        runtime_provider=runtime.provider,
-        retry_backoff=retry_backoff,
-        sleep_fn=asyncio.sleep,
     )
     guard = CalendarClaimStream() if guard_calendar else None
     async for event in _stream_single_attempt_impl(
@@ -1124,8 +1128,7 @@ async def _stream_simple_chunks(
                     model_name=model_name,
                     stream_start=stream_start,
                     attempt=attempt,
-                    max_attempts=max_attempts,
-                    retry_backoff=retry_backoff,
+                    retry=_stream_retry_config(runtime, max_attempts, retry_backoff),
                     state=state,
                     guard_calendar=guard_calendar,
                     report_length=report_length,
@@ -2508,11 +2511,15 @@ def _stream_non_openrouter_response(
         payload = _build_payload(request, runtime, model_name, messages)
     if not completions_url:
         raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
-    guard_options = {"guard_calendar": True} if qualified_reply is not None else {}
-    if native_reply is not None:
-        guard_options["native_ollama"] = True
-    if request.studio_normal:
-        guard_options["report_length"] = True
+    guard_options = {
+        name: True
+        for name, enabled in (
+            ("guard_calendar", qualified_reply is not None),
+            ("native_ollama", native_reply is not None),
+            ("report_length", request.studio_normal),
+        )
+        if enabled
+    }
     return StreamingResponse(
         _stream_simple_chunks(
             completions_url=completions_url,
@@ -2634,6 +2641,16 @@ def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) 
     )
 
 
+def _studio_bill_publisher(
+    bill: StudioCalculation | str | None,
+) -> Callable[[], dict[str, Any]] | None:
+    if isinstance(bill, StudioCalculation):
+        return bill.publish
+    if isinstance(bill, str):
+        return lambda: {"text": bill, "response_source": "studio_bill"}
+    return None
+
+
 def _direct_calculator_response(
     request: SimpleChatRequest,
     runtime: LLMRuntimeInfo,
@@ -2657,21 +2674,10 @@ def _direct_calculator_response(
             )
     plan: CalculatorPlan | None
     if request.studio_normal and not request.use_notes and _plain_text_request(request):
-        bill = request._studio_bill_reply
-        if isinstance(bill, StudioCalculation) and is_host_ollama(runtime):
+        publisher = _studio_bill_publisher(request._studio_bill_reply)
+        if publisher is not None and is_host_ollama(runtime):
             return _local_direct_stream(
-                request, runtime, model_name, request_id, bill.publish
-            )
-        if isinstance(bill, str) and is_host_ollama(runtime):
-            return _local_direct_stream(
-                request,
-                runtime,
-                model_name,
-                request_id,
-                lambda: {
-                    "text": bill,
-                    "response_source": "studio_bill",
-                },
+                request, runtime, model_name, request_id, publisher
             )
         plan = plan_studio_calculator_command(
             request.content

@@ -39,7 +39,8 @@ from .training import (
 
 Json = dict[str, Any]
 MAX_METADATA_BYTES = 64 * 1024 * 1024
-NATIVE_INPUT_FILES = ("profile.json", "data-manifest.json")
+DATA_MANIFEST = "data-manifest.json"
+NATIVE_INPUT_FILES = ("profile.json", DATA_MANIFEST)
 INPUT_FILES = (*NATIVE_INPUT_FILES, "ollama-binding.json")
 INPUT_ARCHIVE = "input.zip"
 
@@ -289,14 +290,24 @@ def _evaluation_bundle(
 
 
 def _continuation_input(
-    result: Path, recipe: GemmaTrainingRecipe, encoded: Json, max_updates: int
+    result: Path,
+    profile: GemmaProfile,
+    recipe: GemmaTrainingRecipe,
+    encoded: Json,
+    max_updates: int,
+    *,
+    receipt_sha256: str | None = None,
 ) -> tuple[str, list[str]]:
     checkpoint = result / "checkpoint"
-    checksum = sha256(checkpoint / CHECKPOINT_RECEIPT)
+    checksum = receipt_sha256 or sha256(checkpoint / CHECKPOINT_RECEIPT)
     source, receipt = continuation_source(checkpoint, checksum)
-    if source.get("recipe") != recipe.identity():
+    if (
+        source.get("recipe") != recipe.identity()
+        or source.get("model_profile") != profile.identity()
+    ):
         raise ValueError("gemma_training_continuation_incompatible")
-    old_encoded = _read(result / "data-manifest.json")
+    old_encoded = _read(result / DATA_MANIFEST)
+    validate_encoded_release(old_encoded, profile)
     if old_encoded.get("encoded_release_sha256") != source.get(
         "encoded_release_sha256"
     ):
@@ -307,7 +318,7 @@ def _continuation_input(
         raise ValueError("remote_training_checkpoint_budget_exhausted")
     return checksum, [
         "environment.json",
-        "data-manifest.json",
+        DATA_MANIFEST,
         f"checkpoint/{CHECKPOINT_RECEIPT}",
         *(f"checkpoint/{name}" for name in sorted(receipt["files"])),
     ]
@@ -374,7 +385,7 @@ def prepare_session(
     if continue_from is not None:
         continue_from = checked_directory(continue_from)
         source_hash, source_files = _continuation_input(
-            continue_from, recipe, encoded, max_updates
+            continue_from, profile, recipe, encoded, max_updates
         )
         identity[CONTINUATION_HASH] = source_hash
     # Reserve the immutable destination only after all input checks have passed.
@@ -393,6 +404,14 @@ def prepare_session(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(operator_path(continue_from / name), target)
             names.append(archived_name)
+        _continuation_input(
+            staging / CONTINUATION_DIRECTORY,
+            profile,
+            recipe,
+            encoded,
+            max_updates,
+            receipt_sha256=source_hash,
+        )
     bundle = create_bundle(
         staging,
         names,

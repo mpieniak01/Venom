@@ -54,7 +54,8 @@ SHORT_VALUE = re.compile(
 PREFIX = re.compile(r"^(?:nowy )?rachunek\s*:\s*", re.I)
 CALCULATOR = re.compile(r"^kalkulator\s*:\s*", re.I)
 COST_QUESTION = re.compile(
-    rf"^(?:ile zapłacę za|ile kosztuj[ąe]|jaki jest koszt) (?={QUANTITY} )", re.I
+    rf"^(?:ile zapłacę za|ile kosztuj[ąe]|jaki jest koszt|policz koszt) (?={QUANTITY} )",
+    re.I,
 )
 OPENING = re.compile(
     r"^(?:kupuję|kupił[ea]m|zamawiam|potrzebuję|w koszyku|wypożyczył[ea]m|zestaw obejmuje|"
@@ -90,6 +91,12 @@ _REMAINING_COUNT = re.compile(rf"{NAME} nadal {ROW_COUNT}")
 _PRINT_RATE = re.compile(rf"druk będzie kosztował po {PRICE} za (?P<name>{NAME_WORD})")
 _AMOUNT_ONLY = re.compile(
     r"podaj (?:sam wynik i walutę|wynik z dokładnością do grosza)"
+)
+_UNKNOWN_PRICE_INCREASE = re.compile(
+    r"jedna (?:pozycja|z pozycji) (?:jednak )?podrożała"
+)
+_BILL_CLARIFICATION = re.compile(
+    r"co (?:jeszcze )?musisz wiedzieć, żeby poprawić rachunek"
 )
 CHANGE_PRICE = re.compile(rf"cena {NAME} (?:jednak|teraz|to) {PRICE}{UNIT}")
 REVISE_UNIT_PRICE = re.compile(
@@ -494,6 +501,8 @@ def _follow(text: str) -> bool:
     clause = SEPARATOR.split(text.strip().lower(), maxsplit=1)[0].strip()
     return bool(
         FOLLOW.match(text)
+        or _UNKNOWN_PRICE_INCREASE.fullmatch(clause)
+        or _BILL_CLARIFICATION.fullmatch(text.strip().lower().rstrip("?!."))
         or TOTAL.fullmatch(clause)
         or SUBSET.fullmatch(clause)
         or ITEM_PRICE.fullmatch(clause)
@@ -608,11 +617,13 @@ def _short_field(text: str) -> str | None:
 def _clarifies(text: str, field: str | None) -> bool:
     if field is None:
         return False
-    if _short_field(text) == field:
+    if field != "named_price" and _short_field(text) == field:
         return True
     clause = next(iter(_clauses(text.strip().lower())), "")
     if match := CHANGE_FROM.fullmatch(clause):
-        return field == ("price" if match["field"] == "cenę" else "count")
+        return field in (
+            {"price", "named_price"} if match["field"] == "cenę" else {"count"}
+        )
     if field == "count":
         return CHANGE_COUNT.fullmatch(clause) is not None
     return bool(
@@ -629,6 +640,10 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
     disputed_field = None
     for text in turns:
         if question and not _clarifies(text, disputed_field):
+            continue
+        if _UNKNOWN_PRICE_INCREASE.fullmatch(text.strip().lower().rstrip(".!")):
+            question = "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
+            disputed_field = "named_price"
             continue
         # A rejected edit may contain several clauses. Commit them together
         # only after every clause has been accounted for.

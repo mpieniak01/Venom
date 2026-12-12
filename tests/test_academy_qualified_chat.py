@@ -4637,3 +4637,41 @@ def test_studio_mission_summary_keeps_verified_section(studio_chat, monkeypatch)
         prompt = request["payload"]["messages"][0]["content"]
         assert url in prompt
         assert "Lądownik Y." in prompt
+
+
+def test_studio_price_increase_waits_for_the_item_and_corrected_price(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import studio_normal_chat
+
+    chat, sent, _ = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    session = str(uuid4())
+    assert chat(
+        "Policz koszt czterech pudeł po 8 zł i dwóch rolek po 6 zł.",
+        session=session,
+        expected_calculation=("44", "zł"),
+        verify_history=True,
+    ).endswith("44 zł")
+    for question in (
+        "Jedna pozycja jednak podrożała.",
+        "9 zł",
+        "Co musisz wiedzieć, żeby poprawić rachunek?",
+    ):
+        assert chat(question, session=session, verify_history=True) == (
+            "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
+        )
+    assert chat(
+        "Cena pudeł teraz 9 zł.",
+        session=session,
+        expected_calculation=("48", "zł"),
+        verify_history=True,
+    ).endswith("48 zł")
+    assert sent == []

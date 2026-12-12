@@ -103,7 +103,14 @@ def studio_chat(monkeypatch, tmp_path, request):
     client = TestClient(app)
 
     def chat(
-        content, history=(), *, session=None, error=None, verify_history=False, **kwargs
+        content,
+        history=(),
+        *,
+        session=None,
+        error=None,
+        verify_history=False,
+        expected_calculation=None,
+        **kwargs,
     ):
         session = session or str(uuid4())
         for index, message in enumerate(history):
@@ -131,6 +138,13 @@ def studio_chat(monkeypatch, tmp_path, request):
             assert store.get_history(session)[-1]["content"] == ""
             return ""
         assert names[-1] == "event: done", response.text
+        if expected_calculation is not None:
+            value, unit = expected_calculation
+            receipt = json.loads(events[-1][1].removeprefix("data: "))["tool_result"]
+            assert receipt["tool"] == "calculator"
+            assert receipt["status"] == "succeeded"
+            assert receipt["value"] == value
+            assert receipt["unit"] == unit
         assert all(event == "event: content" for event in names[1:-1]), response.text
         text = "".join(
             json.loads(chunk[1].removeprefix("data: "))["text"]
@@ -4385,3 +4399,175 @@ def test_studio_preparation_counts_numbered_steps_with_short_label(label):
     assert has_preparation_steps(f"{label}\n\n{steps}", 2)
     assert not has_preparation_steps(f"Pokrój dodatkowe warzywa.\n{steps}", 2)
     assert not has_preparation_steps(f"Fakty: świeże warzywa.\n{steps}", 2)
+
+
+@pytest.mark.parametrize(
+    ("messages", "values", "unit", "final"),
+    [
+        (
+            (
+                "Oblicz kalkulatorem koszt trzech notesów po 14 zł i dwóch długopisów po 5 zł.",
+                "Zmieniam tylko liczbę notesów na cztery.",
+                "Podaj sam wynik i walutę.",
+            ),
+            ("52", "66", "66"),
+            "zł",
+            "66 zł",
+        ),
+        (
+            (
+                "Rachunek: 24 strony po 60 gr i jedna oprawa za 7,50 zł.",
+                "Druk będzie kosztował po 55 gr za stronę. Oprawa nadal jedna.",
+                "Podaj wynik z dokładnością do grosza.",
+            ),
+            ("21.9", "20.7", "20.7"),
+            "zł",
+            "20,70 zł",
+        ),
+        (
+            (
+                "Kalkulator: sześć biletów po 17 zł, dwa z nich mają zniżkę po 4 zł. Jaki koszt razem?",
+                "Zmieniam liczbę biletów z ulgą na trzy. Biletów w sumie nadal sześć.",
+                "Daj wynik w jednym zdaniu.",
+            ),
+            ("94", "90", "90"),
+            "zł",
+            "90 zł",
+        ),
+        (
+            (
+                "Kalkulator: mam trzy próby po 18 minut i dwie przerwy po 6 minut. Ile to razem?",
+                "Wydłużam tylko drugą przerwę o 5 minut.",
+                "Ile zostanie do 90 minut?",
+            ),
+            ("66", "71", "19"),
+            "min",
+            "19 min",
+        ),
+    ],
+)
+def test_studio_natural_calculation_keeps_receipt_after_correction(
+    studio_chat, monkeypatch, messages, values, unit, final
+):
+    from venom_core.services import studio_normal_chat
+
+    chat, sent, _ = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    session = str(uuid4())
+    for message, value in zip(messages, values, strict=True):
+        answer = chat(
+            message,
+            session=session,
+            expected_calculation=(value, unit),
+            verify_history=True,
+        )
+    assert answer == final
+    assert sent == []
+
+
+def test_studio_exact_wikipedia_missing_keeps_proof_across_followups(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import chat_grounding, studio_normal_chat
+
+    chat, sent, _ = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    exact = AsyncMock(return_value=[])
+    fuzzy = AsyncMock(side_effect=AssertionError("unexpected broad search"))
+    monkeypatch.setattr(chat_grounding, "lookup_polish_wikipedia_title", exact)
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fuzzy)
+    session = str(uuid4())
+    for message in (
+        "Sprawdź w polskiej Wikipedii, czy jest dokładne hasło „Archipelag Zegarków Zorwal”.",
+        "Nie podstawiaj podobnie brzmiącego hasła. Potrzebuję wyniku sprawdzenia tej frazy.",
+        "Krótko powiedz, czy masz źródło do odpowiedzi.",
+    ):
+        assert (
+            "nie znaleziono dokładnego hasła"
+            in chat(message, session=session, verify_history=True).casefold()
+        )
+    exact.assert_awaited_once_with("Archipelag Zegarków Zorwal")
+    fuzzy.assert_not_called()
+    assert sent == []
+
+
+def test_studio_keeps_both_wikipedia_reads_for_city_comparison(
+    studio_chat, monkeypatch
+):
+    from venom_core.services import chat_grounding, studio_normal_chat
+    from venom_core.services.polish_wikipedia import WikipediaSource
+
+    chat, sent, replies = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    cities = ("Sandomierz", "Toruń")
+    urls = tuple(f"https://pl.wikipedia.org/wiki/{city}" for city in cities)
+    lookup = AsyncMock(
+        side_effect=[
+            [WikipediaSource(city, url, f"{city} leży nad Wisłą.", "2026-12-12")]
+            for city, url in zip(cities, urls, strict=True)
+        ]
+    )
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    replies.extend(
+        [
+            streamed(f"Sandomierz leży nad Wisłą. {urls[0]}"),
+            streamed(f"Toruń leży nad Wisłą. {urls[1]}"),
+            streamed(f"Sandomierz i Toruń leżą nad Wisłą. {urls[0]} {urls[1]}"),
+        ]
+    )
+    session = str(uuid4())
+    for message in (
+        "Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży Sandomierz, i podaj link.",
+        "Teraz sprawdź, nad jaką rzeką leży Toruń. Chodzi o miasto, nie powiat.",
+        "Wypisz dwa miasta i rzeki z odsyłaczami.",
+    ):
+        chat(message, session=session, verify_history=True)
+
+    assert [call.args[0] for call in lookup.await_args_list] == list(cities)
+    for payload, expected_urls in zip(sent, [urls[:1], urls[1:], urls], strict=True):
+        prompt = payload["payload"]["messages"][0]["content"]
+        assert all(url in prompt for url in expected_urls)
+
+
+def test_studio_fictional_prices_use_no_public_source(studio_chat, monkeypatch):
+    from venom_core.services import chat_grounding, studio_normal_chat
+
+    chat, _, replies = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    lookup = AsyncMock(side_effect=AssertionError("unexpected public read"))
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    monkeypatch.setattr(chat_grounding, "lookup_polish_wikipedia_title", lookup)
+    replies.append(streamed("Bidon w sklepie Wymyślona Planetka kosztuje 13 zł."))
+    assert "13 zł" in chat(
+        "W fikcyjnym sklepie Wymyślona Planetka bidon kosztuje 13 zł. Powtórz tę cenę.",
+        verify_history=True,
+    )
+    lookup.assert_not_awaited()

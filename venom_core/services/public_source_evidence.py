@@ -16,10 +16,16 @@ from venom_core.services.weather_grounding import WeatherEvidence
 from venom_core.services.wiki_unit_facts import WikiUnitEvidence, requested_unit_fact
 
 PublicSourceScope = Literal[
-    "wiki", "rss_headlines", "article_excerpt", "weather", "unavailable"
+    "wiki",
+    "wiki_title_missing",
+    "rss_headlines",
+    "article_excerpt",
+    "weather",
+    "unavailable",
 ]
 _SCOPE_REPLY: dict[PublicSourceScope, str] = {
     "wiki": "Odczyt obejmował fragment hasła Wikipedii.",
+    "wiki_title_missing": "Nie znaleziono dokładnego hasła w polskiej Wikipedii.",
     "rss_headlines": "Odczyt obejmował tylko nagłówki RSS.",
     "article_excerpt": "Odczyt obejmował fragment artykułu.",
     "weather": "Odczyt obejmował dane pogodowe.",
@@ -49,7 +55,9 @@ _PREVIOUS_FACT = re.compile(
     r"(?:rozmowy|odpowiedzi|wyjaśnienia|definicji|źródła|hasła|odczytu)\b"
     r"|\bna podstawie tego,\s+co (?:już )?(?:odczytali|sprawdzili)[śs]my\b"
     r"|\bz (?:tej|wcześniejszej|poprzedniej|powyższej) odpowiedzi\b"
-    r"|^\s*(?:podaj (?:tę|tą) samą informację|skróć (?:tę |tą )?odpowiedź)\b",
+    r"|^\s*(?:podaj (?:tę|tą) samą informację|skróć (?:tę |tą )?odpowiedź)\b"
+    r"|\btej samej misji\b|^\s*podsumuj oba fakty\b"
+    r"|^\s*wypisz dwa miasta i rzeki z odsyłaczami\b",
     re.I,
 )
 _CHANGE_OF_TOPIC = re.compile(r"\b(?:zmieniam temat|inny temat|nowe pytanie)\b", re.I)

@@ -1,5 +1,6 @@
 """Resolve Studio's public source intent against conversation history."""
 
+import re
 from dataclasses import dataclass
 
 from venom_core.contracts.chat import HistoryMessage
@@ -19,12 +20,33 @@ from venom_core.services.chat_policy.qualified_chat_revisions import (
     source_revision_hint,
 )
 from venom_core.services.public_source_evidence import (
+    MAX_PUBLIC_EXCERPT_CHARS,
     PublicSourceEvidence,
     asks_about_previous_scope,
     previous_public_fact_context,
     previous_scope_reply,
     previous_verified_fact_reply,
 )
+
+_WIKI_RIVER_FOLLOWUP = re.compile(
+    r"teraz sprawdź,? nad jaką rzeką leży (?P<topic>[^,.!?;\n]{1,100})"
+    r"(?:[.!] chodzi o miasto, nie powiat)?[.!?]?",
+    re.I,
+)
+_WIKI_MISSING_FOLLOWUP = re.compile(
+    r"nie podstawiaj podobnie brzmiącego hasła[.!] potrzebuję wyniku sprawdzenia tej frazy[.!?]?|"
+    r"(?:krótko )?powiedz,? czy masz źródło do odpowiedzi[.!?]?",
+    re.I,
+)
+
+
+def combine_wikipedia_reads(
+    previous: PublicSourceEvidence, current: PublicSourceEvidence
+) -> PublicSourceEvidence:
+    half = MAX_PUBLIC_EXCERPT_CHARS // 2
+    return PublicSourceEvidence(
+        "wiki", excerpt=f"{previous.excerpt[: half - 1]}\n{current.excerpt[:half]}"
+    )
 
 
 @dataclass(frozen=True)
@@ -70,6 +92,13 @@ def plan_studio_source(
         lookup_text_outside_quoted_task(message), previous
     )
     prior_evidence = _previous_evidence(history_records) if not use_notes else None
+    wiki_followup = (
+        _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip())
+        if prior_evidence is not None and prior_evidence.scope == "wiki"
+        else None
+    )
+    if wiki_followup and not provided_information_only:
+        query = f"Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży {wiki_followup['topic']}."
     explicit_rss = (
         local_qualification and query is not None and is_rss_read_request(query)
     )
@@ -94,7 +123,15 @@ def plan_studio_source(
         explicit_rss,
         scope_reply,
         prior_context,
-        prior_evidence if prior_context else None,
+        prior_evidence
+        if prior_context
+        or wiki_followup
+        or (
+            scope_reply
+            and prior_evidence is not None
+            and prior_evidence.scope == "wiki_title_missing"
+        )
+        else None,
     )
 
 
@@ -105,6 +142,12 @@ def _previous_source_context(
     explicit_rss: bool,
 ) -> tuple[str | None, str]:
     scope_reply = None
+    if (
+        prior_evidence is not None
+        and prior_evidence.scope == "wiki_title_missing"
+        and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
+    ):
+        scope_reply = previous_scope_reply(prior_evidence)
     if asks_about_previous_scope(message) and not explicit_rss:
         scope_reply = previous_scope_reply(prior_evidence)
     if local_qualification and not explicit_rss and scope_reply is None:

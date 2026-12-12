@@ -29,6 +29,7 @@ from venom_core.services.chat_public_sources import (
 )
 from venom_core.services.polish_wikipedia import (
     WikipediaSource,
+    lookup_polish_wikipedia_title,
     search_polish_wikipedia,
     search_wikipedia_section,
 )
@@ -121,6 +122,21 @@ _ENCYCLOPEDIC = re.compile(
 _WIKI_REFERENCE = re.compile(r"\bwikipedi\w*\b", re.I)
 _WIKI_LOOKUP = re.compile(
     r"^\s*(?:sprawdź|ustal|zweryfikuj|odczytaj)\b[^.!?;]{0,85}\bwikipedi\w*\b",
+    re.I,
+)
+_WIKI_EXACT_TITLE = re.compile(
+    r"(?:sprawdź|zweryfikuj) w (?:polskiej )?wikipedii,? czy (?:jest|istnieje) "
+    r'(?:dokładne )?hasło (?:„(?P<polish>[^”]{1,180})”|"(?P<ascii>[^"]{1,180})")[.!?]?',
+    re.I,
+)
+_WIKI_EXPLICIT_QUESTION = re.compile(
+    r"(?:sprawdź|odczytaj) w (?:polskiej )?wikipedii,?\s+|"
+    r"korzystając z (?:polskiej )?wikipedii,?\s*(?:podaj,?\s+)?",
+    re.I,
+)
+_WIKI_QUESTION_TOPIC = re.compile(
+    r"(?:do czego służył[ao]? (?:sonda|misja|teleskop)|"
+    r"nad jaką rzeką leży) (?P<topic>[^,.!?;\n]{1,100})",
     re.I,
 )
 _WIKI_ENTRY_TERMS = re.compile(
@@ -234,7 +250,9 @@ class PublicSourceUnavailable(StrEnum):
 
 
 def _private_context(message: str) -> bool:
-    if _WIKI_REFERENCE.search(message) and (
+    if _WIKI_EXACT_TITLE.fullmatch(message.strip()):
+        message = re.sub(r"\bhasło\b", " ", message, count=1, flags=re.I)
+    elif _WIKI_REFERENCE.search(message) and (
         _ENCYCLOPEDIC.search(message) or _WIKI_LOOKUP.search(message)
     ):
         message = _WIKI_ENTRY_TERMS.sub(" ", message)
@@ -546,13 +564,43 @@ async def _wiki_question_field(question: re.Match[str], policy: str) -> str:
     )
 
 
+async def _wiki_exact_title(message: re.Match[str], policy: str) -> str:
+    title = message["polish"] or message["ascii"]
+    result = await lookup_polish_wikipedia_title(title)
+    if result is None:
+        return PublicSourceUnavailable.WIKIPEDIA
+    if not result:
+        reply = "Nie znaleziono dokładnego hasła w polskiej Wikipedii."
+        return PublicSourceContext(
+            policy + reply + "\n[/PUBLIC_SOURCES]",
+            PublicSourceEvidence("wiki_title_missing"),
+            reply=reply,
+        )
+    source = result[0]
+    excerpt = f"[1] {source.title} | {source.url} | {source.extract}"
+    return PublicSourceContext(
+        policy + excerpt + "\n[/PUBLIC_SOURCES]",
+        PublicSourceEvidence("wiki", excerpt=excerpt),
+        reply=f"Znaleziono dokładne hasło: {source.title}. {source.url}",
+    )
+
+
+def _wiki_topic(message: str) -> str:
+    explicit = _WIKI_EXPLICIT_QUESTION.match(message)
+    if explicit and (question := _WIKI_QUESTION_TOPIC.match(message, explicit.end())):
+        return question["topic"].strip()
+    return message
+
+
 async def _wiki_context(message: str, policy: str) -> str:
+    if exact := _WIKI_EXACT_TITLE.fullmatch(message.strip()):
+        return await _wiki_exact_title(exact, policy)
     field_question = _WIKI_FIELD_QUESTION.fullmatch(message.strip())
     if field_question is not None and not _WIKI_FIELD_EXTRA.search(
         field_question["start"] or field_question["region"]
     ):
         return await _wiki_question_field(field_question, policy)
-    topic = message
+    topic = _wiki_topic(message)
     lookup = _WIKI_LOOKUP.match(message)
     definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
     if prefix := _WIKI_TOPIC_PREFIX.match(definition):

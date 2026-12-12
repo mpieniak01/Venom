@@ -99,6 +99,7 @@ from venom_core.services.chat_policy.review_draft import (
     ReviewDraft,
     parse_review_draft,
 )
+from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
 from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_claims import (
@@ -1864,7 +1865,7 @@ def _prepare_qualified_reply(
     model_name: str,
 ) -> QualifiedReply | None:
     if not _qualified_request(request, runtime):
-        return _unqualified_rss_reply(request, runtime)
+        return _unqualified_studio_source_reply(request, runtime)
 
     profile = qualified_profile(model_name)
     studio_request = _qualified_studio_request(request, profile)
@@ -1883,9 +1884,19 @@ def _prepare_qualified_reply(
     return _prepare_qualified_studio_draft(request)
 
 
-def _unqualified_rss_reply(
+def _unqualified_studio_source_reply(
     request: SimpleChatRequest, runtime: LLMRuntimeInfo
 ) -> QualifiedReply | None:
+    evidence = request._studio_public_source_evidence or {}
+    if (
+        request.studio_normal
+        and not request.use_notes
+        and is_host_ollama(runtime)
+        and _plain_text_request(request)
+        and evidence.get("scope") == "wiki_title_missing"
+        and request._studio_public_scope_reply
+    ):
+        return QualifiedReply(local_text=request._studio_public_scope_reply)
     if (
         request.studio_normal
         and not request.use_notes
@@ -2607,14 +2618,19 @@ def _direct_calculator_response(
             )
     plan: CalculatorPlan | None
     if request.studio_normal and not request.use_notes and _plain_text_request(request):
-        if request._studio_bill_reply is not None and is_host_ollama(runtime):
+        bill = request._studio_bill_reply
+        if isinstance(bill, StudioCalculation) and is_host_ollama(runtime):
+            return _local_direct_stream(
+                request, runtime, model_name, request_id, bill.publish
+            )
+        if isinstance(bill, str) and is_host_ollama(runtime):
             return _local_direct_stream(
                 request,
                 runtime,
                 model_name,
                 request_id,
                 lambda: {
-                    "text": request._studio_bill_reply,
+                    "text": bill,
                     "response_source": "studio_bill",
                 },
             )

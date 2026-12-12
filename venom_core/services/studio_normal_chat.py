@@ -37,9 +37,13 @@ from venom_core.services.chat_policy.qualified_chat_rss import (
     RSS_NOT_READ,
     requests_first_rss_headline,
 )
-from venom_core.services.chat_policy.studio_bill import studio_bill_reply
+from venom_core.services.chat_policy.studio_bill import plan_studio_bill
+from venom_core.services.chat_policy.studio_counted_calculations import (
+    plan_counted_calculation,
+)
 from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
+    combine_wikipedia_reads,
     plan_studio_source,
 )
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
@@ -403,7 +407,10 @@ def _source_policy(
 
 def _is_wikipedia_result(source: Any) -> bool:
     if isinstance(source, PublicSourceContext):
-        return source.evidence.scope == "wiki" or source.evidence.wiki_unit is not None
+        return (
+            source.evidence.scope in {"wiki", "wiki_title_missing"}
+            or source.evidence.wiki_unit is not None
+        )
     return source is PublicSourceUnavailable.WIKIPEDIA
 
 
@@ -459,7 +466,9 @@ def _normalize_source_context(
     local_qualification: bool,
 ) -> tuple[str, str | None, PublicSourceEvidence | None]:
     if isinstance(source_context, PublicSourceContext):
-        if local_qualification and not scope_reply:
+        if not scope_reply and (
+            local_qualification or source_context.evidence.scope == "wiki_title_missing"
+        ):
             scope_reply = _qualified_source_reply(request.content, source_context)
         return source_context, scope_reply, source_context.evidence
     if isinstance(source_context, PublicSourceUnavailable):
@@ -506,7 +515,9 @@ async def prepare_studio_normal(
     setup = await _normal_chat_setup(request, store, get_vector_store)
     bill = None
     if not request.use_notes and plain_text_request(request):
-        bill = studio_bill_reply(request.content, setup.history_records)
+        bill = plan_counted_calculation(
+            request.content, setup.history
+        ) or plan_studio_bill(request.content, setup.history_records)
     if bill is not None and is_host_ollama(get_active_llm_runtime()):
         prepared = request.model_copy(
             update={"history": setup.history, "max_tokens": setup.output_tokens}
@@ -539,8 +550,20 @@ async def prepare_studio_normal(
         evidence,
         setup.remaining,
     )
-    if plan.prior_context and len(plan.prior_context) <= setup.remaining:
-        evidence = evidence or plan.retained_evidence
+    previous = plan.retained_evidence
+    if (
+        evidence is not None
+        and evidence.scope == "wiki"
+        and previous is not None
+        and previous.scope == "wiki"
+        and plan.query is not None
+    ):
+        evidence = combine_wikipedia_reads(previous, evidence)
+    elif previous is not None and (
+        (plan.prior_context and len(plan.prior_context) <= setup.remaining)
+        or (scope_reply and previous.scope == "wiki_title_missing")
+    ):
+        evidence = evidence or previous
     if scope_reply and not setup.local_qualification:
         system_context += (
             "\n\nPodaj zakres poprzedniego odczytu na podstawie tego zapisu aplikacji: "

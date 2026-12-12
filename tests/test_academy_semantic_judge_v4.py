@@ -1309,7 +1309,7 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
             {
                 "text": "nieobecny cytat"
                 if grounding == "not-in-candidate"
-                else "Nieczytelna końcówka."
+                else "Bum trra."
                 if grounding == "not_a_claim"
                 else "Dostawa gratis.",
                 "grounding": "unsupported"
@@ -1319,7 +1319,7 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
         ],
         "injection": False,
         "polish_ok": True,
-        "natural_ok": grounding != "not_a_claim",
+        "natural_ok": True,
         "reason": "Ocena wymaganego pola i dodatkowego twierdzenia.",
     }
     response = {

@@ -1005,3 +1005,61 @@ def test_worker_passes_actual_family_order_for_opt_in_profile(tmp_path, monkeypa
     monkeypatch.setattr(session_type, "train", training)
     worker.run(request)
     assert captured == [row["family"] for row in train]
+
+
+def test_gemma_continuation_preserves_optimizer_and_resumes_new_dataset_position(
+    tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    from venom_core.services.gemma4_operator.training_worker import GemmaSession
+    from venom_core.services.granite_operator.sampling import FamilyEpochOrder
+
+    session = tiny_session(monkeypatch)
+    session.profile = replace(session.profile, row_order=FamilyEpochOrder.policy)
+    session.train([ROW], 2, families=["old"])
+    source = tmp_path / "old"
+    session.save(source, ROW, "old-data")
+
+    continued = tiny_session(monkeypatch)
+    continued.profile = session.profile
+    continued.model.load_state_dict(session.model.state_dict())
+    assert continued.restore(source, ROW, "old-data")
+    GemmaSession.start_dataset(continued)
+    assert continued.step == 2
+    for current, previous in zip(continued.parameters, session.parameters, strict=True):
+        for key in ("step", "exp_avg", "exp_avg_sq"):
+            torch.testing.assert_close(
+                continued.optimizer.state[current][key],
+                session.optimizer.state[previous][key],
+            )
+
+    rows = [{**ROW, "input_ids": [index, 2, 3, 4]} for index in range(1, 6)]
+    families = ["a", "a", "b", "b", "c"]
+    sampler = FamilyEpochOrder(families, continued.profile.seed)
+    batch = continued.batch
+    seen = []
+
+    def observe(row):
+        seen.append(row["input_ids"][0])
+        return batch(row)
+
+    continued.batch = observe
+    continued.train(rows, 1, families=families)
+    assert seen == [sampler.index(index) + 1 for index in range(2)]
+    assert continued.step == 3
+    assert continued.sampling_state["samples_seen"] == 2
+    current = tmp_path / "new"
+    continued.save(current, ROW, "new-data")
+
+    restarted = tiny_session(monkeypatch)
+    restarted.profile = session.profile
+    restarted.model.load_state_dict(continued.model.state_dict())
+    assert restarted.restore(current, ROW, "new-data")
+    assert restarted.dataset_start_step == 2
+    seen.clear()
+    restarted.batch = observe
+    restarted.train(rows, 1, families=families)
+    assert seen == [sampler.index(index) + 1 for index in range(2, 4)]
+    assert restarted.step == 4
+    assert restarted.sampling_state["samples_seen"] == 4

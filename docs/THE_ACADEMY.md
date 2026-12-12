@@ -247,6 +247,18 @@ Use `VENOM_ACADEMY_JUDGE_AUDIT_ROOT` for `semantic-local-v3` and a separate `VEN
 
 The normal start action runs trials and then exports and qualifies the selected candidate. The final reserve is part of the overall time budget; restarting does not reset the deadline. The panel keeps polling during `qualifying` and distinguishes completed trials from `passed`, `failed_quality` and `incomplete` qualification. Evidence compares the candidate with its actual parent on held-out cases. A tie is not an improvement. Qualification does not automatically activate the model in general chat. Optional `selection.protect_parent_full_pass` also requires improvement and retention of fully passed instructions, including format. A fixed campaign may use `extension.repeat_best_recipe`: freeze one different-seed alternative per initial recipe, then execute only the winning alternative within the original budget. See the [local campaign instructions](PL/ACADEMY_EKSPERYMENTY.md).
 
+## Academy Operator: Continue training on changed data
+
+In the Gemma 4 Operator workflow, prepare a new run with `prepare-session --continue-from <source-result>` to add or correct training examples while keeping the checkpoint's adapter weights, optimizer state and global step. The new dataset starts at the beginning of its sampling order. Use the same pinned base and training recipe.
+
+1. Prepare the updated encoded dataset. Pass the previous run's `result` directory as `--continue-from`. You can also use the `payload` directory from a verified result archive collected with `--include-checkpoint`.
+2. Set `--max-updates` to the final global step. For example, to add 33 updates after checkpoint 29, set `--max-updates 62`.
+3. Qualify the new run with the smoke stage, then start its training stage. Academy records the source checkpoint receipt hash in the new run's identity.
+
+If the new run is interrupted, use ordinary resume with a checkpoint from that run. Resume requires the exact same fingerprint and picks up at the saved position in the sampling order.
+
+[Gemma 4 Operator setup and commands](GEMMA4_OPERATOR.md#continue-on-a-changed-dataset)
+
 ## Ollama LoRA Deployment Path (External Training)
 
 The Academy contract separates training and runtime deployment:

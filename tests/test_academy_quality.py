@@ -454,6 +454,7 @@ def test_external_outcome_is_historical_and_keeps_old_seals(tmp_path):
     for item in legacy["cases"].values():
         for role in ("base", "candidate"):
             item[role].pop("passed")
+    legacy["source"].pop("judgments_sha256")
     legacy["protected_case_ids"] = sorted(legacy["protected_case_ids"])
     expected = stable_hash(legacy)
     assert quality_record_view(payload) == {**legacy, "result_sha256": expected}

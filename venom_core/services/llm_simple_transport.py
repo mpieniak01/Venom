@@ -90,6 +90,29 @@ async def iter_stream_packets(resp: Any) -> AsyncIterator[dict[str, Any]]:
         raise UpstreamStreamError("upstream_stream_incomplete")
 
 
+async def iter_ollama_chat_packets(resp: Any) -> AsyncIterator[dict[str, Any]]:
+    """Adapt native Ollama NDJSON to the shared stream packet contract."""
+    async for line in resp.aiter_lines():
+        packet = _decode_stream_packet(line)
+        if packet is None:
+            continue
+        message = packet.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        choice: dict[str, Any] = {
+            "delta": {"content": content if isinstance(content, str) else ""}
+        }
+        complete = packet.get("done") is True
+        if complete:
+            reason = packet.get("done_reason")
+            if reason not in ("stop", "length"):
+                raise UpstreamStreamError("upstream_generation_failed")
+            choice["finish_reason"] = reason
+        yield {**packet, "choices": [choice]}
+        if complete:
+            return
+    raise UpstreamStreamError("upstream_stream_incomplete")
+
+
 async def read_http_error_response_text(response: Any | None) -> str:
     if response is None:
         return ""

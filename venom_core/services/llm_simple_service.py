@@ -99,6 +99,7 @@ from venom_core.services.chat_policy.review_draft import (
     ReviewDraft,
     parse_review_draft,
 )
+from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 from venom_core.services.chat_policy.studio_calculator import plan_studio_calculation
 from venom_core.services.chat_policy.studio_causal_advice import causal_advice_reply
 from venom_core.services.chat_policy.studio_claims import (
@@ -134,6 +135,7 @@ from venom_core.services.chat_policy.studio_publication import (
 from venom_core.services.chat_policy.studio_quantity import studio_quantity
 from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_sources import asks_for_used_wikipedia_link
 from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.chat_policy.voice_facts import (
@@ -865,6 +867,19 @@ def _stream_final_text(
     return f"\n\n{GENERATION_TRUNCATED}" if state.length_limited else ""
 
 
+def _stream_retry_config(
+    runtime: LLMRuntimeInfo, max_attempts: int, retry_backoff: float
+) -> _StreamRetryConfig:
+    return _StreamRetryConfig(
+        http_status_error_type=llm_simple_transport.httpx_module().HTTPStatusError,
+        max_attempts=max_attempts,
+        is_retryable_status_fn=_is_retryable_runtime_status,
+        runtime_provider=runtime.provider,
+        retry_backoff=retry_backoff,
+        sleep_fn=asyncio.sleep,
+    )
+
+
 async def _stream_single_attempt(
     *,
     completions_url: str,
@@ -874,28 +889,24 @@ async def _stream_single_attempt(
     model_name: str,
     stream_start: float,
     attempt: int,
-    max_attempts: int,
-    retry_backoff: float,
+    retry: _StreamRetryConfig,
     state: _SimpleStreamState,
     runtime_telemetry: dict[str, int],
     guard_calendar: bool = False,
     report_length: bool = False,
+    native_ollama: bool = False,
 ) -> AsyncIterator[str]:
     provider_name = str(getattr(runtime, "provider", "") or "llm_runtime")
     transport = _StreamTransportConfig(
         open_stream_response_fn=llm_simple_transport.open_stream_response,
-        iter_stream_packets_fn=_iter_stream_packets,
+        iter_stream_packets_fn=(
+            llm_simple_transport.iter_ollama_chat_packets
+            if native_ollama
+            else _iter_stream_packets
+        ),
         completions_url=completions_url,
         payload=payload,
         provider_name=provider_name,
-    )
-    retry = _StreamRetryConfig(
-        http_status_error_type=llm_simple_transport.httpx_module().HTTPStatusError,
-        max_attempts=max_attempts,
-        is_retryable_status_fn=_is_retryable_runtime_status,
-        runtime_provider=runtime.provider,
-        retry_backoff=retry_backoff,
-        sleep_fn=asyncio.sleep,
     )
     guard = CalendarClaimStream() if guard_calendar else None
     async for event in _stream_single_attempt_impl(
@@ -1086,6 +1097,7 @@ async def _stream_simple_chunks(
     model_name: str,
     guard_calendar: bool = False,
     report_length: bool = False,
+    native_ollama: bool = False,
 ) -> AsyncIterator[str]:
     expected_runtime_id, expected_config_hash = _expected_vast_identity(runtime)
     async with runtime_request_guard(
@@ -1116,11 +1128,11 @@ async def _stream_simple_chunks(
                     model_name=model_name,
                     stream_start=stream_start,
                     attempt=attempt,
-                    max_attempts=max_attempts,
-                    retry_backoff=retry_backoff,
+                    retry=_stream_retry_config(runtime, max_attempts, retry_backoff),
                     state=state,
                     guard_calendar=guard_calendar,
                     report_length=report_length,
+                    native_ollama=native_ollama,
                     runtime_telemetry=runtime_telemetry,
                 ):
                     yield event
@@ -1863,10 +1875,10 @@ def _prepare_qualified_reply(
     runtime: LLMRuntimeInfo,
     model_name: str,
 ) -> QualifiedReply | None:
-    if not _qualified_request(request, runtime):
-        return _unqualified_rss_reply(request, runtime)
-
     profile = qualified_profile(model_name)
+    if profile is None or not _qualified_request(request, runtime):
+        return _unqualified_studio_source_reply(request, runtime)
+
     studio_request = _qualified_studio_request(request, profile)
     if studio_request:
         if reply := _prepare_studio_evidence_reply(request, model_name):
@@ -1876,16 +1888,29 @@ def _prepare_qualified_reply(
         if reply := _prepare_studio_advice_reply(request, model_name):
             return reply
 
-    if profile is None or not profile.direct_drafts:
+    if not profile.direct_drafts:
         return None
     if model_name.casefold() != QUALIFIED_MODEL or not studio_request:
         return prepare_reply(request.content, request.history)
     return _prepare_qualified_studio_draft(request)
 
 
-def _unqualified_rss_reply(
+def _unqualified_studio_source_reply(
     request: SimpleChatRequest, runtime: LLMRuntimeInfo
 ) -> QualifiedReply | None:
+    evidence = request._studio_public_source_evidence or {}
+    if (
+        request.studio_normal
+        and not request.use_notes
+        and is_host_ollama(runtime)
+        and _plain_text_request(request)
+        and request._studio_public_scope_reply
+        and (
+            evidence.get("scope") in {"wiki_title_missing", "unavailable"}
+            or asks_for_used_wikipedia_link(request.content)
+        )
+    ):
+        return QualifiedReply(local_text=request._studio_public_scope_reply)
     if (
         request.studio_normal
         and not request.use_notes
@@ -2356,6 +2381,16 @@ def _apply_studio_prompt_hints(
     return system_prompt
 
 
+def _uses_gemma_studio_native_stream(
+    request: SimpleChatRequest, model_name: str
+) -> bool:
+    return (
+        request.studio_normal
+        and model_name.casefold() == QUALIFIED_MODEL
+        and SETTINGS.ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED
+    )
+
+
 def _qualified_stream_prompt(
     request: SimpleChatRequest, runtime, model_name: str, system_context: str
 ):
@@ -2395,6 +2430,7 @@ def _qualified_stream_prompt(
         and qualified_reply is not None
         and qualified_reply.retry_truncated
         and request.stream is None
+        and not _uses_gemma_studio_native_stream(request, model_name)
     ):
         complete_reply = qualified_reply
     return request, system_prompt, qualified_reply, complete_reply
@@ -2458,15 +2494,36 @@ def _stream_non_openrouter_response(
             media_type=_SSE_MEDIA_TYPE,
             headers=headers,
         )
+    native_reply = (
+        qualified_reply
+        if qualified_reply is not None
+        and qualified_reply.retry_truncated
+        and _uses_gemma_studio_native_stream(request, model_name)
+        else None
+    )
+    if native_reply is not None:
+        completions_url = native_chat_url(runtime)
+        payload = {
+            **native_draft_payload(request, messages, native_reply, model_name),
+            "stream": True,
+        }
+    else:
+        payload = _build_payload(request, runtime, model_name, messages)
     if not completions_url:
         raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
-    guard_options = {"guard_calendar": True} if qualified_reply is not None else {}
-    if request.studio_normal:
-        guard_options["report_length"] = True
+    guard_options = {
+        name: True
+        for name, enabled in (
+            ("guard_calendar", qualified_reply is not None),
+            ("native_ollama", native_reply is not None),
+            ("report_length", request.studio_normal),
+        )
+        if enabled
+    }
     return StreamingResponse(
         _stream_simple_chunks(
             completions_url=completions_url,
-            payload=_build_payload(request, runtime, model_name, messages),
+            payload=payload,
             runtime=runtime,
             request_id=request_id,
             model_name=model_name,
@@ -2584,6 +2641,16 @@ def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) 
     )
 
 
+def _studio_bill_publisher(
+    bill: StudioCalculation | str | None,
+) -> Callable[[], dict[str, Any]] | None:
+    if isinstance(bill, StudioCalculation):
+        return bill.publish
+    if isinstance(bill, str):
+        return lambda: {"text": bill, "response_source": "studio_bill"}
+    return None
+
+
 def _direct_calculator_response(
     request: SimpleChatRequest,
     runtime: LLMRuntimeInfo,
@@ -2607,16 +2674,10 @@ def _direct_calculator_response(
             )
     plan: CalculatorPlan | None
     if request.studio_normal and not request.use_notes and _plain_text_request(request):
-        if request._studio_bill_reply is not None and is_host_ollama(runtime):
+        publisher = _studio_bill_publisher(request._studio_bill_reply)
+        if publisher is not None and is_host_ollama(runtime):
             return _local_direct_stream(
-                request,
-                runtime,
-                model_name,
-                request_id,
-                lambda: {
-                    "text": request._studio_bill_reply,
-                    "response_source": "studio_bill",
-                },
+                request, runtime, model_name, request_id, publisher
             )
         plan = plan_studio_calculator_command(
             request.content

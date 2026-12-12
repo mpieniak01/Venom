@@ -133,7 +133,7 @@ powitanie Direct trafia do tego dostawcy.
 
 W lokalnym Studio Normal, przy wyłączonych notatkach, wpisz np. `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom podaje wynik `73 zł` i zapisuje go w historii sesji. Polecenie przyjmuje jedno wyrażenie arytmetyczne i opcjonalną jednostkę. Po korekcie wpisz pełne zaktualizowane działanie. Do obliczenia nie potrzeba odpowiedzi modelu ani danych z sieci.
 
-W lokalnym Studio Normal przy wyłączonych notatkach można też podać opis. Na przykład `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` daje 48 zł z rozbiciem na pozycje. W tej samej rozmowie `Zmień cenę lampy z 6 zł na 5 zł.` zmienia sumę na 45 zł. Polecenie `Wycofaj lampy z rachunku.` pozostawia 30 zł. Każda pozycja wymaga nazwy, całkowitej ilości i jednostkowej ceny w PLN. Przy braku ceny, niejasnym zakresie, rabacie lub koszcie dostawy Studio prosi o doprecyzowanie. Pełną nową listę można rozpocząć od `Nowy rachunek:`. Kontynuacja typu `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` zmienia tylko wskazaną cenę jednostkową i zachowuje pozostałe ilości oraz ceny.
+W lokalnym Studio Normal przy wyłączonych notatkach można też podać opis. Na przykład `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` daje 48 zł z rozbiciem na pozycje. W tej samej rozmowie `Zmień cenę lampy z 6 zł na 5 zł.` zmienia sumę na 45 zł. Polecenie `Wycofaj lampy z rachunku.` pozostawia 30 zł. Każda pozycja wymaga nazwy, całkowitej ilości i jednostkowej ceny w PLN. Przy braku ceny, niejasnym zakresie lub koszcie dostawy Studio prosi o doprecyzowanie. Studio oblicza jawną zniżkę dla określonej liczby biletów, np. `Kalkulator: sześć biletów po 17 zł, dwa z nich mają zniżkę po 4 zł. Jaki koszt razem?`. Inne opisy rabatów mogą wymagać doprecyzowania. Pełną nową listę można rozpocząć od `Nowy rachunek:`. Kontynuacja typu `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` zmienia tylko wskazaną cenę jednostkową i zachowuje pozostałe ilości oraz ceny.
 
 ### Jawne narzędzia i fakty z rozmowy
 
@@ -194,6 +194,16 @@ i ponowić wyszukiwanie na prośbę użytkownika. Włączenie flagi pozwala rów
 zapisywać dane z innych źródeł publicznych dla zakończonych i nieuciętych
 odpowiedzi. Samodzielne Studio pod
 adresem /chat2 oferuje zwykły czat z wyłączonym selektorem natywnego tekstu.
+
+Na prośbę o link do użytego źródła Studio może zwrócić sam sprawdzony URL
+z poprzedniego odczytu. Gdy w zapisanym dowodzie jest kilka możliwych adresów,
+Studio informuje o niejednoznaczności. [Kontynuowanie odczytu źródła w Studio](STUDIO.md#rachunki-i-sprawdzone-źródła-w-trybie-normal).
+
+Flaga `ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED` domyślnie jest wyłączona.
+Przy włączonej kwalifikacji Academy dla lokalnej Gemmy 12B Q4_K_M kieruje
+rozpoznane szkice Studio Normal do natywnego strumienia Ollamy `/api/chat`,
+jeśli mogą być ponowione po ucięciu. Jawna prośba o odpowiedź bez strumienia
+wciąż korzysta ze ścieżki pełnego szkicu.
 
 Flaga ACADEMY_GEMMA_REVIEW_RETRY_ENABLED włącza pilotaż dla krótkich
 zaproszeń na przegląd bez ustalania terminu. Domyślnie jest wyłączona. Wymaga

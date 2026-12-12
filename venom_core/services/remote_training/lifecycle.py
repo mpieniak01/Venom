@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -56,12 +57,24 @@ def atomic_json(path: Path, value: Any) -> None:
 
 
 @contextlib.contextmanager
-def file_lock(path: Path, *, blocking: bool = True):
+def file_lock(
+    path: Path, *, blocking: bool = True, check: Callable[[], float] | None = None
+):
     """Private advisory locks reject symlinks rather than following them."""
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
-        flags = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
-        fcntl.flock(descriptor, flags)
+        flags = fcntl.LOCK_EX | (0 if blocking and check is None else fcntl.LOCK_NB)
+        while True:
+            if check is not None:
+                check()
+            try:
+                fcntl.flock(descriptor, flags)
+            except BlockingIOError:
+                if not blocking or check is None:
+                    raise
+                time.sleep(min(0.05, check()))
+            else:
+                break
         yield descriptor
     finally:
         os.close(descriptor)

@@ -13,6 +13,10 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from venom_core.services.gemma4_operator.training import (
+    CONTINUATION_HASH,
+    CONTINUATION_RECEIPT,
+)
 from venom_core.services.granite_operator.cli import qualification, require_offline
 from venom_core.services.granite_operator.contract import (
     TrainingProfile,
@@ -284,9 +288,20 @@ def _run_training_stages(
         if type(steps) is not int or steps < 1 or updates <= steps:
             raise ValueError("remote_training_checkpoint_budget_exhausted")
     else:
-        steps = min(12, updates)
-        final = stage_call("train-first", steps)
-        last_stage = result / "stages/train-first"
+        source = None
+        first_stage = "train-first"
+        steps = 0
+        if CONTINUATION_HASH in identity:
+            source = run_root / "input" / CONTINUATION_RECEIPT
+            steps = json.loads(source.read_text())["step"]
+            if type(steps) is not int or not 1 <= steps < updates:
+                raise ValueError("remote_training_checkpoint_budget_exhausted")
+            source = source.parent
+            first_stage = "continue"
+        count = min(12, updates - steps)
+        final = stage_call(first_stage, count, source)
+        steps += count
+        last_stage = result / "stages" / first_stage
         checkpoint = last_stage / "checkpoint"
     first_resume = True
     while steps < updates:
@@ -330,6 +345,7 @@ def _standard_stage_runner(
     snapshot: str,
     dataset: str,
     qualified: Path | None,
+    continuation_hash: str | None,
 ) -> Callable[..., dict]:
     def stage_call(name, updates, checkpoint=None, *, label=None):
         remaining = _remaining_stage_budget(timeout, started)
@@ -345,6 +361,8 @@ def _standard_stage_runner(
             "dataset": dataset,
             "qualification": str(qualified) if qualified else None,
         }
+        if continuation_hash is not None:
+            body[CONTINUATION_HASH] = continuation_hash
         return run(body, timeout=remaining)
 
     return stage_call
@@ -358,6 +376,26 @@ def _add_candidate_step(
         raise ValueError("remote_training_candidate_step_mismatch")
     final["candidate_step"] = actual
     final["planned_max_updates"] = identity["limits"]["max_updates"]
+
+
+def _verified_continuation(
+    input_root: Path, expected_manifest: dict, identity: dict
+) -> str | None:
+    from .bundles import verify_directory
+
+    manifest = json.loads((input_root / ".bundle-manifest.json").read_text())
+    if manifest != expected_manifest:
+        raise ValueError("remote_training_input_changed")
+    verify_directory(input_root, manifest)
+    continuation_hash = identity.get(CONTINUATION_HASH)
+    source = manifest.get("files", {}).get(CONTINUATION_RECEIPT)
+    if (continuation_hash is not None or source is not None) and (
+        not is_gemma_model(identity["model"])
+        or source is None
+        or continuation_hash != source["sha256"]
+    ):
+        raise ValueError("remote_training_continuation_input_mismatch")
+    return continuation_hash
 
 
 def execute(request: dict) -> dict:
@@ -386,12 +424,9 @@ def execute(request: dict) -> dict:
     try:
         _validate_worker_environment(host_root, host, result)
         input_root = run_root / "input"
-        manifest = json.loads((input_root / ".bundle-manifest.json").read_text())
-        if manifest != request["manifest"]:
-            raise ValueError("remote_training_input_changed")
-        from .bundles import verify_directory
-
-        verify_directory(input_root, manifest)
+        continuation_hash = _verified_continuation(
+            input_root, request["manifest"], identity
+        )
         profile, document = preflight(host, input_root, identity)
         for name, value in [
             ("profile.json", profile.identity()),
@@ -453,6 +488,7 @@ def execute(request: dict) -> dict:
                 snapshot=host["snapshot"],
                 dataset=identity["dataset"],
                 qualified=qualified,
+                continuation_hash=continuation_hash,
             )
             if stage == "smoke":
                 final, last_stage = _run_smoke_stages(

@@ -15377,6 +15377,36 @@
         "title": "CalendarEvent",
         "description": "Model wydarzenia w kalendarzu."
       },
+      "CampaignAutomaticConversationReview": {
+        "properties": {
+          "dev_panel": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Dev Panel"
+          },
+          "parent_generation": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Parent Generation"
+          },
+          "parent_judgments": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Parent Judgments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dev_panel",
+          "parent_generation",
+          "parent_judgments"
+        ],
+        "title": "CampaignAutomaticConversationReview"
+      },
       "CampaignBudget": {
         "properties": {
           "max_trials": {
@@ -15450,6 +15480,16 @@
             "minLength": 64,
             "pattern": "^[a-f0-9]{64}$",
             "title": "Panel Sha256"
+          },
+          "automatic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAutomaticConversationReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "final_mode": {
             "type": "string",

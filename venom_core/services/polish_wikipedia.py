@@ -86,6 +86,54 @@ async def search_polish_wikipedia(
     return _extract_sources(payload, cleaned_query, result_limit)
 
 
+async def lookup_polish_wikipedia_title(query: str) -> list[WikipediaSource] | None:
+    """Read an exact article title. None means the lookup did not complete."""
+    title = _clean_text(query, MAX_QUERY_CHARS)
+    if not title or any(char in title for char in "|#[]{}"):
+        return None
+    params = {
+        "action": "query",
+        "titles": title,
+        "prop": "extracts",
+        "exintro": "1",
+        "explaintext": "1",
+        "exchars": str(MAX_EXTRACT_CHARS),
+        "format": "json",
+        "formatversion": "2",
+    }
+    try:
+        async with TrafficControlledHttpClient(
+            provider="wikipedia", timeout=8.0
+        ) as client:
+            response = await client.aget(
+                WIKIPEDIA_API_URL,
+                params=params,
+                headers={"User-Agent": WIKIPEDIA_USER_AGENT},
+                raise_for_status=False,
+            )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+    except Exception as exc:
+        logger.warning("Polish Wikipedia title lookup failed: %s", exc)
+        return None
+    data = payload.get("query") if isinstance(payload, dict) else None
+    pages = data.get("pages") if isinstance(data, dict) else None
+    if not isinstance(pages, list) or len(pages) != 1 or not isinstance(pages[0], dict):
+        return None
+    page = pages[0]
+    if page.get("missing") is True and page.get("ns") == 0:
+        return []
+    sources = _extract_sources(payload, title, 1)
+    if (
+        sources
+        and sources[0].title.replace("_", " ").casefold()
+        == title.replace("_", " ").casefold()
+    ):
+        return sources
+    return None
+
+
 def _extract_sources(
     payload: object, cleaned_query: str, result_limit: int
 ) -> list[WikipediaSource]:
@@ -172,8 +220,17 @@ class _SectionText(HTMLParser):
             self.parts.append(data)
 
 
+def _matches_heading(line: str, titles: set[str], prefix: str) -> bool:
+    heading = line.strip().casefold()
+    return heading in titles or bool(prefix and heading.startswith(prefix.casefold()))
+
+
 async def search_wikipedia_section(
-    source: WikipediaSource, headings: Sequence[str], *, intro: bool = False
+    source: WikipediaSource,
+    headings: Sequence[str],
+    *,
+    intro: bool = False,
+    heading_prefix: str = "",
 ) -> WikipediaSource | None:
     """Read the intro (including infobox) or one named section of the same article."""
 
@@ -209,7 +266,9 @@ async def search_wikipedia_section(
                         section["index"]
                         for section in sections
                         if isinstance(section, dict)
-                        and str(section.get("line", "")).strip().casefold() in wanted
+                        and _matches_heading(
+                            str(section.get("line", "")), wanted, heading_prefix
+                        )
                         and re.fullmatch(r"[1-9]\d{0,2}", str(section.get("index", "")))
                     ),
                     None,

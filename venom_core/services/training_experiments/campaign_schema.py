@@ -110,12 +110,21 @@ class CampaignQualityPolicy(BaseModel):
         return self
 
 
+class CampaignAutomaticConversationReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    dev_panel: str = Field(min_length=1, max_length=1024)
+    parent_generation: str = Field(min_length=1, max_length=1024)
+    parent_judgments: str = Field(min_length=1, max_length=1024)
+
+
 class CampaignConversationReview(BaseModel):
     """Opt-in 0A development conversation receipt gate for each checkpoint."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     panel_sha256: Digest
+    automatic: CampaignAutomaticConversationReview | None = None
     final_mode: Literal["local", "remote"] = "local"
     receipt_id_prefix: str = Field(
         min_length=1, max_length=20, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
@@ -235,6 +244,11 @@ class CampaignSpec(BaseModel):
             != (self.final_qualification is not None)
         ):
             raise ValueError("campaign_conversation_review_invalid")
+        if (
+            self.conversation_review.automatic is not None
+            and self.conversation_review.final_mode != "local"
+        ):
+            raise ValueError("campaign_automatic_conversation_review_requires_local")
         if (
             self.final_qualification is not None
             and not self.final_qualification.conversation_review_required

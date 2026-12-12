@@ -6775,6 +6775,15 @@ export interface components {
             /** Status */
             status?: string | null;
         };
+        /** CampaignAutomaticConversationReview */
+        CampaignAutomaticConversationReview: {
+            /** Dev Panel */
+            dev_panel: string;
+            /** Parent Generation */
+            parent_generation: string;
+            /** Parent Judgments */
+            parent_judgments: string;
+        };
         /** CampaignBudget */
         CampaignBudget: {
             /** Max Trials */
@@ -6801,6 +6810,7 @@ export interface components {
         CampaignConversationReview: {
             /** Panel Sha256 */
             panel_sha256: string;
+            automatic?: components["schemas"]["CampaignAutomaticConversationReview"] | null;
             /**
              * Final Mode
              * @default local

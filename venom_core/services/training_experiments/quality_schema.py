@@ -42,6 +42,7 @@ class QualitySource(_QualityModel):
     identity: EvidenceLabel
     sha256: Digest
     kind: Literal["historical", "academy"] | None = None
+    judgments_sha256: Digest | None = None
 
 
 class QualityOutcome(_QualityModel):

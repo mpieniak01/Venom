@@ -1579,3 +1579,127 @@ async def test_studio_keeps_wiki_outcome_in_normal_chat_without_academy(
         "fragment hasła Wikipedii" if outcome else "nie udało się odczytać"
     ) in context
     assert reader.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected_query"),
+    [
+        (
+            "Sprawdź w polskiej Wikipedii, do czego służyła sonda Rosetta. Podaj link.",
+            "Rosetta",
+        ),
+        (
+            "Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży Sandomierz, i podaj link.",
+            "Sandomierz",
+        ),
+    ],
+)
+async def test_explicit_wikipedia_question_queries_the_subject(
+    monkeypatch, question, expected_query
+):
+    result = polish_wikipedia.WikipediaSource(
+        expected_query,
+        f"https://pl.wikipedia.org/wiki/{expected_query}",
+        "Odczytany fragment.",
+        "today",
+    )
+    fetch = AsyncMock(return_value=[result])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fetch)
+    context = await chat_grounding.current_chat_context(question)
+    fetch.assert_awaited_once_with(expected_query, limit=2)
+    assert context.evidence.scope == "wiki"
+    assert result.url in context.evidence.excerpt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "outcome"),
+    [
+        (
+            {"query": {"pages": [{"ns": 0, "title": "Badany tytuł", "missing": True}]}},
+            "missing",
+        ),
+        (
+            {
+                "query": {
+                    "pages": [{"ns": 0, "title": "Badany tytuł", "extract": "Treść."}]
+                }
+            },
+            "found",
+        ),
+        (
+            {
+                "query": {
+                    "pages": [{"ns": 0, "title": "Podobny tytuł", "extract": "Treść."}]
+                }
+            },
+            "unavailable",
+        ),
+        ({"error": {"code": "busy"}}, "unavailable"),
+    ],
+)
+async def test_wikipedia_exact_title_distinguishes_missing_from_failed_read(
+    monkeypatch, payload, outcome
+):
+    response = httpx.Response(200, json=payload)
+    fetch = AsyncMock(return_value=response)
+    monkeypatch.setattr(polish_wikipedia.TrafficControlledHttpClient, "aget", fetch)
+    sources = await polish_wikipedia.lookup_polish_wikipedia_title("Badany tytuł")
+    params = fetch.await_args.kwargs["params"]
+    assert params["titles"] == "Badany tytuł"
+    assert "generator" not in params
+    if outcome == "missing":
+        assert sources == []
+    elif outcome == "found":
+        assert sources[0].title == "Badany tytuł"
+    else:
+        assert sources is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected_topics"),
+    [
+        (
+            "Sprawdź w polskiej Wikipedii, do czego służy higrometr. Podaj link.",
+            ["higrometr"],
+        ),
+        (
+            "Sprawdź w polskiej Wikipedii, czym jest poziomica. Podaj odsyłacz.",
+            ["poziomica"],
+        ),
+        (
+            "Porównaj z polskiej Wikipedii, nad jaką rzeką leży Toruń i jakie rzeki "
+            "przepływają przez Grudziądz. Podaj odsyłacze.",
+            ["Toruń", "Grudziądz"],
+        ),
+    ],
+)
+async def test_wikipedia_searches_bounded_topics_and_keeps_each_article(
+    monkeypatch, question, expected_topics
+):
+    async def find(topic, *, limit):
+        return [
+            chat_grounding.WikipediaSource(
+                topic, f"https://pl.wikipedia.org/wiki/{topic}", "opis " * 220, "today"
+            )
+        ]
+
+    search = AsyncMock(side_effect=find)
+    section = AsyncMock(return_value=None)
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    monkeypatch.setattr(chat_grounding, "search_wikipedia_section", section)
+    result = await chat_grounding.current_chat_context(question)
+    assert [call.args[0] for call in search.await_args_list] == expected_topics
+    assert result.evidence.scope == "wiki"
+    assert all(
+        f"https://pl.wikipedia.org/wiki/{topic}" in result.evidence.excerpt
+        for topic in expected_topics
+    )
+    assert len(result.evidence.excerpt) <= 1600
+    if len(expected_topics) == 2:
+        section.assert_awaited_once()
+        assert section.await_args.args[0].title == expected_topics[1]
+    else:
+        section.assert_not_awaited()

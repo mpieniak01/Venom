@@ -642,6 +642,30 @@ def test_collected_checkpoint_preserves_peft_card_and_full_resume_receipt(
     assert session.step == result["global_step"]
 
 
+def test_checkpoint_collection_recovers_latest_numbered_resume(tmp_path):
+    from venom_core.services.remote_training.artifacts import _files
+
+    for stage, step in (
+        ("train-resume", 169),
+        ("train-resume-0256", 256),
+        ("train-resume-0257", 255),
+    ):
+        checkpoint = tmp_path / "stages" / stage / "checkpoint"
+        checkpoint.mkdir(parents=True)
+        write_json(checkpoint / "receipt.json", {"step": step})
+        (checkpoint / "training-state.pt").touch()
+    selected = _files(tmp_path, include_checkpoint=True)
+    assert selected == [
+        "stages/train-resume-0256/checkpoint/receipt.json",
+        "stages/train-resume-0256/checkpoint/training-state.pt",
+    ]
+
+    normalized = tmp_path / "checkpoint"
+    normalized.mkdir()
+    write_json(normalized / "receipt.json", {"step": 256})
+    assert _files(tmp_path, include_checkpoint=True) == ["checkpoint/receipt.json"]
+
+
 def test_checkpoint_collection_only_allows_root_peft_card_markdown(tmp_path):
     from venom_core.services.remote_training.artifacts import _files
 
@@ -958,3 +982,117 @@ def test_training_versions_match_canonical_model_policy():
     )
     for name, version in training.VERSIONS.items():
         assert name + "==" + version in requirements
+
+
+def test_continue_from_sealed_checkpoint_uses_old_probe_and_new_fingerprint(
+    prepared, tmp_path, monkeypatch
+):
+    request, run = prepared
+    real_load = worker.load_encoded
+    source_rows = None
+
+    def load(path, profile):
+        current, rows = real_load(path, profile)
+        if Path(path).name == "old-data.json" or Path(path).parent == source:
+            return {**current, "encoded_release_sha256": "b" * 64}, source_rows
+        return current, rows
+
+    def identity(profile, recipe, document, snapshot):
+        return {
+            "model_profile": profile.identity(),
+            "recipe": recipe.identity(),
+            "weights": {"model.safetensors": "pinned"},
+            "weights_index": None,
+            "generation_config_sha256": None,
+            "encoded_release_sha256": document["encoded_release_sha256"],
+            "environment": {"status": "PASS"},
+        }
+
+    source = tmp_path / "source"
+    source_rows = copy.deepcopy(real_load(None, None)[1])
+    source_rows["validation"][0]["input_ids"] = [3, 2, 1]
+    old_manifest = tmp_path / "old-data.json"
+    write_json(old_manifest, json.loads(Path(request["manifest"]).read_text()))
+    monkeypatch.setattr(worker, "load_encoded", load)
+    monkeypatch.setattr(worker, "execution_identity", identity)
+    first = run({**request, "manifest": str(old_manifest), "output": str(source)})
+    # The normalized Academy result exposes the native identity as environment.json.
+    (source / "identity.json").rename(source / "environment.json")
+    old_manifest.rename(source / "data-manifest.json")
+    checkpoint = source / "checkpoint"
+    source_hash = file_digest(checkpoint / "receipt.json")
+    environment = json.loads((source / "environment.json").read_text())
+    target = {**environment["identity"], training.CONTINUATION_HASH: source_hash}
+    with pytest.raises(ValueError, match="data_unchanged"):
+        worker._continuation_checkpoint(checkpoint, target, None)
+    with pytest.raises(ValueError, match="incompatible"):
+        worker._continuation_checkpoint(checkpoint, {**target, "weights": {}}, None)
+    body = {**request, training.CONTINUATION_HASH: source_hash}
+    current = run(body)
+    resumed = run(
+        {
+            **body,
+            "stage": "smoke-resume",
+            "updates": 1,
+            "checkpoint": current["checkpoint"],
+            "output": str(tmp_path / "smoke-resume"),
+        }
+    )
+    proof = tmp_path / "qualification.json"
+    write_json(
+        proof,
+        training.qualification(
+            resumed,
+            current,
+            {
+                "smoke-first/metrics.json": file_digest(
+                    tmp_path / "smoke-first/metrics.json"
+                ),
+                "smoke-resume/metrics.json": file_digest(
+                    tmp_path / "smoke-resume/metrics.json"
+                ),
+            },
+        ),
+    )
+    train = {
+        **body,
+        "stage": "continue",
+        "updates": 3,
+        "checkpoint": first["checkpoint"],
+        "qualification": str(proof),
+    }
+
+    class TracedSession(FakeSession):
+        def restore(self, adapter, row, fingerprint):
+            assert row["input_ids"] == [3, 2, 1]
+            return super().restore(adapter, row, fingerprint)
+
+        def start_dataset(self):
+            assert self.step == first["global_step"]
+
+    with pytest.raises(ValueError, match="identity_mismatch"):
+        run({**train, "stage": "resume", "output": str(tmp_path / "strict-resume")})
+    with pytest.raises(ValueError, match="receipt_changed"):
+        run(
+            {
+                **train,
+                training.CONTINUATION_HASH: "c" * 64,
+                "output": str(tmp_path / "wrong-source"),
+            }
+        )
+    outcome = run({**train, "output": str(tmp_path / "continue")}, TracedSession)
+    assert outcome["initial_step"] == 2
+    assert outcome["global_step"] == 5
+    assert outcome["fingerprint"] == current["fingerprint"] != first["fingerprint"]
+    assert (
+        outcome["details"]["continuation"]["source_fingerprint"] == first["fingerprint"]
+    )
+    final = run(
+        {
+            **train,
+            "stage": "resume",
+            "checkpoint": outcome["checkpoint"],
+            "output": str(tmp_path / "resume-new"),
+        }
+    )
+    assert final["initial_step"] == 5

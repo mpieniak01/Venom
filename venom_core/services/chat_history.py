@@ -110,7 +110,7 @@ class DirectHistory:
                 )
                 if isinstance(identity.get(key), str) and len(identity[key]) <= 256
             }
-        if kind == "done" and self.mode == "direct":
+        if kind == "done" and self.mode in {"direct", "studio_normal"}:
             # The service owns this envelope. Native Omni carries the same
             # receipt inside its pinned model identity.
             metadata = identity if self.model_identity is not None else value

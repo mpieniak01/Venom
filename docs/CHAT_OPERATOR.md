@@ -133,7 +133,7 @@ With OpenRouter selected, ordinary Direct greetings go to that provider.
 
 In local Studio Normal with notes off, type a command such as `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom saves the result `73 zł` in the session history. The command accepts one arithmetic expression and an optional unit. To correct it, enter the full revised expression. The calculator runs locally without calling the model or public sources.
 
-Local Studio Normal with notes off also accepts Polish descriptions. For example, `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` returns an itemized total of 48 zł. In the same conversation, `Zmień cenę lampy z 6 zł na 5 zł.` changes the total to 45 zł. Entering `Wycofaj lampy z rachunku.` leaves 30 zł. Each line needs a product name, an integer quantity and a unit price in PLN. Missing prices, ambiguous scope, discounts and delivery charges need clarification. Start a complete replacement list with `Nowy rachunek:`. A follow-up such as `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` changes only the named unit price and preserves the other quantities and prices.
+Local Studio Normal with notes off also accepts Polish descriptions. For example, `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` returns an itemized total of 48 zł. In the same conversation, `Zmień cenę lampy z 6 zł na 5 zł.` changes the total to 45 zł. Entering `Wycofaj lampy z rachunku.` leaves 30 zł. Each line needs a product name, an integer quantity and a unit price in PLN. Missing prices, ambiguous scope and delivery charges need clarification. Studio can calculate an explicit discount on a known subset of tickets, for example `Kalkulator: sześć biletów po 17 zł, dwa z nich mają zniżkę po 4 zł. Jaki koszt razem?`. Other discount descriptions may need clarification. Start a complete replacement list with `Nowy rachunek:`. A follow-up such as `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` changes only the named unit price and preserves the other quantities and prices.
 
 ### Explicit tools and conversational facts
 
@@ -193,6 +193,16 @@ when the user asks for one. With the flag on, completed, untruncated answers
 can also save evidence from other public sources.
 Standalone Studio at /chat2 uses the ordinary chat controls with the native
 text selector disabled.
+
+When asked for the link to the source used, Studio can return just the
+verified URL from the preceding read. If the saved evidence supplies several
+plausible addresses, Studio reports the ambiguity. [Source follow-ups in Studio](STUDIO.md#calculations-and-verified-sources-in-normal-mode).
+
+`ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED` defaults to False. With Academy
+reply checks enabled on local Gemma 12B Q4_K_M, it uses Ollama's native
+`/api/chat` stream for eligible Studio Normal drafts that support a retry
+after truncation. An explicit non-streaming request still uses the complete
+draft path.
 
 The ACADEMY_GEMMA_REVIEW_RETRY_ENABLED flag enables a pilot for short
 invitations to review material without setting a date. It defaults to False

@@ -191,6 +191,7 @@ def parser() -> argparse.ArgumentParser:
             ("snapshot", True),
             ("destination", True),
             ("evaluation-cases", False),
+            ("continue-from", False),
         ),
     )
     session.add_argument("--precision", choices=("nf4", "bf16"), required=True)
@@ -226,6 +227,9 @@ def _prepare_session(args, profile):
         max_seconds=args.max_seconds,
         evaluation_cases=(
             checked_file(args.evaluation_cases) if args.evaluation_cases else None
+        ),
+        continue_from=(
+            checked_directory(args.continue_from) if args.continue_from else None
         ),
     )
 

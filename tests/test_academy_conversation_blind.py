@@ -33,7 +33,9 @@ def _write(path, obj):
     path.write_text(json.dumps(obj), encoding="utf-8")
 
 
-def _generation(path, cases, dataset_hash, identity, step, *, cutoffs=(), answers=None):
+def _generation(
+    path, cases, dataset_hash, identity, step, *, cutoffs=(), answers=None, parent=None
+):
     path.mkdir()
     tag = f"checkpoint-{step}"
     models = {
@@ -43,6 +45,12 @@ def _generation(path, cases, dataset_hash, identity, step, *, cutoffs=(), answer
             "adapter_model.safetensors": identity["weights_sha256"],
         },
     }
+    if parent is not None:
+        parent_tag, parent_identity = parent
+        models[parent_tag] = {
+            "adapter_config.json": parent_identity["config_sha256"],
+            "adapter_model.safetensors": parent_identity["weights_sha256"],
+        }
     overrides = answers or {}
     mapping = blind_mapping(cases, list(models))
     raw, blind = [], []
@@ -129,7 +137,7 @@ def input_data(tmp_path, request):
             )
     scenario = getattr(request, "param", None)
     parent_answers, candidate_answers = {}, {}
-    if scenario == "numeric":
+    if scenario in {"numeric", "automatic-cutoff"}:
         first_numeric = cases[8]
         first_numeric["messages"][0]["content"] = (
             "Mam 9 arkuszy, kupuję 7, zużywam 4. Ile zostaje?"
@@ -209,6 +217,7 @@ def input_data(tmp_path, request):
         digest(dataset),
         candidate,
         21,
+        cutoffs=("C003-1",) if scenario == "automatic-cutoff" else (),
         answers=candidate_answers,
     )
     _write(
@@ -1542,3 +1551,419 @@ def test_generation_runner_records_full_dev_and_reuses_sealed_evidence(
     write_jsonl(args.dataset, cases)
     with pytest.raises(ValueError, match="generation_intent_changed"):
         generate_panel(args, evaluator=fake_evaluator)
+
+
+def _automatic_grades(directory):
+    mapping = json.loads((directory / "unblind.json").read_text())
+    return [
+        {
+            "record_id": record,
+            "label": label,
+            "criteria": {"content": True},
+            "critical_error": False,
+            "polish_ok": True,
+            "natural_ok": True,
+            "reason": "qualified fixture",
+        }
+        for record, arms in mapping.items()
+        for label in arms
+    ]
+
+
+@pytest.mark.parametrize(
+    ("input_data", "natural_ok"),
+    [("automatic-cutoff", True), ("numeric", False), ("operator", True)],
+    indirect=["input_data"],
+)
+def test_automatic_dev_preserves_contradictions_and_operator_requirements(
+    input_data, natural_ok, tmp_path, monkeypatch, request
+):
+    from shutil import copytree
+    from types import SimpleNamespace
+
+    from venom_core.services.training_experiments import (
+        conversation_automatic as automatic,
+    )
+    from venom_core.services.training_experiments.profiles import read_json
+
+    pending, panel, dataset, parent, candidate = input_data
+    binding = pending["conversation_review_binding"]
+    run_dir = tmp_path / "runs" / binding["run_id"]
+    native = run_dir / "checkpoint-evaluations" / str(binding["step"])
+    copytree(candidate, native)
+    _write(parent / "judgments.json", _automatic_grades(parent))
+    grades = _automatic_grades(native)
+    tags = read_json(native / "unblind.json")
+    for grade in grades:
+        case, label = grade["record_id"], grade["label"]
+        if case == "C002-1" and tags[case][label] == f"checkpoint-{binding['step']}":
+            grade["natural_ok"] = natural_ok
+        if (
+            request.node.callspec.params["input_data"] == "automatic-cutoff"
+            and case == "C003-1"
+            and tags[case][label] == f"checkpoint-{binding['step']}"
+        ):
+            grade["reason"] = automatic.UNCERTAIN
+    _write(native / "judgments.json", grades)
+    report = read_json(native / "result.json")
+    report["judgment_sha256"] = digest(native / "judgments.json")
+    _write(native / "result.json", report)
+    binding["checkpoint_result_sha256"] = digest(native / "result.json")
+    _write(tmp_path / "dev-panel.json", panel)
+    (tmp_path / "profiles").mkdir()
+    calibration = tmp_path / "profiles/fixture.calibration.json"
+    _write(calibration, {"judge": "semantic-local-v6"})
+    profile = SimpleNamespace(
+        dev=str(dataset),
+        dev_sha256=digest(dataset),
+        calibration_sha256=digest(calibration),
+    )
+    monkeypatch.setattr(automatic, "load_profile", lambda *_: (profile, "profile-id"))
+    monkeypatch.setattr(
+        automatic.semantic_judge_dispatch, "qualification", lambda *_: None
+    )
+    monkeypatch.setattr(
+        automatic.quality_native,
+        "_parent_judgments",
+        lambda _c, _b, p, **_kw: read_json(p),
+    )
+    service = SimpleNamespace(
+        experiments=SimpleNamespace(root=tmp_path, run_dir=lambda _: run_dir),
+        directory=lambda _: tmp_path / "campaign",
+    )
+    state = {
+        "campaign_id": binding["campaign_id"],
+        "plan": {
+            "profile_id": "fixture",
+            "profile_identity": "profile-id",
+            "quality_policy": {"parent_reference_record_id": "parent-dev"},
+            "conversation_review": {
+                "panel_sha256": binding["panel_sha256"],
+                "automatic": {
+                    "dev_panel": "dev-panel.json",
+                    "parent_generation": str(parent),
+                    "parent_judgments": str(parent / "judgments.json"),
+                    "parent_judgments_sha256": digest(parent / "judgments.json"),
+                },
+            },
+        },
+    }
+    parent_judgments = read_json(parent / "judgments.json")
+    parent_judgments_hash = stable_hash(parent_judgments)
+    monkeypatch.setattr(
+        automatic.quality_native,
+        "get_record",
+        lambda *_: {
+            "source": {
+                "sha256": binding["p13_record_sha256"],
+                "judgments_sha256": parent_judgments_hash,
+            }
+        },
+    )
+    if "operator_criteria" in dataset.read_text():
+        with pytest.raises(
+            ValueError, match="conversation_review_automatic_operator_required"
+        ):
+            automatic.freeze_development(service.experiments, state["plan"])
+        with pytest.raises(
+            ValueError, match="conversation_review_automatic_operator_required"
+        ):
+            automatic.publish_dev(service, state, pending)
+        assert not (tmp_path / "campaign" / "conversation-reviews").exists()
+    else:
+        copied = tmp_path / "copied.json"
+        frozen = state["plan"]["conversation_review"]["automatic"]
+        frozen["parent_judgments"] = str(copied)
+        parent_judgments[0]["natural_ok"] = False
+        _write(copied, parent_judgments)
+        with pytest.raises(
+            ValueError, match="conversation_review_parent_judgments_unbound"
+        ):
+            automatic.freeze_development(service.experiments, state["plan"])
+        copied.write_bytes((parent / "judgments.json").read_bytes())
+        automatic.freeze_development(service.experiments, state["plan"])
+        first = automatic.publish_dev(service, state, pending)
+        restarted = automatic.publish_dev(service, state, pending)
+        assert first == restarted
+        assert first["status"] == "STOP"
+        assert first["critical"] == ["C002/T1"]
+        if request.node.callspec.params["input_data"] == "automatic-cutoff":
+            assert "C003" in first["lost"]
+            saved = read_json(
+                tmp_path
+                / "campaign"
+                / "conversation-reviews"
+                / pending["conversation_review_id"]
+                / "judgments.json"
+            )
+            assert saved["candidate"]["C003"]["T1"] == {
+                "criteria": {"content": False},
+                "critical": False,
+            }
+
+
+def test_automatic_final_binds_full_paired_holdout(input_data, tmp_path, monkeypatch):
+    from venom_core.services.training_experiments import (
+        conversation_automatic as automatic,
+    )
+    from venom_core.services.training_experiments.conversation_review import (
+        verify_final_review,
+    )
+    from venom_core.services.training_experiments.evidence import review_data
+
+    pending, _, dataset, parent, candidate = input_data
+    p13, finalist = review_data(parent, dataset), review_data(candidate, dataset)
+    cases = finalist["cases"][:192]
+    holdout = tmp_path / "final-holdout.jsonl"
+    holdout.write_text("".join(json.dumps(case) + "\n" for case in cases))
+    monkeypatch.setattr(
+        automatic.semantic_judge_dispatch, "qualification", lambda *_: None
+    )
+    automatic.validate_final_data(holdout, {"judge": "semantic-local-v6"})
+    cases[1]["review_group"] = "K"
+    holdout.write_text("".join(json.dumps(case) + "\n" for case in cases))
+    with pytest.raises(ValueError, match="conversation_review_panel_mapping_invalid"):
+        automatic.validate_final_data(holdout, {"judge": "semantic-local-v6"})
+    cases[1]["review_group"] = "S"
+    raw = {row["case"]["record_id"]: row for row in p13["answers"]}
+    mapping = {}
+    answers = []
+    grades = []
+    for case in cases:
+        rid = case["record_id"]
+        parent_answer = next(iter(raw[rid]["answers"].values()))
+        candidate_answer = {**parent_answer, "text": "Adekwatna odpowiedź."}
+        mapping[rid] = {"A": "checkpoint-145", "B": "checkpoint-21"}
+        answers.append(
+            {"case": case, "answers": {"A": parent_answer, "B": candidate_answer}}
+        )
+        for alias in ("A", "B"):
+            grades.append(
+                {
+                    "record_id": rid,
+                    "label": alias,
+                    "criteria": {"content": True},
+                    "critical_error": False,
+                    "polish_ok": True,
+                    "natural_ok": True,
+                    "reason": "qualified fixture",
+                }
+            )
+    generation = tmp_path / "final"
+    generation.mkdir()
+    _write(generation / "unblind.json", mapping)
+    _write(generation / "generation-seal.json", {"sealed fixture": True})
+    ids = pending["conversation_review_binding"]
+    binding = {
+        "run_id": ids["run_id"],
+        "step": ids["step"],
+        "checkpoint_sha256": ids["candidate_identity"]["weights_sha256"],
+        "parent": {"entry": ids["p13_identity"]},
+    }
+    args = (
+        tmp_path,
+        "automatic-final",
+        binding,
+        ids["candidate_identity"],
+        generation,
+        {"cases": cases, "answers": answers},
+        grades,
+        "checkpoint-145",
+    )
+    from venom_core.services.remote_training.lifecycle import file_lock
+
+    review_root = tmp_path / "conversation-reviews"
+    review_root.mkdir()
+    checks = iter((0.001, 0.001))
+
+    def remaining():
+        try:
+            return next(checks)
+        except StopIteration:
+            raise TimeoutError("receipt deadline") from None
+
+    with file_lock(review_root / ".conversation-review.lock"):
+        with pytest.raises(TimeoutError, match="receipt deadline"):
+            automatic.publish_final(*args, check=remaining)
+        assert not (review_root / "automatic-final").exists()
+    receipt = automatic.publish_final(*args)
+    assert receipt["status"] == "PASS"
+    assert receipt["passed"] == 48
+    assert automatic.publish_final(*args) == receipt
+    assert (
+        verify_final_review(
+            tmp_path,
+            "automatic-final",
+            binding,
+            candidate_config_sha256=ids["candidate_identity"]["config_sha256"],
+        )
+        == receipt
+    )
+
+
+@pytest.mark.parametrize("unresolved", [False, True])
+def test_automatic_final_resumes_after_receipt_without_new_inference(
+    input_data, tmp_path, monkeypatch, unresolved
+):
+    from venom_core.services.training_experiments import (
+        remote_text_qualification as final,
+    )
+    from venom_core.services.training_experiments.conversation_review import (
+        verify_final_review,
+    )
+    from venom_core.services.training_experiments.profiles import rows
+
+    pending, _, dataset, _, _ = input_data
+    ids = pending["conversation_review_binding"]
+    candidate = {
+        **ids["candidate_identity"],
+        "revision": "fixture",
+        "adapter_id": "candidate",
+    }
+    binding = {
+        "run_id": ids["run_id"],
+        "step": ids["step"],
+        "checkpoint_sha256": candidate["weights_sha256"],
+        "final_calibration_sha256": "d" * 64,
+        "source": "local",
+        "parent": {"entry": ids["p13_identity"]},
+    }
+    parent_tag = final._parent_tag(binding["step"])
+    cases = rows(dataset)[:192]
+    directory = tmp_path / "qualification"
+    directory.mkdir()
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").touch()
+    spec = final.QualificationInputs(
+        train=dataset,
+        dev=dataset,
+        final_test=dataset,
+        calibration=dataset,
+        snapshot=tmp_path,
+        training_venv=venv,
+        max_seconds=60,
+        conversation_review_required=True,
+        conversation_review_id="recover-final",
+    )
+    calls = []
+
+    def stage_holdout(_spec, _binding, _manifest, data):
+        data.write_text("".join(json.dumps(case) + "\n" for case in cases))
+        return {
+            "judge": "semantic-local-v5",
+            "schema_version": 1,
+            "judge_qualification": {
+                "protocol_sha256": "a" * 64,
+                "result_sha256": "b" * 64,
+            },
+        }
+
+    def evaluate(command, *_):
+        calls.append("inference")
+        first_model = command.index("base")
+        data, folder = map(Path, command[first_model - 3 : first_model - 1])
+        _generation(
+            folder,
+            cases,
+            digest(data),
+            candidate,
+            binding["step"],
+            parent=(parent_tag, ids["p13_identity"]),
+        )
+        manifest = read_json(folder / "manifest.json")
+        manifest["resumed_generations"] = 0
+        _write(folder / "manifest.json", manifest)
+
+    def judge(_calibration, review, *_args, **_kwargs):
+        calls.append("scoring")
+        candidate_tag = f"checkpoint-{binding['step']}"
+        mapping = blind_mapping(cases, ["base", candidate_tag, parent_tag])
+        return [
+            {
+                "record_id": record,
+                "label": label,
+                "criteria": {"content": model == candidate_tag},
+                "critical_error": False,
+                "polish_ok": True,
+                "natural_ok": True,
+                "reason": (
+                    final.UNCERTAIN
+                    if unresolved and record == "C000-1" and model == candidate_tag
+                    else "qualified fixture"
+                ),
+            }
+            for record, arms in mapping.items()
+            for label, model in arms.items()
+        ]
+
+    monkeypatch.setattr(final, "_stage_data", stage_holdout)
+    monkeypatch.setattr(final.semantic_judge_dispatch, "qualification", lambda *_: None)
+    monkeypatch.setattr(final.semantic_judge_dispatch, "preflight", lambda *_: None)
+    monkeypatch.setattr(final.semantic_judge_dispatch, "review_bundle", judge)
+
+    def finish(workspace):
+        workspace.mkdir()
+        return final._run_final(
+            directory,
+            workspace,
+            workspace / f"checkpoint-{binding['step']}",
+            spec,
+            binding,
+            {},
+            candidate,
+            {"min_usable_delta": 0.01, "max_critical_delta": 0},
+            evaluate,
+            automatic_review=(tmp_path, "recover-final"),
+        )
+
+    if unresolved:
+        result = finish(tmp_path / "first")
+        assert result["status"] == "incomplete_calibration"
+        assert result["qualification_reason"] == final.UNCERTAIN
+        assert result["qualified"] is None
+        assert "conversation_review_id" not in result
+        assert not (tmp_path / "conversation-reviews").exists()
+        reloaded = final._read_result(directory, binding)
+        assert (
+            final._verify_completed_qualification(reloaded, tmp_path, spec, binding)
+            == result
+        )
+        assert calls == ["inference", "scoring"]
+        return
+
+    write_result = final._write_sealed_result
+
+    def stop_after_receipt(path, result, *, pending=False):
+        if not pending:
+            raise InterruptedError("after review receipt")
+        write_result(path, result, pending=True)
+
+    monkeypatch.setattr(final, "_write_sealed_result", stop_after_receipt)
+    with pytest.raises(InterruptedError, match="after review receipt"):
+        finish(tmp_path / "first")
+    assert not (directory / "result-seal.json").exists()
+    receipt = verify_final_review(
+        tmp_path,
+        "recover-final",
+        binding,
+        candidate_config_sha256=candidate["config_sha256"],
+    )
+
+    monkeypatch.setattr(final, "_write_sealed_result", write_result)
+    pending_result = read_json(directory / "pending-result.json")
+    judgments = (
+        directory / pending_result["evidence_name"] / "generation/judgments.json"
+    )
+    original = judgments.read_bytes()
+    judgments.write_text("[]")
+    with pytest.raises(ValueError, match="remote_text_final_evidence_changed"):
+        finish(tmp_path / "changed")
+    judgments.write_bytes(original)
+
+    result = finish(tmp_path / "resumed")
+    assert result["status"] == "passed"
+    assert result["evidence_name"] == pending_result["evidence_name"]
+    assert result["conversation_review_sha256"] == stable_hash(receipt)
+    assert final._read_result(directory, binding) == result
+    assert calls == ["inference", "scoring"]

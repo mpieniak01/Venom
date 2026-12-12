@@ -105,11 +105,16 @@ async def test_lookup_fails_closed_on_network_error_and_blank_query():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("returned_title", "returned_revision", "success"),
-    [("Tona", 1234, True), ("Tona rejestrowa", 1234, False), ("Tona", 1235, False)],
+    ("returned_title", "returned_revision", "success", "heading_prefix"),
+    [
+        ("Tona", 1234, True, ""),
+        ("Tona", 1234, True, "tona metry"),
+        ("Tona rejestrowa", 1234, False, ""),
+        ("Tona", 1235, False, ""),
+    ],
 )
 async def test_section_read_is_limited_to_the_selected_article_and_heading(
-    returned_title, returned_revision, success
+    returned_title, returned_revision, success, heading_prefix
 ):
     source = WikipediaSource(
         "Tona", "https://pl.wikipedia.org/wiki/Tona", "Wstęp.", "2026-11-21"
@@ -138,7 +143,11 @@ async def test_section_read_is_limited_to_the_selected_article_and_heading(
         "venom_core.services.polish_wikipedia.TrafficControlledHttpClient",
         return_value=context,
     ):
-        result = await search_wikipedia_section(source, ("Tona metryczna",))
+        result = await search_wikipedia_section(
+            source,
+            () if heading_prefix else ("Tona metryczna",),
+            heading_prefix=heading_prefix,
+        )
     calls = client.aget.await_args_list
     assert [call.kwargs["params"]["prop"] for call in calls] == [
         "sections|revid",

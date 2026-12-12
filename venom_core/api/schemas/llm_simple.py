@@ -8,6 +8,7 @@ from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS as MAX_CHAT_HISTORY
 from venom_core.contracts.chat import MAX_CHAT_MESSAGE_CHARS as MAX_CHAT_MESSAGE_CHARS
 from venom_core.contracts.chat import HistoryMessage as HistoryMessage
 from venom_core.contracts.chat import NewsHeadline as NewsHeadline
+from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 
 
 class SimpleChatRequest(BaseModel):
@@ -40,7 +41,7 @@ class SimpleChatRequest(BaseModel):
     _operator_preference_hint: str = PrivateAttr(default="")
     _studio_default_max_tokens_applied: bool = PrivateAttr(default=False)
     _studio_public_source_evidence: dict[str, str] | None = PrivateAttr(default=None)
-    _studio_bill_reply: str | None = PrivateAttr(default=None)
+    _studio_bill_reply: str | StudioCalculation | None = PrivateAttr(default=None)
     _studio_public_scope_reply: str | None = PrivateAttr(default=None)
     _studio_user_fact_reply: str | None = PrivateAttr(default=None)
     _studio_rss_headlines: tuple[NewsHeadline, ...] = PrivateAttr(default=())

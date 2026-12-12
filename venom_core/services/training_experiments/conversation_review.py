@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from venom_core.services.remote_training.lifecycle import atomic_json, file_lock
@@ -206,8 +207,9 @@ def register_review(
     reviewer_id: str,
     reviewer_note: str,
     blind_review_sha256: str | None = None,
+    check: Callable[[], float] | None = None,
 ) -> dict:
-    """Register a human-reported review once; records are immutable after creation."""
+    """Register one immutable review from an identified reviewer."""
     _validate_registration(
         review_id,
         binding,
@@ -241,7 +243,7 @@ def register_review(
     directory = operator_path(root / "conversation-reviews")
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     target = operator_path(directory / review_id)
-    with file_lock(directory / ".conversation-review.lock"):
+    with file_lock(directory / ".conversation-review.lock", check=check):
         if target.exists():
             try:
                 existing = verify_review(root, review_id, binding, require_pass=False)
@@ -257,6 +259,8 @@ def register_review(
             staged.mkdir(mode=0o700)
             atomic_json(staged / _JUDGMENTS_FILE, data)
             atomic_json(staged / _RECEIPT_FILE, receipt)
+            if check is not None:
+                check()
             os.replace(staged, target)
     return receipt
 
@@ -521,6 +525,7 @@ def verify_final_review(
     qualification_binding: dict,
     *,
     candidate_config_sha256: str,
+    require_pass: bool = True,
 ) -> dict:
     """Re-bind an immutable review to final result data when serving qualification."""
     if not isinstance(review_id, str) or not _ID.fullmatch(review_id):
@@ -563,4 +568,4 @@ def verify_final_review(
         }
     ):
         raise ValueError("conversation_review_model_binding_invalid")
-    return verify_review(root, review_id, binding)
+    return verify_review(root, review_id, binding, require_pass=require_pass)

@@ -198,6 +198,18 @@ uses an on-demand subprocess. It exits after `STUDIO_EMBEDDING_IDLE_SECONDS`.
 Zero selects 120 seconds in this mode. The next semantic search pays the
 model startup cost. The option defaults to off for smooth successive lookups.
 
+### Calculations and verified sources in Normal mode
+
+Studio stores a calculator result with the answer so a follow-up can correct
+one part of a bill while keeping the other confirmed amounts. If a price
+change omits the item or its new value, Studio asks for the missing detail.
+
+For a Polish Wikipedia lookup, Studio retains the verified excerpts with the
+conversation. A follow-up based on that read can reuse the excerpts after a
+restart. When asked for only the source used, Studio returns the verified
+address if it can identify a single link from the saved evidence. An absent
+article, an unavailable lookup and an ambiguous link produce distinct replies.
+
 ## Verified stop
 
 Use the owning variant's stop command and environment. `stop-venom`/`stop-studio`

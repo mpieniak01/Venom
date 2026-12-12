@@ -50,7 +50,11 @@ from .adapters import (
 )
 from .calibration import validate_calibration
 from .campaign_schema import CampaignId
-from .checkpoint_evaluation import read_generation, seal_generation
+from .checkpoint_evaluation import (
+    read_generation,
+    seal_generation,
+    verify_generation_pair,
+)
 from .conversation_review import MissingConversationReview, review_receipt_path
 from .evidence import (
     ADAPTER_FILES,
@@ -82,6 +86,7 @@ _ENTRY = "final-qualification"
 _INPUTS = "remote-text-final-inputs"
 _GPU_RELEASE_RECEIPT = "gpu-release.json"
 _HOLDOUT = "holdout.jsonl"
+_GENERATION_DIRECTORY = "generation"
 _JUDGMENTS = "judgments.json"
 _MAX_PENDING_RETRIES = 3
 _CAMPAIGN_ID: TypeAdapter[CampaignId] = TypeAdapter(CampaignId)
@@ -660,6 +665,56 @@ def _final_status(
     return status, passed
 
 
+def _verify_dialogue_generation(
+    generation: Path, cases: list[dict], manifest: dict
+) -> None:
+    if manifest.get("dialogue_protocol") != "own-history-v1":
+        raise ValueError("conversation_review_generation_identity_mismatch")
+    verified, _ = verify_generation_pair(generation, cases, manifest["models"])
+    if verified != manifest:
+        raise ValueError("conversation_review_generation_changed")
+
+
+def _publish_measured_final(
+    automatic_review: tuple[Path, str],
+    binding: dict,
+    adapter: dict,
+    generation: Path,
+    review: dict,
+    judgments: list[dict],
+    parent_tag: str | None,
+    check: Callable[[], float] | None,
+) -> dict:
+    from .conversation_automatic import publish_final
+
+    if parent_tag is None:
+        raise ValueError("remote_text_conversation_review_parent_required")
+    if check is not None:
+        check()
+    return publish_final(
+        *automatic_review,
+        binding,
+        adapter,
+        generation,
+        review,
+        judgments,
+        parent_tag,
+        check=check,
+    )
+
+
+def _record_bound_conversation_review(
+    result: dict, binding: dict, receipt: dict
+) -> None:
+    if (
+        receipt.get("binding", {}).get("qualification") != binding
+        or receipt.get("status") != "PASS"
+    ):
+        raise ValueError("remote_text_conversation_review_binding_invalid")
+    result["conversation_review_id"] = receipt["review_id"]
+    result["conversation_review_sha256"] = stable_hash(receipt)
+
+
 def _measure(
     generation: Path,
     data: Path,
@@ -670,12 +725,15 @@ def _measure(
     *,
     seconds: float = 0.0,
     conversation_review: dict | None = None,
+    verify_dialogue: bool = False,
     check: Callable[[], float] | None = None,
 ) -> dict:
     has_parent = binding.get("parent") is not None
     parent_tag = _parent_tag(binding["step"]) if has_parent else None
     generated = _verified_generation(generation, data, adapter, binding, parent_tag)
     review = review_data(generation, data)
+    if verify_dialogue:
+        _verify_dialogue_generation(generation, review["cases"], generated)
     identity = evaluation_identity(
         generated,
         binding["final_calibration_sha256"],
@@ -689,13 +747,7 @@ def _measure(
         "generation_seal_sha256": digest(generation / "generation-seal.json"),
     }
     if conversation_review is not None:
-        if (
-            conversation_review.get("binding", {}).get("qualification") != binding
-            or conversation_review.get("status") != "PASS"
-        ):
-            raise ValueError("remote_text_conversation_review_binding_invalid")
-        result["conversation_review_id"] = conversation_review["review_id"]
-        result["conversation_review_sha256"] = stable_hash(conversation_review)
+        _record_bound_conversation_review(result, binding, conversation_review)
     if has_parent:
         result["adapter_config_sha256"] = adapter["config_sha256"]
     legacy = calibration["judge"] == "exact-v1"
@@ -781,15 +833,35 @@ def _publish_adapter(
             raise ValueError("remote_text_final_catalog_conflict")
 
 
-def _read_result(directory: Path, binding: dict) -> dict | None:
-    if not (directory / _RESULT_SEAL_FILENAME).exists():
+def _read_sealed_result(
+    directory: Path, binding: dict, *, pending: bool = False
+) -> dict | None:
+    prefix = "pending-" if pending else ""
+    seal = directory / (prefix + _RESULT_SEAL_FILENAME)
+    if not seal.exists():
         return None
-    path = directory / _RESULT_FILENAME
-    if digest(path) != read_json(directory / _RESULT_SEAL_FILENAME)["sha256"]:
+    path = directory / (prefix + _RESULT_FILENAME)
+    if digest(path) != read_json(seal)["sha256"]:
         raise ValueError("remote_text_final_result_changed")
     result = read_json(path)
     if result["binding"] != binding:
         raise ValueError("remote_text_final_result_identity_mismatch")
+    return result
+
+
+def _write_sealed_result(
+    directory: Path, result: dict, *, pending: bool = False
+) -> None:
+    prefix = "pending-" if pending else ""
+    path = directory / (prefix + _RESULT_FILENAME)
+    atomic_json(path, result)
+    atomic_json(directory / (prefix + _RESULT_SEAL_FILENAME), {"sha256": digest(path)})
+
+
+def _read_result(directory: Path, binding: dict) -> dict | None:
+    result = _read_sealed_result(directory, binding)
+    if result is None:
+        return None
     no_parent_pass = "parent" not in binding and result["qualified"] is not None
     semantic = (
         result.get("calibration_protocol", {}).get("judge")
@@ -807,7 +879,7 @@ def _verify_final_evidence(directory: Path, result: dict) -> Path:
     if not re.fullmatch(r"verified-\w{8}", name, re.ASCII):
         raise ValueError("remote_text_final_evidence_invalid")
     evidence = operator_path(directory / name)
-    generation = evidence / "generation"
+    generation = evidence / _GENERATION_DIRECTORY
     manifest, _ = read_generation(generation)
     judgments = result.get("judgments_sha256")
     if (
@@ -826,7 +898,7 @@ def _verify_final_evidence(directory: Path, result: dict) -> Path:
 
 
 def _verify_m0_pass(evidence: Path, result: dict) -> None:
-    generation = evidence / "generation"
+    generation = evidence / _GENERATION_DIRECTORY
     if result.get("judgments_sha256") is None:
         raise ValueError("remote_text_final_critical_evidence_missing")
     binding = result["binding"]
@@ -907,6 +979,7 @@ def read_qualification(
                 result["conversation_review_id"],
                 binding,
                 candidate_config_sha256=result["adapter_config_sha256"],
+                require_pass=result["qualified"] is not None,
             )
         except (OSError, ValueError, KeyError, TypeError):
             return {
@@ -1019,6 +1092,15 @@ def _verify_completed_qualification(
     assert result is not None
     if not spec.conversation_review_required:
         return result
+    if (
+        binding.get("source") == "local"
+        and result.get("conversation_review_status") == "unresolved"
+        and result.get("status") == "incomplete_calibration"
+        and result.get("qualification_reason") == UNCERTAIN
+        and result["qualified"] is None
+        and "conversation_review_id" not in result
+    ):
+        return result
     if result.get("conversation_review_id") != spec.conversation_review_id:
         raise ValueError("remote_text_conversation_review_binding_invalid")
     from .conversation_review import verify_final_review
@@ -1028,6 +1110,7 @@ def _verify_completed_qualification(
         spec.conversation_review_id or "",
         binding,
         candidate_config_sha256=result.get("adapter_config_sha256", ""),
+        require_pass=result["qualified"] is not None,
     )
     if stable_hash(current_review) != result.get("conversation_review_sha256"):
         raise ValueError("remote_text_conversation_review_changed")
@@ -1066,8 +1149,15 @@ def _execute_qualification(
             expected_archive_sha256=binding["archive_sha256"],
         )
         adapter = _adapter_identity(checkpoint, binding, manifest)
-        review_receipt = _qualification_review_receipt(
-            spec, binding, evidence_root, adapter
+        automatic = (
+            binding.get("source") == "local"
+            and spec.conversation_review_required
+            and bool((remote["plan"].get("conversation_review") or {}).get("automatic"))
+        )
+        review_receipt = (
+            None
+            if automatic
+            else _qualification_review_receipt(spec, binding, evidence_root, adapter)
         )
         parent = _stage_parent(binding, manifest, academy_root, workspace)
         result = existing_result
@@ -1084,7 +1174,14 @@ def _execute_qualification(
                 evaluator,
                 parent=parent,
                 conversation_review=review_receipt,
+                automatic_review=(evidence_root, spec.conversation_review_id or "")
+                if automatic
+                else None,
                 check=check,
+            )
+        if automatic and result["qualified"] is not None:
+            review_receipt = _qualification_review_receipt(
+                spec, binding, evidence_root, adapter
             )
         if check is not None:
             check()
@@ -1218,6 +1315,65 @@ def _qualification_review_receipt(
     return verify_review(evidence_root, spec.conversation_review_id, review_binding)
 
 
+def _finish_automatic_final(
+    directory: Path,
+    result: dict,
+    adapter: dict,
+    automatic_review: tuple[Path, str],
+    remaining: Callable[[], float],
+) -> dict:
+    binding = result["binding"]
+    if result.get("conversation_review_id") != automatic_review[1]:
+        raise ValueError("remote_text_conversation_review_binding_invalid")
+    evidence = _verify_final_evidence(directory, result)
+    if (
+        result["status"] == "incomplete_calibration"
+        and result.get("qualification_reason") == UNCERTAIN
+    ):
+        result.pop("conversation_review_id")
+        result["conversation_review_status"] = "unresolved"
+        remaining()
+        _write_sealed_result(directory, result)
+        return result
+    generation = evidence / _GENERATION_DIRECTORY
+    parent_tag = _parent_tag(binding["step"]) if binding.get("parent") else None
+    receipt = _publish_measured_final(
+        automatic_review,
+        binding,
+        adapter,
+        generation,
+        review_data(generation, evidence / _HOLDOUT),
+        read_json(generation / _JUDGMENTS),
+        parent_tag,
+        remaining,
+    )
+    result.update(
+        conversation_review_id=receipt["review_id"],
+        conversation_review_sha256=stable_hash(receipt),
+    )
+    if receipt["status"] != "PASS":
+        if result["status"] == "passed":
+            result["status"] = "failed_quality"
+        result["qualified"] = None
+    remaining()
+    _write_sealed_result(directory, result)
+    return result
+
+
+def _keep_final_evidence(directory: Path, workspace: Path) -> str:
+    # The case definitions, outputs and judgments stay on the independent host.
+    evidence = Path(tempfile.mkdtemp(prefix="verified-", dir=directory))
+    for name in (_HOLDOUT, _GENERATION_DIRECTORY):
+        (workspace / name).rename(evidence / name)
+    for name in ("evaluation.log", _GPU_RELEASE_RECEIPT):
+        path = workspace / name
+        if path.is_file():
+            path.rename(evidence / name)
+    with data_directory(evidence) as directory_fd:
+        os.fsync(directory_fd)
+    return evidence.name
+
+
 def _run_final(
     directory: Path,
     workspace: Path,
@@ -1231,6 +1387,7 @@ def _run_final(
     *,
     parent: Path | None = None,
     conversation_review: dict | None = None,
+    automatic_review: tuple[Path, str] | None = None,
     check: Callable[[], float] | None = None,
 ) -> dict:
     started = time.monotonic()
@@ -1244,8 +1401,18 @@ def _run_final(
         return budget
 
     remaining()
+    if automatic_review is not None:
+        pending = _read_sealed_result(directory, binding, pending=True)
+        if pending is not None:
+            return _finish_automatic_final(
+                directory, pending, adapter, automatic_review, remaining
+            )
     data = workspace / _HOLDOUT
     calibration = _stage_data(spec, binding, manifest, data)
+    if automatic_review is not None:
+        from .conversation_automatic import require_local_calibration
+
+        require_local_calibration(calibration)
     snapshot = operator_path(spec.snapshot)
     venv = operator_path(spec.training_venv)
     if not snapshot.is_dir() or not (venv / "bin/python").is_file():
@@ -1253,7 +1420,7 @@ def _run_final(
     if semantic_judge_dispatch.is_semantic(calibration):
         semantic_judge_dispatch.preflight(calibration)
     atomic_json(directory / "intent.json", binding)
-    generation = workspace / "generation"
+    generation = workspace / _GENERATION_DIRECTORY
     command = [
         "setpriv",
         "--pdeathsig",
@@ -1290,24 +1457,19 @@ def _run_final(
         selection,
         seconds=remaining(),
         conversation_review=conversation_review,
+        verify_dialogue=automatic_review is not None,
         check=check,
     )
     remaining()
-    # The case definitions, outputs and judgments stay on the independent host.
-    run_dir = Path(tempfile.mkdtemp(prefix="verified-", dir=directory))
-    data.rename(run_dir / _HOLDOUT)
-    if log.is_file():
-        log.rename(run_dir / "evaluation.log")
-    gpu_receipt = workspace / _GPU_RELEASE_RECEIPT
-    if gpu_receipt.is_file():
-        gpu_receipt.rename(run_dir / _GPU_RELEASE_RECEIPT)
-    generation.rename(run_dir / "generation")
-    result["evidence_name"] = run_dir.name
-    atomic_json(directory / _RESULT_FILENAME, result)
-    atomic_json(
-        directory / _RESULT_SEAL_FILENAME,
-        {"sha256": digest(directory / _RESULT_FILENAME)},
-    )
+    result["evidence_name"] = _keep_final_evidence(directory, workspace)
+    if automatic_review is not None:
+        # A retry must reuse the exact generation and judgments bound to this review.
+        result["conversation_review_id"] = automatic_review[1]
+        _write_sealed_result(directory, result, pending=True)
+        return _finish_automatic_final(
+            directory, result, adapter, automatic_review, remaining
+        )
+    _write_sealed_result(directory, result)
     return result
 
 

@@ -424,6 +424,26 @@ def test_pruned_optimizer_keeps_adapter_evaluable_but_blocks_resume(tmp_path):
         verify_adapter(path)
 
 
+def test_evaluation_detects_adapter_loaded_with_wrong_values(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    safetensors = pytest.importorskip("safetensors.torch")
+    tensor_name = "layer.lora_B.weight"
+    loaded = {tensor_name: torch.tensor([[2.0]])}
+    peft = SimpleNamespace(
+        get_peft_model_state_dict=Mock(return_value=loaded),
+    )
+    monkeypatch.setitem(sys.modules, "peft", peft)
+    safetensors.save_file(loaded, tmp_path / ADAPTER_WEIGHTS)
+    model = object()
+    assert evaluator._verify_loaded_adapter(model, "checkpoint-145", tmp_path) == 1
+    peft.get_peft_model_state_dict.assert_called_once_with(
+        model, adapter_name="checkpoint-145"
+    )
+    loaded[tensor_name] = torch.zeros_like(loaded[tensor_name])
+    with pytest.raises(ValueError, match="loaded adapter tensor differs"):
+        evaluator._verify_loaded_adapter(model, "checkpoint-145", tmp_path)
+
+
 def test_receipt_cannot_be_partially_published_or_replaced(tmp_path):
     path = tmp_path / "receipt.json"
     with pytest.raises(ValueError):

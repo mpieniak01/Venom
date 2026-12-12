@@ -957,3 +957,42 @@ async def test_material_image_and_document_reach_the_selected_direct_stream(
         "data:image/png;base64,"
     )
     assert not any("material_ids" in turn for turn in wire["messages"])
+
+
+@pytest.mark.asyncio
+async def test_native_ollama_packets_preserve_completion_and_usage():
+    transport = llm_simple_service.llm_simple_transport
+    response = _LinesResponse(
+        [
+            "",
+            '{"message":{"content":"Wynik","thinking":"ukryte"},"done":false}',
+            '{"done":true,"done_reason":"length","prompt_eval_count":24,"eval_count":8}',
+        ]
+    )
+    packets = [packet async for packet in transport.iter_ollama_chat_packets(response)]
+    assert packets[0]["choices"] == [{"delta": {"content": "Wynik"}}]
+    assert packets[1]["choices"] == [
+        {"delta": {"content": ""}, "finish_reason": "length"}
+    ]
+    assert packets[1]["prompt_eval_count"] == 24
+    assert packets[1]["eval_count"] == 8
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("last_line", "error"),
+    [
+        (None, "upstream_stream_incomplete"),
+        ('{"done":true,"done_reason":"abort"}', "upstream_generation_failed"),
+        ('{"error":"private model error"}', "upstream_stream_error"),
+    ],
+)
+async def test_native_ollama_fails_on_incomplete_or_failed_stream(last_line, error):
+    transport = llm_simple_service.llm_simple_transport
+    lines = ['{"message":{"content":"Początek"},"done":false}']
+    if last_line is not None:
+        lines.append(last_line)
+    packets = transport.iter_ollama_chat_packets(_LinesResponse(lines))
+    with pytest.raises(transport.UpstreamStreamError, match=error):
+        async for _ in packets:
+            pass

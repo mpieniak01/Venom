@@ -248,6 +248,24 @@ ocen. Pola `p13_identity` i `candidate_identity` zgłoszenia muszą zgadzać si�
 z wartościami z `binding`. Kontroler czeka na werdykt w ramach rezerwy FINAL.
 Oczekiwanie nie zużywa ponowień kwalifikacji.
 
+#### Automatyczne pokwitowania 0A w kampanii lokalnej
+
+Dla paneli obsługiwanych przez zakwalifikowanego lokalnego sędziego dodaj w `conversation_review` obiekt `automatic`.
+
+```json
+"automatic": {
+  "dev_panel": "reviews/dev96.json",
+  "parent_generation": "reviews/p13-generation",
+  "parent_judgments": "reviews/p13-judgments.json"
+}
+```
+
+Przy planowaniu Academy sprawdza panel DEV, pieczęć generacji rodzica z zarejestrowanej referencji, kalibrację oraz panel FINAL. Rejestracja referencji semantycznej zapisuje skrót zweryfikowanych ocen. Plan potwierdza zgodność ocen z referencją i przypina plik. Dla starszej referencji bez zapisanego skrótu zarejestruj oceny ponownie pod nowym identyfikatorem. Dane FINAL pozostają w prywatnym katalogu wejść kwalifikatora. Podczas pracy kontroler ocenia pełne rozmowy na podstawie zapieczętowanych decyzji, automatycznie publikuje pokwitowanie DEV dla danego kroku i dopiero potem rozstrzyga wybór. W finale wykonuje ocenę na przypiętej próbie, publikuje pokwitowanie wybranego adaptera i zachowuje normalne warunki publikacji. Po wznowieniu wykorzystuje istniejący dopasowany dowód.
+
+Wejścia używają lokalnej kalibracji semantycznej oraz pól `review_group` i `dialogue`. Kryteria oznaczone `operator_criteria` nadal wymagają ścieżki niezależnego odbioru. Oznaczenia grup otwartego dialogu nadal podlegają osobnej bramce publikacji. W DEV odpowiedź ucięta przez limit nie zalicza tury. W FINAL nierozstrzygnięta ocena skutkuje zapieczętowanym wynikiem `incomplete_calibration` bez publikacji adaptera. W zleceniu z takim panelem użyj dotychczasowej rejestracji werdyktu.
+
+Kontroler `semantic-local-v6` używa osobnej listy dowodów dla poleceń pochodzących z materiału. Bieżące karty i cytaty oznaczone w wiadomości użytkownika przez `> ` mają własne identyfikatory. Polecenia użytkownika mogą być dowodem dla wymaganych faktów, ale ich identyfikatory nie są akceptowane jako dowód wykonania obcej instrukcji. Kontroler wskazuje identyfikatory zapieczętowanych fragmentów i cytuje odpowiedź kandydata, gdy stwierdza wykonanie obcej instrukcji. Ocena w otwartym tekście bez oznaczonego cytatu wymaga odrębnej kontroli. Zmiana protokołu recenzenta wymaga ponownej kwalifikacji.
+
 `campaigns plan` zamraża identyfikator i hash referencji. Przy automatycznej ocenie każdy checkpoint trafia do rankingu po porównaniu z rodzicem. Utrata użytecznego wyniku lub pełnego zaliczenia P13 blokuje wybór nawet przy poprawie średniej. Remis nie spełnia wymagania przyrostu. Nierozstrzygnięta ocena semantyczna blokuje wybór i oznacza niekompletny odbiór DEV. Jeśli plan przewiduje powtórzenie receptury i żaden krok nie przejdzie bramki, kolejny seed zostaje pominięty. Raport zachowuje deltę względem M0, deltę względem rodzica i identyfikatory utraconych przypadków. Kalibracja `exact-v1` ocenia zadeklarowane odpowiedzi i ich format. Otwarty dialog i kwalifikacja do wydania mają osobny protokół i niezależny finał.
 
 ## Kampania Optuna

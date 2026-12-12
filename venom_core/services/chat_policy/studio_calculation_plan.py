@@ -17,9 +17,12 @@ class StudioCalculation:
     expression: str
     unit: str | None
     render: Callable[[str], str]
+    failure_reply: str | None = None
 
     def publish(self) -> dict[str, Any]:
         reply = execute_calculator(CalculatorRequest(self.expression, self.unit))
         if reply["tool_result"]["status"] == "succeeded":
             reply["text"] = self.render(reply["text"])
+        elif self.failure_reply is not None:
+            reply["text"] = self.failure_reply
         return reply

@@ -4490,6 +4490,46 @@ def test_studio_preparation_counts_numbered_steps_with_short_label(label):
             "min",
             "18 min",
         ),
+        (
+            (
+                "Oblicz kalkulatorem koszt pięciu pinezek po 6 zł i trzech markerów po 7 zł.",
+                "Liczbę markerów zmieniam na cztery.",
+                "Podaj sam wynik i walutę.",
+            ),
+            ("51", "58", "58"),
+            "zł",
+            "58 zł",
+        ),
+        (
+            (
+                "Kalkulator: cztery odcinki po 12 minut i trzy pauzy po 5 minut.",
+                "Wydłużam ostatnią pauzę o 4 minuty.",
+                "Ile pozostaje do 80 minut?",
+            ),
+            ("63", "67", "13"),
+            "min",
+            "13 min",
+        ),
+        (
+            (
+                "Rachunek: 14 stron po 75 gr i jedna oprawa za 7,30 zł.",
+                "Druk to teraz 65 gr za stronę. Oprawa bez zmian.",
+                "Sam wynik z groszami.",
+            ),
+            ("17.8", "16.4", "16.4"),
+            "zł",
+            "16,40 zł",
+        ),
+        (
+            (
+                "Oblicz kalkulatorem koszt czterech pudeł po 14 zł i dwóch etykiet po 4 zł.",
+                "Zmieniam tylko cenę etykiety na 7 zł.",
+                "Podaj wynik w jednym zdaniu.",
+            ),
+            ("64", "70", "70"),
+            "zł",
+            "70 zł",
+        ),
     ],
 )
 def test_studio_natural_calculation_keeps_receipt_after_correction(

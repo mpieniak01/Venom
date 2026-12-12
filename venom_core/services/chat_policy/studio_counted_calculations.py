@@ -21,16 +21,18 @@ _TICKET_UPDATE = re.compile(
     rf"[.!] biletów w sumie nadal (?P<total>{QUANTITY})"
 )
 _TIME = re.compile(
-    rf"{_START}mam (?P<blocks>{QUANTITY}) (?:próby|prób|sesje|sesji) po "
+    rf"{_START}(?:mam )?(?P<blocks>{QUANTITY}) (?:próby|prób|sesje|sesji|odcinki|odcinków) po "
     rf"(?P<duration>{QUANTITY}) {_MINUTES} i (?P<breaks>{QUANTITY}) "
-    rf"przerw(?:ę|y)? po (?P<break_duration>{QUANTITY}) {_MINUTES}"
+    rf"(?:przerw(?:ę|y)?|pauz(?:ę|y)?) po (?P<break_duration>{QUANTITY}) {_MINUTES}"
     r"(?:[.!?] ile to razem)?"
 )
 _TIME_UPDATE = re.compile(
-    rf"wydłużam (?:tylko )?(?P<position>pierwszą|drugą|trzecią) przerwę o "
+    rf"wydłużam (?:tylko )?(?P<position>pierwszą|drugą|trzecią|ostatnią) (?:przerwę|pauzę) o "
     rf"(?P<extra>{QUANTITY}) {_MINUTES}"
 )
-_TIME_LIMIT = re.compile(rf"ile zostanie do (?P<limit>{QUANTITY}) {_MINUTES}")
+_TIME_LIMIT = re.compile(
+    rf"ile (?:zostanie|pozostaje) do (?P<limit>{QUANTITY}) {_MINUTES}"
+)
 _FINAL = "daj wynik w jednym zdaniu"
 
 
@@ -64,7 +66,7 @@ def _time_plan(start: re.Match[str], turns: Sequence[str]) -> StudioCalculation 
         f"{_count(start['blocks'])}*{_count(start['duration'])}"
         f"+{breaks}*{_count(start['break_duration'])}"
     )
-    positions = {"pierwszą": 1, "drugą": 2, "trzecią": 3}
+    positions = {"pierwszą": 1, "drugą": 2, "trzecią": 3, "ostatnią": breaks}
     limit = None
     for turn in turns:
         update = _TIME_UPDATE.fullmatch(turn)

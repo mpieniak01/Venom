@@ -32,11 +32,17 @@ COUNT_WORDS = {
     "cztery": "4",
     "czterech": "4",
     "pięć": "5",
+    "pięciu": "5",
     "sześć": "6",
+    "sześciu": "6",
     "siedem": "7",
+    "siedmiu": "7",
     "osiem": "8",
+    "ośmiu": "8",
     "dziewięć": "9",
+    "dziewięciu": "9",
     "dziesięć": "10",
+    "dziesięciu": "10",
 }
 QUANTITY = rf"(?:[1-9][0-9]{{0,5}}|{'|'.join(COUNT_WORDS)})"
 ROW_COUNT = rf"(?P<quantity>{QUANTITY})"

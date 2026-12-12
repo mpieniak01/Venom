@@ -9,6 +9,7 @@ from venom_core.services.chat_policy.studio_bill import COUNT_WORDS, QUANTITY
 from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 
 _PRICE = r"[0-9]{1,6}(?:[.,][0-9]{1,2})?"
+_MINUTES = r"minut(?:a|ę|y)?"
 _START = r"(?:kalkulator|rachunek): "
 _TICKETS = re.compile(
     rf"{_START}(?P<total>{QUANTITY}) bilet(?:ów|y) po (?P<price>{_PRICE}) zł, "
@@ -21,15 +22,15 @@ _TICKET_UPDATE = re.compile(
 )
 _TIME = re.compile(
     rf"{_START}mam (?P<blocks>{QUANTITY}) (?:próby|prób|sesje|sesji) po "
-    rf"(?P<duration>{QUANTITY}) minut i (?P<breaks>{QUANTITY}) "
-    rf"przerw(?:ę|y)? po (?P<break_duration>{QUANTITY}) minut"
+    rf"(?P<duration>{QUANTITY}) {_MINUTES} i (?P<breaks>{QUANTITY}) "
+    rf"przerw(?:ę|y)? po (?P<break_duration>{QUANTITY}) {_MINUTES}"
     r"(?:[.!?] ile to razem)?"
 )
 _TIME_UPDATE = re.compile(
     rf"wydłużam (?:tylko )?(?P<position>pierwszą|drugą|trzecią) przerwę o "
-    rf"(?P<extra>{QUANTITY}) minut"
+    rf"(?P<extra>{QUANTITY}) {_MINUTES}"
 )
-_TIME_LIMIT = re.compile(rf"ile zostanie do (?P<limit>{QUANTITY}) minut")
+_TIME_LIMIT = re.compile(rf"ile zostanie do (?P<limit>{QUANTITY}) {_MINUTES}")
 _FINAL = "daj wynik w jednym zdaniu"
 
 

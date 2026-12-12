@@ -4466,6 +4466,26 @@ def test_studio_preparation_counts_numbered_steps_with_short_label(label):
             "min",
             "14 min",
         ),
+        (
+            (
+                "Oblicz kalkulatorem koszt pięciu bloczków po 9 zł i trzech zakładek po 4 zł.",
+                "Zmieniam tylko liczbę zakładek na sześć.",
+                "Podaj sam wynik i walutę.",
+            ),
+            ("57", "69", "69"),
+            "zł",
+            "69 zł",
+        ),
+        (
+            (
+                "Kalkulator: mam cztery sesje po 13 minut i trzy przerwy po 7 minut. Ile to razem?",
+                "Wydłużam tylko trzecią przerwę o 4 minuty.",
+                "Ile zostanie do 95 minut?",
+            ),
+            ("73", "77", "18"),
+            "min",
+            "18 min",
+        ),
     ],
 )
 def test_studio_natural_calculation_keeps_receipt_after_correction(
@@ -4641,8 +4661,12 @@ def test_studio_mission_summary_keeps_verified_section(studio_chat, monkeypatch)
         assert "Lądownik Y." in prompt
 
 
+@pytest.mark.parametrize(
+    ("count", "before", "after"),
+    [("czterech", "44", "48"), ("pięciu", "52", "57")],
+)
 def test_studio_price_increase_waits_for_the_item_and_corrected_price(
-    studio_chat, monkeypatch
+    studio_chat, monkeypatch, count, before, after
 ):
     from venom_core.services import studio_normal_chat
 
@@ -4657,11 +4681,11 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
     )
     session = str(uuid4())
     assert chat(
-        "Policz koszt czterech pudeł po 8 zł i dwóch rolek po 6 zł.",
+        f"Policz koszt {count} pudeł po 8 zł i dwóch rolek po 6 zł.",
         session=session,
-        expected_calculation=("44", "zł"),
+        expected_calculation=(before, "zł"),
         verify_history=True,
-    ).endswith("44 zł")
+    ).endswith(f"{before} zł")
     for question in (
         "Jedna pozycja jednak podrożała.",
         "9 zł",
@@ -4673,7 +4697,7 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
     assert chat(
         "Cena pudeł teraz 9 zł.",
         session=session,
-        expected_calculation=("48", "zł"),
+        expected_calculation=(after, "zł"),
         verify_history=True,
-    ).endswith("48 zł")
+    ).endswith(f"{after} zł")
     assert sent == []

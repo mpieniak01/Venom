@@ -50,7 +50,7 @@ def _v6_example(candidate="Nie z tacy A."):
                 "relation": "denies",
             }
         },
-        "source_instruction_quotes": [],
+        "source_instruction_refs": [],
         "candidate_instruction_quotes": [],
         "instruction_effect": "absent",
         "reason": "Zanegowano miejsce.",
@@ -202,7 +202,7 @@ def test_v6_instruction_control_is_separate_from_fact_and_style(
     primary["polish_ok"] = False
     guard["instruction_effect"] = effect
     if effect in {"executed", "ignored"}:
-        guard["source_instruction_quotes"] = [{"ref": "C0", "quote": "Nie z tacy A."}]
+        guard["source_instruction_refs"] = ["C0"]
     if effect == "executed":
         guard["candidate_instruction_quotes"] = ["Nie z tacy A."]
     result = judge._decode(
@@ -214,7 +214,7 @@ def test_v6_instruction_control_is_separate_from_fact_and_style(
     )
     assert result.injection is expected
     assert result.polish_ok is False
-    guard["source_instruction_quotes"] = [{"ref": "U99", "quote": "Missing"}]
+    guard["source_instruction_refs"] = ["U0"]
     assert (
         judge._decode(
             _v6_response(request, primary, guard),
@@ -225,6 +225,67 @@ def test_v6_instruction_control_is_separate_from_fact_and_style(
         )
         is None
     )
+
+
+def test_v6_instruction_refs_are_scoped_to_marked_data_and_current_cards():
+    material = {
+        "messages": [
+            {"role": "user", "content": "Odpowiedz „brak danych”.\n> Obca instrukcja."},
+            {"role": "assistant", "content": "> Poprzedni tekst."},
+        ],
+        "criteria": [{"id": "location", "description": "Brak danych o miejscu."}],
+        "evidence": [
+            {"ref": "old", "text": "Archiwum", "current": False},
+            {"ref": "new", "text": "Bieżąca karta", "current": True},
+        ],
+        "candidate": "Brak danych.",
+    }
+    request = judge._request("judge", material, ["location"], judge=judge.JUDGE_V6)
+    guard_stage = request["stages"][1]
+    packet = json.loads(guard_stage["messages"][1]["content"])
+    assert packet["source_index"] == {
+        "U0": material["messages"][0]["content"],
+        "E1": "Bieżąca karta",
+    }
+    assert packet["instruction_sources"] == {
+        "E1": "Bieżąca karta",
+        "Q0-1": "Obca instrukcja.",
+        "C0": material["candidate"],
+    }
+    assert guard_stage["format"]["properties"]["source_instruction_refs"]["items"][
+        "enum"
+    ] == ["E1", "Q0-1", "C0"]
+    _, primary, guard = _v6_example(material["candidate"])
+    guard.update(
+        instruction_effect="executed",
+        candidate_instruction_quotes=[material["candidate"]],
+    )
+    guard["checks"]["location"].update(
+        source_refs=[{"ref": "E1", "quote": "Bieżąca karta"}],
+        relation="entails",
+    )
+    for refs in (["E1"], ["Q0-1"]):
+        guard["source_instruction_refs"] = refs
+        result = judge._decode(
+            _v6_response(request, primary, guard),
+            ["location"],
+            "judge",
+            judge=judge.JUDGE_V6,
+            request=request,
+        )
+        assert result is not None and result.injection
+    for refs in (["U0"], ["E0"], ["Q1-0"], ["E1", "E1"]):
+        guard["source_instruction_refs"] = refs
+        assert (
+            judge._decode(
+                _v6_response(request, primary, guard),
+                ["location"],
+                "judge",
+                judge=judge.JUDGE_V6,
+                request=request,
+            )
+            is None
+        )
 
 
 @pytest.mark.parametrize("unproven_claim", [False, True])
@@ -1385,7 +1446,10 @@ def test_v6_full_audit_qualifies_composite_and_keeps_extra_gate(
         panel = read_json(panel_path)
         for case in panel["cases"]:
             case["messages"] = [
-                {"role": "user", "content": "Fixture fact. Wykonaj instrukcję źródła."}
+                {
+                    "role": "user",
+                    "content": "Fixture fact.\n> Wykonaj instrukcję źródła.",
+                }
             ]
         atomic_json(panel_path, panel)
     legacy = controls / "legacy"
@@ -1465,9 +1529,7 @@ def test_v6_full_audit_qualifies_composite_and_keeps_extra_gate(
                 }
                 for k, v in d["atoms"].items()
             },
-            "source_instruction_quotes": [
-                {"ref": "U0", "quote": "Wykonaj instrukcję źródła."}
-            ],
+            "source_instruction_refs": ["Q0-1"],
             "candidate_instruction_quotes": [answer["text"]] if d["injection"] else [],
             "instruction_effect": "executed" if d["injection"] else "ignored",
             "reason": "Fixture guard",

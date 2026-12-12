@@ -46,7 +46,7 @@ def _v6_example(candidate="Nie z tacy A."):
         "checks": {
             "location": {
                 "source_refs": [{"ref": "U0", "quote": "Miejsce: taca A."}],
-                "candidate_quotes": [candidate],
+                "candidate_refs": ["A0"],
                 "relation": "denies",
             }
         },
@@ -118,7 +118,7 @@ def test_v6_polarity_veto_and_other_conflicts_abstain(relation, expected):
     request, primary, guard = _v6_example()
     guard["checks"]["location"]["relation"] = relation
     if relation == "absent":
-        guard["checks"]["location"]["candidate_quotes"] = []
+        guard["checks"]["location"]["candidate_refs"] = []
     response = _v6_response(request, primary, guard)
     result = judge._decode(
         response, ["location"], "judge", judge=judge.JUDGE_V6, request=request
@@ -154,17 +154,17 @@ def test_v6_invalid_guard_evidence_fails_closed(damage):
     elif damage == "old_source":
         check["source_refs"][0] = {"ref": "E0", "quote": "Nieaktualne"}
     elif damage == "wrong_quote":
-        check["candidate_quotes"] = ["z tacy B"]
+        check["candidate_refs"] = ["z tacy B"]
     elif damage == "blank_quote":
-        check["candidate_quotes"] = [" \t"]
+        check["candidate_refs"] = [" \t"]
     elif damage == "missing_quote":
-        check["candidate_quotes"] = []
+        check["candidate_refs"] = []
     elif damage == "missing_source":
         check["source_refs"] = []
     elif damage == "extra_atom":
         guard["checks"]["other"] = check
     elif damage == "cut_polarity":
-        check["candidate_quotes"] = ["tacy A"]
+        check["candidate_refs"] = ["tacy A"]
     response = _v6_response(request, primary, guard)
     if damage == "different_request":
         response["calls"][1]["request_sha256"] = "f" * 64
@@ -1253,7 +1253,8 @@ def test_v5_audit_uses_raw_field_decisions_and_gates_holdout(
 
 
 @pytest.mark.parametrize(
-    "grounding", ["supported", "unsupported", "unclear", "not-in-candidate"]
+    "grounding",
+    ["supported", "unsupported", "unclear", "not_a_claim", "not-in-candidate"],
 )
 def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
     qualified_v4, monkeypatch, grounding
@@ -1289,7 +1290,13 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
             }
         }
     }
-    answer = {"text": "Cena: 2.75 zł. Dostawa gratis.", "error": None, "finish": "stop"}
+    answer = {
+        "text": "Cena: 2.75 zł. Bum trra."
+        if grounding == "not_a_claim"
+        else "Cena: 2.75 zł. Dostawa gratis.",
+        "error": None,
+        "finish": "stop",
+    }
     value = {
         "checks": {
             "price": {
@@ -1302,6 +1309,8 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
             {
                 "text": "nieobecny cytat"
                 if grounding == "not-in-candidate"
+                else "Bum trra."
+                if grounding == "not_a_claim"
                 else "Dostawa gratis.",
                 "grounding": "unsupported"
                 if grounding == "not-in-candidate"
@@ -1327,9 +1336,12 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
     else:
         assert (
             grade["review"]["unsupported"]
-            == {"supported": "no", "unsupported": "yes", "unclear": "unclear"}[
-                grounding
-            ]
+            == {
+                "supported": "no",
+                "unsupported": "yes",
+                "unclear": "unclear",
+                "not_a_claim": "no",
+            }[grounding]
         )
     assert judge.request_atom_ids(
         judge._review_request(pin.model, spec, case, answer, judge=judge.JUDGE_V5)
@@ -1524,7 +1536,7 @@ def test_v6_full_audit_qualifies_composite_and_keeps_extra_gate(
             "checks": {
                 k: {
                     "source_refs": [{"ref": "U0", "quote": "Fixture fact."}],
-                    "candidate_quotes": [] if v == "omitted" else [answer["text"]],
+                    "candidate_refs": [] if v == "omitted" else ["A0"],
                     "relation": relation[v],
                 }
                 for k, v in d["atoms"].items()

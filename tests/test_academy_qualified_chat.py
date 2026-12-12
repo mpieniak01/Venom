@@ -84,8 +84,12 @@ def studio_chat(monkeypatch, tmp_path, request):
         async def lines():
             assert isinstance(reply, list), reply
             for packet in reply:
-                yield "data: " + json.dumps(packet)
-            yield "data: [DONE]"
+                if kwargs["completions_url"].endswith("/api/chat"):
+                    yield json.dumps(packet)
+                else:
+                    yield "data: " + json.dumps(packet)
+            if not kwargs["completions_url"].endswith("/api/chat"):
+                yield "data: [DONE]"
 
         yield SimpleNamespace(
             raise_for_status=lambda: None, json=lambda: reply, aiter_lines=lines
@@ -4712,7 +4716,19 @@ def test_studio_opt_in_streaming_preserves_complete_draft_routes(
     monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED", True)
     replies.extend(
         [
-            streamed("Echo to ", "odbicie dźwięku."),
+            [
+                {
+                    "message": {"content": "Echo to ", "thinking": "prywatny szkic"},
+                    "done": False,
+                },
+                {"message": {"content": "odbicie dźwięku."}, "done": False},
+                {
+                    "done": True,
+                    "done_reason": "stop",
+                    "prompt_eval_count": 24,
+                    "eval_count": 8,
+                },
+            ],
             native("Echo to odbicie dźwięku."),
             native('{"tekst":"Godzina spotkania pozostała taka sama."}'),
         ]
@@ -4726,5 +4742,6 @@ def test_studio_opt_in_streaming_preserves_complete_draft_routes(
         "„Godzina spotkania pozostała taka sama.”"
     )
     assert [call["payload"]["stream"] for call in sent] == [True, False, False]
-    assert sent[0]["completions_url"].endswith("/v1/chat/completions")
+    assert all(call["completions_url"].endswith("/api/chat") for call in sent)
+    assert len({call["payload"]["options"]["num_ctx"] for call in sent}) == 1
     assert sent[2]["payload"]["format"]["type"] == "object"

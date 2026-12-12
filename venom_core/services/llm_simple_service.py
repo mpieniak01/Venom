@@ -881,11 +881,16 @@ async def _stream_single_attempt(
     runtime_telemetry: dict[str, int],
     guard_calendar: bool = False,
     report_length: bool = False,
+    native_ollama: bool = False,
 ) -> AsyncIterator[str]:
     provider_name = str(getattr(runtime, "provider", "") or "llm_runtime")
     transport = _StreamTransportConfig(
         open_stream_response_fn=llm_simple_transport.open_stream_response,
-        iter_stream_packets_fn=_iter_stream_packets,
+        iter_stream_packets_fn=(
+            llm_simple_transport.iter_ollama_chat_packets
+            if native_ollama
+            else _iter_stream_packets
+        ),
         completions_url=completions_url,
         payload=payload,
         provider_name=provider_name,
@@ -1087,6 +1092,7 @@ async def _stream_simple_chunks(
     model_name: str,
     guard_calendar: bool = False,
     report_length: bool = False,
+    native_ollama: bool = False,
 ) -> AsyncIterator[str]:
     expected_runtime_id, expected_config_hash = _expected_vast_identity(runtime)
     async with runtime_request_guard(
@@ -1122,6 +1128,7 @@ async def _stream_simple_chunks(
                     state=state,
                     guard_calendar=guard_calendar,
                     report_length=report_length,
+                    native_ollama=native_ollama,
                     runtime_telemetry=runtime_telemetry,
                 ):
                     yield event
@@ -2367,6 +2374,16 @@ def _apply_studio_prompt_hints(
     return system_prompt
 
 
+def _uses_gemma_studio_native_stream(
+    request: SimpleChatRequest, model_name: str
+) -> bool:
+    return (
+        request.studio_normal
+        and model_name.casefold() == QUALIFIED_MODEL
+        and SETTINGS.ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED
+    )
+
+
 def _qualified_stream_prompt(
     request: SimpleChatRequest, runtime, model_name: str, system_context: str
 ):
@@ -2406,11 +2423,7 @@ def _qualified_stream_prompt(
         and qualified_reply is not None
         and qualified_reply.retry_truncated
         and request.stream is None
-        and not (
-            request.studio_normal
-            and model_name.casefold() == QUALIFIED_MODEL
-            and SETTINGS.ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED
-        )
+        and not _uses_gemma_studio_native_stream(request, model_name)
     ):
         complete_reply = qualified_reply
     return request, system_prompt, qualified_reply, complete_reply
@@ -2474,6 +2487,21 @@ def _stream_non_openrouter_response(
             media_type=_SSE_MEDIA_TYPE,
             headers=headers,
         )
+    native_reply = (
+        qualified_reply
+        if qualified_reply is not None
+        and qualified_reply.retry_truncated
+        and _uses_gemma_studio_native_stream(request, model_name)
+        else None
+    )
+    if native_reply is not None:
+        completions_url = native_chat_url(runtime)
+        payload = {
+            **native_draft_payload(request, messages, native_reply, model_name),
+            "stream": True,
+        }
+    else:
+        payload = _build_payload(request, runtime, model_name, messages)
     if not completions_url:
         raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
     guard_options = {"guard_calendar": True} if qualified_reply is not None else {}
@@ -2482,10 +2510,11 @@ def _stream_non_openrouter_response(
     return StreamingResponse(
         _stream_simple_chunks(
             completions_url=completions_url,
-            payload=_build_payload(request, runtime, model_name, messages),
+            payload=payload,
             runtime=runtime,
             request_id=request_id,
             model_name=model_name,
+            native_ollama=native_reply is not None,
             **guard_options,
         ),
         media_type=_SSE_MEDIA_TYPE,

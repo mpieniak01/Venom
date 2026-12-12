@@ -202,6 +202,18 @@ Przy sporadycznym wyszukiwaniu semantycznym można w Linuksie lub WSL wybrać
 pierwsze wyszukiwanie semantyczne czeka na załadowanie modelu. Opcja jest
 domyślnie wyłączona, żeby kolejne wyszukania w sesji były płynne.
 
+### Rachunki i sprawdzone źródła w trybie Normal
+
+Studio zapisuje wynik kalkulatora przy odpowiedzi. Kolejna wiadomość może
+skorygować część rachunku z zachowaniem pozostałych potwierdzonych kwot.
+Jeśli w zmianie ceny brakuje pozycji lub nowej wartości, Studio dopytuje
+o brakujący szczegół.
+
+Po odczycie polskiej Wikipedii Studio zapisuje sprawdzone fragmenty w rozmowie.
+Może się do nich odwołać w kolejnej turze po restarcie. Na prośbę o samo użyte
+źródło zwraca sprawdzony adres, jeśli z zapisu można wskazać jeden odnośnik.
+Brak hasła, niedostępność odczytu i niejednoznaczny link mają osobne odpowiedzi.
+
 ## Zweryfikowane zatrzymanie
 
 Używaj stop właściwego wariantu i środowiska. `stop-venom`/`stop-studio` zatrzymują

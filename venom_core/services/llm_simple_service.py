@@ -1900,7 +1900,7 @@ def _unqualified_studio_source_reply(
         and not request.use_notes
         and is_host_ollama(runtime)
         and _plain_text_request(request)
-        and evidence.get("scope") == "wiki_title_missing"
+        and evidence.get("scope") in {"wiki_title_missing", "unavailable"}
         and request._studio_public_scope_reply
     ):
         return QualifiedReply(local_text=request._studio_public_scope_reply)

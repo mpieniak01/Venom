@@ -1655,3 +1655,51 @@ async def test_wikipedia_exact_title_distinguishes_missing_from_failed_read(
         assert sources[0].title == "Badany tytuł"
     else:
         assert sources is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected_topics"),
+    [
+        (
+            "Sprawdź w polskiej Wikipedii, do czego służy higrometr. Podaj link.",
+            ["higrometr"],
+        ),
+        (
+            "Sprawdź w polskiej Wikipedii, czym jest poziomica. Podaj odsyłacz.",
+            ["poziomica"],
+        ),
+        (
+            "Porównaj z polskiej Wikipedii, nad jaką rzeką leży Toruń i jakie rzeki "
+            "przepływają przez Grudziądz. Podaj odsyłacze.",
+            ["Toruń", "Grudziądz"],
+        ),
+    ],
+)
+async def test_wikipedia_searches_bounded_topics_and_keeps_each_article(
+    monkeypatch, question, expected_topics
+):
+    async def find(topic, *, limit):
+        return [
+            chat_grounding.WikipediaSource(
+                topic, f"https://pl.wikipedia.org/wiki/{topic}", "opis " * 220, "today"
+            )
+        ]
+
+    search = AsyncMock(side_effect=find)
+    section = AsyncMock(return_value=None)
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    monkeypatch.setattr(chat_grounding, "search_wikipedia_section", section)
+    result = await chat_grounding.current_chat_context(question)
+    assert [call.args[0] for call in search.await_args_list] == expected_topics
+    assert result.evidence.scope == "wiki"
+    assert all(
+        f"https://pl.wikipedia.org/wiki/{topic}" in result.evidence.excerpt
+        for topic in expected_topics
+    )
+    assert len(result.evidence.excerpt) <= 1600
+    if len(expected_topics) == 2:
+        section.assert_awaited_once()
+        assert section.await_args.args[0].title == expected_topics[1]
+    else:
+        section.assert_not_awaited()

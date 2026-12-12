@@ -57,7 +57,8 @@ _PREVIOUS_FACT = re.compile(
     r"|\bz (?:tej|wcześniejszej|poprzedniej|powyższej) odpowiedzi\b"
     r"|^\s*(?:podaj (?:tę|tą) samą informację|skróć (?:tę |tą )?odpowiedź)\b"
     r"|\btej samej misji\b|^\s*podsumuj oba fakty\b"
-    r"|^\s*wypisz dwa miasta i rzeki z odsyłaczami\b",
+    r"|\b(?:użyte źródło|link do użytego hasła|artykuły o miastach)\b"
+    r"|^\s*wypisz (?:dwa miasta i rzeki|oba miasta) z odsyłaczami\b",
     re.I,
 )
 _CHANGE_OF_TOPIC = re.compile(r"\b(?:zmieniam temat|inny temat|nowe pytanie)\b", re.I)

@@ -472,6 +472,8 @@ def _normalize_source_context(
             scope_reply = _qualified_source_reply(request.content, source_context)
         return source_context, scope_reply, source_context.evidence
     if isinstance(source_context, PublicSourceUnavailable):
+        if scope_reply is None and source_context is PublicSourceUnavailable.WIKIPEDIA:
+            scope_reply = "Nie udało się odczytać polskiej Wikipedii."
         return (
             "\nW tej turze nie udało się odczytać publicznego źródła.",
             scope_reply,
@@ -561,7 +563,7 @@ async def prepare_studio_normal(
         evidence = combine_wikipedia_reads(previous, evidence)
     elif previous is not None and (
         (plan.prior_context and len(plan.prior_context) <= setup.remaining)
-        or (scope_reply and previous.scope == "wiki_title_missing")
+        or (scope_reply and previous.scope in {"wiki_title_missing", "unavailable"})
     ):
         evidence = evidence or previous
     if scope_reply and not setup.local_qualification:

@@ -126,7 +126,8 @@ _WIKI_LOOKUP = re.compile(
 )
 _WIKI_EXACT_TITLE = re.compile(
     r"(?:sprawdź|zweryfikuj) w (?:polskiej )?wikipedii,? czy (?:jest|istnieje) "
-    r'(?:dokładne )?hasło (?:„(?P<polish>[^”]{1,180})”|"(?P<ascii>[^"]{1,180})")[.!?]?',
+    r'(?:dokładne )?hasło (?:„(?P<polish>[^”]{1,180})”|"(?P<ascii>[^"]{1,180})"'
+    r"|«(?P<guillemets>[^»]{1,180})»)(?:[.;]\s+podaj wynik)?[.!?]?",
     re.I,
 )
 _WIKI_EXPLICIT_QUESTION = re.compile(
@@ -135,8 +136,19 @@ _WIKI_EXPLICIT_QUESTION = re.compile(
     re.I,
 )
 _WIKI_QUESTION_TOPIC = re.compile(
-    r"(?:do czego służył[ao]? (?:sonda|misja|teleskop)|"
+    r"(?:do czego służy(?:ł[ao]?)?(?: (?:sonda|misja|teleskop))?|"
     r"nad jaką rzeką leży) (?P<topic>[^,.!?;\n]{1,100})",
+    re.I,
+)
+_WIKI_COMPARISON = re.compile(
+    r"porównaj (?:korzystając )?z (?:polskiej )?wikipedii,?\s+"
+    r"nad jaką rzeką leży (?P<first>[^,.!?;\n]{1,80}) i "
+    r"jakie rzeki przepływają przez (?P<second>[^,.!?;\n]{1,80})"
+    r"(?:[.;]\s+podaj (?:linki|odsyłacze))?[.!?]?",
+    re.I,
+)
+_WIKI_FORMAT_TRAILER = re.compile(
+    r"[.?!;]\s+(?:dołącz|pokaż|podaj) (?:link|odnośnik|odsyłacz)[.!?]?$",
     re.I,
 )
 _WIKI_ENTRY_TERMS = re.compile(
@@ -565,7 +577,7 @@ async def _wiki_question_field(question: re.Match[str], policy: str) -> str:
 
 
 async def _wiki_exact_title(message: re.Match[str], policy: str) -> str:
-    title = message["polish"] or message["ascii"]
+    title = message["polish"] or message["ascii"] or message["guillemets"]
     result = await lookup_polish_wikipedia_title(title)
     if result is None:
         return PublicSourceUnavailable.WIKIPEDIA
@@ -625,6 +637,18 @@ async def _wiki_context(message: str, policy: str) -> str:
     if exact := _WIKI_EXACT_TITLE.fullmatch(message.strip()):
         return await _wiki_exact_title(exact, policy)
     field_question = _WIKI_FIELD_QUESTION.fullmatch(message.strip())
+    if comparison := _WIKI_COMPARISON.fullmatch(message.strip()):
+        articles = await asyncio.gather(
+            *(
+                search_polish_wikipedia(comparison[key], limit=1)
+                for key in ("first", "second")
+            )
+        )
+        if all(articles):
+            first, second = (article[0] for article in articles)
+            section = await search_wikipedia_section(second, ("wody", "hydrografia"))
+            return _wiki_article_context(policy, [first, section or second])
+        return PublicSourceUnavailable.WIKIPEDIA
     if field_question is not None and not _WIKI_FIELD_EXTRA.search(
         field_question["start"] or field_question["region"]
     ):
@@ -633,7 +657,9 @@ async def _wiki_context(message: str, policy: str) -> str:
     lookup = _WIKI_LOOKUP.match(message)
     definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
     if prefix := _WIKI_TOPIC_PREFIX.match(definition):
-        first_question = definition[prefix.end() :].split("?", 1)[0]
+        first_question = _WIKI_FORMAT_TRAILER.sub("", definition[prefix.end() :]).split(
+            "?", 1
+        )[0]
         first_question = _WIKI_ENTRY_TERMS.sub(" ", first_question).strip(" .!")
         if first_question:
             topic = first_question
@@ -654,11 +680,6 @@ async def _wiki_context(message: str, policy: str) -> str:
         )
     if not sources:
         return PublicSourceUnavailable.WIKIPEDIA
-    lines = [
-        f"[{index}] {item.title} | {item.url} | {item.extract}"
-        for index, item in enumerate(sources, 1)
-    ]
-    excerpt = "\n".join(lines)[:MAX_PUBLIC_EXCERPT_CHARS]
     dimension_reply = next(
         (
             reply
@@ -671,10 +692,30 @@ async def _wiki_context(message: str, policy: str) -> str:
         ),
         None,
     )
+    return _wiki_article_context(
+        policy,
+        sources,
+        unit=unit,
+        reply=unit.first_reply() if unit is not None else dimension_reply,
+    )
+
+
+def _wiki_article_context(
+    policy: str,
+    sources: list[WikipediaSource],
+    *,
+    unit: WikiUnitEvidence | None = None,
+    reply: str | None = None,
+) -> PublicSourceContext:
+    share = (MAX_PUBLIC_EXCERPT_CHARS - len(sources) + 1) // len(sources)
+    excerpt = "\n".join(
+        f"[{index}] {item.title} | {item.url} | {item.extract}"[:share]
+        for index, item in enumerate(sources, 1)
+    )
     return PublicSourceContext(
         policy + excerpt + "\n[/PUBLIC_SOURCES]",
         PublicSourceEvidence("wiki", excerpt=excerpt, wiki_unit=unit),
-        reply=unit.first_reply() if unit is not None else dimension_reply,
+        reply=reply,
     )
 
 

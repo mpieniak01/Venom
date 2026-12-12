@@ -579,7 +579,7 @@ def _previous_prompts(records: list[dict[str, object]]) -> list[str] | None:
         if not _follow(prompt):
             break
     else:
-        if prompts:
+        if len(records) > 16:
             return None
     return []
 

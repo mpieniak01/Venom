@@ -458,6 +458,16 @@ def test_studio_bill_uses_contiguous_completed_turns():
         )
         is None
     )
+    assert (
+        studio_bill_reply(
+            "Zmieniam cenę w fikcji na 13 zł.",
+            pair(
+                "W fikcyjnej budce Turkusowy Imbryk napój kosztuje 11 zł.",
+                "Napój kosztuje 11 zł.",
+            ),
+        )
+        is None
+    )
     failed = pair("Rachunek: 2 lampy po 3 zł.", "", status="FAILED")
     assert "pełną listę" in studio_bill_reply("Ile razem?", failed)
 
@@ -4558,8 +4568,31 @@ def test_studio_natural_calculation_keeps_receipt_after_correction(
     assert sent == []
 
 
-def test_studio_exact_wikipedia_missing_keeps_proof_across_followups(
-    studio_chat, monkeypatch
+@pytest.mark.parametrize(
+    ("exact_result", "initial", "followups", "expected"),
+    [
+        (
+            [],
+            "Sprawdź w polskiej Wikipedii, czy jest dokładne hasło „Archipelag Zegarków Zorwal”.",
+            (
+                "Nie podstawiaj podobnie brzmiącego hasła. Potrzebuję wyniku sprawdzenia tej frazy.",
+                "Krótko powiedz, czy masz źródło do odpowiedzi.",
+            ),
+            "nie znaleziono dokładnego hasła",
+        ),
+        (
+            None,
+            "Sprawdź w polskiej Wikipedii, czy jest dokładne hasło «Archipelag Zegarków Zorwal»; podaj wynik.",
+            (
+                "Bez podstawiania podobnego tytułu.",
+                "Powiedz tylko, czy potwierdziłeś takie źródło.",
+            ),
+            "nie udało się odczytać",
+        ),
+    ],
+)
+def test_studio_exact_wikipedia_keeps_read_status_across_followups(
+    studio_chat, monkeypatch, exact_result, initial, followups, expected
 ):
     from venom_core.services import chat_grounding, studio_normal_chat
 
@@ -4572,19 +4605,14 @@ def test_studio_exact_wikipedia_missing_keeps_proof_across_followups(
     monkeypatch.setattr(
         llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
     )
-    exact = AsyncMock(return_value=[])
+    exact = AsyncMock(return_value=exact_result)
     fuzzy = AsyncMock(side_effect=AssertionError("unexpected broad search"))
     monkeypatch.setattr(chat_grounding, "lookup_polish_wikipedia_title", exact)
     monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fuzzy)
     session = str(uuid4())
-    for message in (
-        "Sprawdź w polskiej Wikipedii, czy jest dokładne hasło „Archipelag Zegarków Zorwal”.",
-        "Nie podstawiaj podobnie brzmiącego hasła. Potrzebuję wyniku sprawdzenia tej frazy.",
-        "Krótko powiedz, czy masz źródło do odpowiedzi.",
-    ):
+    for message in (initial, *followups):
         assert (
-            "nie znaleziono dokładnego hasła"
-            in chat(message, session=session, verify_history=True).casefold()
+            expected in chat(message, session=session, verify_history=True).casefold()
         )
     exact.assert_awaited_once_with("Archipelag Zegarków Zorwal")
     fuzzy.assert_not_called()

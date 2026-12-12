@@ -35,7 +35,9 @@ _WIKI_RIVER_FOLLOWUP = re.compile(
 )
 _WIKI_MISSING_FOLLOWUP = re.compile(
     r"nie podstawiaj podobnie brzmiącego hasła[.!] potrzebuję wyniku sprawdzenia tej frazy[.!?]?|"
-    r"(?:krótko )?powiedz,? czy masz źródło do odpowiedzi[.!?]?",
+    r"bez podstawiania podobnego tytułu[.!?]?|"
+    r"(?:krótko )?powiedz,? (?:czy masz źródło do odpowiedzi|"
+    r"tylko,? czy potwierdziłeś takie źródło)[.!?]?",
     re.I,
 )
 
@@ -129,7 +131,13 @@ def plan_studio_source(
         or (
             scope_reply
             and prior_evidence is not None
-            and prior_evidence.scope == "wiki_title_missing"
+            and (
+                prior_evidence.scope == "wiki_title_missing"
+                or (
+                    prior_evidence.scope == "unavailable"
+                    and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
+                )
+            )
         )
         else None,
     )
@@ -144,7 +152,7 @@ def _previous_source_context(
     scope_reply = None
     if (
         prior_evidence is not None
-        and prior_evidence.scope == "wiki_title_missing"
+        and prior_evidence.scope in {"wiki_title_missing", "unavailable"}
         and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
     ):
         scope_reply = previous_scope_reply(prior_evidence)

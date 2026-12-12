@@ -50,7 +50,11 @@ from .adapters import (
 )
 from .calibration import validate_calibration
 from .campaign_schema import CampaignId
-from .checkpoint_evaluation import read_generation, seal_generation
+from .checkpoint_evaluation import (
+    read_generation,
+    seal_generation,
+    verify_generation_pair,
+)
 from .conversation_review import MissingConversationReview, review_receipt_path
 from .evidence import (
     ADAPTER_FILES,
@@ -670,12 +674,21 @@ def _measure(
     *,
     seconds: float = 0.0,
     conversation_review: dict | None = None,
+    automatic_review: tuple[Path, str] | None = None,
     check: Callable[[], float] | None = None,
 ) -> dict:
     has_parent = binding.get("parent") is not None
     parent_tag = _parent_tag(binding["step"]) if has_parent else None
     generated = _verified_generation(generation, data, adapter, binding, parent_tag)
     review = review_data(generation, data)
+    if automatic_review is not None:
+        if generated.get("dialogue_protocol") != "own-history-v1":
+            raise ValueError("conversation_review_generation_identity_mismatch")
+        verified, _ = verify_generation_pair(
+            generation, review["cases"], generated["models"]
+        )
+        if verified != generated:
+            raise ValueError("conversation_review_generation_changed")
     identity = evaluation_identity(
         generated,
         binding["final_calibration_sha256"],
@@ -724,6 +737,28 @@ def _measure(
     status, passed = _final_status(
         result, calibration, judgments, review, passed, full_pass_complete
     )
+    if automatic_review is not None:
+        from .conversation_automatic import publish_final
+
+        if parent_tag is None:
+            raise ValueError("remote_text_conversation_review_parent_required")
+        if check is not None:
+            check()
+        receipt = publish_final(
+            *automatic_review,
+            binding,
+            adapter,
+            generation,
+            review,
+            judgments,
+            parent_tag,
+        )
+        result["conversation_review_id"] = receipt["review_id"]
+        result["conversation_review_sha256"] = stable_hash(receipt)
+        if receipt["status"] != "PASS":
+            if status == "passed":
+                status = "failed_quality"
+            passed = False
     atomic_json(generation / _JUDGMENTS, judgments)
     return {
         **result,
@@ -907,6 +942,7 @@ def read_qualification(
                 result["conversation_review_id"],
                 binding,
                 candidate_config_sha256=result["adapter_config_sha256"],
+                require_pass=result["qualified"] is not None,
             )
         except (OSError, ValueError, KeyError, TypeError):
             return {
@@ -1028,6 +1064,7 @@ def _verify_completed_qualification(
         spec.conversation_review_id or "",
         binding,
         candidate_config_sha256=result.get("adapter_config_sha256", ""),
+        require_pass=result["qualified"] is not None,
     )
     if stable_hash(current_review) != result.get("conversation_review_sha256"):
         raise ValueError("remote_text_conversation_review_changed")
@@ -1066,8 +1103,15 @@ def _execute_qualification(
             expected_archive_sha256=binding["archive_sha256"],
         )
         adapter = _adapter_identity(checkpoint, binding, manifest)
-        review_receipt = _qualification_review_receipt(
-            spec, binding, evidence_root, adapter
+        automatic = (
+            binding.get("source") == "local"
+            and spec.conversation_review_required
+            and bool((remote["plan"].get("conversation_review") or {}).get("automatic"))
+        )
+        review_receipt = (
+            None
+            if automatic
+            else _qualification_review_receipt(spec, binding, evidence_root, adapter)
         )
         parent = _stage_parent(binding, manifest, academy_root, workspace)
         result = existing_result
@@ -1084,7 +1128,14 @@ def _execute_qualification(
                 evaluator,
                 parent=parent,
                 conversation_review=review_receipt,
+                automatic_review=(evidence_root, spec.conversation_review_id or "")
+                if automatic
+                else None,
                 check=check,
+            )
+        if automatic and result["qualified"] is not None:
+            review_receipt = _qualification_review_receipt(
+                spec, binding, evidence_root, adapter
             )
         if check is not None:
             check()
@@ -1231,6 +1282,7 @@ def _run_final(
     *,
     parent: Path | None = None,
     conversation_review: dict | None = None,
+    automatic_review: tuple[Path, str] | None = None,
     check: Callable[[], float] | None = None,
 ) -> dict:
     started = time.monotonic()
@@ -1246,6 +1298,10 @@ def _run_final(
     remaining()
     data = workspace / _HOLDOUT
     calibration = _stage_data(spec, binding, manifest, data)
+    if automatic_review is not None:
+        from .conversation_automatic import require_local_calibration
+
+        require_local_calibration(calibration)
     snapshot = operator_path(spec.snapshot)
     venv = operator_path(spec.training_venv)
     if not snapshot.is_dir() or not (venv / "bin/python").is_file():
@@ -1290,6 +1346,7 @@ def _run_final(
         selection,
         seconds=remaining(),
         conversation_review=conversation_review,
+        automatic_review=automatic_review,
         check=check,
     )
     remaining()

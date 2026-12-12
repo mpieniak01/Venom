@@ -137,12 +137,12 @@ def freeze_inputs(root: Path, plan: dict, request: dict) -> dict:
     }
     # Reuse the final evaluator's separation and calibration validation before training.
     with tempfile.TemporaryDirectory(prefix="academy-final-check-") as temporary:
-        calibration = _stage_data(
-            spec,
-            pins,
-            {"profile": profile.model_dump()},
-            Path(temporary) / "holdout.jsonl",
-        )
+        data = Path(temporary) / "holdout.jsonl"
+        calibration = _stage_data(spec, pins, {"profile": profile.model_dump()}, data)
+        if (plan.get("conversation_review") or {}).get("automatic"):
+            from .conversation_automatic import validate_final_data
+
+            validate_final_data(data, calibration)
     if digest(path) != checksum:
         raise ValueError("campaign_final_inputs_changed")
     return {
@@ -455,6 +455,9 @@ def _wait_for_final_review(service: CampaignService, state: dict) -> bool:
     if state["deadline_at"] <= service._clock():
         incomplete(state, "campaign_final_deadline_exhausted")
         return True
+    if (state["plan"].get("conversation_review") or {}).get("automatic"):
+        return False
+
     from .conversation_review import _ID
 
     review_id = config["conversation_review_id"]

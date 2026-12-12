@@ -207,7 +207,7 @@ def register_review(
     reviewer_note: str,
     blind_review_sha256: str | None = None,
 ) -> dict:
-    """Register a human-reported review once; records are immutable after creation."""
+    """Register one immutable review from an identified reviewer."""
     _validate_registration(
         review_id,
         binding,
@@ -521,6 +521,7 @@ def verify_final_review(
     qualification_binding: dict,
     *,
     candidate_config_sha256: str,
+    require_pass: bool = True,
 ) -> dict:
     """Re-bind an immutable review to final result data when serving qualification."""
     if not isinstance(review_id, str) or not _ID.fullmatch(review_id):
@@ -563,4 +564,4 @@ def verify_final_review(
         }
     ):
         raise ValueError("conversation_review_model_binding_invalid")
-    return verify_review(root, review_id, binding)
+    return verify_review(root, review_id, binding, require_pass=require_pass)

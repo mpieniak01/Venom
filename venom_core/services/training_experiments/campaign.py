@@ -360,11 +360,20 @@ def _plan(spec: CampaignSpec, experiments: CampaignExperiments) -> dict:
         and spec.conversation_review.final_mode == "local"
     ):
         payload["conversation_review"].pop("final_mode")
+    if (
+        spec.conversation_review is not None
+        and spec.conversation_review.automatic is None
+    ):
+        payload["conversation_review"].pop("automatic")
     if not spec.selection.protect_parent_full_pass:
         payload["selection"].pop("protect_parent_full_pass")
     if extension is not None:
         payload["extension"] = extension
     _freeze_plan_quality_policy(spec, experiments, variants, payload)
+    if (payload.get("conversation_review") or {}).get("automatic"):
+        from .conversation_automatic import freeze_development
+
+        freeze_development(experiments, payload)
     if spec.final_qualification is not None:
         from .local_campaign_final import freeze_inputs
 
@@ -2172,10 +2181,34 @@ class CampaignService:
             )
             incomplete(state, reason)
 
+    def _publish_automatic_development_reviews(self, state: dict) -> None:
+        if not (state["plan"].get("conversation_review") or {}).get("automatic"):
+            return
+        from .conversation_automatic import publish_dev
+
+        for trial in state["trials"]:
+            for row in trial.get("checkpoint_evaluations", ()):
+                self._elapsed(state)
+                if self._campaign_seconds_left(state) <= 0:
+                    return
+                if row.get("conversation_review_status") == "pending":
+                    publish_dev(self, state, row)
+
     def _advance_conversation_review(self, directory: Path) -> dict:
         with file_lock(directory / _STATE_LOCK_FILENAME):
             state = self._state(directory)
             self._review_selection(state)
+            if state["status"] == "awaiting_review":
+                try:
+                    self._publish_automatic_development_reviews(state)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    state.update(
+                        termination="blocked",
+                        status="stopping",
+                        error=_quality_error(exc),
+                    )
+                else:
+                    self._review_selection(state)
             if state.get("error") != "campaign_quality_conversation_review_changed":
                 self._elapsed(state)
                 if (

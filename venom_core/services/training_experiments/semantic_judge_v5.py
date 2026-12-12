@@ -220,14 +220,12 @@ def project_decision(
     flags: dict,
     candidate: str | None,
 ) -> judge._Decision | None:
-    factual_claims = [claim for claim in claims if claim.grounding != "not_a_claim"]
-    if len(factual_claims) != len(claims) and flags["natural_ok"]:
-        return None
-    if any(
-        candidate is None or claim.text not in candidate for claim in factual_claims
-    ):
-        return None
-    grounding = {claim.grounding for claim in factual_claims}
+    for claim in claims:
+        if claim.grounding == "not_a_claim" and not flags["natural_ok"]:
+            continue
+        if candidate is None or claim.text not in candidate:
+            return None
+    grounding = {claim.grounding for claim in claims}
     unsupported: Literal["yes", "no", "unclear"] = "no"
     if "contradicted" in atoms.values() or "unsupported" in grounding:
         unsupported = "yes"

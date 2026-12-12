@@ -43,6 +43,7 @@ from venom_core.services.chat_policy.studio_counted_calculations import (
 )
 from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
+    asks_for_used_wikipedia_link,
     combine_wikipedia_reads,
     plan_studio_source,
 )
@@ -563,7 +564,13 @@ async def prepare_studio_normal(
         evidence = combine_wikipedia_reads(previous, evidence)
     elif previous is not None and (
         (plan.prior_context and len(plan.prior_context) <= setup.remaining)
-        or (scope_reply and previous.scope in {"wiki_title_missing", "unavailable"})
+        or (
+            scope_reply
+            and (
+                previous.scope in {"wiki_title_missing", "unavailable"}
+                or asks_for_used_wikipedia_link(request.content)
+            )
+        )
     ):
         evidence = evidence or previous
     if scope_reply and not setup.local_qualification:

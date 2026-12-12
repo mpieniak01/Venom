@@ -51,6 +51,7 @@ _SCOPE_QUESTION = re.compile(
 )
 _PREVIOUS_FACT = re.compile(
     r"\bz (?:tego|poprzedniego|powyższego|wcześniejszego) (?:wyjaśnienia|opisu|odczytu)\b"
+    r"|\bz odczytu\b"
     r"|\b(?:według|na podstawie) (?:tej|tego|poprzedni(?:ej|ego)|powyższ(?:ej|ego)|wcześniejsz(?:ej|ego)) "
     r"(?:rozmowy|odpowiedzi|wyjaśnienia|definicji|źródła|hasła|odczytu)\b"
     r"|\bna podstawie tego,\s+co (?:już )?(?:odczytali|sprawdzili)[śs]my\b"

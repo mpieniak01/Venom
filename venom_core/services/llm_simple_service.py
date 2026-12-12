@@ -135,6 +135,7 @@ from venom_core.services.chat_policy.studio_publication import (
 from venom_core.services.chat_policy.studio_quantity import studio_quantity
 from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_sources import asks_for_used_wikipedia_link
 from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
 from venom_core.services.chat_policy.voice_facts import (
@@ -1900,8 +1901,11 @@ def _unqualified_studio_source_reply(
         and not request.use_notes
         and is_host_ollama(runtime)
         and _plain_text_request(request)
-        and evidence.get("scope") in {"wiki_title_missing", "unavailable"}
         and request._studio_public_scope_reply
+        and (
+            evidence.get("scope") in {"wiki_title_missing", "unavailable"}
+            or asks_for_used_wikipedia_link(request.content)
+        )
     ):
         return QualifiedReply(local_text=request._studio_public_scope_reply)
     if (

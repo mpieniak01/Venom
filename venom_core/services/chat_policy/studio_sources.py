@@ -33,6 +33,17 @@ _WIKI_RIVER_FOLLOWUP = re.compile(
     r"(?:[.!] chodzi o miasto, nie powiat)?[.!?]?",
     re.I,
 )
+_WIKI_LINK_ONLY = re.compile(
+    r"(?:na końcu )?(?:zostaw|pozostaw|podaj|pokaż) "
+    r"(?:tylko|wyłącznie|sam(?:o|e)?) "
+    r"(?:użyte źródło|(?:link|odnośnik|adres) do użytego hasła)[.!?]?",
+    re.I,
+)
+_WIKI_ARTICLE = re.compile(
+    r'^\[\d+\] [^|\n]+ \| (https://pl\.wikipedia\.org/wiki/[^\s|<>"]+) \| ',
+    re.M,
+)
+_WIKI_CITATION = re.compile(r'https://pl\.wikipedia\.org/wiki/[^\s|<>"\]]+')
 _WIKI_MISSING_FOLLOWUP = re.compile(
     r"nie podstawiaj podobnie brzmiącego hasła[.!] potrzebuję wyniku sprawdzenia tej frazy[.!?]?|"
     r"bez podstawiania podobnego tytułu[.!?]?|"
@@ -76,6 +87,37 @@ def _previous_evidence(history: list[dict[str, object]]) -> PublicSourceEvidence
     return PublicSourceEvidence.from_record(assistant.get("public_source_evidence"))
 
 
+def asks_for_used_wikipedia_link(message: str) -> bool:
+    """Identify a request for only the proven address of the previous source."""
+    return _WIKI_LINK_ONLY.fullmatch(message.strip()) is not None
+
+
+def _previous_wikipedia_link(
+    evidence: PublicSourceEvidence | None, history: list[dict[str, object]]
+) -> str:
+    if evidence is None or evidence.scope != "wiki":
+        return previous_scope_reply(evidence)
+    articles = set(_WIKI_ARTICLE.findall(evidence.excerpt))
+    if len(articles) == 1:
+        return next(iter(articles))
+    # A short continuation can omit the citation while retaining the whole read.
+    # Only use a link previously emitted with the same completed source evidence.
+    for index in range(len(history), 1, -2):
+        turn = history[index - 2 : index]
+        if _previous_evidence(turn) != evidence:
+            break
+        addresses = set(_WIKI_CITATION.findall(str(turn[-1].get("content", ""))))
+        cited = {
+            address if address in articles else address.rstrip(".,;:!?)}")
+            for address in addresses
+        } & articles
+        if cited:
+            if len(cited) == 1:
+                return next(iter(cited))
+            break
+    return "Nie mogę wskazać jednego użytego odnośnika."
+
+
 def plan_studio_source(
     message: str,
     history: list[HistoryMessage],
@@ -94,6 +136,17 @@ def plan_studio_source(
         lookup_text_outside_quoted_task(message), previous
     )
     prior_evidence = _previous_evidence(history_records) if not use_notes else None
+    if (
+        not use_notes
+        and not provided_information_only
+        and (
+            prior_evidence is None
+            or prior_evidence.scope in {"wiki", "wiki_title_missing", "unavailable"}
+        )
+        and asks_for_used_wikipedia_link(message)
+    ):
+        reply = _previous_wikipedia_link(prior_evidence, history_records)
+        return StudioSourcePlan(None, False, reply, "", prior_evidence)
     wiki_followup = (
         _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip())
         if prior_evidence is not None and prior_evidence.scope == "wiki"

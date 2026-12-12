@@ -4619,6 +4619,65 @@ def test_studio_exact_wikipedia_keeps_read_status_across_followups(
     assert sent == []
 
 
+@pytest.mark.parametrize("qualified", [True, False])
+def test_studio_source_link_follows_verified_citation(
+    studio_chat, monkeypatch, qualified
+):
+    from venom_core.services import chat_grounding, studio_normal_chat
+
+    chat, sent, replies = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", qualified
+    )
+    link = "https://pl.wikipedia.org/wiki/Wilgotno%C5%9Bciomierz"
+    alternate = "https://pl.wikipedia.org/wiki/Wilgotno%C5%9B%C4%87_powietrza"
+    lookup = AsyncMock(
+        return_value=[
+            chat_grounding.WikipediaSource(
+                "Wilgotność", alternate, "Para wodna.", "today"
+            ),
+            chat_grounding.WikipediaSource(
+                "Wilgotnościomierz", link, "Mierzy wilgotność.", "today"
+            ),
+        ]
+    )
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    continuation = (
+        native('{"options":["Wilgotność."]}') if qualified else streamed("Wilgotność.")
+    )
+    replies.extend([streamed(f"Mierzy wilgotność ([hasło]({link}))."), continuation])
+    session = str(uuid4())
+    chat(
+        "Sprawdź w polskiej Wikipedii, do czego służy higrometr. Podaj link.",
+        session=session,
+    )
+    chat("Podaj tylko jedną mierzoną wielkość z odczytu.", session=session)
+    assert (
+        chat("Na końcu zostaw samo użyte źródło.", session=session, verify_history=True)
+        == link
+    )
+    lookup.assert_awaited_once_with("higrometr", limit=2)
+    assert len(sent) == 2
+    assert link in sent[-1]["payload"]["messages"][0]["content"]
+
+
+def test_studio_source_link_has_no_proof_without_previous_read(
+    studio_chat, monkeypatch
+):
+    chat, sent, _ = studio_chat
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    result = chat("Pozostaw tylko link do użytego hasła.", verify_history=True)
+    assert "Nie mogę potwierdzić" in result
+    assert sent == []
+
+
 def test_studio_keeps_both_wikipedia_reads_for_city_comparison(
     studio_chat, monkeypatch
 ):

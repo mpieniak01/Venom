@@ -592,6 +592,35 @@ def _wiki_topic(message: str) -> str:
     return message
 
 
+async def _mission_sources(
+    message: str, topic: str, sources: list[WikipediaSource]
+) -> list[WikipediaSource]:
+    explicit = _WIKI_EXPLICIT_QUESTION.match(message)
+    if not explicit or not message[explicit.end() :].casefold().startswith(
+        ("do czego służyła sonda ", "do czego służyła misja ")
+    ):
+        return sources
+    qualified = f"{topic} (sonda kosmiczna)".casefold()
+    mission = next(
+        (source for source in sources if source.title.casefold() == qualified), None
+    )
+    if mission is None:
+        return sources
+    lander = await search_wikipedia_section(
+        mission, ("lądownik",), heading_prefix="lądownik "
+    )
+    if lander is None:
+        return [mission]
+    return [
+        WikipediaSource(
+            mission.title,
+            mission.url,
+            f"{mission.extract[:650]}\n{lander.extract[:750]}",
+            mission.retrieved_at,
+        )
+    ]
+
+
 async def _wiki_context(message: str, policy: str) -> str:
     if exact := _WIKI_EXACT_TITLE.fullmatch(message.strip()):
         return await _wiki_exact_title(exact, policy)
@@ -616,6 +645,7 @@ async def _wiki_context(message: str, policy: str) -> str:
         unit, sources = await _find_wiki_unit(kind, sources)
     else:
         unit = None
+        sources = await _mission_sources(message, topic, sources)
     if not sources and unit is not None:
         return PublicSourceContext(
             unit.first_reply(),

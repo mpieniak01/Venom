@@ -220,8 +220,17 @@ class _SectionText(HTMLParser):
             self.parts.append(data)
 
 
+def _matches_heading(line: str, titles: set[str], prefix: str) -> bool:
+    heading = line.strip().casefold()
+    return heading in titles or bool(prefix and heading.startswith(prefix.casefold()))
+
+
 async def search_wikipedia_section(
-    source: WikipediaSource, headings: Sequence[str], *, intro: bool = False
+    source: WikipediaSource,
+    headings: Sequence[str],
+    *,
+    intro: bool = False,
+    heading_prefix: str = "",
 ) -> WikipediaSource | None:
     """Read the intro (including infobox) or one named section of the same article."""
 
@@ -257,7 +266,9 @@ async def search_wikipedia_section(
                         section["index"]
                         for section in sections
                         if isinstance(section, dict)
-                        and str(section.get("line", "")).strip().casefold() in wanted
+                        and _matches_heading(
+                            str(section.get("line", "")), wanted, heading_prefix
+                        )
                         and re.fullmatch(r"[1-9]\d{0,2}", str(section.get("index", "")))
                     ),
                     None,

@@ -4444,6 +4444,26 @@ def test_studio_preparation_counts_numbered_steps_with_short_label(label):
             "min",
             "19 min",
         ),
+        (
+            (
+                "Rachunek: pięć biletów po 12,50 zł, jeden z nich ma zniżkę po 2,50 zł. Jaki koszt razem?",
+                "Zmieniam tylko liczbę biletów z ulgą na dwa. Biletów w sumie nadal pięć.",
+                "Daj wynik w jednym zdaniu.",
+            ),
+            ("60", "57.5", "57.5"),
+            "zł",
+            "57,5 zł",
+        ),
+        (
+            (
+                "Kalkulator: mam dwie sesje po 11 minut i trzy przerwy po 4 minut. Ile to razem?",
+                "Wydłużam pierwszą przerwę o 7 minut.",
+                "Ile zostanie do 55 minut?",
+            ),
+            ("34", "41", "14"),
+            "min",
+            "14 min",
+        ),
     ],
 )
 def test_studio_natural_calculation_keeps_receipt_after_correction(
@@ -4571,3 +4591,49 @@ def test_studio_fictional_prices_use_no_public_source(studio_chat, monkeypatch):
         verify_history=True,
     )
     lookup.assert_not_awaited()
+
+
+def test_studio_mission_summary_keeps_verified_section(studio_chat, monkeypatch):
+    from venom_core.services import chat_grounding, studio_normal_chat
+    from venom_core.services.polish_wikipedia import WikipediaSource
+
+    chat, sent, replies = studio_chat
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS, "ACADEMY_QUALIFIED_CHAT_ENABLED", False
+    )
+    url = "https://pl.wikipedia.org/wiki/Misja_X"
+    source = WikipediaSource(
+        "Misja X (sonda kosmiczna)", url, "Misja badała kometę.", "today"
+    )
+    lookup = AsyncMock(return_value=[source])
+    section = AsyncMock(
+        return_value=WikipediaSource(source.title, url, "Lądownik Y.", "today")
+    )
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    monkeypatch.setattr(chat_grounding, "search_wikipedia_section", section)
+    replies.extend(
+        [
+            streamed(f"Misja badała kometę. {url}"),
+            streamed("Lądownik Y."),
+            streamed("Misja badała kometę, a lądownik nazywał się Y."),
+        ]
+    )
+    session = str(uuid4())
+    for message in (
+        "Sprawdź w polskiej Wikipedii, do czego służyła sonda Misja X. Podaj link.",
+        "A jak nazywał się lądownik tej samej misji?",
+        "Podsumuj oba fakty w dwóch krótkich punktach.",
+    ):
+        chat(message, session=session, verify_history=True)
+
+    lookup.assert_awaited_once_with("Misja X", limit=2)
+    section.assert_awaited_once_with(source, ("lądownik",), heading_prefix="lądownik ")
+    for request in sent:
+        prompt = request["payload"]["messages"][0]["content"]
+        assert url in prompt
+        assert "Lądownik Y." in prompt

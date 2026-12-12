@@ -1,10 +1,12 @@
 """CPU command integration; no model loading, providers or execution of tools."""
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
+from scripts.academy import gemma_conversation_compare as conversations
 from venom_core.services.gemma4_operator import cli
 
 PROFILE = Path(__file__).resolve().parents[1] / "config/gemma4_operator_profile.json"
@@ -618,3 +620,229 @@ def test_session_cli_passes_frozen_evaluation_manifest_file(
     assert observed["max_updates"] == 125
     assert observed["continue_from"] == source_result
     assert json.loads(capsys.readouterr().out)["status"] == "SESSION_PACKAGE_PREPARED"
+
+
+@pytest.fixture
+def sealed_conversations(tmp_path):
+    panel = tmp_path / "panel.json"
+    cases = [
+        {"id": name, "turns": ["Pierwsza tura", "Druga tura"]} for name in ("A", "B")
+    ]
+    panel.write_text(json.dumps(cases), encoding="utf-8")
+    rubric = tmp_path / "rubric.md"
+    rubric.write_text("Kryteria oceny", encoding="utf-8")
+    profile = {
+        "panel": conversations.read_panel(panel)[1],
+        "rubric": hashlib.sha256(rubric.read_bytes()).hexdigest(),
+        "system": "Base instruction",
+        "context": 1024,
+        "max_new_tokens": 128,
+        "seed": 42,
+        "do_sample": False,
+        "evaluator": "a" * 64,
+        "worker": "b" * 64,
+        "weights": {
+            "model": "google/gemma-4-12B-it",
+            "revision": "c" * 40,
+            "files": {
+                name: {"sha256": "d" * 64}
+                for name in (
+                    "model.safetensors",
+                    "generation_config.json",
+                    "config.json",
+                    "chat_template.jinja",
+                    "tokenizer.json",
+                    "tokenizer_config.json",
+                )
+            },
+        },
+        "runtime": {
+            name: "1" for name in ("torch", "transformers", "bitsandbytes", "peft")
+        },
+        "python": "CPython",
+        "gpu": "RTX",
+    }
+    folders, articles = {}, {}
+    for arm in ("base", "adapter"):
+        folder = tmp_path / arm
+        folder.mkdir()
+        identity = {"arm": arm, "profile": profile}
+        if arm == "adapter":
+            identity.update(
+                {
+                    "archive": "e" * 64,
+                    "adapter": {
+                        "step": 45,
+                        "fingerprint": "a" * 64,
+                        "files": {
+                            "adapter_config.json": "e" * 64,
+                            "adapter_model.safetensors": "f" * 64,
+                            "chat_template.jinja": "d" * 64,
+                            "tokenizer.json": "d" * 64,
+                        },
+                    },
+                    "train": {
+                        "model": profile["weights"]["model"],
+                        "revision": profile["weights"]["revision"],
+                        "limits": {"max_updates": 45},
+                        "data_sha256": "a" * 64,
+                        "encoding_sha256": "b" * 64,
+                        "code_sha256": "c" * 64,
+                    },
+                }
+            )
+            identity["profile"] = {**profile, "preflight": {"candidate": "f" * 64}}
+        seal = conversations.fingerprint(identity)
+        conversations.atomic_json(folder / "identity.json", identity)
+        records = []
+        for case in cases:
+            turns = [
+                {"user": text, "answer": f"{arm} {i}", "cutoff": False}
+                for i, text in enumerate(case["turns"])
+            ]
+            row = {
+                "id": case["id"],
+                "identity": seal,
+                "turns": turns,
+                "sha256": conversations.fingerprint(turns),
+            }
+            records.append(row)
+            conversations.atomic_json(folder / f"{case['id']}.json", row)
+        conversations.atomic_json(
+            folder / "complete.json",
+            {
+                "identity": seal,
+                "conversations": 2,
+                "turns": 4,
+                "sha256": conversations.fingerprint(records),
+                "diagnostic_only": True,
+            },
+        )
+        folders[arm], articles[arm] = folder, records
+    return panel, rubric, cases, folders, articles
+
+
+def test_conversation_reuse_recovers_partial_base(sealed_conversations, tmp_path):
+    panel, _, _, folders, _ = sealed_conversations
+    base = folders["base"]
+    identity = folders["adapter"] / "identity.json"
+    target = tmp_path / "next" / "base"
+    original_receipt = conversations.read(base / "complete.json")
+    original_b = conversations.read(base / "B.json")
+    (base / "complete.json").unlink()
+    (base / "B.json").unlink()
+
+    first = conversations.reuse_base(panel, base, identity, target)
+    assert first["pending_generation"] == ["B"]
+    assert first["copied"] == ["A"] and not first["sealed"]
+    assert not (target / "complete.json").exists()
+    conversations.atomic_json(base / "B.json", original_b)
+    conversations.atomic_json(base / "complete.json", original_receipt)
+
+    resumed = conversations.reuse_base(panel, base, identity, target)
+    assert resumed["pending_generation"] == []
+    assert resumed["copied"] == ["B"] and resumed["sealed"]
+    assert conversations.read(target / "complete.json") == original_receipt
+    assert conversations.reuse_base(panel, base, identity, target)["copied"] == []
+
+
+@pytest.mark.parametrize("changed", ["system", "worker", "panel", "case"])
+def test_conversation_reuse_rejects_changed_evidence(
+    sealed_conversations, tmp_path, changed
+):
+    panel, _, _, folders, _ = sealed_conversations
+    base, identity_path = folders["base"], folders["adapter"] / "identity.json"
+    if changed == "panel":
+        panel.write_bytes(panel.read_bytes() + b"\n")
+    elif changed == "case":
+        row = conversations.read(base / "A.json")
+        row["turns"][0]["answer"] = "changed"
+        conversations.atomic_json(base / "A.json", row)
+    else:
+        identity = conversations.read(identity_path)
+        identity["profile"][changed] = "f" * 64
+        conversations.atomic_json(identity_path, identity)
+    with pytest.raises(ValueError, match="differs|differ|changed"):
+        conversations.reuse_base(panel, base, identity_path, tmp_path / "unsafe")
+    assert not (tmp_path / "unsafe").exists()
+
+
+def test_conversation_compare_validates_review_and_reports_retention(
+    sealed_conversations,
+    tmp_path,
+    capsys,
+):
+    panel, rubric, cases, folders, _ = sealed_conversations
+    packet_dir = tmp_path / "packet"
+    blind = packet_dir / "reviewer.json"
+    key = packet_dir / "key.json"
+    review = tmp_path / "review.json"
+    output = tmp_path / "comparison.json"
+    blind_args = [
+        "blind",
+        "--panel",
+        str(panel),
+        "--base",
+        str(folders["base"]),
+        "--adapter",
+        str(folders["adapter"]),
+        "--rubric",
+        str(rubric),
+        "--output",
+        str(packet_dir),
+    ]
+    assert conversations.main(blind_args) == 0
+    mapping = conversations.read(key)
+    assert conversations.main(blind_args) == 0
+    assert conversations.read(key) == mapping
+    grades = []
+    for case, (first, second) in zip(cases, [("11", "10"), ("01", "11")], strict=True):
+        marks = {"adapter": first, "base": second}
+        grades.append(
+            {
+                "id": case["id"],
+                "grades": [
+                    {"pass": marks[label], "critical": [], "reason": "Kryterium"}
+                    for label in mapping[case["id"]]
+                ],
+            }
+        )
+    conversations.atomic_json(review, grades)
+    args = [
+        "compare",
+        "--panel",
+        str(panel),
+        "--base",
+        str(folders["base"]),
+        "--adapter",
+        str(folders["adapter"]),
+        "--blind",
+        str(blind),
+        "--key",
+        str(key),
+        "--review",
+        str(review),
+        "--rubric",
+        str(rubric),
+        "--output",
+        str(output),
+    ]
+    assert conversations.main(args) == 0
+    assert conversations.main(args) == 0
+    saved = conversations.read(output)
+    assert saved["deltas"]["base"]["adapter"] == {
+        "first": -1,
+        "final": 1,
+        "full": 0,
+        "turns": 0,
+        "gains": ["A"],
+        "losses": ["B"],
+    }
+    assert saved["activation_authorized"] is False
+    packet = conversations.read(blind)
+    packet[0]["answers"][0][0]["text"] = "unreviewed text"
+    conversations.atomic_json(blind, packet)
+    with pytest.raises(SystemExit) as exc:
+        conversations.main(args)
+    assert exc.value.code == 2 and "Review answers differ" in capsys.readouterr().err
+    assert conversations.read(output) == saved

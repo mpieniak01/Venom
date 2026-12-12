@@ -154,6 +154,8 @@ def studio_chat(monkeypatch, tmp_path, request):
             saved = store.get_history(session)[-1]
             assert saved["status"] == "COMPLETED"
             assert saved["content"] == text
+            if expected_calculation is not None:
+                assert saved["tool_result"] == receipt
             assert (saved.get("finish_reason") == "length") == (
                 text == GENERATION_TRUNCATED
             )

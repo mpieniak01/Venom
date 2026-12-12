@@ -1872,10 +1872,10 @@ def _prepare_qualified_reply(
     runtime: LLMRuntimeInfo,
     model_name: str,
 ) -> QualifiedReply | None:
-    if not _qualified_request(request, runtime):
+    profile = qualified_profile(model_name)
+    if profile is None or not _qualified_request(request, runtime):
         return _unqualified_studio_source_reply(request, runtime)
 
-    profile = qualified_profile(model_name)
     studio_request = _qualified_studio_request(request, profile)
     if studio_request:
         if reply := _prepare_studio_evidence_reply(request, model_name):
@@ -1885,7 +1885,7 @@ def _prepare_qualified_reply(
         if reply := _prepare_studio_advice_reply(request, model_name):
             return reply
 
-    if profile is None or not profile.direct_drafts:
+    if not profile.direct_drafts:
         return None
     if model_name.casefold() != QUALIFIED_MODEL or not studio_request:
         return prepare_reply(request.content, request.history)

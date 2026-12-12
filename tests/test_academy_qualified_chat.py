@@ -4619,9 +4619,17 @@ def test_studio_exact_wikipedia_keeps_read_status_across_followups(
     assert sent == []
 
 
-@pytest.mark.parametrize("qualified", [True, False])
+@pytest.mark.parametrize(
+    ("studio_chat", "qualified", "gemma_proof"),
+    [
+        (QUALIFIED_MODEL, True, True),
+        (QUALIFIED_MODEL, False, False),
+        ("lfm3-omni:2b", True, False),
+    ],
+    indirect=["studio_chat"],
+)
 def test_studio_source_link_follows_verified_citation(
-    studio_chat, monkeypatch, qualified
+    studio_chat, monkeypatch, qualified, gemma_proof
 ):
     from venom_core.services import chat_grounding, studio_normal_chat
 
@@ -4649,12 +4657,12 @@ def test_studio_source_link_follows_verified_citation(
     monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
     continuation = (
         native('{"options":["Wilgotność [2]."]}')
-        if qualified
+        if gemma_proof
         else streamed("Wilgotność.")
     )
     initial = (
         f"Mierzy wilgotność. [1] {alternate} [2] {link}"
-        if qualified
+        if gemma_proof
         else f"Mierzy wilgotność ([hasło]({link}))."
     )
     replies.extend([streamed(initial), continuation])

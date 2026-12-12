@@ -4648,9 +4648,16 @@ def test_studio_source_link_follows_verified_citation(
     )
     monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
     continuation = (
-        native('{"options":["Wilgotność."]}') if qualified else streamed("Wilgotność.")
+        native('{"options":["Wilgotność [2]."]}')
+        if qualified
+        else streamed("Wilgotność.")
     )
-    replies.extend([streamed(f"Mierzy wilgotność ([hasło]({link}))."), continuation])
+    initial = (
+        f"Mierzy wilgotność. [1] {alternate} [2] {link}"
+        if qualified
+        else f"Mierzy wilgotność ([hasło]({link}))."
+    )
+    replies.extend([streamed(initial), continuation])
     session = str(uuid4())
     chat(
         "Sprawdź w polskiej Wikipedii, do czego służy higrometr. Podaj link.",

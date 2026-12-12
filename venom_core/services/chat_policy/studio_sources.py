@@ -1,6 +1,7 @@
 """Resolve Studio's public source intent against conversation history."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from venom_core.contracts.chat import HistoryMessage
@@ -40,10 +41,11 @@ _WIKI_LINK_ONLY = re.compile(
     re.I,
 )
 _WIKI_ARTICLE = re.compile(
-    r'^\[\d+\] [^|\n]+ \| (https://pl\.wikipedia\.org/wiki/[^\s|<>"]+) \| ',
+    r'^\[(\d+)\] [^|\n]+ \| (https://pl\.wikipedia\.org/wiki/[^\s|<>"]+) \| ',
     re.M,
 )
 _WIKI_CITATION = re.compile(r'https://pl\.wikipedia\.org/wiki/[^\s|<>"\]]+')
+_WIKI_CITATION_NUMBER = re.compile(r"\[(\d+)\](?!\s*\()")
 _WIKI_MISSING_FOLLOWUP = re.compile(
     r"nie podstawiaj podobnie brzmiącego hasła[.!] potrzebuję wyniku sprawdzenia tej frazy[.!?]?|"
     r"bez podstawiania podobnego tytułu[.!?]?|"
@@ -97,20 +99,29 @@ def _previous_wikipedia_link(
 ) -> str:
     if evidence is None or evidence.scope != "wiki":
         return previous_scope_reply(evidence)
-    articles = set(_WIKI_ARTICLE.findall(evidence.excerpt))
+    sources = _WIKI_ARTICLE.findall(evidence.excerpt)
+    articles = {address for _, address in sources}
     if len(articles) == 1:
         return next(iter(articles))
-    # A short continuation can omit the citation while retaining the whole read.
-    # Only use a link previously emitted with the same completed source evidence.
+    counts = Counter(number for number, _ in sources)
+    numbered = {number: address for number, address in sources if counts[number] == 1}
+    # A short continuation can omit the address while retaining the whole read.
+    # Resolve only citations emitted with the same completed source evidence.
     for index in range(len(history), 1, -2):
         turn = history[index - 2 : index]
         if _previous_evidence(turn) != evidence:
             break
-        addresses = set(_WIKI_CITATION.findall(str(turn[-1].get("content", ""))))
+        text = str(turn[-1].get("content", ""))
+        addresses = _WIKI_CITATION.findall(text)
         cited = {
             address if address in articles else address.rstrip(".,;:!?)}")
             for address in addresses
         } & articles
+        cited.update(
+            numbered[number]
+            for number in _WIKI_CITATION_NUMBER.findall(text)
+            if number in numbered
+        )
         if cited:
             if len(cited) == 1:
                 return next(iter(cited))

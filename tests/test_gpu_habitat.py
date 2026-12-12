@@ -333,6 +333,7 @@ def test_get_gpu_info_nvidia_smi_error(monkeypatch):
     def _make_client():
         return ErrorDockerClient()
 
+    monkeypatch.setattr(gpu_habitat_mod.SETTINGS, "ACADEMY_USE_LOCAL_RUNTIME", False)
     monkeypatch.setattr(gpu_habitat_mod.docker, "from_env", _make_client)
     habitat = gpu_habitat_mod.GPUHabitat(enable_gpu=True)
 

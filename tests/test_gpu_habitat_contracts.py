@@ -25,6 +25,29 @@ def ensure_docker_stub(monkeypatch):
         monkeypatch.setattr(gpu_habitat_mod, "docker", docker_stub)
 
 
+def test_get_gpu_info_local_without_docker(monkeypatch):
+    cls = gpu_habitat_mod.GPUHabitat
+    monkeypatch.setattr(cls, "_check_local_gpu_availability", lambda self: True)
+    monkeypatch.setattr(cls, "_check_local_dependencies", lambda self: None)
+    monkeypatch.setattr(gpu_habitat_mod, "docker", None)
+    run = MagicMock(
+        return_value=SimpleNamespace(stdout=b"NVIDIA RTX 3060, 12288, 1234, 11054, 9\n")
+    )
+    monkeypatch.setattr(gpu_habitat_mod.subprocess, "run", run)
+    habitat = cls(enable_gpu=True, use_local_runtime=True)
+
+    info = habitat.get_gpu_info()
+
+    assert info["available"] is True
+    assert info["count"] == 1
+    assert info["gpus"][0]["memory_free_mb"] == 11054
+    assert run.call_args.args[0][0] == "nvidia-smi"
+    assert run.call_args.kwargs["timeout"] > 0
+
+    run.side_effect = FileNotFoundError("nvidia-smi")
+    assert "nvidia-smi" in habitat.get_gpu_info()["message"]
+
+
 def test_get_gpu_info_docker_success(monkeypatch):
     """Test get_gpu_info with successful Docker call."""
 

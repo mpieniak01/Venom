@@ -4701,3 +4701,30 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
         verify_history=True,
     ).endswith(f"{after} zł")
     assert sent == []
+
+
+def test_studio_opt_in_streaming_preserves_complete_draft_routes(
+    studio_chat, monkeypatch
+):
+    chat, sent, replies = studio_chat
+    settings = llm_simple_service.SETTINGS
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED", True)
+    monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED", True)
+    replies.extend(
+        [
+            streamed("Echo to ", "odbicie dźwięku."),
+            native("Echo to odbicie dźwięku."),
+            native('{"tekst":"Godzina spotkania pozostała taka sama."}'),
+        ]
+    )
+    ordinary = "Wyjaśnij, skąd bierze się echo."
+    assert chat(ordinary, verify_history=True) == "Echo to odbicie dźwięku."
+    assert (
+        chat(ordinary, stream=False, verify_history=True) == "Echo to odbicie dźwięku."
+    )
+    assert chat("Przeredaguj: „Nie zmieniła godziny spotkania.”") == (
+        "„Godzina spotkania pozostała taka sama.”"
+    )
+    assert [call["payload"]["stream"] for call in sent] == [True, False, False]
+    assert sent[0]["completions_url"].endswith("/v1/chat/completions")
+    assert sent[2]["payload"]["format"]["type"] == "object"

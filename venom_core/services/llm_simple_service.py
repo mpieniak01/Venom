@@ -2406,6 +2406,11 @@ def _qualified_stream_prompt(
         and qualified_reply is not None
         and qualified_reply.retry_truncated
         and request.stream is None
+        and not (
+            request.studio_normal
+            and model_name.casefold() == QUALIFIED_MODEL
+            and SETTINGS.ACADEMY_GEMMA_STUDIO_PLAIN_STREAMING_ENABLED
+        )
     ):
         complete_reply = qualified_reply
     return request, system_prompt, qualified_reply, complete_reply

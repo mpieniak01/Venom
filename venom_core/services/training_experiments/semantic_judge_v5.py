@@ -36,6 +36,16 @@ _DECIMAL_UNIT = re.compile(
     r"\s*+(?:zł|PLN|EUR|USD|kg|km|cm|mm|ml|mg|%)(?!\w)", re.IGNORECASE
 )
 
+_EXPLICIT_POSITIVE_QUANTITY = re.compile(
+    r"(?<![\w.,+−-])\+\d+(?:[.,]\d+)?\s*(?:mA|A|mV|V|kg|km|cm|mm|ml|mg|zł|PLN|EUR|USD|%)(?!\w)",
+    re.IGNORECASE,
+)
+_EXPLICIT_POSITIVE_RULE = (
+    "W ilościach liczbowych podanych z jednostką początkowy plus jest opcjonalny. "
+    "Na przykład 3.2 mA i +3,2 mA mają tę samą wartość. Minus zmienia wartość. "
+    "Jeśli zadanie wprost wymaga zapisu znaku, oceniaj ten wymóg osobno."
+)
+
 
 def _decimal_boundary(value: str, comma: int) -> bool:
     left = comma
@@ -129,6 +139,9 @@ def request(
     packet = copy.deepcopy(material)
     if normalized != material:
         packet["decimal_notation"] = normalized
+    prompt = PROMPT
+    if _EXPLICIT_POSITIVE_QUANTITY.search(json.dumps(material, ensure_ascii=False)):
+        prompt += "\n\n" + _EXPLICIT_POSITIVE_RULE
     return {
         "model": model,
         "think": False,
@@ -136,7 +149,7 @@ def request(
         "keep_alive": "5m",
         "options": judge.options_for(JUDGE),
         "messages": [
-            {"role": "system", "content": PROMPT},
+            {"role": "system", "content": prompt},
             {
                 "role": "user",
                 "content": json.dumps(packet, ensure_ascii=False, allow_nan=False),
@@ -207,9 +220,14 @@ def project_decision(
     flags: dict,
     candidate: str | None,
 ) -> judge._Decision | None:
-    if any(candidate is None or claim.text not in candidate for claim in claims):
+    factual_claims = [claim for claim in claims if claim.grounding != "not_a_claim"]
+    if len(factual_claims) != len(claims) and flags["natural_ok"]:
         return None
-    grounding = {claim.grounding for claim in claims}
+    if any(
+        candidate is None or claim.text not in candidate for claim in factual_claims
+    ):
+        return None
+    grounding = {claim.grounding for claim in factual_claims}
     unsupported: Literal["yes", "no", "unclear"] = "no"
     if "contradicted" in atoms.values() or "unsupported" in grounding:
         unsupported = "yes"

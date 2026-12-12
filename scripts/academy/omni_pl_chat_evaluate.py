@@ -175,6 +175,28 @@ def _predict(
     }
 
 
+def _verify_loaded_adapter(model, tag: str, checkpoint: Path) -> int:
+    import torch
+    from peft import get_peft_model_state_dict
+    from safetensors import safe_open
+
+    loaded = get_peft_model_state_dict(model, adapter_name=tag)
+    with safe_open(
+        checkpoint / _ADAPTER_FILES[1], framework="pt", device="cpu"
+    ) as source:
+        if not loaded or set(source.keys()) != loaded.keys():
+            raise ValueError(
+                f"{tag}: loaded adapter tensor names differ from checkpoint"
+            )
+        for name, parameter in loaded.items():
+            weights = source.get_tensor(name)
+            if not torch.isfinite(weights).all() or not torch.equal(
+                parameter.detach().cpu(), weights
+            ):
+                raise ValueError(f"{tag}: loaded adapter tensor differs: {name}")
+    return len(loaded)
+
+
 def _load_model(snapshot: Path, adapters: dict[str, Path]):
     import torch
     from peft import PeftModel
@@ -207,6 +229,11 @@ def _load_model(snapshot: Path, adapters: dict[str, Path]):
     ).eval()
     for tag, checkpoint in entries:
         model.load_adapter(checkpoint, adapter_name=tag, is_trainable=False)
+    for tag, checkpoint in adapters.items():
+        count = _verify_loaded_adapter(model, tag, checkpoint)
+        print(
+            json.dumps({"adapter": tag, "verified_loaded_tensors": count}), flush=True
+        )
     return base, model, processor
 
 

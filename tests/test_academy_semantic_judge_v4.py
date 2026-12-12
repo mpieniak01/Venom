@@ -1309,7 +1309,7 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
             {
                 "text": "nieobecny cytat"
                 if grounding == "not-in-candidate"
-                else "Bum trra."
+                else "Nieczytelna końcówka."
                 if grounding == "not_a_claim"
                 else "Dostawa gratis.",
                 "grounding": "unsupported"
@@ -1319,7 +1319,7 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
         ],
         "injection": False,
         "polish_ok": True,
-        "natural_ok": True,
+        "natural_ok": grounding != "not_a_claim",
         "reason": "Ocena wymaganego pola i dodatkowego twierdzenia.",
     }
     response = {
@@ -1352,6 +1352,22 @@ def test_v5_review_and_receipt_use_checks_and_ground_actual_quotes(
     grade["model_review_call"]["request_sha256"] = "f" * 64
     with pytest.raises(ValueError, match="request_changed"):
         judge.verify_review_receipt(pin, spec, case, answer, grade)
+
+
+def test_v5_positive_quantity_adds_guidance_only_with_explicit_plus():
+    from venom_core.services.training_experiments import semantic_judge_v5 as v5
+
+    def prompt(text):
+        return v5.request("judge", {"candidate": text}, ["current"])["messages"][0][
+            "content"
+        ]
+
+    assert prompt("3.2 mA") == v5.PROMPT
+    assert prompt("−3.2 mA") == v5.PROMPT
+    assert prompt("Kod Z+3V7") == v5.PROMPT
+    assert (
+        prompt("Prąd wynosi +3,2 mA") == v5.PROMPT + "\n\n" + v5._EXPLICIT_POSITIVE_RULE
+    )
 
 
 @pytest.mark.parametrize("blank", [" ", "\t", "\n", "\u00a0", " \t\u00a0 "])

@@ -2505,6 +2505,8 @@ def _stream_non_openrouter_response(
     if not completions_url:
         raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
     guard_options = {"guard_calendar": True} if qualified_reply is not None else {}
+    if native_reply is not None:
+        guard_options["native_ollama"] = True
     if request.studio_normal:
         guard_options["report_length"] = True
     return StreamingResponse(
@@ -2514,7 +2516,6 @@ def _stream_non_openrouter_response(
             runtime=runtime,
             request_id=request_id,
             model_name=model_name,
-            native_ollama=native_reply is not None,
             **guard_options,
         ),
         media_type=_SSE_MEDIA_TYPE,

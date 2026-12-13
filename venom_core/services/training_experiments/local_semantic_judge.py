@@ -27,6 +27,7 @@ from venom_core.services.runtime_admission import (
 
 from .grounded_claims import UNCERTAIN, format_grades
 from .profiles import digest, read_json, stable_hash
+from .rubric_criteria import is_prohibited
 
 JUDGE = "semantic-local-v3"
 JUDGE_V4 = "semantic-local-v4"
@@ -611,6 +612,8 @@ def request_atom_ids(request: dict) -> list[str]:
 def _review_request(
     model: str, spec: dict, case: dict, answer: dict, *, judge: str = JUDGE
 ) -> dict | None:
+    if any(is_prohibited(criterion) for criterion in case["criteria"]):
+        raise ValueError("experiment_local_judge_evidence_polarity_unsupported")
     if (
         answer.get("finish") != "stop"
         or answer.get("error") is not None

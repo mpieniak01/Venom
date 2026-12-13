@@ -1,6 +1,8 @@
 """Shared calibration contracts for Academy dev and independent holdouts."""
 
 from . import grounded_claims, semantic_judge_dispatch
+from .openrouter_semantic_judge import JUDGE as OPENROUTER_JUDGE
+from .rubric_criteria import is_prohibited
 
 JUDGES = frozenset({"exact-v1", *semantic_judge_dispatch.JUDGES})
 _LEGACY_PROTOCOL = "omni-rubric-v1"
@@ -27,6 +29,11 @@ def validate_calibration(
         or not isinstance(calibration.get("cases"), dict)
     ):
         raise ValueError("experiment_calibration_invalid")
+    if cases is not None and calibration["judge"] != OPENROUTER_JUDGE:
+        if any(
+            is_prohibited(item) for case in cases for item in case.get("criteria", ())
+        ):
+            raise ValueError("experiment_evidence_polarity_unsupported")
     if semantic_judge_dispatch.is_semantic(calibration):
         semantic_judge_dispatch.qualification(calibration)
     if cases is not None:

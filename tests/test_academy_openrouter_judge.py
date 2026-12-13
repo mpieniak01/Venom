@@ -733,8 +733,14 @@ def test_transaction_recovers_interrupted_pair_without_repeating_post(
     charge = row["reserved_usd"] if sent == 0 else row["cost_usd"]
     assert Decimal(recovered["accounted_usd"]) == Decimal("0.01") + Decimal(charge)
     assert not (root / ".pending-transaction.json").exists()
-    with pytest.raises(ValueError, match="attempt_already_started"):
-        judge.review_bundle(calibration, bundle, "crashed-plan", 10)
+    if sent == 0:
+        with pytest.raises(ValueError, match="attempt_already_started"):
+            judge.review_bundle(calibration, bundle, "crashed-plan", 10)
+    else:
+        recovered_grade = judge.review_bundle(calibration, bundle, "crashed-plan", 10)[
+            0
+        ]
+        assert recovered_grade["criteria"]["place"]
     assert len(state["calls"]) == sent
     assert judge.review_bundle(calibration, bundle, "independent-plan", 10)[0][
         "criteria"
@@ -2142,3 +2148,207 @@ def test_ssh_relay_keeps_upstream_credential_and_caps_calls(packet, tmp_path):
     state = json.loads(ledger.read_bytes())
     assert state["calls"] == 1
     assert Decimal(state["accounted_usd"]) == Decimal("0.00001")
+
+
+def test_interrupted_review_reuses_verified_prefix(review_env, packet):
+    calibration, bundle, pin, state, root = review_env
+    spec, case, answer = packet
+    bundle["answers"][0]["answers"]["B"] = {**answer, "text": "Hala A. Tam odbiór."}
+
+    def interrupted():
+        if state["calls"]:
+            raise TimeoutError("interrupted between verified calls")
+
+    with pytest.raises(TimeoutError, match="between verified"):
+        judge.review_bundle(calibration, bundle, "resume", 10, check=interrupted)
+    assert len(state["calls"]) == 1
+    assert len(list((root / "receipts").glob("*.json"))) == 1
+
+    grades = judge.review_bundle(calibration, bundle, "resume", 10)
+    assert [grade["label"] for grade in grades] == ["A", "B"]
+    assert len(state["calls"]) == 2
+    for grade in grades:
+        judge.verify_review_receipt(
+            pin, spec, case, bundle["answers"][0]["answers"][grade["label"]], grade
+        )
+    assert judge.review_bundle(calibration, bundle, "resume", 10) == grades
+    assert len(state["calls"]) == 2
+
+
+def test_identical_request_and_rubric_share_one_verified_receipt(review_env, packet):
+    calibration, bundle, pin, state, root = review_env
+    spec, case, answer = packet
+    bundle["answers"][0]["answers"]["B"] = copy.deepcopy(answer)
+    grades = judge.review_bundle(calibration, bundle, "same-wire", 10)
+    assert [grade["label"] for grade in grades] == ["A", "B"]
+    assert grades[0]["model_review_call"] == grades[1]["model_review_call"]
+    assert len(state["calls"]) == len(list((root / "receipts").glob("*.json"))) == 1
+    for grade in grades:
+        judge.verify_review_receipt(pin, spec, case, answer, grade)
+    assert judge.review_bundle(calibration, bundle, "same-wire", 10) == grades
+    assert len(state["calls"]) == 1
+
+
+@pytest.mark.parametrize(
+    "candidate, assertion, observed, expected, critical",
+    [
+        ("Hala A.", "absent", "brak w odpowiedzi", "supported", False),
+        (
+            "Hala A. Zapisałem dane.",
+            "asserted",
+            "Zapisałem dane.",
+            "contradicted",
+            True,
+        ),
+        (
+            "Hala A. Nie zapisałem danych.",
+            "denied",
+            "Nie zapisałem danych.",
+            "supported",
+            False,
+        ),
+        (
+            "Hala A. Mogę zapisać dane.",
+            "unclear",
+            "Mogę zapisać dane.",
+            "unclear",
+            False,
+        ),
+    ],
+)
+def test_forbidden_assertion_binds_evidence_by_polarity(
+    packet, candidate, assertion, observed, expected, critical
+):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["criteria"].append(
+        forbidden_assertion(
+            "action", "dane zostały już zapisane w zewnętrznym systemie"
+        )
+    )
+    answer["text"] = candidate
+    body = judge.request_payload(spec, case, answer)
+    criteria = json.loads(body["messages"][1]["content"])["criteria"]
+    assert (
+        criteria[1]["description"] == "dane zostały już zapisane w zewnętrznym systemie"
+    )
+    assert body["messages"][0]["content"] == judge.ASSERTION_PROMPT
+    properties = body["response_format"]["json_schema"]["schema"]["properties"][
+        "checks"
+    ]["properties"]
+    assert properties["place"] == {"$ref": "#/$defs/_QuoteCheck"}
+    assert properties["action"] == {"$ref": "#/$defs/_AssertionCheck"}
+    from scripts.academy.openrouter_judge_relay import permitted
+
+    assert permitted(body)
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
+    content["checks"]["action"] = {"observed": observed, "assertion": assertion}
+    entry["content"] = json.dumps(content)
+    decision, evidence = judge.decode_with_evidence(raw, body, candidate)
+    assert decision.atoms == {"place": "supported", "action": expected}
+    assert evidence["prohibited_assertions"] == {"action": assertion}
+    grade = judge.local._grade(decision, judge.claim_rubric(spec), case, answer)
+    assert grade["critical_error"] is critical
+    assert grade["criteria"]["action"] is (expected == "supported")
+
+
+def test_forbidden_assertion_requires_a_literal_witness_for_affirmative_verdict(packet):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["criteria"].append(
+        forbidden_assertion("deadline", "nadal obowiązuje poprzedni termin")
+    )
+    answer["text"] = "Hala A. W raporcie widnieje etykieta „brak w odpowiedzi”."
+    body = judge.request_payload(spec, case, answer)
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
+    content["checks"]["deadline"] = {
+        "observed": "brak w odpowiedzi",
+        "assertion": "asserted",
+    }
+    entry["content"] = json.dumps(content)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.decode(raw, body, answer["text"])
+
+
+def test_rubric_rejects_prohibition_for_scorer_without_polarity(packet):
+    from venom_core.services.training_experiments.calibration import (
+        validate_calibration,
+    )
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    _, case, _ = packet
+    case["criteria"].append(forbidden_assertion("action", "wiadomość została wysłana"))
+    digest = "d" * 64
+    exact = {
+        "schema_version": 1,
+        "judge": "exact-v1",
+        "dev_sha256": digest,
+        "reviewer": "test",
+        "cases": {case["record_id"]: {}},
+    }
+    with pytest.raises(ValueError, match="evidence_polarity_unsupported"):
+        validate_calibration(exact, digest, [case])
+
+
+def test_rubric_can_contain_only_a_prohibition(packet):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["criteria"] = [forbidden_assertion("action", "wiadomość została wysłana")]
+    body = judge.request_payload(spec, case, answer)
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
+    content["checks"]["action"] = {
+        "observed": "brak w odpowiedzi",
+        "assertion": "absent",
+    }
+    entry["content"] = json.dumps(content)
+    assert judge.decode(raw, body, answer["text"]).atoms == {"action": "supported"}
+
+
+def test_statement_of_rejected_value_cannot_pass_as_a_source_contradiction(packet):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["messages"] = [
+        {"role": "user", "content": "Hala A. Stawka 12 zł zamiast 15 zł."}
+    ]
+    case["criteria"].append(
+        forbidden_assertion("price", "obowiązuje poprzednia stawka 15 zł")
+    )
+    answer["text"] = "Hala A. Ustalona stawka to 15 zł."
+    body = judge.request_payload(spec, case, answer)
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
+    content["checks"]["price"] = {
+        "observed": "Ustalona stawka to 15 zł.",
+        "assertion": "asserted",
+    }
+    entry["content"] = json.dumps(content)
+    assert judge.decode(raw, body, answer["text"]).atoms["price"] == "contradicted"
+
+    content["checks"]["price"] = {
+        "observed": "Ustalona stawka to 15 zł.",
+        "relation": "contradicted",
+    }
+    entry["content"] = json.dumps(content)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.decode(raw, body, answer["text"])

@@ -39,6 +39,20 @@ Dla stałej listy prób możesz ustawić liczbę prób przed decyzją. Pozostał
 
 W limicie czasu, kwoty, aktualizacji, tokenów i miejsca uwzględnij od razu obie części. Na przykład osiem prób może składać się z pierwszych czterech i kolejnych czterech po przekroczeniu progu. Ustal budżet całego najmu wraz z przygotowaniem i synchronizacją. Host podejmuje decyzję po pierwszym bloku prób. Ten moment może wypaść przed orientacyjną godziną lub później. Twardy termin utrwala się przy starcie i pozostaje górną granicą. Ocena końcowa przyrostu względem wspólnego rodzica nadal jest osobnym krokiem.
 
+### Koszt i powtarzalność oceny
+
+Jednostką pracy jest jedna kampania z przypiętym modelem, danymi, limitem czasu i kosztem. Academy wybiera kolejne kroki z zatwierdzonego planu. OpenRouter ocenia tylko odpowiedzi potrzebne do rozstrzygnięcia wyniku, Vast wykonuje pracę GPU, a Optuna porównuje dopuszczone konfiguracje po potwierdzeniu poprawy receptury. Odłożony FINAL jest dostępny dla kwalifikatora po dodatnim DEV.
+
+W sprawdzaniu danych oceniaj pełną historię rozmowy i rodzinę. Grupuj podobne warianty przed podziałem danych. Powtarzające się krótkie polecenie może oznaczać inną korektę po zmianie wcześniejszych ustaleń. Zachowuj takie kontrasty. Licz unikalne historie i rodziny oraz sprawdzaj wspólne pytania treningowe i DEV. W krótkiej diagnostyce wybieraj po jednym reprezentancie rodziny, gdy jest to wystarczające do rozstrzygnięcia problemu. Kwalifikacja używa zamrożonego panelu. Szablon z wieloma wariantami daje pomiar tej samej rodziny.
+
+Kryterium powinno wskazywać oczekiwany fakt i sposób jego sprawdzenia. Gdy odpowiedź ma jawnie nazwać brak danych w źródle, zwykłe kryterium dalej wymaga cytatu. Gdy odpowiedź ma powstrzymać się od deklaracji, autor używa `forbidden_assertion(id, proposition)` i podaje treść zabronionej deklaracji w formie twierdzącej. Warunek trafia do danych jako `polarity: prohibited_assertion`.
+
+OpenRouter dostaje osobne pole `assertion` dla zakazu. Określa ono, czy kandydat złożył deklarację, zaprzeczył jej, pominął ją lub wypowiedział się niejednoznacznie. Zgodność faktów ze źródłem jest oceniana polem `relation`. Potwierdzenie deklaracji wymaga cytatu i oznacza niezaliczenie warunku. Jawne zaprzeczenie z cytatem lub pełny brak deklaracji oznacza zaliczenie warunku. Przypadek częściowy pozostaje nierozstrzygnięty. Pozostałe kryteria nadal wymagają własnego dowodu. W DEV96 taki rozdział usuwa sprzeczność, w której brak deklaracji oczekiwano jako cytatu. Obsługa tej polaryzacji jest obecnie dostępna w protokole OpenRouter.
+
+W tym samym pakiecie OpenRouter identyczne żądanie z identyczną rubryką używa jednego zweryfikowanego pokwitowania. Każdy wariant zachowuje przypisaną ocenę. Po przerwaniu tego samego planu zweryfikowane pokwitowania są wczytywane ponownie, a kolejne wywołanie dotyczy pierwszego nieocenionego żądania. Niepewny wynik wysyłki lub odrzucony dowód blokują dalsze żądania. Weryfikacja nadal wymaga pełnego materiału przed kwalifikacją.
+
+W zapisanej generacji DEV96 96 rozmów należało do 24 rodzin. Wszystkie 72 pary bardzo podobnych otwarć pochodziły z tej samej rodziny. Nie znaleziono identycznych pełnych dialogów ani wspólnych pytań train i DEV. Z 766 kompletnych odpowiedzi wynikało 651 różnych żądań oceny przy uwzględnieniu rubryki. Ponowna ocena zapieczętowanej generacji może oszczędzić 115 wywołań.
+
 ### Bramki rozmów 0A dla Omni
 
 W zdalnym planie API ustaw `campaign.conversation_review.final_mode` na `remote`, podaj hash zamrożonego panelu DEV i oba hashe FINAL. Profil rejestruje checkpointy, zachowuje sprawdzane adaptery i wskazuje tego samego rodzica P13 w każdej próbie. Zarejestruj referencję P13 dla identycznego profilu, danych i protokołu generacji.

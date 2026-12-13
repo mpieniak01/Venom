@@ -26,7 +26,6 @@ def permitted(body: dict) -> bool:
     if not (
         isinstance(messages, list)
         and len(messages) == 2
-        and messages[0] == {"role": "system", "content": judge.PROMPT}
         and isinstance(messages[1], dict)
         and set(messages[1]) == {"role", "content"}
         and messages[1]["role"] == "user"
@@ -37,44 +36,7 @@ def permitted(body: dict) -> bool:
     if not isinstance(packet, dict):
         return False
     material = {k: v for k, v in packet.items() if k != "decimal_notation"}
-    if len(json.dumps(material, ensure_ascii=False).encode()) > 16_000:
-        return False
-    ids = [row["id"] for row in material["criteria"]]
-    if (
-        not ids
-        or not all(isinstance(item, str) for item in ids)
-        or len(set(ids)) != len(ids)
-    ):
-        return False
-    expected = judge.fields.request(
-        judge.MODEL, material, ids, schema=judge._QuoteDecision.model_json_schema()
-    )
-    if packet != json.loads(expected["messages"][1]["content"]):
-        return False
-    fixed = {
-        "model": judge.MODEL,
-        "max_completion_tokens": judge.OUTPUT,
-        "reasoning": {"effort": "low", "exclude": True},
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "factual_quote_review",
-                "strict": True,
-                "schema": expected["format"],
-            },
-        },
-        "provider": {
-            "only": [judge.ROUTE],
-            "allow_fallbacks": False,
-            "require_parameters": True,
-            "max_price": {
-                "prompt": float(judge.INPUT_PRICE),
-                "completion": float(judge.OUTPUT_PRICE),
-                "request": 0,
-            },
-        },
-    }
-    return {k: v for k, v in body.items() if k != "messages"} == fixed
+    return body == judge.payload_for_material(material)
 
 
 class JudgeRelay(UnixStreamServer):

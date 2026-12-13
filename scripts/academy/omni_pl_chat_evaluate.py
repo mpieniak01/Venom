@@ -28,10 +28,12 @@ from scripts.academy.omni_pl_chat_dialogue import (
 )
 from scripts.academy.omni_pl_chat_masks import SNAPSHOT_PIN, verify_snapshot
 from scripts.academy.omni_pl_chat_p1 import _verify_boundary, _write_json
+from venom_core.services.training_experiments.rubric_criteria import is_prohibited
 
 MAX_PROMPT_TOKENS = 4096
 MAX_NEW_TOKENS = 512
 GENERATION_SEED = 42
+
 BLIND_SEED = 742
 _ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 _PROGRESS = Path("/progress")
@@ -77,6 +79,7 @@ def validate_dev_cases(cases: list[dict]) -> None:
                 or not description.strip()
             ):
                 raise ValueError("evaluation case contains an invalid rubric criterion")
+            is_prohibited(item)
             seen.add(key)
             has_content |= kind == "content"
         if not has_content:

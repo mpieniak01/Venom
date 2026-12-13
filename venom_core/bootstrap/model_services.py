@@ -30,6 +30,13 @@ def initialize_model_services(
         logger.warning(f"Nie udało się zainicjalizować ModelManager: {exc}")
         model_manager = None
 
+    if model_manager is not None:
+        try:
+            if model_manager.restore_active_adapter():
+                logger.info("Odtworzono aktywny adapter po starcie")
+        except Exception as exc:
+            logger.warning("Nie udało się odtworzyć aktywnego adaptera: %s", exc)
+
     try:
         from venom_core.core.model_registry import ModelRegistry
         from venom_core.services.benchmark import BenchmarkService

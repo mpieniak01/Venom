@@ -1347,7 +1347,6 @@ def _initialize_academy() -> None:
         settings=SETTINGS,
         logger=logger,
         lessons_store=lessons_store,
-        model_manager=model_manager,
         get_orchestrator_kernel=_get_orchestrator_kernel,
     )
     if not SETTINGS.ENABLE_ACADEMY:

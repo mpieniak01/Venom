@@ -97,25 +97,28 @@ def _check_ordinary() -> dict[str, Any]:
     return current
 
 
-def _configuration() -> tuple[Path, Path, Path]:
+def _configured_directory(name: str) -> Path:
     try:
-        paths = [
-            operator_path(Path(os.environ[name]))
-            for name in (
-                "OMNI_NATIVE_TEXT_CATALOG_ROOT",
-                "OMNI_NATIVE_SNAPSHOT",
-                "OMNI_NATIVE_TEXT_ENV",
-            )
-        ]
-        if not all(p.is_dir() for p in paths):
+        path = operator_path(Path(os.environ[name]))
+        if not path.is_dir():
             raise ValueError("directory_missing")
+        return path
+    except (KeyError, OSError, ValueError) as exc:
+        raise _error("omni_native_text_not_configured", 503) from exc
+
+
+def _configuration() -> tuple[Path, Path, Path]:
+    catalog = _configured_directory("OMNI_NATIVE_TEXT_CATALOG_ROOT")
+    snapshot = _configured_directory("OMNI_NATIVE_SNAPSHOT")
+    python_env = _configured_directory("OMNI_NATIVE_TEXT_ENV")
+    try:
         # The sandbox shares this known Python base, never a caller-supplied program.
-        if (paths[2] / "bin/python").resolve(strict=True) != Path(
+        if (python_env / "bin/python").resolve(strict=True) != Path(
             sys.executable
         ).resolve(strict=True):
             raise ValueError("python_base_mismatch")
-        return paths[0], paths[1], paths[2]
-    except (KeyError, OSError, ValueError) as exc:
+        return catalog, snapshot, python_env
+    except (OSError, ValueError) as exc:
         raise _error("omni_native_text_not_configured", 503) from exc
 
 
@@ -138,8 +141,7 @@ def state() -> dict[str, Any]:
 
 
 def catalog() -> list[dict[str, Any]]:
-    root, _, _ = _configuration()
-    return list_adapters(root)
+    return list_adapters(_configured_directory("OMNI_NATIVE_TEXT_CATALOG_ROOT"))
 
 
 def selected() -> bool:

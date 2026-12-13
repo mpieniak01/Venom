@@ -46,7 +46,6 @@ def test_initialize_academy_branches():
         settings=settings,
         logger=logger,
         lessons_store=object(),
-        model_manager=None,
         get_orchestrator_kernel=lambda: None,
     )
     assert (professor, curator, habitat) == (None, None, None)
@@ -79,12 +78,10 @@ def test_initialize_academy_branches():
         },
     ):
         settings = SimpleNamespace(ENABLE_ACADEMY=True, ACADEMY_ENABLE_GPU=False)
-        model_manager = SimpleNamespace(restore_active_adapter=Mock(return_value=False))
         professor, curator, habitat = bootstrap_agents.initialize_academy(
             settings=settings,
             logger=logger,
             lessons_store=object(),
-            model_manager=model_manager,
             get_orchestrator_kernel=lambda: object(),
         )
         assert professor is not None
@@ -577,10 +574,6 @@ def test_bootstrap_agents_import_and_exception_fallbacks(
             is None
         )
 
-    class _FailingModelManager:
-        def restore_active_adapter(self):
-            raise RuntimeError("restore-boom")
-
     prof_mod = ModuleType("venom_core.agents.professor")
     gpu_mod = ModuleType("venom_core.infrastructure.gpu_habitat")
     cur_mod = ModuleType("venom_core.learning.dataset_curator")
@@ -613,7 +606,6 @@ def test_bootstrap_agents_import_and_exception_fallbacks(
             settings=SimpleNamespace(ENABLE_ACADEMY=True, ACADEMY_ENABLE_GPU=True),
             logger=logger,
             lessons_store=object(),
-            model_manager=_FailingModelManager(),
             get_orchestrator_kernel=lambda: None,
         )
 

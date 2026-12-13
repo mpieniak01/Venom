@@ -270,6 +270,25 @@ async def test_unsupported_or_stale_request_does_not_generate(native, fields):
     assert len(calls) == 1
 
 
+def test_native_catalog_works_without_inference_environment(native, monkeypatch):
+    monkeypatch.delenv("OMNI_NATIVE_SNAPSHOT")
+    monkeypatch.delenv("OMNI_NATIVE_TEXT_ENV")
+    app = FastAPI()
+    app.include_router(llm_simple.router)
+
+    with TestClient(app) as client:
+        catalog = client.get("/api/v1/llm/native-text/catalog")
+        assert catalog.status_code == 200
+        assert {entry["adapter_id"] for entry in catalog.json()["adapters"]} == {
+            "p13",
+            "candidate",
+        }
+        selection = client.put(
+            "/api/v1/llm/native-text/selection", json={"adapter_id": "p13"}
+        )
+        assert selection.status_code == 503
+
+
 @pytest.mark.parametrize("academy_enabled", [False, True])
 def test_normal_endpoint_uses_selected_native_adapter(
     native, monkeypatch, academy_enabled

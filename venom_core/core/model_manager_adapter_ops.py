@@ -114,33 +114,17 @@ def restore_active_adapter(
     adapter_path = str(state.get("adapter_path") or "").strip()
     base_model = str(state.get("base_model") or "academy-base").strip()
     if not adapter_id or not adapter_path:
-        clear_active_adapter_state(
-            state_path=manager.active_adapter_state_path,
-            logger=logger,
-        )
+        logger.warning("Nieprawidłowy stan aktywnego adaptera")
         return False
 
-    if not Path(adapter_path).exists():
-        logger.warning("Persistowany adapter nie istnieje: %s", adapter_path)
-        clear_active_adapter_state(
-            state_path=manager.active_adapter_state_path,
-            logger=logger,
-        )
-        return False
-
-    restored = activate_adapter(
+    return activate_adapter(
         manager=manager,
         adapter_id=adapter_id,
         adapter_path=adapter_path,
         base_model=base_model,
         logger=logger,
+        persist=False,
     )
-    if not restored:
-        clear_active_adapter_state(
-            state_path=manager.active_adapter_state_path,
-            logger=logger,
-        )
-    return restored
 
 
 def activate_adapter(
@@ -150,6 +134,7 @@ def activate_adapter(
     adapter_path: str,
     base_model: Optional[str],
     logger: LoggerLike,
+    persist: bool = True,
 ) -> bool:
     """
     Activate Academy LoRA adapter.
@@ -171,43 +156,31 @@ def activate_adapter(
         logger.error("Adapter nie istnieje")
         return False
 
-    if adapter_id in manager.versions:
-        success = manager.activate_version(adapter_id)
-        if success:
-            version = cast(VersionLike, manager.versions[adapter_id])
-            save_active_adapter_state(
-                state_path=manager.active_adapter_state_path,
-                adapter_id=adapter_id,
-                adapter_path=version.adapter_path or str(expected_adapter_path),
-                base_model=version.base_model,
-            )
-        return success
+    if adapter_id not in manager.versions:
+        manager.register_version(
+            version_id=adapter_id,
+            base_model=base_model or "academy-base",
+            adapter_path=str(expected_adapter_path),
+            performance_metrics={
+                "source": "academy",
+                "created_at": datetime.now().isoformat(),
+            },
+        )
 
-    base = base_model or "academy-base"
-    manager.register_version(
-        version_id=adapter_id,
-        base_model=base,
-        adapter_path=str(expected_adapter_path),
-        performance_metrics={
-            "source": "academy",
-            "created_at": datetime.now().isoformat(),
-        },
-    )
+    if not manager.activate_version(adapter_id):
+        logger.error("Nie udało się aktywować adaptera")
+        return False
 
-    success = manager.activate_version(adapter_id)
-
-    if success:
-        logger.info("✅ Adapter %s aktywowany pomyślnie", adapter_id)
+    if persist:
+        version = manager.versions[adapter_id]
         save_active_adapter_state(
             state_path=manager.active_adapter_state_path,
             adapter_id=adapter_id,
-            adapter_path=str(expected_adapter_path),
-            base_model=base,
+            adapter_path=version.adapter_path or str(expected_adapter_path),
+            base_model=version.base_model,
         )
-    else:
-        logger.error("❌ Nie udało się aktywować adaptera")
-
-    return success
+    logger.info("Adapter %s aktywowany pomyślnie", adapter_id)
+    return True
 
 
 def deactivate_adapter(

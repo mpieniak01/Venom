@@ -124,40 +124,33 @@ def _install_academy_dummy_modules(monkeypatch):
     )
 
 
-def test_initialize_academy_restores_active_adapter(monkeypatch):
-    _install_academy_dummy_modules(monkeypatch)
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", True, raising=False)
-    monkeypatch.setattr(
-        main_module.SETTINGS, "ACADEMY_ENABLE_GPU", False, raising=False
-    )
-    monkeypatch.setattr(main_module, "lessons_store", object())
-    monkeypatch.setattr(main_module, "orchestrator", SimpleNamespace(kernel=object()))
+@pytest.mark.parametrize("academy_enabled", [False, True])
+def test_initialize_model_services_restores_adapter(monkeypatch, academy_enabled):
+    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", academy_enabled)
     model_manager = MagicMock()
-    model_manager.restore_active_adapter.return_value = True
-    monkeypatch.setattr(main_module, "model_manager", model_manager)
+    monkeypatch.setattr(main_module, "model_manager", None)
+    monkeypatch.setattr(
+        "venom_core.core.model_manager.ModelManager", lambda **kw: model_manager
+    )
 
-    main_module._initialize_academy()
+    main_module._initialize_model_services()
 
-    assert main_module.dataset_curator is not None
-    assert main_module.gpu_habitat is not None
-    assert main_module.professor is not None
-    model_manager.restore_active_adapter.assert_called_once()
+    assert main_module.model_manager is model_manager
+    model_manager.restore_active_adapter.assert_called_once_with()
 
 
-def test_initialize_academy_restore_error_falls_back(monkeypatch):
-    _install_academy_dummy_modules(monkeypatch)
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", True, raising=False)
-    monkeypatch.setattr(main_module.SETTINGS, "ACADEMY_ENABLE_GPU", True, raising=False)
-    monkeypatch.setattr(main_module, "lessons_store", object())
-    monkeypatch.setattr(main_module, "orchestrator", SimpleNamespace(kernel=object()))
+def test_initialize_model_services_keeps_manager_when_restore_fails(monkeypatch):
     model_manager = MagicMock()
     model_manager.restore_active_adapter.side_effect = RuntimeError("restore failed")
-    monkeypatch.setattr(main_module, "model_manager", model_manager)
+    monkeypatch.setattr(main_module, "model_manager", None)
+    monkeypatch.setattr(
+        "venom_core.core.model_manager.ModelManager", lambda **kw: model_manager
+    )
 
-    main_module._initialize_academy()
+    main_module._initialize_model_services()
 
-    assert main_module.professor is not None
-    model_manager.restore_active_adapter.assert_called_once()
+    assert main_module.model_manager is model_manager
+    model_manager.restore_active_adapter.assert_called_once_with()
 
 
 def test_initialize_academy_disabled_returns_early(monkeypatch):

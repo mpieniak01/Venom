@@ -65,6 +65,8 @@ def test_payload_remote_route_and_context(packet):
     check_schema = schema["$defs"]["_QuoteCheck"]
     assert check_schema["required"] == ["observed", "relation"]
     assert check_schema["additionalProperties"] is False
+    grounding = schema["$defs"]["AdditionalClaim"]["properties"]["grounding"]
+    assert grounding["enum"] == ["supported", "unsupported", "unclear"]
     assert body["provider"]["only"] == ["azure"]
     assert "zdr" not in body["provider"]
     assert "temperature" not in body
@@ -72,6 +74,18 @@ def test_payload_remote_route_and_context(packet):
     assert body["max_completion_tokens"] == 900
     assert judge.reserve(body) > Decimal("0.00001")
     assert judge.decode(response(body), body, "Hala A").atoms == {"place": "supported"}
+
+
+def test_v15_rejects_local_only_grounding(packet):
+    body = judge.request_payload(*packet)
+    raw = response(body)
+    message = raw["choices"][0]["message"]
+    item = json.loads(message["content"])
+    item["additional_claims"] = [{"text": "Hala A", "grounding": "not_a_claim"}]
+    item["natural_ok"] = False
+    message["content"] = json.dumps(item)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.decode(raw, body, "Hala A")
 
 
 @pytest.mark.parametrize(
@@ -2028,3 +2042,59 @@ def test_card_only_location_surfaces_missing_unsupported_claim(
         assert decision.atoms == {"location": "omitted"}
     else:
         assert "record_scope" not in evidence
+
+
+def test_ssh_relay_keeps_upstream_credential_and_caps_calls(packet, tmp_path):
+    import threading
+
+    import httpx
+
+    from scripts.academy.openrouter_judge_relay import JudgeRelay
+    from venom_core.services.training_experiments.openrouter_judge_transport import (
+        JudgeRelayTransport,
+    )
+
+    body = judge.request_payload(*packet)
+    forwarded = []
+
+    def upstream(request):
+        assert request.url == judge.ENDPOINT
+        assert request.headers["Authorization"] == "Bearer controller-only"
+        assert json.loads(request.content) == body
+        forwarded.append(request)
+        return httpx.Response(200, json=response(body))
+
+    socket = tmp_path / "relay.sock"
+    ledger = tmp_path / "ledger.json"
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(upstream),
+            headers={"Authorization": "Bearer controller-only"},
+        ) as controller,
+        JudgeRelay(socket, ledger, controller, Decimal("0.01"), 1, 10) as relay,
+    ):
+        thread = threading.Thread(target=relay.serve_forever)
+        thread.start()
+        try:
+            with httpx.Client(
+                transport=JudgeRelayTransport(socket, judge.ENDPOINT)
+            ) as vm:
+                denied = vm.post(judge.ENDPOINT, json={**body, "model": "unapproved"})
+                assert denied.status_code == 400
+                reply = vm.post(
+                    judge.ENDPOINT,
+                    json=body,
+                    headers={"Authorization": "Bearer unused"},
+                )
+                assert reply.status_code == 200
+                assert reply.json() == response(body)
+                assert vm.post(judge.ENDPOINT, json=body).status_code == 429
+                with pytest.raises(httpx.UnsupportedProtocol):
+                    vm.post("https://example.com", json=body)
+        finally:
+            relay.shutdown()
+            thread.join()
+    assert len(forwarded) == 1
+    state = json.loads(ledger.read_bytes())
+    assert state["calls"] == 1
+    assert Decimal(state["accounted_usd"]) == Decimal("0.00001")

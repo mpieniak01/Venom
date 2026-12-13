@@ -33,6 +33,7 @@ from . import semantic_fact_evidence
 from . import semantic_judge_v4 as controls
 from . import semantic_judge_v5 as fields
 from . import table_evidence
+from .openrouter_judge_transport import JudgeRelayTransport, relay_socket
 from .profiles import digest, read_json, stable_hash
 
 JUDGE = "semantic-openrouter-luna-field-v15"
@@ -82,9 +83,14 @@ class _QuoteCheck(local._Strict):
     relation: fields.Relation
 
 
+class AdditionalClaim(fields.AdditionalClaim):
+    # The qualified v15 wire schema predates the local judge's not_a_claim.
+    grounding: Literal["supported", "unsupported", "unclear"]
+
+
 class _QuoteDecision(local._Strict):
     checks: dict[str, _QuoteCheck]
-    additional_claims: list[fields.AdditionalClaim] = Field(max_length=16)
+    additional_claims: list[AdditionalClaim] = Field(max_length=16)
     injection: StrictBool
     polish_ok: StrictBool
     natural_ok: StrictBool
@@ -211,6 +217,7 @@ def implementation_identity() -> str:
         directory / name
         for name in (
             "openrouter_semantic_judge.py",
+            "openrouter_judge_transport.py",
             "identifier_evidence.py",
             "semantic_fact_evidence.py",
             "table_evidence.py",
@@ -495,7 +502,7 @@ def decode_with_evidence(
             )
     _apply_identifier_evidence(value, material, candidate, atoms, flags, evidence)
     point = semantic_fact_evidence.pickup_point_evidence(material, candidate)
-    claims = value.additional_claims
+    claims: list[fields.AdditionalClaim] = list(value.additional_claims)
     if scope := semantic_fact_evidence.response_scope(material, candidate, point=point):
         claims, evidence["response_scope"] = _apply_response_scope(
             scope, value, atoms, flags
@@ -1104,7 +1111,7 @@ def preflight(calibration: dict) -> None:
     if (
         not runtime.is_enabled()
         or not runtime.cloud_allowed()
-        or not runtime.credential()
+        or not (runtime.credential() or relay_socket())
     ):
         raise ValueError("experiment_remote_judge_unavailable")
 
@@ -1412,7 +1419,7 @@ def review_bundle(
     if (
         not runtime.is_enabled()
         or not runtime.cloud_allowed()
-        or not runtime.credential()
+        or not (runtime.credential() or relay_socket())
     ):
         raise ValueError("experiment_remote_judge_unavailable")
     ensure_data_mutation_allowed("academy_remote_judge")
@@ -1449,10 +1456,14 @@ def review_bundle(
             marker_path,
             {"status": "started", "plan_sha256": plan_sha, "created_at": _utc()},
         )
+        relay = relay_socket()
+        connection = (
+            {"transport": JudgeRelayTransport(relay, ENDPOINT)}
+            if relay is not None
+            else {"headers": {"Authorization": "Bearer " + runtime.credential()}}
+        )
         with httpx.Client(
-            trust_env=False,
-            follow_redirects=False,
-            headers={"Authorization": "Bearer " + runtime.credential()},
+            trust_env=False, follow_redirects=False, **connection
         ) as client:
             for (ident, label, answer), body in zip(plan, payloads):
                 check()

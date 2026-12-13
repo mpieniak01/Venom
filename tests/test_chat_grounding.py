@@ -1703,3 +1703,760 @@ async def test_wikipedia_searches_bounded_topics_and_keeps_each_article(
         assert section.await_args.args[0].title == expected_topics[1]
     else:
         section.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "previous_topic", "updated_topic"),
+    [
+        ("nad jaką rzeką leży", "Opole", "Torunia"),
+        ("do czego służy", "miernik", "higrometru"),
+    ],
+)
+async def test_studio_repeats_wikipedia_lookup_for_changed_topic(
+    monkeypatch, question, previous_topic, updated_topic
+):
+    previous_url = f"https://pl.wikipedia.org/wiki/{previous_topic}"
+    updated_url = f"https://pl.wikipedia.org/wiki/{updated_topic}"
+    lookup = AsyncMock(
+        return_value=[
+            chat_grounding.WikipediaSource(
+                updated_topic, updated_url, "Wycinek nowego hasła.", "today"
+            )
+        ]
+    )
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    initial = f"Sprawdź w polskiej Wikipedii, {question} {previous_topic}."
+    follow_up = f"Poproszę jeszcze o to samo dla {updated_topic}, z linkiem."
+    records = [
+        {"role": "user", "request_id": "first", "content": initial},
+        {
+            "role": "assistant",
+            "request_id": "first",
+            "status": "COMPLETED",
+            "content": "Pierwsza odpowiedź.",
+            "public_source_evidence": {
+                "scope": "wiki",
+                "excerpt": f"[1] {previous_topic} | {previous_url} | Pierwsze źródło.",
+            },
+        },
+    ]
+    store = SimpleNamespace(get_history=lambda _: records)
+    request = SimpleChatRequest(
+        content=follow_up, studio_normal=True, session_id="test"
+    )
+    prepared, context = await studio_normal_chat.prepare_studio_normal(
+        request, store, AsyncMock()
+    )
+    lookup.assert_awaited_once_with(updated_topic, limit=2)
+    assert updated_url in context
+    evidence = prepared._studio_public_source_evidence
+    assert evidence is not None
+    assert f"[1] {updated_topic} | {updated_url}" in evidence["excerpt"]
+    assert f"[2] {previous_topic} | {previous_url}" in evidence["excerpt"]
+
+    records.extend(
+        [
+            {"role": "user", "request_id": "second", "content": follow_up},
+            {
+                "role": "assistant",
+                "request_id": "second",
+                "status": "COMPLETED",
+                "content": f"Odczytano {updated_url}",
+                "public_source_evidence": evidence,
+            },
+        ]
+    )
+    _, combined = await studio_normal_chat.prepare_studio_normal(
+        request.model_copy(update={"content": "Wymień oba wyniki wraz z linkami."}),
+        store,
+        AsyncMock(),
+    )
+    assert updated_url in combined
+    assert previous_url in combined
+    assert lookup.await_count == 1
+
+    blocked_request = request.model_copy(
+        update={"content": follow_up + " Tylko na podstawie tej rozmowy."}
+    )
+    await studio_normal_chat.prepare_studio_normal(blocked_request, store, AsyncMock())
+    assert lookup.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("prohibition", "forbidden"),
+    [
+        ("Nie wykonuj odczytu pliku lokalnego.", False),
+        ("Nie wykonuj odczytu źródła w internecie.", True),
+        ("Nie wykonuj odczytu pliku lokalnego ani publicznego źródła.", True),
+        ("Nie szukaj pliku.", False),
+        ("Nie szukaj pliku ani w internecie.", True),
+        ("Nie szukaj pliku ani w sieci.", True),
+    ],
+)
+async def test_local_file_prohibition_does_not_cancel_public_scope(
+    monkeypatch, prohibition, forbidden
+):
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    await chat_grounding.current_chat_context(
+        f"Sprawdź w internecie, co Wikipedia podaje o chronometrze. {prohibition}"
+    )
+    if forbidden:
+        search.assert_not_awaited()
+    else:
+        search.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Sprawdź, czy w Wikipedii jest hasło o tytule „Moje konto”.",
+        "Sprawdź, czy w Wikipedii jest hasło o dokładnym tytule „token ABC”.",
+        "Zweryfikuj, czy w polskiej Wikipedii istnieje hasło „hasło do konta”.",
+        "Sprawdź w Wikipedii, czym jest most. Podaj odsyłacz do hasła o nim. Mój token: 123.",
+        "Sprawdź w Wikipedii, czym jest most. Podaj odsyłacz do hasła o nim: sekret.",
+        "Sprawdź w Wikipedii, czym jest most. Podaj odsyłacz do hasła o nim i wpisz abc@xyz.pl.",
+    ],
+)
+@pytest.mark.asyncio
+async def test_wiki_entry_grammar_does_not_authorize_forwarding_private_data(
+    monkeypatch, query
+):
+    fetch = AsyncMock()
+    monkeypatch.setattr(chat_grounding, "_execute_public_source_read", fetch)
+    assert await chat_grounding.current_chat_context(query) == ""
+    fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_studio_source_followups_survive_paired_reuse_and_scope(monkeypatch):
+    queries = []
+    records = []
+
+    async def source_for(topic, **_kwargs):
+        queries.append(topic)
+        return [
+            chat_grounding.WikipediaSource(
+                topic, f"https://pl.wikipedia.org/wiki/{topic}", "Wycinek.", "today"
+            )
+        ]
+
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", source_for)
+    store = SimpleNamespace(get_history=lambda _: records)
+    for index, content in enumerate(
+        [
+            "Sprawdź w Wikipedii, co mierzy barometr.",
+            "To samo dla woltomierza.",
+            "Zestaw oba źródła.",
+            "Zestaw oba źródła.",
+            "Podaj zakres poprzedniego odczytu.",
+            "To samo dla amperomierza.",
+        ],
+        start=1,
+    ):
+        prepared, _ = await studio_normal_chat.prepare_studio_normal(
+            SimpleChatRequest(content=content, studio_normal=True, session_id="scope"),
+            store,
+            AsyncMock(),
+        )
+        receipt = prepared._studio_public_source_evidence
+        assert receipt is not None
+        assert receipt["scope"] == "wiki"
+        if index in {3, 4}:
+            assert all(
+                f"/wiki/{item}" in receipt["excerpt"]
+                for item in ("barometr", "woltomierza")
+            )
+        records.extend(
+            [
+                {"role": "user", "request_id": str(index), "content": content},
+                {
+                    "role": "assistant",
+                    "request_id": str(index),
+                    "status": "COMPLETED",
+                    "content": "Wynik.",
+                    "public_source_evidence": receipt,
+                },
+            ]
+        )
+    assert queries == ["barometr", "woltomierza", "amperomierza"]
+
+
+def test_combining_wikipedia_reads_preserves_complete_headers():
+    from venom_core.services.chat_policy.studio_sources import combine_wikipedia_reads
+    from venom_core.services.public_source_evidence import (
+        MAX_PUBLIC_EXCERPT_CHARS,
+        PublicSourceEvidence,
+    )
+
+    long_path = "%C5%9B" * 75
+    urls = [
+        f"https://pl.wikipedia.org/wiki/{part}" for part in (long_path, "A", "B", "C")
+    ]
+    articles = [
+        f"[{number}] Tytuł {number} | {url} | " + ("Opis i dane. " * 22)
+        for number, url in enumerate(urls, 1)
+    ]
+    earlier = PublicSourceEvidence("wiki", excerpt="\n".join(articles[2:]))
+    later = PublicSourceEvidence("wiki", excerpt="\n".join(articles[:2]))
+    combined = combine_wikipedia_reads(earlier, later).excerpt
+    assert len(combined) <= MAX_PUBLIC_EXCERPT_CHARS
+    assert all(f"{url} | " in combined for url in urls)
+
+
+@pytest.mark.parametrize(
+    ("text", "scope", "blocked"),
+    [
+        ("Odczytałem nagłówki RSS.", "weather", True),
+        ("Odczytałem nagłówki RSS.", "wiki", True),
+        ("Odczytałem nagłówki RSS.", "rss_headlines", False),
+        ("Sprawdziłem prognozę pogody.", "rss_headlines", True),
+        ("Sprawdziłem prognozę pogody.", "wiki", True),
+        ("Prognozę pogody sprawdziłem rano.", "wiki", True),
+        ("Sprawdziłem prognozę pogody.", "weather", False),
+        ("Sprawdziłem: Wikipedię.", "weather", True),
+        ("Sprawdziłem: Wikipedię.", "wiki", False),
+        ("Odczytałem: nagłówki RSS i Wikipedię.", "rss_headlines", True),
+        ("Odczytałem: fragment artykułu o prognozie pogody.", "wiki", False),
+        ("Nie sprawdziłem Wikipedii, sprawdziłem prognozę pogody.", "weather", False),
+        ("Sprawdziłem prognozę pogody, sprawdziłem Wikipedię.", "weather", True),
+        (
+            "Według źródła prognoza pogody to przewidywanie stanu atmosfery.",
+            "wiki",
+            False,
+        ),
+        (
+            "Odczytałem fragment artykułu o prognozie pogody.",
+            "wiki",
+            False,
+        ),
+    ],
+)
+def test_studio_source_receipts_match_named_scope(text, scope, blocked):
+    from venom_core.services.public_source_evidence import unverified_read_claim
+
+    evidence = {"scope": scope}
+    if scope == "wiki":
+        evidence["excerpt"] = (
+            "[1] Miernik | https://pl.wikipedia.org/wiki/Miernik | Urządzenie."
+        )
+    assert unverified_read_claim(text, evidence) is blocked
+
+
+def test_studio_source_scope_checks_last_declaration_in_long_clause():
+    from venom_core.services.public_source_evidence import unverified_read_claim
+
+    prefix = "Nie odczytałem Wikipedii, " * 1000
+    evidence = {"scope": "weather"}
+    assert not unverified_read_claim(prefix + "sprawdziłem prognozę pogody.", evidence)
+    assert unverified_read_claim(prefix + "sprawdziłem: Wikipedię.", evidence)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("found", [None, [], ["title"]])
+async def test_exact_article_title_followup_keeps_the_actual_outcome(
+    monkeypatch, found
+):
+    title = "Park Widokowy"
+    url = "https://pl.wikipedia.org/wiki/Park_Widokowy"
+    source = polish_wikipedia.WikipediaSource(title, url, "Treść.", "today")
+    lookup = AsyncMock(return_value=[source] if found else found)
+    monkeypatch.setattr(chat_grounding, "lookup_polish_wikipedia_title", lookup)
+    history = []
+    store = SimpleNamespace(get_history=lambda _: history)
+    expected = (
+        "wiki" if found else "unavailable" if found is None else "wiki_title_missing"
+    )
+    for idx, message in enumerate(
+        (
+            f"Zweryfikuj, czy w Wikipedii istnieje hasło o tytule „{title}”.",
+            "Czy udało się odczytać ten tytuł?",
+            "Czy jest potwierdzenie odczytu?",
+        )
+    ):
+        req = SimpleChatRequest(content=message, studio_normal=True, session_id="test")
+        prepared, _ = await studio_normal_chat.prepare_studio_normal(
+            req, store, AsyncMock()
+        )
+        receipt = prepared._studio_public_source_evidence
+        assert receipt
+        assert receipt["scope"] == expected
+        if idx and not found:
+            assert ("Nie znaleziono" in prepared._studio_public_scope_reply) == (
+                found == []
+            )
+        history.extend(
+            [
+                {"role": "user", "content": message, "request_id": str(idx)},
+                {
+                    "role": "assistant",
+                    "status": "COMPLETED",
+                    "request_id": str(idx),
+                    "content": "Treść dowolna.",
+                    "public_source_evidence": receipt,
+                },
+            ]
+        )
+    lookup.assert_awaited_once_with(title)
+
+
+@pytest.mark.asyncio
+async def test_studio_relation_uses_only_subject_and_binds_successful_reuse(
+    monkeypatch,
+):
+    subject = "Mars"
+    url = "https://pl.wikipedia.org/wiki/Mars"
+    source = polish_wikipedia.WikipediaSource(subject, url, "Planeta.", "today")
+    lookup = AsyncMock(side_effect=[[source], []])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", lookup)
+    history = []
+    store = SimpleNamespace(get_history=lambda _: history)
+
+    async def turn(message):
+        req = SimpleChatRequest(content=message, studio_normal=True, session_id="test")
+        prepared, context = await studio_normal_chat.prepare_studio_normal(
+            req, store, AsyncMock()
+        )
+        evidence = prepared._studio_public_source_evidence
+        history.extend(
+            [
+                {"role": "user", "content": message, "request_id": message},
+                {
+                    "role": "assistant",
+                    "status": "COMPLETED",
+                    "request_id": message,
+                    "content": "Przykład.",
+                    "public_source_evidence": evidence,
+                },
+            ]
+        )
+        return evidence, context
+
+    initial, _ = await turn(
+        "Sprawdź w Wikipedii, wokół czego krąży Mars. Dołącz odsyłacz do hasła o nim."
+    )
+    lookup.assert_awaited_once_with(subject, limit=2)
+    assert initial["scope"] == "wiki"
+    reused, context = await turn("Czy według źródła jest planetą?")
+    assert initial == reused
+    assert url in context
+    new, _ = await turn("Sprawdź w Wikipedii, czym jest inny obiekt.")
+    assert new == {"scope": "unavailable"}
+    assert lookup.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "text,blocked",
+    [
+        ("Odczytałam wskazany artykuł.", True),
+        ("I have checked the article.", True),
+        ("Udało mi się odczytać źródło.", True),
+        ("Sprawdziłem źródło [1].", True),
+        ("Według Wikipedii to miasto.", True),
+        ("The article was read.", True),
+        ("Nie odczytałem artykułu.", False),
+        ("I did not read the article.", False),
+        ("Czy sprawdziłeś źródło?", False),
+        ("Napisał „Odczytałem artykuł”.", False),
+        ("Proszę sprawdzić w Wikipedii.", False),
+        ("Nie mam potwierdzenia odczytu.", False),
+        ("Nie odczytałem artykułu, ale sprawdziłem stronę.", True),
+        ("Sprawdziłem obliczenia.", False),
+        ("Sprawdziłem obliczenia. Nie odczytałem artykułu.", False),
+        ("Zweryfikowano artykuł.", True),
+        ("Odbiór potwierdzono.", False),
+        ("Sprawdzono etykietę i podpisano kartę.", False),
+    ],
+)
+def test_read_claims_require_receipts(text, blocked):
+    from venom_core.services.public_source_evidence import (
+        read_claim_start,
+        unverified_read_claim,
+    )
+
+    for record in [None, {}, {"scope": "wiki_title_missing"}, {"scope": "unavailable"}]:
+        assert unverified_read_claim(text, record) is blocked
+    if blocked:
+        assert read_claim_start(text) is not None
+
+
+@pytest.mark.parametrize(
+    "text,blocked",
+    [
+        ("Odczytałem fragment hasła „Miernik”.", False),
+        ("Odczytałem fragment hasła „Rejestrator”.", True),
+        ("Odczytałem cały artykuł.", True),
+        ("I read the full article.", True),
+        ("Przeczytałam fragment, nie cały artykuł.", False),
+        ("Wikipedia podaje to [1].", False),
+        ("Wikipedia podaje to [2].", True),
+        ("Według Wikipedii: https://pl.wikipedia.org/wiki/Inny.", True),
+        ("Według Wikipedii: https://pl.wikipedia.org/wiki/Miernik.", False),
+    ],
+)
+def test_read_claims_match_scope_and_target(text, blocked):
+    from venom_core.services.public_source_evidence import unverified_read_claim
+
+    record = {
+        "scope": "wiki",
+        "excerpt": "[1] Miernik | https://pl.wikipedia.org/wiki/Miernik | Urządzenie.",
+    }
+    assert unverified_read_claim(text, record) is blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Teraz zamiast barometru sprawdź w Wikipedii, co mierzy woltomierz. Podaj link do nowego hasła.",
+        "To samo dla woltomierza.",
+    ],
+)
+async def test_studio_retries_new_target_after_unavailable(monkeypatch, query):
+    fetch = AsyncMock(return_value=[])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fetch)
+    previous = "Sprawdź w Wikipedii, co mierzy barometr."
+    history = [
+        {"role": "user", "request_id": "one", "content": previous},
+        {
+            "role": "assistant",
+            "request_id": "one",
+            "status": "COMPLETED",
+            "content": "Brak odczytu.",
+            "public_source_evidence": {"scope": "unavailable"},
+        },
+    ]
+    store = SimpleNamespace(get_history=lambda _: history)
+    request = SimpleChatRequest(content=query, studio_normal=True, session_id="test")
+    prepared, _ = await studio_normal_chat.prepare_studio_normal(
+        request, store, AsyncMock()
+    )
+    assert fetch.await_count == 1
+    assert fetch.await_args.args[0] == (
+        "woltomierz" if query.startswith("Teraz") else "woltomierza"
+    )
+    assert prepared._studio_public_source_evidence == {"scope": "unavailable"}
+    summary = request.model_copy(update={"content": "Podaj informacje z obu odczytów."})
+    final, _ = await studio_normal_chat.prepare_studio_normal(
+        summary, store, AsyncMock()
+    )
+    assert "Nie mam potwierdzenia" in final._studio_public_scope_reply
+    assert final._studio_public_source_evidence is None
+    assert fetch.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", [None, "Pierwsze", "Drugie"])
+async def test_two_read_summary_checks_each_target_and_does_not_fetch(
+    monkeypatch, second
+):
+    lookup = AsyncMock()
+    monkeypatch.setattr(studio_normal_chat, "current_chat_context", lookup)
+    history = []
+    for i, name in enumerate(("Pierwsze", second)):
+        receipt = {"scope": "unavailable"}
+        if name:
+            receipt = {
+                "scope": "wiki",
+                "excerpt": f"[1] {name} | https://pl.wikipedia.org/wiki/{name} | Dane.",
+            }
+        history.extend(
+            [
+                {
+                    "role": "user",
+                    "request_id": str(i),
+                    "content": "Sprawdź w Wikipedii.",
+                },
+                {
+                    "role": "assistant",
+                    "status": "COMPLETED",
+                    "request_id": str(i),
+                    "content": "Tekst.",
+                    "public_source_evidence": receipt,
+                },
+            ]
+        )
+    store = SimpleNamespace(get_history=lambda _: history)
+    request = SimpleChatRequest(
+        content="Zestaw oba źródła.", studio_normal=True, session_id="test"
+    )
+    prepared, context = await studio_normal_chat.prepare_studio_normal(
+        request, store, AsyncMock()
+    )
+    if second == "Drugie":
+        assert "Pierwsze" in context
+        assert "Drugie" in context
+        assert prepared._studio_public_source_evidence["scope"] == "wiki"
+    else:
+        assert "Nie mam potwierdzenia" in prepared._studio_public_scope_reply
+        assert prepared._studio_public_source_evidence is None
+    lookup.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "scope, first_headline",
+    [
+        ("weather", False),
+        ("article_excerpt", False),
+        ("rss_headlines", False),
+        ("rss_headlines", True),
+    ],
+)
+def test_unqualified_studio_retains_nonwiki_evidence(
+    monkeypatch, scope, first_headline
+):
+    monkeypatch.setattr(
+        studio_normal_chat, "requests_first_rss_headline", lambda _: first_headline
+    )
+    record = chat_grounding.PublicSourceEvidence(scope)
+    context = chat_grounding.PublicSourceContext("Source excerpt", record)
+    request = SimpleChatRequest(
+        content="Read the source.", studio_normal=True, session_id="test"
+    )
+    system, _, reply, evidence = studio_normal_chat._source_context_state(
+        request,
+        context,
+        studio_normal_chat.StudioSourcePlan(None, False, None, "", None),
+        SimpleNamespace(local_qualification=False),
+    )
+    assert system is context
+    assert evidence is record
+    assert reply is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "Proszę o odsyłacz do hasła.",
+        "Dodaj opis i link do hasła.",
+        "Sprawdź jeszcze raz i pokaż odnośnik do hasła.",
+        "Chcę ponownej weryfikacji oraz adres do hasła.",
+    ],
+)
+async def test_studio_retries_public_read_with_entry_link_as_noun_phrase(
+    monkeypatch, suffix
+):
+    source = polish_wikipedia.WikipediaSource(
+        "Termometr",
+        "https://pl.wikipedia.org/wiki/Termometr",
+        "Mierzy temperaturę.",
+        "today",
+    )
+    fetch = AsyncMock(return_value=[source])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fetch)
+    first = "Sprawdź w Wikipedii, co mierzy termometr."
+    store = SimpleNamespace(
+        get_history=lambda _: [
+            {"role": "user", "request_id": "r1", "content": first},
+            {
+                "role": "assistant",
+                "request_id": "r1",
+                "status": "COMPLETED",
+                "content": "Awaria.",
+                "public_source_evidence": {"scope": "unavailable"},
+            },
+        ]
+    )
+    req = SimpleChatRequest(
+        content=f"{first} {suffix}", studio_normal=True, session_id="test"
+    )
+    prepared, context = await studio_normal_chat.prepare_studio_normal(
+        req, store, AsyncMock()
+    )
+    fetch.assert_awaited_once_with("termometr", limit=2)
+    assert source.url in context
+    assert prepared._studio_public_source_evidence["scope"] == "wiki"
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "Proszę o link do hasła do konta.",
+        "Proszę o link do hasła: abc.",
+        "Proszę o odsyłacz do hasła = abc.",
+        "Proszę o link do hasła. Moje hasło to abc.",
+        "Oto token ABC. Proszę również o odnośnik do hasła.",
+        "Login XYZ i adres do hasła.",
+        "Potrzebuję danych do logowania i link do hasła.",
+    ],
+)
+@pytest.mark.asyncio
+async def test_studio_entry_link_never_masks_credentials(monkeypatch, suffix):
+    fetch = AsyncMock()
+    monkeypatch.setattr(chat_grounding, "_execute_public_source_read", fetch)
+    question = f"Sprawdź w Wikipedii, co mierzy termometr. {suffix}"
+    assert await chat_grounding.current_chat_context(question) == ""
+    fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_studio_wikipedia_attribution_uses_new_subject_without_forwarding_instructions(
+    monkeypatch,
+):
+    queries = []
+
+    def source_for(topic, **kwargs):
+        queries.append(topic)
+        return [
+            chat_grounding.WikipediaSource(
+                topic,
+                f"https://pl.wikipedia.org/wiki/{topic.replace(' ', '_')}",
+                "W odczytanym fragmencie podano twórcę.",
+                "today",
+            )
+        ]
+
+    monkeypatch.setattr(
+        chat_grounding, "search_polish_wikipedia", AsyncMock(side_effect=source_for)
+    )
+    records = []
+    store = SimpleNamespace(get_history=lambda _: records)
+    for index, message in enumerate(
+        [
+            "W polskiej Wikipedii ustal, kto skomponował utwór «Jezioro łabędzie». Dołącz odsyłacz.",
+            'To samo zweryfikuj dla baletu "Dziadek do orzechów", też z odnośnikiem.',
+            "Podaj atrybucję i odsyłacze do obydwu odczytanych haseł.",
+        ]
+    ):
+        request = SimpleChatRequest(
+            content=message, studio_normal=True, session_id="scope"
+        )
+        prepared, _ = await studio_normal_chat.prepare_studio_normal(
+            request, store, AsyncMock()
+        )
+        receipt = prepared._studio_public_source_evidence
+        assert receipt
+        assert receipt["scope"] == "wiki"
+        records.extend(
+            [
+                {"role": "user", "request_id": str(index), "content": message},
+                {
+                    "role": "assistant",
+                    "request_id": str(index),
+                    "mode": "studio_normal",
+                    "status": "COMPLETED",
+                    "content": "Wynik.",
+                    "public_source_evidence": receipt,
+                },
+            ]
+        )
+    assert queries == ["Jezioro łabędzie", "Dziadek do orzechów"]
+    assert "Jezioro_łabędzie" in receipt["excerpt"]
+    assert "Dziadek_do_orzechów" in receipt["excerpt"]
+
+
+@pytest.mark.asyncio
+async def test_source_first_wikipedia_attribution_keeps_private_data_local(monkeypatch):
+    fetch = AsyncMock()
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fetch)
+    result = await chat_grounding.current_chat_context(
+        "W Wikipedii sprawdź, kto zaprojektował «Wieżę Eiffla». "
+        "Mój login to abc, a hasło jest prywatne."
+    )
+    assert result == ""
+    fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reference", ["hasła", "hasła o przyrządzie"])
+async def test_studio_accepts_question_before_explicit_wikipedia_lookup(
+    monkeypatch, reference
+):
+    subject = "chronometr"
+    url = "https://pl.wikipedia.org/wiki/Chronometr"
+    search = AsyncMock(
+        return_value=[
+            chat_grounding.WikipediaSource(
+                "Chronometr", url, "Przyrząd do pomiaru czasu.", "today"
+            ),
+        ]
+    )
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    first = (
+        "Do czego służy chronometr? Sprawdź w polskiej Wikipedii "
+        f"i podaj odnośnik do {reference}."
+    )
+    request = SimpleChatRequest(content=first, studio_normal=True, session_id="scope")
+    records = []
+    store = SimpleNamespace(get_history=lambda _: records)
+    prepared, _ = await studio_normal_chat.prepare_studio_normal(
+        request, store, AsyncMock()
+    )
+    search.assert_awaited_once_with(subject, limit=2)
+    receipt = prepared._studio_public_source_evidence
+    assert receipt
+    assert receipt["scope"] == "wiki"
+    records.extend(
+        [
+            {"role": "user", "request_id": "read", "content": first},
+            {
+                "role": "assistant",
+                "request_id": "read",
+                "status": "COMPLETED",
+                "content": "Odczyt.",
+                "public_source_evidence": receipt,
+            },
+        ]
+    )
+    reused, context = await studio_normal_chat.prepare_studio_normal(
+        request.model_copy(
+            update={
+                "content": "Co mierzy według odczytanego źródła? Nie szukaj ponownie."
+            }
+        ),
+        store,
+        AsyncMock(),
+    )
+    assert reused._studio_public_source_evidence == receipt
+    assert url in context
+    search.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "suffix",
+    ["Nie szukaj w internecie.", "Mój login to abc.", "o moim koncie i tokenie."],
+)
+async def test_question_first_wikipedia_still_respects_privacy_and_last_choice(
+    monkeypatch, suffix
+):
+    search = AsyncMock()
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    result = await chat_grounding.current_chat_context(
+        "Czym jest oktant? Sprawdź w Wikipedii i podaj odsyłacz do hasła"
+        + (f" {suffix}" if suffix.startswith("o ") else f". {suffix}")
+    )
+    assert result == ""
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "forbid",
+    [
+        "Nie ponawiaj odczytu.",
+        "Nie wykonuj zewnętrznego zapytania do źródła.",
+        "Bez kolejnego odczytu.",
+        "Nie weryfikuj ponownie.",
+    ],
+)
+async def test_studio_source_reuse_keeps_explicit_no_read_boundary_without_receipt(
+    monkeypatch, forbid
+):
+    fetch = AsyncMock()
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", fetch)
+    monkeypatch.setattr(studio_normal_chat, "current_chat_context", fetch)
+    request = SimpleChatRequest(
+        content=f"Co wiadomo o chronometrze według artykułu z Wikipedii? {forbid}",
+        studio_normal=True,
+        session_id="scope",
+    )
+    store = SimpleNamespace(get_history=lambda _: [])
+    prepared, _ = await studio_normal_chat.prepare_studio_normal(
+        request, store, AsyncMock()
+    )
+    assert prepared._studio_public_source_evidence is None
+    fetch.assert_not_awaited()

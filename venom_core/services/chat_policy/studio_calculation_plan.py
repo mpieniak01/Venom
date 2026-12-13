@@ -13,11 +13,22 @@ from venom_core.services.chat_policy.direct_calculator import (
 
 
 @dataclass(frozen=True)
+class OperandSource:
+    """Exact slice in the current (0) or an earlier (-1, -2, ...) user turn."""
+
+    turn_offset: int
+    start: int
+    end: int
+    text: str
+
+
+@dataclass(frozen=True)
 class StudioCalculation:
     expression: str
     unit: str | None
     render: Callable[[str], str]
     failure_reply: str | None = None
+    operands: tuple[OperandSource, ...] = ()
 
     def publish(self) -> dict[str, Any]:
         reply = execute_calculator(CalculatorRequest(self.expression, self.unit))

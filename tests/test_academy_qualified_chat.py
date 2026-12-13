@@ -4615,6 +4615,56 @@ def test_studio_preparation_counts_numbered_steps_with_short_label(label):
             "zł",
             "70 zł",
         ),
+        (
+            (
+                "Rachunek: 5 sznurków po 6 zł i dwie grube wstążki po 9 zł.",
+                "Zamiast dwóch grubych wstążek będą cztery.",
+                "Jaka jest teraz należność? Podaj tylko liczbę i walutę.",
+            ),
+            ("48", "66", "66"),
+            "zł",
+            "66 zł",
+        ),
+        (
+            (
+                "Rachunek: 12 kartek po 25 gr i jedno wieczko za 2,40 zł.",
+                "Kartka jednak po 30 gr. Cena wieczka bez zmian.",
+                "Podaj samą należność z dokładnością do grosza.",
+            ),
+            ("5.4", "6", "6"),
+            "zł",
+            "6,00 zł",
+        ),
+        (
+            (
+                "Kalkulator: cztery serie po 7 minut i trzy pauzy po 2 minuty. Ile łącznie?",
+                "Wydłużam ostatnią pauzę o 5 minut. Ile łącznie?",
+                "Ile jeszcze brakuje do 50 minut?",
+            ),
+            ("34", "39", "11"),
+            "min",
+            "11 min",
+        ),
+        (
+            (
+                "Kalkulator: pokaz trwa 12 minut, montaż stoiska kolejne 8 minut. Ile minut łącznie?",
+                "Po zmianie montaż zajmie 11 minut. Podaj łączny czas.",
+                "Ile minut pozostaje z zaplanowanych 30 minut?",
+            ),
+            ("20", "23", "7"),
+            "min",
+            "7 min",
+        ),
+        (
+            (
+                "Kalkulator: pięć wejść po 17 zł, dwa z nich ze zniżką po 4 zł. Jaki koszt po zniżkach?",
+                "Rabat wynosi 5 zł, ale dotyczy trzech wejść z pięciu. Ile zapłacę?",
+                "Zapisz słownie należność z walutą.",
+            ),
+            ("77", "70", "70"),
+            "zł",
+            "Siedemdziesiąt złotych.",
+        ),
     ],
 )
 def test_studio_natural_calculation_keeps_receipt_after_correction(
@@ -4641,6 +4691,126 @@ def test_studio_natural_calculation_keeps_receipt_after_correction(
         )
     assert answer == final
     assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("messages", "values", "final"),
+    [
+        (
+            (
+                "Rachunek: cztery taśmy po 7 zł i dwa uchwyty metalowe po 6 zł.",
+                "Dolicz jeden uchwyt metalowy w dotychczasowej cenie. Ile wyjdzie?",
+                "Tylko suma z walutą.",
+            ),
+            ("40", "46", "46"),
+            "46 zł",
+        ),
+        (
+            (
+                "Rachunek: 6 kopert po 75 gr i trzy grube notesy po 3 zł.",
+                "Cena koperty maleje do 50 gr. Pozostałe pozycje bez zmian. Jaka jest kwota po zmianie?",
+                "Podaj należność w złotych z dwiema cyframi po przecinku.",
+            ),
+            ("13.5", "12", "12"),
+            "12,00 zł",
+        ),
+    ],
+)
+def test_studio_bill_replays_independent_item_fields(
+    studio_chat, monkeypatch, messages, values, final
+):
+    from venom_core.services import studio_normal_chat
+
+    monkeypatch.setattr(
+        studio_normal_chat,
+        "get_active_llm_runtime",
+        llm_simple_service.get_active_llm_runtime,
+    )
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    for message, value in zip(messages, values, strict=True):
+        answer = chat(
+            message,
+            session=session,
+            expected_calculation=(value, "zł"),
+            verify_history=True,
+        )
+    assert answer == final
+    assert sent == []
+
+
+def test_studio_bill_unknown_unit_price_requires_an_item_and_its_value(studio_chat):
+    chat, sent, _ = studio_chat
+    session = str(uuid4())
+    assert chat(
+        "Rachunek: 4 spinacze po 2 zł i 2 magnesy po 3 zł.", session=session
+    ).endswith("14 zł")
+    correction = chat(
+        "Pomyłka, jedna z cen się zmieniła, ale nie znam której. Ile zapłacę?",
+        session=session,
+    )
+    clarification = chat("Poproś o brakujące dane do przeliczenia.", session=session)
+    assert clarification == correction
+    assert "pozycji" in clarification
+    assert "cena za sztukę" in clarification
+    assert clarification.count("?") == 1
+    assert "14 zł" not in clarification
+    assert sent == []
+
+
+def test_named_calculation_does_not_infer_work_or_cost_from_unbound_intent():
+    from venom_core.contracts.chat import HistoryMessage
+    from venom_core.services.chat_policy.studio_counted_calculations import (
+        plan_counted_calculation,
+    )
+
+    start = "Kalkulator: pokaz trwa 12 minut, montaż stoiska kolejne 8 minut. Ile minut łącznie?"
+    history = [
+        HistoryMessage(role="user", content=start),
+        HistoryMessage(role="assistant", content="Trzeci etap ma 100 minut."),
+    ]
+    assert (
+        plan_counted_calculation(
+            "Montaż zajmie 11 minut. Podaj łączny czas razem z demontażem.", history
+        )
+        is None
+    )
+    assert (
+        plan_counted_calculation(
+            "Demontaż zajmie 11 minut. Podaj łączny czas.", history
+        )
+        is None
+    )
+    assert (
+        plan_counted_calculation(
+            "Kalkulator: pokaz nie trwa 12 minut, montaż stoiska kolejne 8 minut. Ile minut łącznie?",
+            [],
+        )
+        is None
+    )
+    assert (
+        plan_counted_calculation(
+            "Kalkulator: pięć wejść po 17 zł, sześć z nich ze zniżką po 4 zł. Jaki koszt po zniżkach?",
+            [],
+        )
+        is None
+    )
+
+
+def test_studio_item_count_without_bill_stays_in_chat():
+    from venom_core.services.chat_policy.studio_bill import studio_bill_reply
+
+    history = [
+        {"role": "user", "request_id": "inventory", "content": "Mam dwa kubki."},
+        {
+            "role": "assistant",
+            "request_id": "inventory",
+            "mode": "studio_normal",
+            "status": "COMPLETED",
+            "content": "Dwa kubki.",
+        },
+    ]
+    assert studio_bill_reply("Zmieniam liczbę kubków na pięć.", history) is None
 
 
 @pytest.mark.parametrize(
@@ -4921,7 +5091,7 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
         "Co musisz wiedzieć, żeby poprawić rachunek?",
     ):
         assert chat(question, session=session, verify_history=True) == (
-            "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
+            "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
         )
     assert chat(
         correction,

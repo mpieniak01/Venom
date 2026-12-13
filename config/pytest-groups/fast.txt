@@ -72,6 +72,7 @@ tests/test_academy_semantic_fact_evidence.py
 tests/test_academy_semantic_judge_v4.py
 tests/test_academy_table_evidence.py
 tests/test_academy_training_service.py
+tests/test_academy_vast_quote.py
 tests/test_adapter_audit_service.py
 tests/test_adapter_runtime_service.py
 tests/test_admin_audit.py
@@ -217,6 +218,8 @@ tests/test_gemma4_operator_preparation.py
 tests/test_gemma4_operator_protocol.py
 tests/test_gemma4_operator_retention.py
 tests/test_gemma4_operator_runtime.py
+tests/test_gemma_program.py
+tests/test_gemma_vast_recovery.py
 tests/test_generation_params_adapter.py
 tests/test_generation_schema.py
 tests/test_ghost_agent.py
@@ -521,6 +524,8 @@ tests/test_strategist_agent.py
 tests/test_strategy_and_routes_regression.py
 tests/test_streaming_handler.py
 tests/test_studio_api.py
+tests/test_studio_constraints.py
+tests/test_studio_operand_plan.py
 tests/test_studio_variant.py
 tests/test_swarm_wrapper.py
 tests/test_sync_pytest_groups_from_catalog.py

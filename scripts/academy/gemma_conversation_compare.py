@@ -52,14 +52,20 @@ def read(path: Path):
     return json.loads(operator_path(path).read_bytes())
 
 
+def is_family_id(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 160 and value == value.strip()
+
+
 def read_panel(path: Path) -> tuple[list[dict], str]:
     raw = operator_path(path).read_bytes()
     cases = json.loads(raw)
     if not isinstance(cases, list) or not cases:
         raise ValueError("Expected a non-empty panel")
     ids = set()
-    for case in cases:
-        name, turns = case["id"], case["turns"]
+    for index, case in enumerate(cases, 1):
+        if not isinstance(case, dict):
+            raise ValueError(f"Invalid panel case at position {index}")
+        name, turns = case.get("id"), case.get("turns")
         if (
             not isinstance(name, str)
             or not _CASE.fullmatch(name)
@@ -73,6 +79,8 @@ def read_panel(path: Path) -> tuple[list[dict], str]:
             or not all(isinstance(t, str) and t.strip() for t in turns)
         ):
             raise ValueError(f"Invalid panel inputs for {name}")
+        if "family_id" in case and not is_family_id(case["family_id"]):
+            raise ValueError(f"Invalid panel family for {name}")
         ids.add(name)
     return cases, hashlib.sha256(raw).hexdigest()
 
@@ -162,6 +170,20 @@ def _adapter_binding(identity: dict) -> dict:
     }
 
 
+def _completed_turn(turn: object) -> bool:
+    if not isinstance(turn, dict):
+        return False
+    answer, cutoff = turn.get("answer"), turn.get("cutoff")
+    return (
+        isinstance(answer, str)
+        and type(cutoff) is bool
+        and (bool(answer.strip()) or cutoff)
+        and turn.get("status", "completed") in {"completed", "COMPLETED"}
+        and turn.get("error") is None
+        and turn.get("transport_error") is None
+    )
+
+
 def inspect_arm(folder: Path, cases: list[dict], panel_hash: str, *, base: bool):
     identity = read(folder / "identity.json")
     configuration = _profile(identity, panel_hash)
@@ -185,10 +207,9 @@ def inspect_arm(folder: Path, cases: list[dict], panel_hash: str, *, base: bool)
             row["id"] != name
             or row["identity"] != seal
             or row["sha256"] != fingerprint(turns)
-            or [t["user"] for t in turns] != case["turns"]
-            or any(
-                t.get("cutoff") is not False or not t["answer"].strip() for t in turns
-            )
+            or not isinstance(turns, list)
+            or not all(_completed_turn(t) for t in turns)
+            or [t.get("user") for t in turns] != case["turns"]
         ):
             raise ValueError(f"Incomplete or changed generation for {name}")
         rows[name] = row
@@ -284,7 +305,11 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
             not isinstance(marks, str)
             or len(marks) != len(outputs)
             or set(marks) - {"0", "1"}
-            or grade.get("unresolved")
+            or type(grade.get("unresolved", False)) is not bool
+            or any(
+                turn["truncated"] and mark != "0"
+                for turn, mark in zip(outputs, marks, strict=True)
+            )
             or not isinstance(reason, str)
             or not reason.strip()
             or not isinstance(critical, list)
@@ -299,7 +324,45 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
     return result
 
 
+def _summary(cases: dict) -> dict:
+    resolved = {
+        name: grade["pass"]
+        for name, grade in cases.items()
+        if not grade.get("unresolved")
+    }
+    full = [name for name, marks in resolved.items() if "0" not in marks]
+    return {
+        "full": len(full),
+        "passed": full,
+        "turns": sum(bits.count("1") for bits in resolved.values()),
+        "first": sum(bits[0] == "1" for bits in resolved.values()),
+        "final": sum(bits[-1] == "1" for bits in resolved.values()),
+        "critical": {
+            name: sorted(grade["critical"])
+            for name, grade in cases.items()
+            if grade["critical"]
+        },
+    }
+
+
 def _delta(reference: dict, result: dict) -> dict:
+    uncertain = {
+        case
+        for arm in (reference, result)
+        for case, grade in arm["cases"].items()
+        if grade.get("unresolved")
+    }
+    if uncertain:
+        reference, result = (
+            _summary(
+                {
+                    case: grade
+                    for case, grade in arm["cases"].items()
+                    if case not in uncertain
+                }
+            )
+            for arm in (reference, result)
+        )
     return {
         **{
             name: result[name] - reference[name]
@@ -375,12 +438,15 @@ def prepare_blind(
             random = SystemRandom()
             key_data = {
                 "salt": token_hex(32),
+                "base": base.name,
                 "mapping": {
                     c["id"]: random.sample(list(rows), len(rows)) for c in cases
                 },
             }
             atomic_json(key_path, key_data)
         mapping = key_data["mapping"]
+        if key_data.get("base", base.name) != base.name:
+            raise ValueError("Blind key identifies a different base arm")
         if set(mapping) != {c["id"] for c in cases} or any(
             len(labels) != len(rows) or set(labels) != rows.keys()
             for labels in mapping.values()
@@ -421,6 +487,8 @@ def compare(
         cases, panel_hash, base, adapters
     )
     key_data, packet, submission = read(key), read(blind), read(review)
+    if key_data.get("base", base.name) != base.name:
+        raise ValueError("Blind key identifies a different base arm")
     bundle_id = _bundle_id(_review_intent(panel_hash, rubric_hash, seals), key_data)
     if packet["bundle_id"] != bundle_id or submission["bundle_id"] != bundle_id:
         raise ValueError("Review bundle differs from the packet and key")
@@ -440,20 +508,9 @@ def compare(
             case, hidden, grade["grades"], keys[name], rows
         ).items():
             marks[arm][name] = result
-    summary = {}
-    for arm, results in marks.items():
-        full = [name for name, g in results.items() if "0" not in g["pass"]]
-        summary[arm] = {
-            "full": len(full),
-            "passed": full,
-            "turns": sum(g["pass"].count("1") for g in results.values()),
-            "first": sum(g["pass"][0] == "1" for g in results.values()),
-            "final": sum(g["pass"][-1] == "1" for g in results.values()),
-            "critical": {
-                name: g["critical"] for name, g in results.items() if g["critical"]
-            },
-            "cases": results,
-        }
+    summary = {
+        arm: {**_summary(results), "cases": results} for arm, results in marks.items()
+    }
     deltas = {}
     for reference_arm, reference in summary.items():
         deltas[reference_arm] = {
@@ -473,8 +530,31 @@ def compare(
         "generation_profile_sha256": fingerprint(configuration),
         "bundle_id": bundle_id,
         "review_sha256": fingerprint(submission),
+        **(
+            {"case_families": {case["id"]: case["family_id"] for case in cases}}
+            if all("family_id" in case for case in cases)
+            else {}
+        ),
         "activation_authorized": False,
     }
+
+
+def _same_comparison(existing: object, result: dict) -> bool:
+    if not isinstance(existing, dict) or not isinstance(existing.get("arms"), dict):
+        return False
+    arms = {}
+    for name, arm in existing["arms"].items():
+        if not isinstance(arm, dict) or not isinstance(arm.get("critical"), dict):
+            return False
+        critical = {}
+        for case, turns in arm["critical"].items():
+            if not isinstance(turns, list) or not all(
+                type(turn) is int for turn in turns
+            ):
+                return False
+            critical[case] = sorted(turns)
+        arms[name] = {**arm, "critical": critical}
+    return fingerprint({**existing, "arms": arms}) == fingerprint(result)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -513,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             with file_lock(target.with_suffix(target.suffix + ".lock")):
                 if target.exists():
-                    if read(target) != result:
+                    if not _same_comparison(read(target), result):
                         raise ValueError("Existing comparison uses different evidence")
                 else:
                     atomic_json(target, result)

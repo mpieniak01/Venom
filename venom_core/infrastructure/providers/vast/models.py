@@ -54,6 +54,8 @@ class WorkloadProfile(Contract):
     worker_tasks: list[Literal["vision", "audio"]] = Field(default=["vision", "audio"])
     disk_gb: int = Field(default=100, ge=16, le=10000)
     min_free_disk_bytes: int = Field(default=10_000_000_000, ge=0)
+    # Absence must not change serialized profiles or the digest of existing plans.
+    min_compute_cap: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     min_gpu_ram_mb: int = Field(default=24000, ge=0)
     min_cpu_ram_mb: int = Field(default=32000, ge=0)
     min_cpu_cores: float = Field(default=4, gt=0)

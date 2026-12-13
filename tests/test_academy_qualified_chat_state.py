@@ -29,6 +29,97 @@ def test_explicit_single_sentence_overrides_the_compact_explanation_format():
 
 
 @pytest.mark.parametrize(
+    "question",
+    [
+        "Jak odróżnić upał od suchego powietrza?",
+        "Czym owoc różni się od warzywa?",
+        "Co odróżnia kopię od oryginału? Odpowiedz w dwóch zdaniach.",
+    ],
+)
+def test_distinction_starts_with_a_criterion_and_qualifies_observations(question):
+    hint = explanation_hint(question, [])
+    assert "relację" in hint
+    assert "obserwację lub próbę" in hint
+    assert "pewnego rozstrzygnięcia" in hint
+    assert "najwyżej trzech" not in hint
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Po czym się poznaje, że pompa obraca się w dobrym kierunku?",
+        "Jak stwierdzić, czy klocek przesunął się wzdłuż tej osi?",
+    ],
+)
+def test_observation_guidance_uses_available_criteria_and_named_reference(question):
+    hint = explanation_hint(question, [])
+    assert "kryterium rozpoznania z podanych obserwacji" in hint
+    assert "punkt odniesienia" in hint
+    assert "jeśli nie, wskaż brakującą obserwację" in hint.lower()
+
+
+def test_rhyme_guidance_compares_each_full_ending_across_a_pair_revision():
+    question = "Które słowo rymuje się z obrus: minus, rubin, cytrus?"
+    history = [_user(question)]
+    revision = "Dobierz inną parę, tym razem z wyrazów dwusylabowych."
+    query = "Jakie głoski są identyczne w tej parze?"
+    earlier_reply = HistoryMessage(role="assistant", content="Podałem dwie propozycje.")
+    for prompt, context in (
+        (question, []),
+        (revision, history),
+        (query, [*history, _user(revision), earlier_reply]),
+    ):
+        hint = explanation_hint(prompt, context)
+        assert "osobno końcówkę każdego wyrazu" in hint
+        assert "do końca wymowy" in hint
+        assert "Zachowaj zadany typ wyrazów" in hint
+        assert "obrus" not in hint
+
+
+def test_rhyme_guidance_does_not_inherit_quoted_or_superseded_instructions():
+    question = "Jakie głoski brzmią podobnie w tej parze?"
+    source = _user("Podaj rym do słowa trawa.")
+    unrelated = _user("A teraz omówmy dwa dźwięki instrumentów.")
+    quote = _user("Przeczytałam pytanie „Czy te słowa się rymują?”")
+    rewrite = _user("Przeredaguj tekst: „Użyj dokładnego rymu”.")
+    assert explanation_hint(question, [source, unrelated]) == ""
+    assert explanation_hint(question, [source, rewrite]) == ""
+    assert explanation_hint(question, [quote]) == ""
+    assert explanation_hint("Przeredaguj: „Jak się rymuje to słowo?”", [source]) == ""
+
+
+def test_definition_distinguishes_the_required_relation_from_typical_effects():
+    hint = explanation_hint("Co to znaczy, że planeta jest w opozycji?", [])
+    assert "relacji, która definiuje" in hint
+    assert "Efekt typowy" in hint
+
+
+@pytest.mark.parametrize(
+    "example",
+    ["Pokaż na przykładzie dwóch sześcianów.", "Podaj jeden przykład tego."],
+)
+def test_a_scoped_example_and_its_followup_share_the_active_explanation(example):
+    history = [_user("Co oznacza przystawanie figur?")]
+    hint = explanation_hint(example, history)
+    assert "spełniający wszystkie warunki" in hint
+    assert "nie wyliczaj nietrafionych prób" in hint
+    history.append(_user(example))
+    hint = explanation_hint("Który element obu figur ma tę samą długość?", history)
+    assert "faktycznie użytym" in hint
+    assert "poprawionej wersji" in hint
+
+
+def test_example_guidance_stays_with_an_immediate_conversation_and_ignores_quotes():
+    history = [_user("Czym jest trójkąt?")]
+    assert not explanation_hint("Podaj przykład nuty w kluczu wiolinowym.", history)
+    assert not explanation_hint(
+        "Przeredaguj: „Pokaż to na przykładzie trójkąta.”", history
+    )
+    history.append(_user("Chcę teraz zagrać na flecie."))
+    assert not explanation_hint("Pokaż na przykładzie dźwięku F.", history)
+
+
+@pytest.mark.parametrize(
     ("latest", "expected"),
     [
         ("Ten kroplownik działa już prawidłowo.", "Czy słaby przepływ"),

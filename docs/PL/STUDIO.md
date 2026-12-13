@@ -214,6 +214,8 @@ Może się do nich odwołać w kolejnej turze po restarcie. Na prośbę o samo u
 źródło zwraca sprawdzony adres, jeśli z zapisu można wskazać jeden odnośnik.
 Brak hasła, niedostępność odczytu i niejednoznaczny link mają osobne odpowiedzi.
 
+W Studio Normal potwierdzony wynik kalkulatora i linki do zweryfikowanych źródeł są przypisane do zakończonej odpowiedzi. Linki źródłowe otwierają się w osobnej karcie. W eksperymentach Gemmy flagi `ACADEMY_GEMMA_STUDIO_PROVENANCE_ENABLED` i `ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED` pozostają domyślnie wyłączone. Włączaj je osobno do porównania, z odnotowanym profilem wykonania. Ścieżka recenzji semantycznej może wymagać dodatkowego wywołania modelu.
+
 ## Zweryfikowane zatrzymanie
 
 Używaj stop właściwego wariantu i środowiska. `stop-venom`/`stop-studio` zatrzymują

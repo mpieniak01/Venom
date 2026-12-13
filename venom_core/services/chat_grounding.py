@@ -120,24 +120,47 @@ _ENCYCLOPEDIC = re.compile(
     re.I,
 )
 _WIKI_REFERENCE = re.compile(r"\bwikipedi\w*\b", re.I)
+_WIKI_REVISION = r"(?:teraz )?(?:zamiast [\w’ -]{1,60}?,? )?"
+_WIKI_COMMAND = r"(?:sprawdź|ustal|zweryfikuj|odczytaj)"
+_WIKI_LOCATION = r"w (?:polskiej )?wikipedii"
 _WIKI_LOOKUP = re.compile(
-    r"^\s*(?:sprawdź|ustal|zweryfikuj|odczytaj)\b[^.!?;]{0,85}\bwikipedi\w*\b",
+    rf"^\s*{_WIKI_REVISION}(?:{_WIKI_COMMAND}\b[^.!?;]{{0,85}}\bwikipedi\w*\b"
+    rf"|{_WIKI_LOCATION}[:,]?\s+{_WIKI_COMMAND}\b)",
     re.I,
 )
 _WIKI_EXACT_TITLE = re.compile(
-    r"(?:sprawdź|zweryfikuj) w (?:polskiej )?wikipedii,? czy (?:jest|istnieje) "
-    r'(?:dokładne )?hasło (?:„(?P<polish>[^”]{1,180})”|"(?P<ascii>[^"]{1,180})"'
-    r"|«(?P<guillemets>[^»]{1,180})»)(?:[.;]\s+podaj wynik)?[.!?]?",
+    r"(?:sprawdź|zweryfikuj|ustal),?\s+(?:"
+    r"w (?:polskiej )?wikipedii,? czy (?:jest|istnieje)|"
+    r"czy w (?:polskiej )?wikipedii (?:jest|istnieje)) "
+    r"(?:dokładne )?hasło (?:o (?:dokładnym )?tytule )?"
+    r'(?:„(?P<polish>[^”\n]{1,180})”|"(?P<ascii>[^"\n]{1,180})"'
+    r"|«(?P<guillemets>[^»\n]{1,180})»)(?:[.;]\s+podaj wynik)?[.!?]?",
     re.I,
 )
 _WIKI_EXPLICIT_QUESTION = re.compile(
-    r"(?:sprawdź|odczytaj) w (?:polskiej )?wikipedii,?\s+|"
+    rf"{_WIKI_REVISION}(?:{_WIKI_COMMAND} {_WIKI_LOCATION}|{_WIKI_LOCATION}[:,]?\s+"
+    rf"{_WIKI_COMMAND}),?\s+|"
     r"korzystając z (?:polskiej )?wikipedii,?\s*(?:podaj,?\s+)?",
+    re.I,
+)
+_WIKI_TRAILING_LOOKUP = re.compile(
+    rf"^\s*(?P<question>[^?!\n]{{1,160}})\?\s*{_WIKI_COMMAND} {_WIKI_LOCATION}\b",
     re.I,
 )
 _WIKI_QUESTION_TOPIC = re.compile(
     r"(?:do czego służy(?:ł[ao]?)?(?: (?:sonda|misja|teleskop))?|"
-    r"nad jaką rzeką leży) (?P<topic>[^,.!?;\n]{1,100})",
+    r"co to jest|czym jest|kim (?:jest|był|była)|"
+    r"nad jaką rzeką leży|wokół czego (?:krąży|obraca się)|"
+    r"co (?:mierzy|wskazuje|wykrywa|obiega|okrąża)|"
+    r"kto (?:napisał|napisała|stworzył|stworzyła|zaprojektował|zaprojektowała|skomponował|skomponowała))"
+    r" (?P<topic>[^,.!?;\n]{1,100})",
+    re.I,
+)
+_WIKI_SAME_LOOKUP = re.compile(
+    r"(?:(?:poproszę|proszę|sprawdź|podaj) (?:jeszcze )?|a )?"
+    rf"(?:(?:o )?to samo (?:{_WIKI_COMMAND} )?(?:dla|o|w przypadku)|dla) "
+    r'(?P<topic>[\w„«"][\w ()’„”«»"-]{0,99}?)'
+    r"(?:,? (?:(?:też|również) )?(?:z (?:linkiem|odnośnikiem)|i (?:link|odnośnik)))?[.!?]?",
     re.I,
 )
 _WIKI_COMPARISON = re.compile(
@@ -151,12 +174,22 @@ _WIKI_FORMAT_TRAILER = re.compile(
     r"[.?!;]\s+(?:dołącz|pokaż|podaj) (?:link|odnośnik|odsyłacz)[.!?]?$",
     re.I,
 )
+_WIKI_LINK_SUFFIX = re.compile(
+    r"\b(?:link|odnośnik|odsyłacz|adres)\s+do\s+hasła"
+    r"(?:\s+o\s+(?P<description>[^.!?,;:\n]{1,48}))?[.!?]?\s*$",
+    re.I,
+)
+_WIKI_CREDENTIALS = re.compile(
+    r"\b(?:login\w*|logowani\w*|poświadczeni\w*|uwierzytelni\w*|reset\w*|password\w*)\b",
+    re.I,
+)
 _WIKI_ENTRY_TERMS = re.compile(
     r"\bhasł\w*\s+(?:polsk\w+\s+)?wikipedi\w*\b(?!\s*[:=])"
     r"|\b(?:link|odnośnik|adres)(?:\s+do)?\s+"
-    r"(?:użytego|właściwego|encyklopedycznego|wykorzystanego)\s+hasła"
+    r"(?:użytego|nowego|właściwego|encyklopedycznego|wykorzystanego)\s+hasła"
     r"(?=\s*(?:[.!?]|$|w\s+(?:jednym|dwóch)\s+(?:krótk\w+\s+)?zdani\w*\b))"
-    r"|\b(?:podaj|dołącz|pokaż)\s+(?:link|odnośnik|adres)(?:\s+do)?\s+hasła"
+    r"|\b(?:podaj|dołącz|pokaż)\s+(?:link|odnośnik|odsyłacz|adres)(?:\s+do)?\s+hasła"
+    r"(?:\s+o\s+(?:nim|niej|nich))?"
     r"(?=\s*(?:[.!?]|$))"
     r"|\badresem\s+(?:użyte|właściwe|wykorzystane)\s+hasło(?=\s*(?:[.!?]|$))",
     re.I,
@@ -262,12 +295,43 @@ class PublicSourceUnavailable(StrEnum):
     NEWS = "\nCurrent news could not be retrieved; say this explicitly."
 
 
+def _wiki_question(message: str) -> re.Match[str] | None:
+    if prefix := _WIKI_EXPLICIT_QUESTION.match(message):
+        return _WIKI_QUESTION_TOPIC.match(message, prefix.end())
+    if trailing := _WIKI_TRAILING_LOOKUP.match(message):
+        start, end = trailing.span("question")
+        return _WIKI_QUESTION_TOPIC.fullmatch(message, start, end)
+    return None
+
+
+def explicit_wikipedia_lookup(message: str) -> bool:
+    """Identify an explicit request, without authorizing the external call."""
+    return _WIKI_LOOKUP.match(message) is not None or (
+        _WIKI_TRAILING_LOOKUP.match(message) is not None
+        and _wiki_question(message) is not None
+    )
+
+
 def _private_context(message: str) -> bool:
     if _WIKI_EXACT_TITLE.fullmatch(message.strip()):
         message = re.sub(r"\bhasło\b", " ", message, count=1, flags=re.I)
     elif _WIKI_REFERENCE.search(message) and (
-        _ENCYCLOPEDIC.search(message) or _WIKI_LOOKUP.search(message)
+        _ENCYCLOPEDIC.search(message) or explicit_wikipedia_lookup(message)
     ):
+        if _WIKI_CREDENTIALS.search(message):
+            return True
+        # A link noun phrase can follow any instruction, but only when
+        # the provider will receive a separate, bounded public subject.
+        if link_request := _WIKI_LINK_SUFFIX.search(message):
+            topic = _wiki_topic(message)
+            description = link_request["description"] or ""
+            if (
+                topic != message
+                and not _PRIVATE.search(topic)
+                and not _PRIVATE.search(description)
+                and not _PRIVATE_NOTE_SOURCE.search(description)
+            ):
+                message = message[: link_request.start()]
         message = _WIKI_ENTRY_TERMS.sub(" ", message)
     return bool(_PRIVATE.search(message) or _PRIVATE_NOTE_SOURCE.search(message))
 
@@ -391,6 +455,21 @@ def grounding_follow_up(message: str, previous_user: str) -> str:
     ):
         return f"Prognoza pogody: {message}"
     return message
+
+
+def is_wikipedia_follow_up(message: str) -> bool:
+    return _WIKI_SAME_LOOKUP.fullmatch(message.strip()) is not None
+
+
+def wikipedia_follow_up_query(message: str, previous_user: str) -> str | None:
+    """Repeat the verified lookup operation with the new topic supplied by the user."""
+    next_topic = _WIKI_SAME_LOOKUP.fullmatch(message.strip())
+    original = previous_user.strip()
+    question = _wiki_question(original)
+    if next_topic is None or question is None:
+        return None
+    field = original[question.start() : question.start("topic")]
+    return f"Sprawdź w polskiej Wikipedii, {field}{next_topic['topic']}."
 
 
 def _today_utc() -> date:
@@ -598,11 +677,17 @@ async def _wiki_exact_title(message: re.Match[str], policy: str) -> str:
     )
 
 
+_QUOTED_WIKI_SUBJECT = re.compile(
+    r'(?:[\w-]+ ){0,3}(?:„(?P<polish>[^”\n]+)”|«(?P<guillemets>[^»\n]+)»|"(?P<ascii>[^"\n]+)")'
+)
+
+
 def _wiki_topic(message: str) -> str:
     topic = message
-    explicit = _WIKI_EXPLICIT_QUESTION.match(message)
-    if explicit and (question := _WIKI_QUESTION_TOPIC.match(message, explicit.end())):
+    if question := _wiki_question(message):
         topic = question["topic"].strip()
+        if title := _QUOTED_WIKI_SUBJECT.fullmatch(topic):
+            return title["polish"] or title["guillemets"] or title["ascii"]
     lookup = _WIKI_LOOKUP.match(message)
     definition = message[lookup.end() :].lstrip(" ,:") if lookup else message
     if prefix := _WIKI_TOPIC_PREFIX.match(definition):

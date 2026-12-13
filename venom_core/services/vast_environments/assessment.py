@@ -100,6 +100,7 @@ def _check_minimums(
         "gpu_mem_bw": profile.min_gpu_mem_bw_gb_s,
         "cpu_ram": profile.min_cpu_ram_mb,
         "gpu_ram": profile.min_gpu_ram_mb,
+        "compute_cap": profile.min_compute_cap,
         "cpu_cores_effective": profile.min_cpu_cores,
         "reliability": profile.min_reliability,
         "disk_space": profile.disk_gb,

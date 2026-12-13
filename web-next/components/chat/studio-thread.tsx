@@ -7,9 +7,10 @@ import { OpenRouterCost } from "@/components/cockpit/openrouter-cost";
 import { useLanguage } from "@/lib/i18n";
 import type { ChatMessage } from "@/components/cockpit/cockpit-chat-thread";
 import type { HistoryRequestDetail } from "@/lib/types";
+type StudioMessageData = ChatMessage & { studioEvidence?: import("@/lib/studio-evidence").StudioEvidence };
 const Message = memo(function StudioMessage({ message, detail, onError, noteSession }: Readonly<{
   noteSession?: string;
-  message: ChatMessage; detail?: HistoryRequestDetail; onError: (message: string) => void;
+  message: StudioMessageData; detail?: HistoryRequestDetail; onError: (message: string) => void;
 }>) {
   const { t } = useLanguage(); const [copied, setCopied] = useState(false);
   const [note, setNote] = useState<"idle" | "saving" | "saved">("idle");
@@ -46,9 +47,21 @@ const Message = memo(function StudioMessage({ message, detail, onError, noteSess
       <Bookmark size={14} />{t(noteLabel[note])}
     </button>}
   </>;
+  const showProof = message.role === "assistant" && !message.pending && !message.policyBlocked
+    && message.status === "COMPLETED" && !!message.requestId;
+  const receipt = message.studioEvidence?.calculator ??
+    (detail?.request_id === message.requestId ? detail?.studioCalculator : undefined);
+  const links = message.studioEvidence?.links;
   const turnCost = message.role === "assistant" && detail?.openrouter_cost;
   return <article className={"studio-message studio-message-" + message.role} data-testid={"chat2-message-" + message.role}>
     <ConversationBubble {...message} requestId={message.requestId ?? undefined} text={message.text} footerActions={messageActions} />
+    {showProof && receipt && <p className="studio-muted text-sm" data-testid="studio-calculator-receipt">
+      {t("chat2.calculatorSucceeded")} · <strong>{receipt.value}{receipt.unit && " " + receipt.unit}</strong>
+    </p>}
+    {showProof && !!links?.length && <div className="studio-muted text-sm" data-testid="studio-source-receipt">
+      {t("chat2.sourcesRead")}
+      {links.map(url => <a key={url} href={url} className="block break-all underline" target="_blank" rel="noopener noreferrer">{url}</a>)}
+    </div>}
     {message.role === "assistant" && (detail?.model_identity ?? message.modelIdentity) && <p className="studio-message-meta studio-muted" data-testid="native-turn-identity">{t("chat2.nativeText.usedWeights")}: {(detail?.model_identity ?? message.modelIdentity)!.adapter_id} · {(detail?.model_identity ?? message.modelIdentity)!.weights_sha256}</p>}
     {!!message.materialIds?.length && <p className="studio-message-meta studio-muted">{t("chat2.materials")}: {message.materialIds.length}</p>}
     {turnCost && <details className="studio-message-meta studio-turn-cost"><summary>{t("chat2.costs")}</summary><OpenRouterCost cost={turnCost} t={t} /></details>}
@@ -63,11 +76,12 @@ const Message = memo(function StudioMessage({ message, detail, onError, noteSess
   previous.message.timestamp === next.message.timestamp && previous.message.requestId === next.message.requestId && previous.message.role === next.message.role &&
   previous.message.contextUsed === next.message.contextUsed && previous.message.policyBlocked === next.message.policyBlocked &&
   previous.message.reasonCode === next.message.reasonCode && previous.message.userMessage === next.message.userMessage &&
+  previous.message.studioEvidence === next.message.studioEvidence &&
   previous.message.modelIdentity === next.message.modelIdentity &&
   previous.message.materialIds?.join("|") === next.message.materialIds?.join("|"));
 export function StudioThread({ messages, details, scrollRef, onScroll, loading, onError, noteSession }: Readonly<{
   noteSession?: string;
-  messages: ChatMessage[]; details: Record<string, HistoryRequestDetail>; scrollRef: React.RefObject<HTMLDivElement>; onScroll: () => void; loading: boolean; onError: (message: string) => void;
+  messages: StudioMessageData[]; details: Record<string, HistoryRequestDetail>; scrollRef: React.RefObject<HTMLDivElement>; onScroll: () => void; loading: boolean; onError: (message: string) => void;
 }>) {
   const { t } = useLanguage(); const [visibleCount, setVisibleCount] = useState(60);
   const visible = messages.slice(-visibleCount);

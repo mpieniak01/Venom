@@ -1,0 +1,17 @@
+[Unit]
+Description=Venom Academy Gemma 12B Vast campaign %i
+Wants=network-online.target
+Requires=venom-gemma-vast-guard@%i.timer
+After=network-online.target venom-gemma-vast-guard@%i.timer
+ConditionPathExists=%h/venom/data/training/gemma-remote/%i/job.json
+
+[Service]
+Type=exec
+WorkingDirectory=%h/venom
+Environment=ENV_FILE=%h/venom/.env.dev
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+NoNewPrivileges=true
+ExecStart=%h/venom/.venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/%i
+ExecStopPost=%h/venom/.venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/%i --cleanup-only
+TimeoutStopSec=180

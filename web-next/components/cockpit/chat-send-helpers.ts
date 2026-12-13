@@ -1,5 +1,6 @@
 import { isNativeTextRuntime, readNativeTextIdentity, type NativeTextIdentity } from "@/lib/native-text-chat";
 import { chatMaterialError } from "@/lib/chat-error";
+import { studioCalculatorDone } from "@/lib/studio-evidence";
 import { pendingOpenRouterCost, readOpenRouterCost, readOpenRouterMetadata, readOpenRouterUsage } from "@/lib/openrouter-chat";
 import { isGuardedChatRuntime, isOpenRouterRuntime } from "@/lib/remote-chat";
 import { createParser } from "eventsource-parser";
@@ -303,6 +304,7 @@ function assertCompletedRemoteStream(
 }
 
 type SimpleTaskSendParams = {
+    refreshSessionHistory?: ChatSendParams["refreshSessionHistory"];
     studioNormal?: boolean;
     polishVoice?: boolean;
     useNotes?: boolean;
@@ -395,6 +397,23 @@ function buildSimpleTaskPayload(params: SimpleTaskSendParams) {
         ...(params.polishVoice ? { polishVoice: true } : {}),
         ...(params.expectedQuoteHash ? { expectedQuoteHash: params.expectedQuoteHash } : {}),
     };
+}
+
+async function readSimpleTaskStream(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    onChunk: (chunk: string) => void,
+) {
+    const decoder = new TextDecoder();
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            if (chunk) onChunk(chunk);
+        }
+    } finally {
+        reader.releaseLock();
+    }
 }
 
 export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
@@ -513,11 +532,11 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             throw new Error("Brak strumienia odpowiedzi z API.");
         }
 
-        const decoder = new TextDecoder();
         let buffer = "";
         const startedAt = Date.now();
         let firstChunkLogged = false;
         let streamCompleted = false;
+        let studioCalculator: ReturnType<typeof studioCalculatorDone>;
 
         const handleContent = (raw: string) => {
             if (params.isCancelled?.()) throw new DOMException("Stopped", "AbortError");
@@ -550,7 +569,8 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             }
         };
         const handleDone = (raw: string) => {
-            const completion = openRouter || native ? JSON.parse(raw) : {};
+            const completion = openRouter || native || (params.studioNormal && raw.trim()) ? JSON.parse(raw) : {};
+            if (params.studioNormal) studioCalculator = studioCalculatorDone(completion, native);
             if (native) {
               if (!nativeIdentity) throw new Error("omni_native_text_selection_changed");
               acceptNativeIdentity(completion.model_identity);
@@ -578,18 +598,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             onEvent: message => eventHandlers.get(message.event ?? "")?.(message.data),
         });
 
-        try {
-            while (true) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                const chunk = decoder.decode(value, { stream: true });
-                if (chunk) {
-                    parser.feed(chunk);
-                }
-            }
-        } finally {
-            reader.releaseLock();
-        }
+        await readSimpleTaskStream(reader, chunk => parser.feed(chunk));
 
         assertCompletedRemoteStream(activeServerInfo, streamCompleted);
         params.onCompleted?.(buffer);
@@ -634,6 +643,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
                 llm_config_hash: activeServerInfo?.config_hash ?? null,
                 llm_runtime_id: activeServerInfo?.runtime_id ?? null,
                 ...(nativeIdentity ? {model_identity: nativeIdentity} : {}),
+                ...(studioCalculator ? { studioCalculator } : {}),
                 ...(accounting ? {openrouter_cost: accounting, openrouter_metadata: provenance, ...(actualUsage ? {openrouter_usage: actualUsage} : {})} : {}),
                 forced_tool: null,
                 forced_provider: null,
@@ -645,6 +655,10 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
                 steps,
             },
         }));
+        // Public source receipts are only available in persisted session history.
+        if (params.studioNormal && resolvedSession && streamCompleted && !studioCalculator) {
+            void params.refreshSessionHistory?.().catch(() => undefined);
+        }
         // The stream already persisted the conversation. Index it without blocking the next send.
         if (!params.studioNormal && resolvedSession && headerRequestId && ingestMemoryEntry) {
             void ingestMemoryEntry({

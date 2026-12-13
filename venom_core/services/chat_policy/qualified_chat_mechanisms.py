@@ -11,6 +11,7 @@ from venom_core.services.chat_policy.qualified_chat_explanations import (
     active_explanation_topic,
     changes_example,
     explanation_hint,
+    has_explicit_explanation_format,
 )
 from venom_core.services.chat_policy.qualified_chat_quote import without_quotes
 from venom_core.services.chat_policy.qualified_chat_sources import read_card
@@ -498,7 +499,9 @@ def checked_explanation(
 ) -> CheckedExplanation | None:
     if token_budget is not None and token_budget < 96:
         return None
-    if not explanation_hint(question, history, token_budget=token_budget):
+    if has_explicit_explanation_format(question) or not explanation_hint(
+        question, history, token_budget=token_budget
+    ):
         return None
 
     visible = _visible(question)

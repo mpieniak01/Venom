@@ -23,8 +23,24 @@ _PUBLIC_CHECK = re.compile(
 _NO_LOOKUP = re.compile(
     r"\b(?:bez (?:\w+ )?(?:wyszukiwania|szukania|sprawdzania|korzystania z internetu)|"
     r"nie (?:szukaj|wyszukuj)(?: ponownie)?\b|"
+    r"nie (?:sprawdzaj|weryfikuj) ponownie\b|"
+    r"nie (?:ponawiaj|powtarzaj|wykonuj|inicjuj|uruchamiaj) "
+    r"(?:(?:nowego|kolejnego|ponownego|zewnętrznego|żadnego) )?"
+    r"(?:odczytu|wyszukiwania|zapytania do źródła)\b|"
+    r"bez (?:(?:nowego|kolejnego|ponownego|zewnętrznego) )?(?:odczytu|zapytania do źródła)\b|"
     r"nie (?:sprawdzaj|weryfikuj) (?:ponownie )?"
     r"(?:internetu|w internecie|w sieci|online|na stronie)|nie korzystaj z internetu)\b",
+    re.I,
+)
+_LOCAL_LOOKUP_OBJECT = re.compile(
+    r"\s+(?:(?:lokaln\w*|prywatn\w*|zapisan\w*) )?"
+    r"(?:plik\w*|załącznik\w*|notat\w*|lokaln\w* dokument\w*)\b",
+    re.I,
+)
+_ALSO_PUBLIC_LOOKUP_OBJECT = re.compile(
+    r"\b(?:ani|i|lub|oraz)\s+(?:(?:odczytu|sprawdzania)\s+)?"
+    r"(?:(?:w\s+)?(?:(?:publiczn\w*|zewnętrzn\w*)\s+)?"
+    r"(?:źródł\w*|internet\w*|internecie|sieci|wikipedi\w*|rss)|na\s+stron\w*|online)\b",
     re.I,
 )
 _LOCAL_REVISION = re.compile(
@@ -71,12 +87,25 @@ def source_revision_hint(text: str) -> str:
     return ""
 
 
+def _blocks_public_lookup(visible: str, end: int) -> bool:
+    local = _LOCAL_LOOKUP_OBJECT.match(visible, end)
+    if local is None:
+        return True
+    remaining_clause = re.split(r"[.!?;]", visible[local.end() :], maxsplit=1)[0]
+    return _ALSO_PUBLIC_LOOKUP_OBJECT.search(remaining_clause) is not None
+
+
 def _lookup_instruction(visible: str) -> bool | None:
     requested = max(
         (match.start() for match in _PUBLIC_CHECK.finditer(visible)), default=-1
     )
     declined = max(
-        (match.start() for match in _NO_LOOKUP.finditer(visible)), default=-1
+        (
+            match.start()
+            for match in _NO_LOOKUP.finditer(visible)
+            if _blocks_public_lookup(visible, match.end())
+        ),
+        default=-1,
     )
     if requested == declined:
         return None

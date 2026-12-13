@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -24,6 +24,9 @@ from venom_core.config import DEFAULT_SIMPLE_MODE_SYSTEM_PROMPT, SETTINGS
 from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS
 from venom_core.core.metrics import get_metrics_collector
 from venom_core.core.tracer import TraceStatus
+from venom_core.infrastructure.traffic_control.http_client import (
+    TrafficControlRejection,
+)
 from venom_core.services import llm_simple_transport, operator_preferences
 from venom_core.services.agent_personality import current_personality
 from venom_core.services.background_priority import run_drainable_thread
@@ -51,6 +54,7 @@ from venom_core.services.chat_policy.direct_text import (
 )
 from venom_core.services.chat_policy.qualified_chat import (
     GENERATION_TRUNCATED,
+    SINGLE_OPTION_INSTRUCTION,
     CalendarClaimStream,
     QualifiedReply,
     prepare_reply,
@@ -110,8 +114,11 @@ from venom_core.services.chat_policy.studio_claims import (
     stated_packaging_reply,
     topic_only_sms,
 )
+from venom_core.services.chat_policy.studio_constraints import studio_constraint_hint
+from venom_core.services.chat_policy.studio_context import studio_followup_messages
 from venom_core.services.chat_policy.studio_dialog import studio_dialog
 from venom_core.services.chat_policy.studio_dialog_compare import studio_comparison
+from venom_core.services.chat_policy.studio_editorial import editorial_contract
 from venom_core.services.chat_policy.studio_everyday_help import (
     POULTRY_PREPARATION_HINT,
     everyday_decision_hint,
@@ -138,6 +145,9 @@ from venom_core.services.chat_policy.studio_publication import (
 from venom_core.services.chat_policy.studio_quantity import studio_quantity
 from venom_core.services.chat_policy.studio_record_summary import evidence_hint
 from venom_core.services.chat_policy.studio_revision import studio_revision
+from venom_core.services.chat_policy.studio_semantic_review import (
+    prepare_semantic_review,
+)
 from venom_core.services.chat_policy.studio_sources import asks_for_used_wikipedia_link
 from venom_core.services.chat_policy.studio_state_evidence import verified_state_reply
 from venom_core.services.chat_policy.studio_visibility import studio_visibility
@@ -222,6 +232,7 @@ from venom_core.services.ollama_text_adapter import (
     plain_text_rewrite,
     qualified_profile,
 )
+from venom_core.services.public_source_evidence import unverified_read_claim
 from venom_core.services.runtime_dependencies import (
     get_model_manager,
     get_request_tracer,
@@ -254,6 +265,9 @@ _SSE_EVENT_START = "event: start\ndata: {}\n\n"
 _SSE_EVENT_DONE = "event: done\ndata: {}\n\n"
 _SSE_CONTENT_PREFIX = "event: content\ndata: "
 _SSE_MEDIA_TYPE = "text/event-stream"
+_STUDIO_SEMANTIC_DEADLINE_SECONDS = 1.8
+_STUDIO_SEMANTIC_MIN_WINDOW_SECONDS = 0.75
+_STUDIO_REVIEW_TASKS: set[asyncio.Task[dict[str, Any] | None]] = set()
 _NON_STREAM_INVALID_RESPONSE_CODE = "llm_invalid_response"
 httpx = llm_simple_transport.httpx_module()
 
@@ -1248,16 +1262,12 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
     count = reply.exact_sentences
     if count is not None and draft_sentence_count(draft) != count:
         return "Nie udało się przygotować odpowiedzi w wymaganej liczbie zdań."
+    if reply.editorial is not None and (issue := reply.editorial.draft_issue(draft)):
+        return issue
     if reply.caption is not None and not reply.caption.accepts(draft):
         return "Nie udało się przygotować podpisu z wszystkimi podanymi szczegółami."
-    if reply.preparation_steps is not None and not has_preparation_steps(
-        draft, reply.preparation_steps, require_action=not reply.generic_ordered_steps
-    ):
-        return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
-    if reply.preparation_steps is not None and not has_cooked_poultry(
-        draft, cooking_required=reply.cook_poultry_from_raw
-    ):
-        return "Nie udało się potwierdzić właściwego przygotowania drobiu w przepisie."
+    if issue := _studio_preparation_issue(reply, draft):
+        return issue
     if reply.short_dialogue == "question" and (
         draft.count("?") != 1 or not draft.strip().endswith("?")
     ):
@@ -1268,6 +1278,18 @@ def _studio_prose_issue(reply: QualifiedReply, draft: str) -> str | None:
         return (
             "Nie udało się przygotować jednej wersji ćwiczenia zgodnej z ograniczeniem."
         )
+    return None
+
+
+def _studio_preparation_issue(reply: QualifiedReply, draft: str) -> str | None:
+    if reply.preparation_steps is None:
+        return None
+    if not has_preparation_steps(
+        draft, reply.preparation_steps, require_action=not reply.generic_ordered_steps
+    ):
+        return "Nie udało się przygotować kompletnej instrukcji w wymaganej liczbie kroków."
+    if not has_cooked_poultry(draft, cooking_required=reply.cook_poultry_from_raw):
+        return "Nie udało się potwierdzić właściwego przygotowania drobiu w przepisie."
     return None
 
 
@@ -1284,6 +1306,8 @@ async def _retry_studio_prose(
         )
         if not reply.generic_ordered_steps or reply.cook_poultry_from_raw:
             shape += f" {POULTRY_PREPARATION_HINT}"
+    if reply.editorial is not None:
+        shape += f" {reply.editorial.shape_hint}"
     if reply.short_dialogue == "action":
         shape += (
             " Wybierz jeden przykład. Opuść „lub”, „np.” i wszystkie dalsze możliwości."
@@ -1315,12 +1339,109 @@ async def _retry_studio_prose(
     return _studio_prose_issue(reply, content) or reply.publish(content)
 
 
+def _studio_review_finished(task: asyncio.Task[dict[str, Any] | None]) -> None:
+    _STUDIO_REVIEW_TASKS.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        logger.debug("Studio semantic review worker failed")
+
+
+async def _run_studio_review(
+    runtime: LLMRuntimeInfo, url: str, payload: dict[str, Any], deadline: float
+) -> dict[str, Any] | None:
+    expected_runtime_id, expected_config_hash = _expected_vast_identity(runtime)
+    try:
+        async with runtime_request_guard(
+            request_kind="studio_semantic_review",
+            provider=runtime.provider,
+            model=payload["model"],
+            expected_runtime_id=expected_runtime_id,
+            expected_config_hash=expected_config_hash,
+            runtime_identity=runtime.runtime_id,
+        ):
+            if time.perf_counter() >= deadline:
+                return None
+            result = await _read_non_stream_data(runtime, url, payload)
+            if not isinstance(result, dict) or result.get("done") is not True:
+                raise llm_simple_transport.UpstreamStreamError(
+                    "studio_review_incomplete"
+                )
+            return result
+    except (
+        TrafficControlRejection,
+        HTTPException,
+        TimeoutError,
+        httpx.HTTPError,
+        ValueError,
+        llm_simple_transport.UpstreamStreamError,
+    ):
+        logger.debug("Studio semantic review unavailable")
+        return None
+
+
+async def _review_studio_prose(
+    reply: QualifiedReply,
+    draft: str,
+    original: dict[str, Any],
+    runtime: LLMRuntimeInfo,
+    url: str,
+    payload: dict[str, Any],
+    deadline: float,
+) -> str:
+    review = reply.semantic_review
+    remaining = deadline - time.perf_counter()
+    if (
+        review is None
+        or remaining < _STUDIO_SEMANTIC_MIN_WINDOW_SECONDS
+        or not _plain_native_response(original)
+    ):
+        return draft
+    review_payload = review.payload(draft, payload)
+    if review_payload is None or _STUDIO_REVIEW_TASKS:
+        return draft
+    task = asyncio.create_task(
+        _run_studio_review(runtime, url, review_payload, deadline)
+    )
+    _STUDIO_REVIEW_TASKS.add(task)
+    task.add_done_callback(_studio_review_finished)
+    # The waiting request and the native operation have separate lifetimes.
+    done, _ = await asyncio.wait(
+        (task,), timeout=max(0.0, deadline - time.perf_counter())
+    )
+    if not done or task.cancelled() or time.perf_counter() > deadline:
+        return draft
+    result = task.result()
+    if not _plain_native_response(result) or _draft_truncated(result):
+        return draft
+    # Native requests report token usage separately for each local evaluation.
+    for key in ("prompt_eval_count", "eval_count"):
+        earlier, reviewed = original.get(key), result.get(key)
+        if (
+            type(earlier) is int
+            and earlier >= 0
+            and type(reviewed) is int
+            and reviewed >= 0
+        ):
+            original[key] = earlier + reviewed
+    candidate = review.replacement(completed_native_draft(result), draft)
+    if (
+        candidate is None
+        or _studio_prose_issue(reply, candidate)
+        or unverified_read_claim(candidate, None)
+    ):
+        return draft
+    if reply.publish(candidate) != candidate:
+        return draft
+    return candidate
+
+
 async def _publish_qualified_draft(
     reply: QualifiedReply,
     data: dict[str, Any],
     runtime: LLMRuntimeInfo,
     url: str,
     payload: dict[str, Any],
+    *,
+    semantic_deadline: float,
 ) -> str | None:
     content = completed_native_draft(data)
     if reply.review_draft is not None:
@@ -1337,14 +1458,15 @@ async def _publish_qualified_draft(
     repair = reply.repair(content)
     if repair is None:
         return await _publish_without_option_repair(
-            reply, data, runtime, url, payload, content
+            reply, data, runtime, url, payload, content, semantic_deadline
         )
     kept, schema = repair
     request = {
         "role": "user",
         "content": (
-            "Uzupełnij wyłącznie brakujące, samodzielne i zgodne propozycje. "
-            "Zachowaj wszystkie warunki. Zaakceptowane opcje: "
+            "Uzupełnij wyłącznie brakujące propozycje. "
+            f"{SINGLE_OPTION_INSTRUCTION} "
+            "Zachowaj wszystkie warunki. Podaj inne opcje niż zaakceptowane: "
             + json.dumps(kept, ensure_ascii=False)
         ),
     }
@@ -1367,6 +1489,7 @@ async def _publish_without_option_repair(
     url: str,
     payload: dict[str, Any],
     content: str,
+    semantic_deadline: float,
 ) -> str:
     if _draft_truncated(data):
         if (
@@ -1383,6 +1506,10 @@ async def _publish_without_option_repair(
             return issue
         return await _retry_studio_prose(reply, runtime, url, payload)
     answer = reply.publish(content)
+    if answer == content and reply.semantic_review is not None:
+        answer = await _review_studio_prose(
+            reply, answer, data, runtime, url, payload, semantic_deadline
+        )
     return reply.review_draft.publish_initial(answer) if reply.review_draft else answer
 
 
@@ -1457,11 +1584,14 @@ async def _stream_simple_chunks_non_stream(
                 )
                 return
 
-            runtime_telemetry = _extract_runtime_telemetry(data)
-            usage = _token_usage_from_telemetry(runtime_telemetry)
             content = (
                 await _publish_qualified_draft(
-                    qualified_reply, data, runtime, completions_url, payload
+                    qualified_reply,
+                    data,
+                    runtime,
+                    completions_url,
+                    payload,
+                    semantic_deadline=stream_start + _STUDIO_SEMANTIC_DEADLINE_SECONDS,
                 )
                 if qualified_reply is not None
                 else _extract_message_content(data, fallback_text="")
@@ -1482,6 +1612,8 @@ async def _stream_simple_chunks_non_stream(
                     + "\n\n"
                 )
                 return
+            runtime_telemetry = _extract_runtime_telemetry(data)
+            usage = _token_usage_from_telemetry(runtime_telemetry)
             logprobs_telemetry = _extract_logprobs_telemetry(data)
             if logprobs_telemetry is not None:
                 yield (
@@ -1855,21 +1987,13 @@ def _qualified_studio_request(
 
 
 _STUDIO_ORDINARY_DRAFT_POLICY = (
-    "Odpowiadaj krótko i od razu w żądanej formie, bez wstępu, podsumowania "
-    "ani kilku wersji, chyba że użytkownik ich chce. Bez wskazania formy zwykle "
-    "wystarczą najwyżej trzy krótkie zdania. "
-    "Przy korekcie zachowaj wszystkie pozostałe ustalenia, liczby i warunki. "
-    "Obowiązek dotyczy wyłącznie wskazanej osoby lub rzeczy. Gdy ją usunięto, "
-    "usuń także przypisany do niej obowiązek. "
-    "Plan, warunkowa zgoda, brak dowodu i wykonanie to odrębne stany. "
-    "Brak dowodu nie przesądza, że działanie się nie odbyło. "
-    "Zachowaj sens ograniczeń, np. „najwcześniej”, „tylko jeśli”, „co najmniej” "
-    "i przybliżenia. W opisie planu użyj słowa „plan” lub „zamierza”. "
-    "Po zmianie warunku porównaj możliwości od nowa według celu użytkownika. "
-    "Najpierw uwzględnij warunek wykonalności, a później wygodę. "
-    "Zachowaj nazwy i rozróżnienia z podanego opisu. "
-    "W razie braku rozstrzygającego faktu zaznacz warunek lub dopytaj. "
-    "Pełna odpowiedź ma zachować wymagane szczegóły także wtedy, gdy jest krótka."
+    "Odpowiedz bezpośrednio w wymaganej formie. Oprzyj ustalenia zadania "
+    "na wypowiedziach użytkownika i pokwitowaniach narzędzi. "
+    "Po korekcie zmień wskazane pole, zachowując pozostałe warunki, liczby i role. "
+    "Rozróżniaj plan, warunkową zgodę i wykonanie poświadczone wynikiem. "
+    "Nie dopisuj obietnic ani wykonanych działań bez podstawy. "
+    "W wyjaśnieniu podaj przyczynę albo sprawdzalne kryterium. "
+    "Zadaj jedno konkretne pytanie tylko wtedy, gdy brakuje informacji potrzebnej do wyniku."
 )
 
 
@@ -1909,7 +2033,8 @@ def _unqualified_studio_source_reply(
         and _plain_text_request(request)
         and request._studio_public_scope_reply
         and (
-            evidence.get("scope") in {"wiki_title_missing", "unavailable"}
+            not evidence
+            or evidence.get("scope") in {"wiki_title_missing", "unavailable"}
             or asks_for_used_wikipedia_link(request.content)
         )
     ):
@@ -2039,34 +2164,24 @@ def _prepare_qualified_studio_draft(request: SimpleChatRequest) -> QualifiedRepl
         prose_with_advice=(
             exact_sentences is not None
             or caption is not None
-            or bool(
-                ordinary_repair
-                and (
-                    short_dialogue_kind(request.content)
-                    or requests_single_step(request.content)
-                    or wants_preparation_steps(request.content)
-                )
-            )
+            or (ordinary_repair and _studio_draft_requires_prose(request.content))
         ),
         ordered_steps=ordinary_repair
         and ordered_step_count(request.content) is not None,
         studio_exercise_revision=ordinary_repair,
     )
+    constraint_hint = ""
+    if ordinary_repair and not original.local_text:
+        constraint_hint = studio_constraint_hint(request.content, users)
+        if constraint_hint:
+            original = replace(
+                original, hint=" ".join(filter(None, (original.hint, constraint_hint)))
+            )
+    semantic_risk = bool(users and constraint_hint)
     original, review_prepared = _prepare_qualified_review(original, request)
     if review_prepared:
         return original
-    if SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED and (
-        not original.requires_complete_draft
-        or (
-            ordinary_repair
-            and not replace(original, restrictions=frozenset()).requires_complete_draft
-        )
-    ):
-        original = replace(
-            original,
-            hint=" ".join(filter(None, (original.hint, _STUDIO_ORDINARY_DRAFT_POLICY))),
-            retry_truncated=True,
-        )
+    original = _with_studio_truncation_retry(original, ordinary_repair=ordinary_repair)
     if ordinary_repair:
         if hint := interval_revision_hint(request.content, users):
             original = replace(
@@ -2075,7 +2190,82 @@ def _prepare_qualified_studio_draft(request: SimpleChatRequest) -> QualifiedRepl
         original = _with_studio_ordinary_contract(
             original, request, exact_sentences, users, caption
         )
-    return original
+        original, editorial_risk = _with_studio_editorial_contract(
+            original, request.content, users
+        )
+        semantic_risk |= editorial_risk
+    return _with_studio_semantic_review(original, request, risky=semantic_risk)
+
+
+def _studio_draft_requires_prose(content: str) -> bool:
+    return bool(
+        short_dialogue_kind(content)
+        or requests_single_step(content)
+        or wants_preparation_steps(content)
+    )
+
+
+def _with_studio_truncation_retry(
+    reply: QualifiedReply, *, ordinary_repair: bool
+) -> QualifiedReply:
+    if SETTINGS.ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED and (
+        not reply.requires_complete_draft
+        or (
+            ordinary_repair
+            and not replace(reply, restrictions=frozenset()).requires_complete_draft
+        )
+    ):
+        return cast(
+            QualifiedReply,
+            replace(
+                reply,
+                hint=" ".join(
+                    filter(None, (reply.hint, _STUDIO_ORDINARY_DRAFT_POLICY))
+                ),
+                retry_truncated=True,
+            ),
+        )
+    return reply
+
+
+def _with_studio_editorial_contract(
+    reply: QualifiedReply, content: str, users: list[str]
+) -> tuple[QualifiedReply, bool]:
+    if (
+        reply.local_text is not None
+        or reply.rewrite is not None
+        or reply.schema is not None
+        or not (editorial := editorial_contract(content, users))
+    ):
+        return reply, False
+    return (
+        replace(
+            reply,
+            hint=" ".join(filter(None, (reply.hint, editorial.hint))),
+            editorial=editorial if editorial.shape_hint else None,
+        ),
+        bool(editorial.shape_hint or editorial.is_revision),
+    )
+
+
+def _with_studio_semantic_review(
+    reply: QualifiedReply, request: SimpleChatRequest, *, risky: bool
+) -> QualifiedReply:
+    if (
+        risky
+        and SETTINGS.ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED
+        and reply.schema is None
+        and reply.local_text is None
+        and reply.rewrite is None
+        and not reply.opening_only
+        and not reply.calendar_context
+        and not request._studio_public_scope_reply
+        and not request._studio_public_source_evidence
+    ):
+        review = prepare_semantic_review(request.content, request.history)
+        if review is not None:
+            return copy.replace(reply, semantic_review=review)
+    return reply
 
 
 def _prepare_qualified_review(
@@ -2435,9 +2625,14 @@ def _qualified_stream_prompt(
     if (
         complete_reply is None
         and qualified_reply is not None
-        and qualified_reply.retry_truncated
-        and request.stream is None
-        and not _uses_gemma_studio_native_stream(request, model_name)
+        and (
+            qualified_reply.semantic_review is not None
+            or (
+                qualified_reply.retry_truncated
+                and request.stream is None
+                and not _uses_gemma_studio_native_stream(request, model_name)
+            )
+        )
     ):
         complete_reply = qualified_reply
     return request, system_prompt, qualified_reply, complete_reply
@@ -2460,9 +2655,25 @@ async def _non_openrouter_messages(
         request.content, system_prompt, runtime, request_id
     )
     messages = _build_messages(system_prompt, user_content)
-    return await _include_simple_request_context(
+    messages = await _include_simple_request_context(
         request, runtime, model_name, system_prompt, messages
     )
+    if (
+        SETTINGS.ACADEMY_GEMMA_STUDIO_PROVENANCE_ENABLED
+        and request.studio_normal
+        and request.history
+        and not request.use_notes
+        and not request._studio_public_source_evidence
+        and not request._studio_public_scope_reply
+        and PUBLIC_SOURCE_BLOCK not in system_prompt
+        and model_name.casefold() == QUALIFIED_MODEL
+        and is_host_ollama(runtime)
+        and (complete_reply is None or complete_reply.schema is None)
+    ):
+        num_ctx = SETTINGS.OLLAMA_CONTEXT_LENGTH or 4096
+        char_budget = (num_ctx - (request.max_tokens or 256) - 128) * 2
+        return studio_followup_messages(messages, char_budget=char_budget)
+    return messages
 
 
 def _stream_non_openrouter_response(

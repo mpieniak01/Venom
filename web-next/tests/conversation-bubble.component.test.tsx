@@ -37,3 +37,24 @@ test("empty assistant turns only show typing for active generation", () => {
     cleanup();
   }
 });
+
+test("finished chat turns open web sources separately and preserve code and local links", () => {
+  const text = [
+    "https://pl.wikipedia.org/wiki/Termometr.",
+    "[Źródło](https://example.org/article?q=1&lang=pl)",
+    "`https://example.org/code`",
+    "[Sekcja](#sekcja)",
+  ].join("\n\n");
+  try {
+    const view = render(<ConversationBubble role="assistant" timestamp="" text={text} status="COMPLETED" />);
+    const links = Array.from(view.container.querySelectorAll("a"));
+    assert.deepEqual(links.map(link => [link.textContent, link.getAttribute("href"), link.target, link.rel]), [
+      ["https://pl.wikipedia.org/wiki/Termometr", "https://pl.wikipedia.org/wiki/Termometr", "_blank", "noopener noreferrer"],
+      ["Źródło", "https://example.org/article?q=1&lang=pl", "_blank", "noopener noreferrer"],
+      ["Sekcja", "#sekcja", "", ""],
+    ]);
+    assert.equal(view.container.querySelector("code")?.textContent, "https://example.org/code");
+  } finally {
+    cleanup();
+  }
+});

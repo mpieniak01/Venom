@@ -55,6 +55,8 @@ from venom_core.services.chat_policy.qualified_chat_writing import (
     selects_one_proposal,
 )
 from venom_core.services.chat_policy.review_draft import ReviewDraft
+from venom_core.services.chat_policy.studio_editorial import EditorialContract
+from venom_core.services.chat_policy.studio_semantic_review import StudioSemanticReview
 
 _CALENDAR_UNCONFIRMED = "Wpis do kalendarza wymaga potwierdzenia wykonania."
 _DAYS = {
@@ -171,6 +173,13 @@ _DEFAULT_INSTRUCTION = (
     "Prowadź naturalną rozmowę{language}. Uwzględniaj kontekst, poprawki i żądany format. "
     "Zwykła odpowiedź ma najwyżej cztery zdania."
 )
+SINGLE_OPTION_INSTRUCTION = (
+    "W każdym elemencie options podaj jedną samodzielną opcję z konkretnym sposobem wykonania. "
+    "Jeśli nasuwa się kilka wariantów, wybierz jeden i opisz, jak go wykonać. "
+    "Unikaj alternatyw połączonych słowem «lub» albo «albo» w jednym elemencie."
+)
+
+
 _CLARIFICATION = (
     "Potrzebuję doprecyzowania, żeby odpowiedzieć zgodnie z Twoimi warunkami."
 )
@@ -414,6 +423,8 @@ class QualifiedReply:
     cook_poultry_from_raw: bool = False
     short_dialogue: Literal["action", "question"] | None = None
     caption: CaptionContract | None = None
+    editorial: EditorialContract | None = None
+    semantic_review: StudioSemanticReview | None = None
 
     @property
     def requires_complete_draft(self) -> bool:
@@ -431,6 +442,7 @@ class QualifiedReply:
             or self.exact_sentences is not None
             or self.preparation_steps is not None
             or self.caption is not None
+            or self.editorial is not None
             or self.exercise_followup
         )
 
@@ -606,7 +618,7 @@ def prepare_studio_reply(
                 f"{_format_hint(text, restrictions)} "
                 "Zapisz w tablicy options jedną krótką odpowiedź. "
                 "Podaj konkretną wskazówkę wykonania zgodną z najnowszym warunkiem. "
-                "Pomiń pozostałe wcześniejsze propozycje i samą nazwę czynności."
+                f"{SINGLE_OPTION_INSTRUCTION}"
             ).strip(),
         )
     return None
@@ -674,10 +686,7 @@ def _proposal_constraints(
                 "konkretnym przedmiocie w opcji, nie ogólną strategię. "
                 "Nie zgaduj aktualnych danych. Unikaj alternatyw w obrębie jednej propozycji."
             )
-        hint += (
-            " W polu options podaj pojedynczą pełną propozycję w każdym elemencie tablicy. "
-            "Każdy element ma zawierać jedną samodzielną opcję."
-        )
+        hint += f" {SINGLE_OPTION_INSTRUCTION}"
         if {"water", "glue"} <= restrictions:
             hint += " Wybieraj przedmioty gotowe do użycia na sucho, bez podlewania i mocowania klejem."
     return count, hint

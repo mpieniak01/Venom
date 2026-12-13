@@ -828,3 +828,31 @@ def test_engine_banner_preserves_first_contiguous_version(banner, expected):
     )
 
     assert _engine_version_from_banner(banner) == expected
+
+
+def test_compute_floor_is_checked_before_plan_and_create(service, tmp_path):
+    svc, base, offer = service
+    profile = base.profile.model_copy(update={"min_compute_cap": 800})
+    args = (
+        profile,
+        12,
+        Decimal("0.5"),
+        Decimal("1"),
+        tmp_path / "identity",
+        tmp_path / "known_hosts",
+    )
+    offer["compute_cap"] = 750
+    with patch.object(svc.journal, "save_plan") as write:
+        with pytest.raises(VastError, match="offer_not_eligible"):
+            svc.plan(*args)
+        write.assert_not_called()
+    offer["compute_cap"] = 890
+    plan = svc.plan(*args)
+    assert svc.journal.plan(plan.plan_id).profile.min_compute_cap == 800
+    offer["compute_cap"] = 750
+    with pytest.raises(VastError, match="offer_not_eligible"):
+        svc.create(plan.plan_id)
+    svc.client.create.assert_not_called()
+    offer["compute_cap"] = 800
+    assert svc.create(plan.plan_id).instance_id == 88
+    svc.client.create.assert_called_once()

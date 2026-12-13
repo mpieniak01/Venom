@@ -112,7 +112,7 @@ function renderMessageBody(input: {
   }
   if (text.trim().length > 0) {
     return (
-      <MarkdownPreview content={text} emptyState={t("cockpit.chatLabels.emptyContent")} mode="final" />
+      <MarkdownPreview chatLinks content={text} emptyState={t("cockpit.chatLabels.emptyContent")} mode="final" />
     );
   }
   return emptyLabel ? <p className="text-sm text-zinc-400">{emptyLabel}</p> : null;

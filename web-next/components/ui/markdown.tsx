@@ -26,12 +26,13 @@ const loadMathRenderer = () => {
 type MarkdownPreviewProps = Readonly<{
   content?: string | null;
   emptyState?: string;
+  chatLinks?: boolean;
   mode?: "final" | "stream";
   loadMath?: () => Promise<MathRenderer>;
 }>;
 
 export function MarkdownPreview({
-  content, emptyState, mode = "final", loadMath = loadMathRenderer,
+  content, emptyState, chatLinks = false, mode = "final", loadMath = loadMathRenderer,
 }: MarkdownPreviewProps) {
   const t = useTranslation();
   const client = useSyncExternalStore(subscribeToClient, clientSnapshot, serverSnapshot);
@@ -70,9 +71,21 @@ export function MarkdownPreview({
     return () => { active = false; };
   }, [needsMath, loadMath]);
 
-  const html = useMemo(() => client ? DOMPurify.sanitize(
-    renderMathTokens(prepared.rendered, prepared.tokens, mathRenderer),
-  ) : "", [prepared, mathRenderer, client]);
+  const html = useMemo(() => {
+    if (!client) return "";
+    const rendered = renderMathTokens(prepared.rendered, prepared.tokens, mathRenderer);
+    if (!chatLinks) return DOMPurify.sanitize(rendered);
+    const fragment = DOMPurify.sanitize(rendered, { RETURN_DOM_FRAGMENT: true });
+    for (const link of fragment.querySelectorAll("a[href]")) {
+      if (/^https?:\/\//i.test(link.getAttribute("href") ?? "")) {
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener noreferrer");
+      }
+    }
+    const container = document.createElement("div");
+    container.append(fragment);
+    return container.innerHTML;
+  }, [prepared, mathRenderer, client, chatLinks]);
 
   // DOMPurify needs a browser DOM. The server and first hydration snapshot
   // render escaped React text; rich formatting starts only in the client.

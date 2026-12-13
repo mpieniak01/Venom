@@ -608,6 +608,136 @@ def test_nested_caught_transport_failure_remains_visible_to_admission(admission)
     assert admission.recover(confirm_quiescent=lambda: True)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rate_limited", [False, True])
+async def test_studio_review_falls_back_while_admitted_work_remains_owned(
+    admission, monkeypatch, rate_limited
+):
+    from types import SimpleNamespace
+
+    import httpx
+
+    from venom_core.infrastructure.traffic_control.http_client import (
+        TrafficControlledHttpClient,
+    )
+    from venom_core.services import llm_simple_service
+    from venom_core.services.chat_policy.qualified_chat import QualifiedReply
+    from venom_core.services.chat_policy.studio_semantic_review import (
+        prepare_semantic_review,
+    )
+    from venom_core.services.runtime_switch_gate import get_runtime_switch_gate_snapshot
+
+    url = "http://127.0.0.1:11434/api/chat"
+    runtime = SimpleNamespace(provider="ollama", runtime_id=None)
+    draft = "Przyjmujemy wyłącznie powojenne znaczki."
+    review = prepare_semantic_review("Podaj gotowe ogłoszenie o wymianie.", [])
+    assert review is not None
+    original = {
+        "done": True,
+        "done_reason": "stop",
+        "message": {"content": draft},
+    }
+    payload = {
+        "model": "gemma4:12b-it-q4_K_M",
+        "keep_alive": "2m",
+        "options": {"num_ctx": 4096, "num_predict": 128},
+    }
+    clock = [100.0]
+    deadline = 101.8
+    started, release = asyncio.Event(), asyncio.Event()
+    sent = []
+    limit = rate_limited
+
+    async def daemon(request):
+        sent.append(request)
+        if b'"format"' in request.content:
+            clock[0] = 102.0
+            started.set()
+            await release.wait()
+            return httpx.Response(
+                200,
+                json={
+                    **original,
+                    "message": {
+                        "content": '{"decision":"keep","evidence":"","answer":""}'
+                    },
+                },
+            )
+        return httpx.Response(200, json=original)
+
+    real_enter = TrafficControlledHttpClient.__aenter__
+    real_check = TrafficControlledHttpClient._check_outbound_allowed
+
+    async def enter_with_mock_daemon(client):
+        await real_enter(client)
+        await client._async_client.aclose()
+        client._async_client = httpx.AsyncClient(transport=httpx.MockTransport(daemon))
+        return client
+
+    def check_outbound(client, method):
+        if limit:
+            client._raise_if_blocked("rate_limit_exceeded", 5)
+        real_check(client, method)
+
+    async def wait_at_publication_deadline(tasks, *, timeout):
+        assert timeout == pytest.approx(1.8)
+        if rate_limited:
+            return await asyncio.wait(tasks)
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert clock[0] > deadline
+        return await asyncio.wait(tasks, timeout=0)
+
+    monkeypatch.setattr(
+        TrafficControlledHttpClient, "__aenter__", enter_with_mock_daemon
+    )
+    monkeypatch.setattr(
+        TrafficControlledHttpClient, "_check_outbound_allowed", check_outbound
+    )
+    monkeypatch.setattr(
+        llm_simple_service, "time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    monkeypatch.setattr(
+        llm_simple_service,
+        "asyncio",
+        SimpleNamespace(
+            create_task=asyncio.create_task, wait=wait_at_publication_deadline
+        ),
+    )
+
+    try:
+        with admission.operation(kind="simple_chat_non_stream"):
+            answer = await llm_simple_service._review_studio_prose(
+                QualifiedReply(semantic_review=review),
+                draft,
+                original,
+                runtime,
+                url,
+                payload,
+                deadline,
+            )
+            assert answer == draft
+        assert admission.snapshot()["active_operations"] == (0 if rate_limited else 1)
+        assert get_runtime_switch_gate_snapshot().active_requests == (
+            0 if rate_limited else 1
+        )
+        assert len(sent) == (0 if rate_limited else 1)
+    finally:
+        tasks = tuple(llm_simple_service._STUDIO_REVIEW_TASKS)
+        release.set()
+        if tasks:
+            await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+
+    assert admission.snapshot()["status"] == "available"
+    limit = False
+    with admission.operation(kind="simple_chat_non_stream"):
+        assert (
+            await llm_simple_service._read_non_stream_data(runtime, url, payload)
+            == original
+        )
+    assert len(sent) == (1 if rate_limited else 2)
+    assert admission.snapshot()["active_operations"] == 0
+
+
 def test_uncertain_operation_ledger_has_bounded_growth(admission, monkeypatch):
     monkeypatch.setattr(admission_module, "_MAX_OPERATIONS", 2)
     for _ in range(2):

@@ -7,6 +7,7 @@ import { rememberChatSession } from "@/lib/chat-sessions";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
 import { useLanguage } from "@/lib/i18n";
+import { bindStudioEvidence } from "@/lib/studio-evidence";
 import { orderHistoryEntriesByRequestId } from "@/components/cockpit/hooks/history-order";
 import { useSessionHistoryState, useTrackedRequestIds } from "@/components/cockpit/cockpit-hooks";
 import { useTaskStream } from "@/hooks/use-task-stream";
@@ -380,7 +381,7 @@ export function useConversationController({ data, interactive, layout, chatScrol
         deduped = filterHistoryAfterReset(deduped, resetAtRef.current);
         const ordered = orderHistoryEntriesByRequestId(deduped);
 
-        return toHistoryMessages(ordered);
+        return bindStudioEvidence(toHistoryMessages(ordered), sessionHistory, sessionId);
 
     }, [localSessionHistory, sessionHistory, taskStreams, sessionEntryKey, data.history, data.tasks, sessionId]);
 

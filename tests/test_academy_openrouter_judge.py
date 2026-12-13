@@ -2880,6 +2880,9 @@ def test_gemma_review_recovers_settlement_after_key_rotation(
         token = review.digest(review.request(packet["cases"][0], "Rubryka"))
         review._reservation_origin(root, token).unlink()
         review._ledger_root().chmod(0o755)
+        unrelated = review._ledger_root() / ("0" * 64)
+        unrelated.mkdir(mode=0o755)
+        unrelated.chmod(0o755)
 
     monkeypatch.setattr(review, "atomic_json", real_write)
     key[0] = "new-key"

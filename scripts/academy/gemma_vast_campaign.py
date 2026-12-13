@@ -413,8 +413,23 @@ def _needs_billing(output):
 def _refresh_cost(rental, binding, output, *, force=False):
     if not _closed(output) or panel.read(output / "release-intent.json") != binding:
         raise ValueError("confirmed_cleanup_required")
-    if force or _needs_billing(output):
-        atomic_json(output / "billing.json", rental.cost(**binding))
+    if not force and not _needs_billing(output):
+        return
+    path = output / "billing.json"
+    result = rental.cost(**binding)
+    if result.get("billed_microusd") is None and path.exists():
+        if panel.read(path).get("billed_microusd") is not None:
+            # Missing charges are not a correction, even if the last amount was zero.
+            atomic_json(
+                output / "billing-last-failed.json",
+                {
+                    "binding": binding,
+                    "checked_at_unix": time.time(),
+                    "result": result,
+                },
+            )
+            return
+    atomic_json(path, result)
 
 
 def refresh_billing(output, *, force=True):

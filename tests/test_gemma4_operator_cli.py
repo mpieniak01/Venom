@@ -952,7 +952,9 @@ def _campaign_arm(cases):
     }
 
 
-def _campaign_receipts(tmp_path, rubric, family_cases, bundle, families):
+def _campaign_receipts(
+    tmp_path, rubric, family_cases, bundle, families, *, overrides=None
+):
     directory = tmp_path / bundle
     directory.mkdir()
     packet = {
@@ -969,6 +971,7 @@ def _campaign_receipts(tmp_path, rubric, family_cases, bundle, families):
                     ]
                     for arm in range(len(grades))
                 ],
+                **(overrides or {}).get(case, {}),
             }
             for case, grades in family_cases.items()
         ],
@@ -1351,6 +1354,17 @@ def test_gemma_qualification_rejects_relabelled_panel_and_legacy_evidence(
     with pytest.raises(ValueError, match="qualification_panel_source_missing"):
         qualification.register({**evidence, "review_proof": proof})
 
+    proof = dict(evidence["review_proof"])
+    proof["unblinding"] = dict(proof["unblinding"])
+    proof["unblinding"].pop("panel_cases_sha256")
+    proof["unblinding_sha256"] = conversations.fingerprint(proof["unblinding"])
+    fields = qualification._PROOF_FIELDS | {"unblinding_sha256"}
+    proof["binding_sha256"] = conversations.fingerprint(
+        {key: proof[key] for key in fields}
+    )
+    with pytest.raises(ValueError, match="qualification_panel_source_missing"):
+        qualification.register({**evidence, "review_proof": proof})
+
 
 def test_gemma_qualification_reads_and_hashes_one_rubric_snapshot(
     tmp_path, monkeypatch
@@ -1437,15 +1451,30 @@ def test_gemma_comparison_rejects_noncanonical_family(tmp_path, value):
         conversations.read_panel(path)
 
 
-def test_gemma_qualification_rejects_relabelled_families_in_paid_packet(tmp_path):
+@pytest.mark.parametrize(
+    ("field", "changed", "error"),
+    [
+        ("family_id", "relabeled", "qualification_panel_families_differ"),
+        ("turns", ["Inne pytanie", "A: druga"], "qualification_panel_cases_differ"),
+        ("criteria", ["Zmienione kryterium"], "qualification_panel_cases_differ"),
+        ("target_criteria", ["Inny cel"], "qualification_panel_cases_differ"),
+    ],
+)
+def test_gemma_qualification_rejects_paid_packet_different_from_source_panel(
+    tmp_path, field, changed, error
+):
     rubric = tmp_path / "rubric.md"
     rubric.write_text("Zatwierdzona rubryka", encoding="utf-8")
     panel = tmp_path / "panel.json"
     conversations.atomic_json(
         panel,
         [
-            {"id": "A", "turns": ["Pierwsze zadanie"], "family_id": "original"},
-            {"id": "B", "turns": ["Drugie zadanie"], "family_id": "independent"},
+            {
+                "id": case,
+                "turns": [f"{case}: pierwsza", f"{case}: druga"],
+                "family_id": family,
+            }
+            for case, family in {"A": "original", "B": "independent"}.items()
         ],
     )
     _, panel_sha = conversations.read_panel(panel)
@@ -1464,13 +1493,14 @@ def test_gemma_qualification_rejects_relabelled_families_in_paid_packet(tmp_path
         rubric,
         {case: [_campaign_mark(), _campaign_mark()] for case in "AB"},
         conversations._bundle_id(intent, key),
-        {"A": "relabeled", "B": "independent"},
+        {"A": "original", "B": "independent"},
+        overrides={"A": {field: changed}},
     )
     assert (
         qualification.bind_review(packet, rubric, root)["bundle_id"]
         == packet["bundle_id"]
     )
-    with pytest.raises(ValueError, match="qualification_panel_families_differ"):
+    with pytest.raises(ValueError, match=error):
         qualification.bind_review(
             packet, rubric, root, blind_key=key, blind_intent=intent, panel_path=panel
         )
@@ -1478,3 +1508,70 @@ def test_gemma_qualification_rejects_relabelled_families_in_paid_packet(tmp_path
         qualification.bind_review(
             packet, rubric, root, blind_key=key, blind_intent=intent
         )
+
+
+def test_gemma_decision_cli_reports_missing_turns_in_source_panel(tmp_path, capsys):
+    panel = tmp_path / "panel.json"
+    rubric = tmp_path / "rubric.md"
+    reviewer_packet = tmp_path / "reviewer.json"
+    blind_manifest = tmp_path / "manifest.json"
+    rubric.write_text("Rubryka", encoding="utf-8")
+    conversations.atomic_json(panel, [{"id": "A", "family_id": "family-a"}])
+    conversations.atomic_json(
+        reviewer_packet,
+        {
+            "bundle_id": "a" * 64,
+            "cases": [{"id": "A", "turns": ["Pytanie"], "family_id": "family-a"}],
+        },
+    )
+    conversations.atomic_json(
+        blind_manifest,
+        {
+            "panel_sha256": hashlib.sha256(panel.read_bytes()).hexdigest(),
+        },
+    )
+    with pytest.raises(SystemExit) as exc:
+        decision.main(
+            [
+                "--bind-review",
+                str(tmp_path / "receipts"),
+                "--packet",
+                str(reviewer_packet),
+                "--rubric",
+                str(rubric),
+                "--blind-manifest",
+                str(blind_manifest),
+                "--panel",
+                str(panel),
+            ]
+        )
+    assert exc.value.code == 2
+    assert "Invalid panel inputs for A" in capsys.readouterr().err
+
+
+def test_gemma_comparison_keeps_legacy_file_with_identical_critical_evidence(
+    tmp_path, monkeypatch, capsys
+):
+    grade = _campaign_mark("00", critical=(2, 1))
+    output = tmp_path / "comparison.json"
+    current = {"arms": {"base": {"critical": {"A": [1, 2]}, "cases": {"A": grade}}}}
+    old = {"arms": {"base": {"critical": {"A": [2, 1]}, "cases": {"A": grade}}}}
+    conversations.atomic_json(output, old)
+    monkeypatch.setattr(conversations, "compare", lambda *args: current)
+    args = ["compare", "--output", str(output)]
+    for name in ("panel", "base", "blind", "key", "review", "rubric", "adapter"):
+        args.extend(("--" + name, name))
+    assert conversations.main(args) == 0
+    assert conversations.read(output) == old
+
+    for changed in (
+        {"critical": {"A": [1, 1]}},
+        {"cases": {"A": _campaign_mark("00", critical=(1, 2))}},
+    ):
+        old["arms"]["base"].update(changed)
+        conversations.atomic_json(output, old)
+        with pytest.raises(SystemExit) as exc:
+            conversations.main(args)
+        assert exc.value.code == 2
+        assert "Existing comparison uses different evidence" in capsys.readouterr().err
+        old["arms"]["base"]["critical"] = {"A": [2, 1]}

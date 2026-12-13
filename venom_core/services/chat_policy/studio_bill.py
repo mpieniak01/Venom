@@ -268,14 +268,17 @@ class _FinalCountQuestion(BillQuestion):
         self.item = item
         self.clause_index = clause_index
 
-    def confirmed_count(self, answer: str) -> str:
-        value = answer.strip().lower().rstrip(".!").rstrip()
-        if bare := BARE_COUNT.fullmatch(value):
-            return bare["count"]
-        if named := CHANGE_COUNT.fullmatch(value):
+    def confirmed_count(self, answer: str) -> tuple[str, list[str]]:
+        clauses = _clauses(_checked_text(answer))
+        if not clauses:
+            raise BillQuestion(str(self))
+        first, *rest = clauses
+        if bare := BARE_COUNT.fullmatch(first):
+            return bare["count"], rest
+        if named := CHANGE_COUNT.fullmatch(first):
             name = named["name"] or named["updated_name"] or named["leading_name"]
             if same_bill_item(name, self.item):
-                return COUNT_WORDS.get(named["count"], named["count"])
+                return COUNT_WORDS.get(named["count"], named["count"]), rest
         raise BillQuestion(str(self))
 
 
@@ -312,6 +315,7 @@ class Bill:
         *,
         clarify_price: bool = False,
         confirmed_counts: dict[int, str] | None = None,
+        extra_clauses: list[str] | None = None,
     ) -> None:
         text = _checked_text(text)
         self.amount_only = self.fixed_precision = False
@@ -324,7 +328,9 @@ class Bill:
         ):
             self._fill_missing(match)
             return
-        clauses = list(_clauses(text))
+        clauses = _clauses(text)
+        if extra_clauses:
+            clauses.extend(extra_clauses)
         unchanged = self._unchanged_values(clauses)
         self._apply_clauses(
             clauses,
@@ -687,6 +693,7 @@ def _follow(text: str) -> bool:
         or _PRICE_MOVEMENT.fullmatch(clause)
         or _PRINT_RATE.fullmatch(clause.rstrip(".!"))
         or CHANGE_COUNT.fullmatch(clause)
+        or BARE_COUNT.fullmatch(clause)
         or _REPLACE_COUNT.fullmatch(clause)
         or _AMOUNT_ONLY.fullmatch(clause)
         or _BILL_CLARIFICATION.fullmatch(text.strip().lower().rstrip("?!."))
@@ -713,7 +720,8 @@ def _starts(text: str) -> bool:
     if not monetary:
         return False
     if OPENING.match(text) and re.search(r"\d", text):
-        return True
+        first = next(iter(_clauses(text.lower())), "")
+        return BARE_COUNT.fullmatch(first) is None
     clauses = _clauses(text.lower())
     if not clauses or not (
         explicit_question or any(TOTAL.fullmatch(clause) for clause in clauses[1:])
@@ -809,9 +817,9 @@ def _short_field(text: str) -> str | None:
 def _clarifies(text: str, field: str | None) -> bool:
     if field is None:
         return False
-    if field in {"count", "price"} and _short_field(text) == field:
-        return True
     clause = next(iter(_clauses(text.strip().lower())), "")
+    if field in {"count", "price"} and _short_field(clause) == field:
+        return True
     if match := CHANGE_FROM.fullmatch(clause):
         return field in (
             {"price", "named_price", "named_adjustment"}
@@ -838,21 +846,28 @@ class _BillEdit:
     text: str
     clarify_price: bool
     confirmed_counts: dict[int, str] = field(default_factory=dict)
+    extra_clauses: list[str] = field(default_factory=list)
     pending_count: _FinalCountQuestion | None = None
 
     def propose(self, bill: Bill, answer: str) -> Bill:
+        counts, extra_clauses = self.confirmed_counts, self.extra_clauses
         if pending := self.pending_count:
-            self.confirmed_counts[pending.clause_index] = pending.confirmed_count(
-                answer
-            )
-        # Reapply the whole edit to the committed bill. A confirmed count is
-        # the final count at that clause, so the addition is not applied twice.
+            count, rest = pending.confirmed_count(answer)
+            counts = {**counts, pending.clause_index: count}
+            extra_clauses = [*extra_clauses, *rest]
+        # The confirmed quantity replaces the incomplete addition. Publish
+        # the original and new clauses together only if all of them succeed.
         proposed = deepcopy(bill)
-        proposed.apply(
-            self.text,
-            clarify_price=self.clarify_price,
-            confirmed_counts=self.confirmed_counts,
-        )
+        try:
+            proposed.apply(
+                self.text,
+                clarify_price=self.clarify_price,
+                confirmed_counts=counts,
+                extra_clauses=extra_clauses,
+            )
+        except _FinalCountQuestion:
+            self.confirmed_counts, self.extra_clauses = counts, extra_clauses
+            raise
         return proposed
 
 

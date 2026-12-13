@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from scripts.academy.gemma_conversation_compare import fingerprint
+from scripts.academy.gemma_conversation_compare import _completed_turn, fingerprint
 from venom_core.services.gemma4_operator.profile import MODEL, REVISION
 from venom_core.services.gemma4_operator.training import verified_checkpoint
 from venom_core.services.remote_training.bundles import sha256
@@ -200,21 +200,49 @@ def _part_index(path):
         raise ValueError("generation_evidence_mismatch") from None
 
 
-def _recover_parts(parts, digest):
+def _matches_panel(rows, questions):
+    if not isinstance(rows, list) or len(rows) != len(questions):
+        return False
+    return all(
+        isinstance(turns, list)
+        and bool(turns)
+        and all(_completed_turn(turn) for turn in turns)
+        and [turn.get("user") for turn in turns] == expected
+        for turns, expected in zip(rows, questions, strict=True)
+    )
+
+
+def _recover_arm(parts, digest, arm, expected):
+    rows = []
+    for path in sorted(parts.glob(f"{arm}-*.json"), key=_part_index):
+        row = _saved(path, digest)["data"]
+        index = _part_index(path)
+        if (
+            row["arm"] != arm
+            or type(row["index"]) is not int
+            or row["index"] != index
+            or path.name != f"{arm}-{index:04d}.json"
+            or index < len(rows)
+        ):
+            raise ValueError("generation_evidence_mismatch")
+        if index > len(rows):
+            # Preserve missing positions in a diagnostic partial response.
+            if index >= expected:
+                raise ValueError("generation_evidence_mismatch")
+            rows.extend([None] * (index - len(rows)))
+        rows.append(row["turns"])
+    return rows
+
+
+def _recover_parts(parts, digest, questions):
     data = _saved(parts / "metadata.json", digest)["data"]
     for arm in _ARMS:
-        for index, path in enumerate(
-            sorted(parts.glob(f"{arm}-*.json"), key=_part_index)
-        ):
-            row = _saved(path, digest)["data"]
-            if (
-                row["arm"] != arm
-                or row["index"] != index
-                or path.name != f"{arm}-{index:04d}.json"
-            ):
-                raise ValueError("generation_evidence_mismatch")
-            data.setdefault(arm, []).append(row["turns"])
-    return _envelope(digest, data)
+        rows = _recover_arm(parts, digest, arm, len(questions))
+        data[arm] = rows
+    complete = bool(questions) and all(
+        _matches_panel(data.get(arm), questions) for arm in _ARMS
+    )
+    return _envelope(digest, data, complete=complete)
 
 
 def _resume_or_generate(job, host, path, run):
@@ -227,7 +255,7 @@ def _resume_or_generate(job, host, path, run):
     if recover:
         if target.exists():
             return _saved(target, digest)
-        return _recover_parts(parts, digest)
+        return _recover_parts(parts, digest, job.get("questions", []))
 
     def snapshot(data):
         _snapshot(parts, digest, data)

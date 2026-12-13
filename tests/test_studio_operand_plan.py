@@ -564,3 +564,18 @@ def test_final_count_confirmation_commits_the_entire_bill_revision(revision, ans
         plan_studio_request("Zmień liczbę koców na 3.", _records(initial, revision)),
         StudioCalculation,
     )
+
+
+@pytest.mark.parametrize("confirmation", ["3 sztuki", "Zmień liczbę mat na 3"])
+def test_bill_count_clarification_applies_other_clauses_atomically(confirmation):
+    initial = "Rachunek: maty kosztują po 10 zł. 2 koce po 5 zł."
+    addition = "Dodaj jedną matę w tej samej cenie."
+    _, data = _verify(initial, addition, confirmation + ". Cena koców spada do 4 zł.")
+    assert data["tool_result"]["value"] == "38"
+
+    rejected = (
+        confirmation + ". Cena koców spada do 4 zł. Uwzględnij też nieznaną opłatę."
+    )
+    assert isinstance(plan_studio_request(rejected, _records(initial, addition)), str)
+    _, retried = _verify(initial, addition, rejected, "3 sztuki.")
+    assert retried["tool_result"]["value"] == "40"

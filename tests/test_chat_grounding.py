@@ -1916,6 +1916,12 @@ def test_combining_wikipedia_reads_preserves_complete_headers():
         ("Sprawdziłem prognozę pogody.", "wiki", True),
         ("Prognozę pogody sprawdziłem rano.", "wiki", True),
         ("Sprawdziłem prognozę pogody.", "weather", False),
+        ("Sprawdziłem: Wikipedię.", "weather", True),
+        ("Sprawdziłem: Wikipedię.", "wiki", False),
+        ("Odczytałem: nagłówki RSS i Wikipedię.", "rss_headlines", True),
+        ("Odczytałem: fragment artykułu o prognozie pogody.", "wiki", False),
+        ("Nie sprawdziłem Wikipedii, sprawdziłem prognozę pogody.", "weather", False),
+        ("Sprawdziłem prognozę pogody, sprawdziłem Wikipedię.", "weather", True),
         (
             "Według źródła prognoza pogody to przewidywanie stanu atmosfery.",
             "wiki",
@@ -1937,6 +1943,15 @@ def test_studio_source_receipts_match_named_scope(text, scope, blocked):
             "[1] Miernik | https://pl.wikipedia.org/wiki/Miernik | Urządzenie."
         )
     assert unverified_read_claim(text, evidence) is blocked
+
+
+def test_studio_source_scope_checks_last_declaration_in_long_clause():
+    from venom_core.services.public_source_evidence import unverified_read_claim
+
+    prefix = "Nie odczytałem Wikipedii, " * 1000
+    evidence = {"scope": "weather"}
+    assert not unverified_read_claim(prefix + "sprawdziłem prognozę pogody.", evidence)
+    assert unverified_read_claim(prefix + "sprawdziłem: Wikipedię.", evidence)
 
 
 @pytest.mark.asyncio

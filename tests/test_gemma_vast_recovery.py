@@ -279,6 +279,14 @@ def test_mismatched_vm_never_opens_ssh(tmp_path, monkeypatch):
     rental.ssh_prefix.assert_not_called()
 
 
+@pytest.fixture
+def offline_generation(monkeypatch):
+    # _resume_or_generate sets both in this test process.
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
+
+
+@pytest.mark.usefixtures("offline_generation")
 @pytest.mark.parametrize("partial", [False, True])
 def test_generation_recovery_only_reads_saved_evidence(tmp_path, monkeypatch, partial):
     path = tmp_path / "attempt" / "result" / "checkpoint"
@@ -768,6 +776,7 @@ def test_validate_accounts_for_ascii_escaping_before_adoption(tmp_path, monkeypa
     assert campaign.validate(cfg, require_review=False)["run_id"] == "test"
 
 
+@pytest.mark.usefixtures("offline_generation")
 def test_recover_chunks_without_rewriting_prefix_or_using_gpu(tmp_path, monkeypatch):
     path = tmp_path / "attempt" / "result" / "checkpoint"
     path.mkdir(parents=True)
@@ -872,6 +881,7 @@ def test_expired_work_budget_only_allows_read_only_recovery(
             host.request(action, {})
 
 
+@pytest.mark.usefixtures("offline_generation")
 def test_refused_gpu_lease_leaves_no_parts(tmp_path, monkeypatch):
     path = tmp_path / "attempt" / "result" / "checkpoint"
     path.mkdir(parents=True)
@@ -900,3 +910,80 @@ def test_numeric_fragment_order_past_four_digits(tmp_path):
     ]
     with pytest.raises(ValueError, match="evidence_mismatch"):
         generator._part_index(tmp_path / "base-not-a-number.json")
+
+
+@pytest.mark.parametrize("previous", [0, 41])
+def test_failed_billing_refresh_keeps_amount_and_can_later_revise_it(
+    previous, tmp_path, monkeypatch
+):
+    rental = _rental(monkeypatch)
+    _owned(tmp_path, rental, 185)
+    binding = {"plan_id": "plan", "campaign_id": "alpha"}
+    prior = {"billing_status": "provisional", "billed_microusd": previous}
+    failure = {"billing_status": "unavailable", "billed_microusd": None}
+    revision = {"billing_status": "provisional", "billed_microusd": 59}
+    rental.cost.side_effect = [prior, failure, revision]
+    campaign.release(rental, binding, tmp_path)
+    campaign.refresh_billing(tmp_path)
+    assert campaign.panel.read(tmp_path / "billing.json") == prior
+    retry = campaign.panel.read(tmp_path / "billing-last-failed.json")
+    assert retry["binding"] == binding
+    assert retry["result"] == failure
+    campaign.refresh_billing(tmp_path)
+    assert campaign.panel.read(tmp_path / "billing.json") == revision
+    rental.cleanup.assert_called_once_with(**binding)
+
+
+def _saved_turns(arm, questions, failure):
+    turns = [{"user": user, "answer": arm, "cutoff": False} for user in questions]
+    if failure == "wrong_question":
+        turns[1]["user"] = "other"
+    if failure == "short_turns":
+        turns.pop()
+    if failure == "missing_answer":
+        turns[0].pop("answer")
+    return turns
+
+
+@pytest.mark.parametrize("bad_arm", ["base", "candidate"])
+@pytest.mark.parametrize(
+    "failure", [None, "last", "gap", "wrong_question", "short_turns", "missing_answer"]
+)
+def test_recover_pinned_dialogues_after_last_snapshot(
+    tmp_path, monkeypatch, bad_arm, failure
+):
+    path = tmp_path / "attempt" / "result" / "checkpoint"
+    path.mkdir(parents=True)
+    parts = path.parents[1] / "gemma-dev.parts"
+    parts.mkdir()
+    job = {
+        "run_id": "test",
+        "attempt": 2,
+        "questions": [["A", "B"], ["C", "D"], ["E", "F"]],
+    }
+    digest = campaign.panel.fingerprint(job)
+    data = {"gpu": "fake"}
+    for arm in ("base", "candidate"):
+        data[arm] = []
+        for index, questions in enumerate(job["questions"]):
+            issue = failure if arm == bad_arm and index == 1 else None
+            data[arm].append(_saved_turns(arm, questions, issue))
+            generator._snapshot(parts, digest, data)
+    if failure in ("gap", "last"):
+        index = 1 if failure == "gap" else 2
+        (parts / f"{bad_arm}-{index:04d}.json").unlink()
+    never_acquire = Mock(side_effect=AssertionError("unexpected GPU lease"))
+    monkeypatch.setattr(
+        generator.RuntimeAdmission, "for_training_worker", never_acquire
+    )
+    recovered = generator._resume_or_generate(
+        {**job, "recover_only": True}, {}, path, "test"
+    )
+    assert recovered["complete"] is (failure is None)
+    if failure is None:
+        assert recovered["data"] == data
+        host = Mock()
+        host.generate.side_effect = [TransportError("interrupted"), recovered]
+        assert campaign._generation_reply(host, job, tmp_path) == data
+        assert host.generate.call_args.args[0]["recover_only"] is True
+    never_acquire.assert_not_called()

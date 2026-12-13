@@ -75,10 +75,16 @@ Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Po
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --bind-review REVIEW_DIR \
   --packet blind/reviewer.json --rubric rubric.md --blind-manifest blind/manifest.json \
   --blind-key blind/key.json --panel qualification-panel.json --output review-proof.json
+# calibration-source.json zachowuje oceny i skróty z tej samej próby.
+jq --slurpfile proof review-proof.json \
+  '.review_proof = $proof[0] | .case_families = $proof[0].unblinding.panel_families' \
+  calibration-source.json > calibration.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --register-qualification calibration.json --output qualification.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --comparison comparison.json --candidate candidate \
   --qualification qualification.json --campaign-review campaign-review.json
 ```
+
+Plik wejściowy kalibracji zawiera `panel_sha256`, `rubric_sha256`, `reviewer_sha256`, `case_families`, `reference`, `review` i `review_proof`. Przy ponownej rejestracji zachowaj z oryginalnego zapisu trzy skróty oraz treści `reference` i `review`. Pole `review_proof` zawiera obiekt z nowego `review-proof.json`. Mapa `case_families` pochodzi z `unblinding.panel_families` tego dowodu.
 
 ## Plan pierwszej kampanii poprawy polskiego czatu
 

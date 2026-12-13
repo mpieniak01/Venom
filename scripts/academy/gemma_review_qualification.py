@@ -86,10 +86,10 @@ def bind_review(
     families = {
         case["id"]: case["family_id"] for case in cases if case.get("family_id")
     }
-    panel_families = None
+    panel_families = panel_cases_sha = None
     if blind_intent is not None or panel_path is not None:
-        panel_families = _calibration_panel_families(
-            panel_path, blind_intent, families, len(cases)
+        panel_families, panel_cases_sha = _calibration_panel(
+            panel_path, blind_intent, families, cases
         )
     jobs = [reviewer.request(case, rubric) for case in cases]
     manifest = read(review_dir / "manifest.json")
@@ -178,6 +178,7 @@ def bind_review(
         _verify_review_intent(blind_intent, blind_key, saved, rubric_sha)
         unblinding["intent"] = blind_intent
         unblinding["panel_families"] = panel_families
+        unblinding["panel_cases_sha256"] = panel_cases_sha
     if unblinding is not None:
         proof["unblinding_sha256"] = fingerprint(unblinding)
     receipt = {**proof, "binding_sha256": fingerprint(proof)}
@@ -188,7 +189,7 @@ def bind_review(
     return receipt
 
 
-def _calibration_panel_families(panel_path, intent, packet_families, case_count):
+def _calibration_panel(panel_path, intent, packet_families, packet_cases):
     if panel_path is None or not isinstance(intent, dict):
         raise ValueError("qualification_panel_source_missing")
     cases, panel_hash = compare.read_panel(panel_path)
@@ -196,12 +197,20 @@ def _calibration_panel_families(panel_path, intent, packet_families, case_count)
         raise ValueError("qualification_panel_source_differs")
     families = {case["id"]: case.get("family_id") for case in cases}
     if (
-        len(families) != case_count
+        len(families) != len(packet_cases)
         or not all(compare.is_family_id(family) for family in families.values())
         or families != packet_families
     ):
         raise ValueError("qualification_panel_families_differ")
-    return families
+    panel_inputs = fingerprint(
+        {case["id"]: reviewer.case_inputs(case) for case in cases}
+    )
+    packet_inputs = fingerprint(
+        {case["id"]: reviewer.case_inputs(case) for case in packet_cases}
+    )
+    if panel_inputs != packet_inputs:
+        raise ValueError("qualification_panel_cases_differ")
+    return families, panel_inputs
 
 
 def check_review_proof(
@@ -396,7 +405,9 @@ def _calibration(evidence: object) -> dict:
     if panel != evidence["panel_sha256"]:
         raise ValueError("qualification_panel_source_differs")
     families = evidence["case_families"]
-    if "panel_families" not in unblinding:
+    if "panel_families" not in unblinding or not is_sha(
+        unblinding.get("panel_cases_sha256")
+    ):
         raise ValueError("qualification_panel_source_missing")
     if families != unblinding["panel_families"]:
         raise ValueError("qualification_panel_families_differ")

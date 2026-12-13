@@ -62,8 +62,10 @@ def read_panel(path: Path) -> tuple[list[dict], str]:
     if not isinstance(cases, list) or not cases:
         raise ValueError("Expected a non-empty panel")
     ids = set()
-    for case in cases:
-        name, turns = case["id"], case["turns"]
+    for index, case in enumerate(cases, 1):
+        if not isinstance(case, dict):
+            raise ValueError(f"Invalid panel case at position {index}")
+        name, turns = case.get("id"), case.get("turns")
         if (
             not isinstance(name, str)
             or not _CASE.fullmatch(name)
@@ -537,6 +539,24 @@ def compare(
     }
 
 
+def _same_comparison(existing: object, result: dict) -> bool:
+    if not isinstance(existing, dict) or not isinstance(existing.get("arms"), dict):
+        return False
+    arms = {}
+    for name, arm in existing["arms"].items():
+        if not isinstance(arm, dict) or not isinstance(arm.get("critical"), dict):
+            return False
+        critical = {}
+        for case, turns in arm["critical"].items():
+            if not isinstance(turns, list) or not all(
+                type(turn) is int for turn in turns
+            ):
+                return False
+            critical[case] = sorted(turns)
+        arms[name] = {**arm, "critical": critical}
+    return fingerprint({**existing, "arms": arms}) == fingerprint(result)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -573,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             with file_lock(target.with_suffix(target.suffix + ".lock")):
                 if target.exists():
-                    if read(target) != result:
+                    if not _same_comparison(read(target), result):
                         raise ValueError("Existing comparison uses different evidence")
                 else:
                     atomic_json(target, result)

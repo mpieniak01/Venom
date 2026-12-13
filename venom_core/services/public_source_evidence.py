@@ -260,7 +260,9 @@ _READ_DECLARATION = re.compile(
     re.I,
 )
 _READ_MARKUP = re.compile(r"\*\*")
-_READ_OBJECT_END = re.compile(r"[,;:]|\s+(?:że|that|o|about)\b", re.I)
+# _read_sources collapses whitespace before finding clause and object boundaries.
+_READ_OBJECT_END = re.compile(r"[,;]|:(?!//)| (?:że|that|o|about)\b", re.I)
+_READ_LIST_ITEM = re.compile(r",| (?:i|oraz) ", re.I)
 _WIKI_OBJECT = re.compile(r"\bwikipedi\w*\b", re.I)
 _RSS_OBJECT = re.compile(r"\b(?:rss|nagłów\w*|headlines?)\b", re.I)
 _ARTICLE_OBJECT = re.compile(r"\b(?:artyku\w*|article)\b", re.I)
@@ -304,28 +306,43 @@ def read_claim_start(text: str) -> int | None:
     return start
 
 
-def _read_source_phrase(clause: str, declaration: re.Match[str]) -> str:
-    matched = declaration.group()
-    if _SOURCE_OBJECT.search(matched):
-        return matched
-    after = _READ_OBJECT_END.split(clause[declaration.end() :], maxsplit=1)[0]
-    if _SOURCE_OBJECT.search(after):
-        return after
-    return _READ_OBJECT_END.split(clause[: declaration.start()])[-1]
+def _read_source_phrases(declaration: str, before: str, after: str) -> tuple[str, ...]:
+    if _SOURCE_OBJECT.search(declaration):
+        return (declaration,)
+    after = after.lstrip()
+    items = _READ_LIST_ITEM.split(after[1:]) if after.startswith(":") else (after,)
+    phrases = tuple(
+        phrase
+        for item in items
+        if _SOURCE_OBJECT.search(phrase := _READ_OBJECT_END.split(item, maxsplit=1)[0])
+    )
+    return phrases or (_READ_OBJECT_END.split(before)[-1],)
 
 
 def _clause_read_sources(clause: str) -> Iterator[str]:
     if clause.endswith("?"):
         return
-    source = _SOURCE_OBJECT.search(clause) is not None
-    for declaration in _READ_DECLARATION.finditer(clause):
-        if _NEGATED.search(clause[: declaration.start()]):
-            continue
-        if source or (
-            not _GENERIC_PASSIVE.fullmatch(declaration.group())
-            and declaration.end() == len(clause.rstrip(".,!"))
+    declarations = _READ_DECLARATION.finditer(clause)
+    declaration = next(declarations, None)
+    if declaration is None:
+        return
+    has_source = _SOURCE_OBJECT.search(clause) is not None
+    content_end = len(clause.rstrip(".,!"))
+    before = clause[: declaration.start()]
+    while declaration is not None:
+        following = next(declarations, None)
+        after = clause[
+            declaration.end() : following.start() if following else len(clause)
+        ]
+        if not _NEGATED.search(before) and (
+            has_source
+            or (
+                not _GENERIC_PASSIVE.fullmatch(declaration.group())
+                and declaration.end() == content_end
+            )
         ):
-            yield _read_source_phrase(clause, declaration)
+            yield from _read_source_phrases(declaration.group(), before, after)
+        before, declaration = after, following
 
 
 def _read_sources(text: str) -> tuple[str, ...]:
@@ -363,6 +380,15 @@ def _wrong_wiki_reference(text: str, excerpt: str) -> bool:
     )
 
 
+def _claims_whole_article(visible: str) -> bool:
+    previous_end = 0
+    for article in _WHOLE_ARTICLE.finditer(visible):
+        if not _NEGATED.search(visible, previous_end, article.start()):
+            return True
+        previous_end = article.end()
+    return False
+
+
 def unverified_read_claim(text: str, record: object) -> bool:
     """Check affirmative source-read claims against this turn's server evidence."""
     if read_claim_start(text) is None or not (sources := _read_sources(text)):
@@ -370,11 +396,7 @@ def unverified_read_claim(text: str, record: object) -> bool:
     evidence = PublicSourceEvidence.from_record(record)
     if evidence is None or evidence.scope in {"unavailable", "wiki_title_missing"}:
         return True
-    visible = without_quotes(text)
-    if any(
-        not _NEGATED.search(visible[: match.start()])
-        for match in _WHOLE_ARTICLE.finditer(visible)
-    ):
+    if _claims_whole_article(without_quotes(text)):
         return True
     for source in sources:
         scope = _named_read_scope(source)

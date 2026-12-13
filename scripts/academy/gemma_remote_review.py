@@ -54,6 +54,14 @@ def digest(value):
     ).hexdigest()
 
 
+def case_inputs(case):
+    return {
+        key: case[key]
+        for key in ("turns", "criteria", "target_criteria")
+        if key in case
+    }
+
+
 def request(case, rubric):
     turns = case["turns"]
     if (
@@ -62,7 +70,7 @@ def request(case, rubric):
         or any(len(a) != len(turns) for a in case["answers"])
     ):
         raise ValueError("incomplete_packet")
-    data = {k: case[k] for k in ("turns", "criteria", "target_criteria") if k in case}
+    data = case_inputs(case)
     data["answers"] = [
         [{"text": t["text"], "truncated": t["truncated"]} for t in a]
         for a in case["answers"]
@@ -164,6 +172,13 @@ def _ledger_path(path):
     return path
 
 
+def _receipt_file(directory, token, payer=None):
+    identity = [runtime.ENDPOINT, token]
+    if payer is not None:
+        identity.append(payer)
+    return directory / (digest(identity) + ".json")
+
+
 class ReviewCache:
     """The shared lock covers lookup, durable reservation, and settlement."""
 
@@ -186,10 +201,7 @@ class ReviewCache:
                 raise ValueError("review_cache_not_private")
 
     def _path(self, token, payer=None):
-        identity = [runtime.ENDPOINT, token]
-        if self.per_campaign:
-            identity.append(payer)
-        return self.receipts / (digest(identity) + ".json")
+        return _receipt_file(self.receipts, token, payer if self.per_campaign else None)
 
     def _entry(self, path):
         data = _read_optional(path, validate=self.validate)
@@ -273,7 +285,10 @@ def _saved_reservation(root, token, payer, *, legacy_pending):
     # This exceptional lookup is independent of the key currently configured.
     settled = None
     for ledger in ledger_root.iterdir():
-        if not _LEDGER_NAME.fullmatch(ledger.name) or not _ledger_path(ledger).is_dir():
+        if not _LEDGER_NAME.fullmatch(ledger.name):
+            continue
+        receipt_path = _receipt_file(ledger / "receipts", token, payer)
+        if not receipt_path.exists() and not receipt_path.is_symlink():
             continue
         row, _ = ReviewCache(ledger, per_campaign=True).read(token, payer)
         if row is not None and row.get("state") == "received":

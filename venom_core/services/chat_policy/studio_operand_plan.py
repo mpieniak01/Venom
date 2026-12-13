@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Collection
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from venom_core.contracts.chat import HistoryMessage
@@ -17,10 +17,10 @@ from venom_core.services.chat_policy.studio_bill import (
     NAME_TEXT,
     Bill,
     BillQuestion,
-    plan_studio_bill,
-    _stems,
-    _starts,
     _bill_turns,
+    _starts,
+    _stems,
+    plan_studio_bill,
 )
 from venom_core.services.chat_policy.studio_calculation_plan import (
     OperandSource,
@@ -31,7 +31,6 @@ from venom_core.services.chat_policy.studio_counted_calculations import (
     plan_counted_calculation,
     words_for_pln,
 )
-
 from venom_core.services.grounded_calculator import CalculationError, calculate
 
 # Quantities are identified before interpreting units, items or operations.

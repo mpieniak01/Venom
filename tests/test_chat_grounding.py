@@ -1911,6 +1911,9 @@ async def test_studio_relation_uses_only_subject_and_binds_successful_reuse(
         ("Nie mam potwierdzenia odczytu.", False),
         ("Nie odczytałem artykułu, ale sprawdziłem stronę.", True),
         ("Sprawdziłem obliczenia.", False),
+        ("Zweryfikowano artykuł.", True),
+        ("Odbiór potwierdzono.", False),
+        ("Sprawdzono etykietę i podpisano kartę.", False),
     ],
 )
 def test_read_claims_require_receipts(text, blocked):

@@ -258,6 +258,7 @@ _READ_DECLARATION = re.compile(
     r")\b",
     re.I,
 )
+_GENERIC_PASSIVE = re.compile(r"(?:sprawdzono|zweryfikowano|potwierdzono)", re.I)
 _SOURCE_OBJECT = re.compile(
     r"\b(?:wikipedi\w*|źródł\w*|artyku\w*|hasł\w*|tytuł\w*|odczyt(?:u|em)?|rss|"
     r"nagłów\w*|stron\w*|source|article|page|website|headlines?)\b|https?://|\[\d+\]",
@@ -296,6 +297,11 @@ def _claims_read(text: str) -> bool:
             continue
         for match in _READ_DECLARATION.finditer(clause):
             if _NEGATED.search(clause[: match.start()]):
+                continue
+            # An impersonal task status needs an explicit source in its own clause.
+            if _GENERIC_PASSIVE.fullmatch(match.group()) and not _SOURCE_OBJECT.search(
+                clause
+            ):
                 continue
             if source or match.end() == len(clause.rstrip(".,!")):
                 return True

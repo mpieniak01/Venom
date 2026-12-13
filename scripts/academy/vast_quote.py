@@ -4,9 +4,9 @@ import argparse
 import json
 import os
 import re
+from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
-from collections.abc import Iterable
 
 from venom_core.infrastructure.providers.vast.models import (
     OfferAssessment,

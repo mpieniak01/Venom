@@ -5090,7 +5090,7 @@ def test_studio_price_increase_waits_for_the_item_and_corrected_price(
         "Co musisz wiedzieć, żeby poprawić rachunek?",
     ):
         assert chat(question, session=session, verify_history=True) == (
-            "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
+            "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
         )
     assert chat(
         correction,

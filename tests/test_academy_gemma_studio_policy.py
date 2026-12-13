@@ -286,8 +286,8 @@ def test_studio_retries_a_truncated_draft_with_default_transport(
     assert len(sent) == 2
     assert all((not call["payload"]["stream"] for call in sent))
     instruction = sent[0]["payload"]["messages"][0]["content"]
-    assert "zachowaj wszystkie pozostałe ustalenia, liczby i warunki" in instruction
-    assert "Plan, warunkowa zgoda, brak dowodu i wykonanie" in instruction
+    assert "zachowując pozostałe warunki, liczby i role" in instruction
+    assert "plan, warunkową zgodę i wykonanie poświadczone wynikiem" in instruction
 
 
 @pytest.mark.parametrize(

@@ -399,6 +399,23 @@ function buildSimpleTaskPayload(params: SimpleTaskSendParams) {
     };
 }
 
+async function readSimpleTaskStream(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    onChunk: (chunk: string) => void,
+) {
+    const decoder = new TextDecoder();
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            if (chunk) onChunk(chunk);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
     const {
         clientId,
@@ -515,7 +532,6 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             throw new Error("Brak strumienia odpowiedzi z API.");
         }
 
-        const decoder = new TextDecoder();
         let buffer = "";
         const startedAt = Date.now();
         let firstChunkLogged = false;
@@ -582,18 +598,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             onEvent: message => eventHandlers.get(message.event ?? "")?.(message.data),
         });
 
-        try {
-            while (true) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                const chunk = decoder.decode(value, { stream: true });
-                if (chunk) {
-                    parser.feed(chunk);
-                }
-            }
-        } finally {
-            reader.releaseLock();
-        }
+        await readSimpleTaskStream(reader, chunk => parser.feed(chunk));
 
         assertCompletedRemoteStream(activeServerInfo, streamCompleted);
         params.onCompleted?.(buffer);

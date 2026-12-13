@@ -71,7 +71,8 @@ def host(monkeypatch):
     fake = _Host()
 
     def collect(client, run, destination, *, attempt, include_checkpoint):
-        assert include_checkpoint and run == MANIFEST["run_id"]
+        assert include_checkpoint
+        assert run == MANIFEST["run_id"]
         fake.collections.append(attempt)
         with ZipFile(destination, "w") as archive:
             archive.writestr(
@@ -80,10 +81,8 @@ def host(monkeypatch):
             archive.writestr("payload/checkpoint/receipt.json", json.dumps({"step": 7}))
 
     def verify(path, *, expected_run_id, expected_identity):
-        assert (
-            expected_run_id == MANIFEST["run_id"]
-            and expected_identity == MANIFEST["identity"]
-        )
+        assert expected_run_id == MANIFEST["run_id"]
+        assert expected_identity == MANIFEST["identity"]
         attempt = {"smoke": 1, "train": 2}[path.stem]
         status = (
             "succeeded" if attempt < fake.current["attempt"] else fake.current["status"]
@@ -166,7 +165,8 @@ def test_reserve_stops_active_attempt_and_downloads(host, tmp_path, monkeypatch)
     monkeypatch.setattr(host, "request", short)
     with pytest.raises(ValueError, match="archive_incomplete"):
         _train(host, tmp_path)
-    assert host.starts == ["smoke"] and host.current["status"] == "stopped"
+    assert host.starts == ["smoke"]
+    assert host.current["status"] == "stopped"
     assert host.collections == [1]
 
 
@@ -337,10 +337,10 @@ def test_ssh_arguments_and_timeout_reserve(monkeypatch):
     monkeypatch.setattr(campaign, "execute_ssh", ssh)
     assert host.request("start", {"run_id": "run", "stage": "smoke"}) == {"attempt": 1}
     argv, body, timeout, cap = ssh.call_args.args
-    assert argv[:2] == ["ssh", "vm"] and argv[-1].endswith(
-        "remote_training.remote --root /root-dir start"
-    )
-    assert timeout == 90 and cap == campaign.MAX_RPC_BYTES
+    assert argv[:2] == ["ssh", "vm"]
+    assert argv[-1].endswith("remote_training.remote --root /root-dir start")
+    assert timeout == 90
+    assert cap == campaign.MAX_RPC_BYTES
     assert json.loads(body)["timeout_seconds"] == 250
     ssh.return_value = (0, b"{}")
     host.generate({"recover_only": False})
@@ -363,7 +363,8 @@ def test_repeated_disconnects_remain_same_training_attempt(host, tmp_path, monke
     assert (
         campaign._collect_remote(host, MANIFEST, {"bundle": "input.zip"}, tmp_path) == 2
     )
-    assert dev.call_count == 3 and sleeps == [1, 2]
+    assert dev.call_count == 3
+    assert sleeps == [1, 2]
     assert host.starts == ["smoke", "train"]
     assert host.collections == [1, 2]
     assert (
@@ -394,7 +395,8 @@ def test_decision_is_local_bound_and_fails_closed_without_qualification(tmp_path
     campaign.atomic_json(tmp_path / "ownership.json", {"run_id": "current-run"})
     campaign._issue_decision(cfg, tmp_path)
     envelope = campaign.panel.read(tmp_path / "decision.json")
-    assert envelope["campaign_id"] == "alpha" and envelope["run_id"] == "current-run"
+    assert envelope["campaign_id"] == "alpha"
+    assert envelope["run_id"] == "current-run"
     assert envelope["job_sha256"] == campaign.panel.fingerprint(cfg)
     assert envelope["decision"]["status"] == "unresolved"
     assert envelope["decision"]["activation_authorized"] is False
@@ -616,7 +618,8 @@ def test_host_key_must_match_local_pin_and_selected_endpoint(tmp_path, monkeypat
     identity.chmod(0o600)
     key = "ssh-ed25519 AAAAAAAAAAAAAAAAAAAA"
     (tmp_path / "identity.pub").write_text(key)
-    known = tmp_path / "known"
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.parent.mkdir(mode=0o700)
     known.write_text("[example.org]:1922 " + key + "\n")
     plan = SimpleNamespace(
         ssh_identity_file=str(identity),
@@ -627,14 +630,21 @@ def test_host_key_must_match_local_pin_and_selected_endpoint(tmp_path, monkeypat
     monkeypatch.setattr(
         lease, "ssh_args", lambda *_: ["ssh", "-p", "1922", "root@example.org"]
     )
-    lease._check_trust(plan, record, campaign.sha256(known))
+    import hashlib
+
+    digest = hashlib.sha256(known.read_bytes()).hexdigest()
+    lease._check_trust(plan, record, digest)
+    known.chmod(0o666)
+    with pytest.raises(ValueError, match="prepared_host_key_mismatch"):
+        lease._check_trust(plan, record, digest)
+    known.chmod(0o600)
     with pytest.raises(ValueError, match="prepared_host_key_mismatch"):
         lease._check_trust(plan, record, "b" * 64)
     monkeypatch.setattr(
         lease, "ssh_args", lambda *_: ["ssh", "-p", "2222", "root@example.org"]
     )
     with pytest.raises(ValueError, match="prepared_host_key_missing"):
-        lease._check_trust(plan, record, campaign.sha256(known))
+        lease._check_trust(plan, record, lease._known_hosts_digest(known))
 
 
 @pytest.mark.parametrize(
@@ -645,3 +655,188 @@ def test_reserve_must_leave_time_for_work_before_adoption(seconds, reserve):
         campaign._collection_reserve(
             {"seconds": seconds, "collection_reserve_seconds": reserve}, 180
         )
+
+
+@pytest.mark.parametrize("initial", ["pending", "unavailable", "partial"])
+def test_refresh_only_after_confirmed_cleanup(initial, tmp_path, monkeypatch):
+    rental = _rental(monkeypatch)
+    _owned(tmp_path, rental, 185)
+    binding = {"plan_id": "plan", "campaign_id": "alpha"}
+    rental.cost.return_value["billing_status"] = initial
+    with pytest.raises(ValueError, match="confirmed_cleanup_required"):
+        campaign.refresh_billing(tmp_path)
+    rental.cleanup.assert_not_called()
+    rental.cost.assert_not_called()
+    campaign.release(rental, binding, tmp_path)
+    rental.cost.return_value = {"billing_status": "provisional", "billed_microusd": 41}
+    campaign.refresh_billing(tmp_path)
+    campaign.refresh_billing(tmp_path)
+    campaign.watchdog(tmp_path, cleanup_only=True)
+    assert campaign.panel.read(tmp_path / "billing.json")["billed_microusd"] == 41
+    assert rental.cost.call_count == 2
+    rental.cleanup.assert_called_once_with(**binding)
+    rental.acquire.assert_not_called()
+
+
+def test_status_timeout_uses_work_budget_then_stops_and_collects(tmp_path, monkeypatch):
+    host = campaign.Host(
+        ["ssh", "vm"],
+        {"python": "/venv/python", "repo": "/repo", "root": "/data"},
+        60,
+        40,
+    )
+    elapsed = 0
+    actions = []
+    stopped = False
+
+    def ssh(argv, _raw, timeout, _limit):
+        nonlocal elapsed, stopped
+        action = argv[-1].split()[-1]
+        actions.append((action, timeout))
+        if elapsed < 20:
+            elapsed += min(7, timeout)
+            raise TransportError("timeout", retryable=True)
+        if action == "stop":
+            stopped = True
+        status = {
+            "run_id": "test",
+            "stage": "train",
+            "attempt": 2,
+            "status": "stopped" if stopped else "running",
+        }
+        return 0, json.dumps({"ok": True, "result": status}).encode()
+
+    monkeypatch.setattr(campaign.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(campaign.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(campaign, "execute_ssh", ssh)
+    client = campaign.RemoteClient(host, attempts=3)
+    result = campaign._observe(host, client, "test", "train", 2, tmp_path)
+    assert actions[:3] == [("status", 20), ("status", 13), ("status", 6)]
+    assert [a for a, _ in actions[3:]] == ["status", "stop", "status"]
+    assert result["status"] == "stopped"
+    host.request("collect", {})
+    assert actions[-1] == ("collect", 40)
+
+
+def test_rpc_size_checked_before_intent_even_with_large_receipt(tmp_path):
+    host = Mock()
+    with pytest.raises(ValueError, match="rpc_size"):
+        campaign._generation_reply(
+            host, {"receipt": {"data": "x" * campaign.MAX_RPC_BYTES}}, tmp_path
+        )
+    assert not (tmp_path / "generation-intent.json").exists()
+    host.generate.assert_not_called()
+
+
+def test_validate_accounts_for_ascii_escaping_before_adoption(tmp_path, monkeypatch):
+    cfg = dict(
+        seconds=500,
+        remote_release=True,
+        destroy_after_collection=True,
+        system="test",
+        context=2048,
+        max_new_tokens=8,
+        seed=1,
+    )
+    for name in campaign._inputs(cfg):
+        path = tmp_path / name
+        path.write_text("test")
+        cfg[name] = str(path)
+        cfg[name + "_sha256"] = campaign.sha256(path)
+    model = {"model": campaign.MODEL, "revision": campaign.REVISION}
+    monkeypatch.setattr(
+        campaign,
+        "verify_bundle",
+        lambda *_: {"run_id": "test", "kind": "input", "identity": model},
+    )
+    monkeypatch.setattr(
+        campaign.panel,
+        "read",
+        lambda *_: {**model, "files": dict.fromkeys(campaign.panel._WEIGHTS)},
+    )
+    cases = [
+        {"turns": ["ą" * 1024] * 4, "criteria": ["expected"] * 4} for _ in range(96)
+    ]
+    monkeypatch.setattr(campaign.panel, "read_panel", lambda *_: (cases, "hash"))
+    with pytest.raises(ValueError, match="rpc_size"):
+        campaign.validate(cfg, require_review=False)
+    del cases[1:]
+    assert campaign.validate(cfg, require_review=False)["run_id"] == "test"
+
+
+def test_recover_chunks_without_rewriting_prefix_or_using_gpu(tmp_path, monkeypatch):
+    path = tmp_path / "attempt" / "result" / "checkpoint"
+    path.mkdir(parents=True)
+    ledger = Mock()
+    monkeypatch.setattr(
+        generator.RuntimeAdmission, "for_training_worker", lambda *_: ledger
+    )
+
+    def generate(_job, _host, _path, publish):
+        data = {"gpu": "fake"}
+        for arm in ("base", "candidate"):
+            data[arm] = []
+            for index in range(3):
+                data[arm].append([f"{arm}-{index}"])
+                publish(data)
+        raise TransportError("interrupted")
+
+    monkeypatch.setattr(generator, "generate", generate)
+    host = {"admission_db": "unused"}
+    job = {"run_id": "test", "attempt": 2}
+    with pytest.raises(TransportError):
+        generator._resume_or_generate(job, host, path, "test")
+    parts = path.parents[1] / "gemma-dev.parts"
+    assert len(list(parts.glob("*.json"))) == 7
+    row = campaign.panel.read(parts / "candidate-0002.json")["data"]
+    assert row == {"arm": "candidate", "index": 2, "turns": ["candidate-2"]}
+    reply = generator._resume_or_generate(
+        {**job, "recover_only": True}, host, path, "test"
+    )
+    assert reply["complete"] is False
+    assert reply["data"]["candidate"] == [
+        ["candidate-0"],
+        ["candidate-1"],
+        ["candidate-2"],
+    ]
+    with pytest.raises(ValueError, match="already_started"):
+        generator._resume_or_generate(job, host, path, "test")
+    (parts / "candidate-0001.json").unlink()
+    with pytest.raises(ValueError, match="evidence_mismatch"):
+        generator._resume_or_generate({**job, "recover_only": True}, host, path, "test")
+    ledger.acquire.assert_called_once()
+
+
+def test_adoption_watchdog_rejects_another_plan_without_qualification(
+    tmp_path, monkeypatch
+):
+    rental, cfg = _prepared(monkeypatch)
+    binding = {key: cfg[key] for key in ("plan_id", "campaign_id")}
+    campaign._adopt(rental, cfg, binding, tmp_path, campaign.time.time() + 400)
+    rental._plan.return_value.checksum = "e" * 64
+    with pytest.raises(ValueError, match="watchdog_binding_changed"):
+        campaign.watchdog(tmp_path, cleanup_only=True)
+    rental.qualify_prepared.assert_not_called()
+    rental.cleanup.assert_not_called()
+
+
+def test_expired_work_budget_only_allows_read_only_recovery(monkeypatch):
+    host = campaign.Host(
+        ["ssh", "vm"],
+        {"python": "/venv/python", "repo": "/repo", "root": "/data"},
+        40,
+        40,
+    )
+    monkeypatch.setattr(campaign.time, "monotonic", lambda: 0)
+    ssh = Mock(return_value=(0, b'{"ok":true,"result":{"attempt":1}}'))
+    monkeypatch.setattr(campaign, "execute_ssh", ssh)
+    with pytest.raises(TimeoutError, match="vast_collection_reserve"):
+        host.request("upload", {})
+    ssh.assert_not_called()
+    client = campaign.RemoteClient(host)
+    recovered = campaign._observe_rpc(host, client.prepare, MANIFEST)
+    assert recovered["attempt"] == 1
+    assert ssh.call_args.args[2] < 40
+    with pytest.raises(TimeoutError, match="vast_collection_reserve"):
+        host.request("start", {})
+    ssh.assert_called_once()

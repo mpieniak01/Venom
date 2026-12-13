@@ -131,7 +131,7 @@ With OpenRouter selected, ordinary Direct greetings go to that provider.
 
 ### Calculator in Studio Normal
 
-In local Studio Normal with notes off, type a command such as `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom saves the result `73 zł` in the session history. The command accepts one arithmetic expression and an optional unit. To correct it, enter the full revised expression. The calculator runs locally without calling the model or public sources.
+In local Studio Normal with notes off, type a command such as `Kalkulator: (4 × 13 + 3 × 7) zł`. Venom saves the result `73 zł` in the session history. The command accepts one arithmetic expression and an optional unit. For a fresh one-line correction, enter the revised expression. In the same session you can also ask to adjust or reformat a previous calculation. Studio uses the user-provided values in the active calculation and asks which item, quantity, unit price, or discount basis changed when the correction is ambiguous. The calculator runs locally without calling the model or public sources.
 
 Local Studio Normal with notes off also accepts Polish descriptions. For example, `Rachunek: 2 koce po 15 zł i 3 lampy po 6 zł.` returns an itemized total of 48 zł. In the same conversation, `Zmień cenę lampy z 6 zł na 5 zł.` changes the total to 45 zł. Entering `Wycofaj lampy z rachunku.` leaves 30 zł. Each line needs a product name, an integer quantity and a unit price in PLN. Missing prices, ambiguous scope and delivery charges need clarification. Studio can calculate an explicit discount on a known subset of tickets, for example `Kalkulator: sześć biletów po 17 zł, dwa z nich mają zniżkę po 4 zł. Jaki koszt razem?`. Other discount descriptions may need clarification. Start a complete replacement list with `Nowy rachunek:`. A follow-up such as `Lampy jednak kosztują po 5 zł. Podaj nową sumę.` changes only the named unit price and preserves the other quantities and prices.
 
@@ -183,14 +183,7 @@ that outcome. RSS requires a network-enabled autonomy level.
 
 Set `ACADEMY_QUALIFIED_CHAT_ENABLED` to True to enable Academy reply checks in
 Studio and the verified calendar path. The default is False. With the flag
-off, Studio uses the ordinary chat path. Studio saves verified Wikipedia
-evidence in session history even with this flag off, provided the response
-completed, contains text, and was not truncated. With notes disabled, a
-follow-up that asks about the same fact or where it came from can use the
-evidence from the immediately preceding completed turn. Studio can carry
-that evidence forward when it fits in the context and can run a fresh search
-when the user asks for one. With the flag on, completed, untruncated answers
-can also save evidence from other public sources.
+off, Studio uses the ordinary chat path. Studio retains available verified evidence for Wikipedia, RSS, weather and public article excerpts in session history when a reply completes with text and without truncation. Evidence storage also works with Academy checks disabled. Studio refreshes the session history after streaming to display the verified sources attached to the completed reply. With notes disabled, a follow-up about the same fact or its source can use the immediately preceding completed read. A fresh lookup requires a matching request and can be restricted by the user's current instruction.
 Standalone Studio at /chat2 uses the ordinary chat controls with the native
 text selector disabled.
 
@@ -202,7 +195,7 @@ plausible addresses, Studio reports the ambiguity. [Source follow-ups in Studio]
 reply checks enabled on local Gemma 12B Q4_K_M, it uses Ollama's native
 `/api/chat` stream for eligible Studio Normal drafts that support a retry
 after truncation. An explicit non-streaming request still uses the complete
-draft path.
+draft path. When `ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED` is enabled, an eligible draft uses the complete response path even when native streaming is enabled. `ACADEMY_GEMMA_STUDIO_PROVENANCE_ENABLED` can distinguish prior user facts from assistant drafts in eligible requests. Both flags default to disabled.
 
 The ACADEMY_GEMMA_REVIEW_RETRY_ENABLED flag enables a pilot for short
 invitations to review material without setting a date. It defaults to False

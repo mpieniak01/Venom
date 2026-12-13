@@ -29,11 +29,14 @@ def validate_calibration(
         or not isinstance(calibration.get("cases"), dict)
     ):
         raise ValueError("experiment_calibration_invalid")
-    if cases is not None and calibration["judge"] != OPENROUTER_JUDGE:
-        if any(
+    if (
+        cases is not None
+        and calibration["judge"] != OPENROUTER_JUDGE
+        and any(
             is_prohibited(item) for case in cases for item in case.get("criteria", ())
-        ):
-            raise ValueError("experiment_evidence_polarity_unsupported")
+        )
+    ):
+        raise ValueError("experiment_evidence_polarity_unsupported")
     if semantic_judge_dispatch.is_semantic(calibration):
         semantic_judge_dispatch.qualification(calibration)
     if cases is not None:

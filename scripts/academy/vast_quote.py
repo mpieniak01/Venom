@@ -15,10 +15,19 @@ from venom_core.infrastructure.providers.vast.models import (
     now,
 )
 from venom_core.services.remote_training.lifecycle import atomic_json, file_lock
+from venom_core.services.remote_training.paths import operator_path
 from venom_core.services.training_experiments.remote_text_vast import VastTextRental
 from venom_core.services.vast_environments.cli import ssh_profile
 from venom_core.services.vast_environments.lifecycle import Environments
 from venom_core.services.vast_environments.recipes import verify_template
+
+_MIN_COMPUTE_CAP = 800
+
+
+def _academy_profile(profile: WorkloadProfile) -> WorkloadProfile:
+    return profile.model_copy(
+        update={"min_compute_cap": max(_MIN_COMPUTE_CAP, profile.min_compute_cap)}
+    )
 
 
 def eligible_offers(
@@ -38,7 +47,7 @@ def eligible_offers(
             or hourly <= 0
             or total <= 0
             or compute is None
-            or compute < 800
+            or compute < max(_MIN_COMPUTE_CAP, profile.min_compute_cap)
             or cpu_ram is None
             or fraction is None
             or cpu_ram * fraction < profile.min_cpu_ram_mb
@@ -49,6 +58,7 @@ def eligible_offers(
 
 
 def quote(profile: WorkloadProfile) -> dict:
+    profile = _academy_profile(profile)
     with VastTextRental.from_settings()._service() as env:
         verify_template(env.client, profile)
         inventory = {
@@ -59,8 +69,8 @@ def quote(profile: WorkloadProfile) -> dict:
         offers = [
             {
                 "offer": row.offer["id"],
-                "gpu": row.offer["gpu_name"],
-                "vram_mb": row.offer["gpu_ram"],
+                "gpu": row.offer.get("gpu_name"),
+                "vram_mb": row.offer.get("gpu_ram"),
                 "hourly_usd": str(row.quote.hourly_usd),
                 "total_usd": str(row.quote.total_usd),
             }
@@ -75,6 +85,22 @@ def quote(profile: WorkloadProfile) -> dict:
     }
 
 
+def save_quote(profile: WorkloadProfile, output: Path) -> None:
+    output = operator_path(output)
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with file_lock(output.with_suffix(output.suffix + ".lock")):
+        if output.exists():
+            prior = json.loads(output.read_bytes())
+            if (
+                not isinstance(prior, dict)
+                or "plan_id" in prior
+                or "binding" in prior
+                or not isinstance(prior.get("offers"), list)
+            ):
+                raise ValueError("vast_quote_output_not_report")
+        atomic_json(output, quote(profile))
+
+
 def save_plan(
     env: Environments,
     profile: WorkloadProfile,
@@ -85,6 +111,8 @@ def save_plan(
     ssh_config_path: Path,
 ) -> dict:
     """Bind the least expensive suitable offer to a sealed local plan."""
+    output = operator_path(output)
+    profile = _academy_profile(profile)
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", campaign_id):
         raise ValueError("invalid_campaign_id")
     if not profile.vm_required or profile.mode != "inspect" or profile.upload_gb <= 0:
@@ -138,6 +166,11 @@ def save_plan(
         )
         if candidate is None:
             raise ValueError("no_vast_offer_within_budget")
+
+        def check_offer(assessment):
+            if not eligible_offers([assessment], profile):
+                raise ValueError("vast_offer_changed")
+
         plan = env.plan(
             profile,
             candidate.offer["id"],
@@ -146,9 +179,8 @@ def save_plan(
             Path(ssh["identity_file"]),
             Path(ssh["known_hosts"]),
             "destroy",
+            check_offer=check_offer,
         )
-        if not eligible_offers([plan.assessment], profile):
-            raise ValueError("vast_offer_changed")
         receipt = {
             "schema_version": 1,
             "binding": binding,
@@ -181,7 +213,7 @@ def main():
         args.ssh_profile,
     )
     if all(value is None for value in selection):
-        atomic_json(args.output, quote(profile))
+        save_quote(profile, args.output)
         return
     if any(value is None for value in selection):
         parser.error(

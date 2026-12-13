@@ -41,10 +41,19 @@ def _arm(value: dict) -> tuple[dict, dict]:
         "final": sum(bits[-1] == "1" for bits, _, _ in marks.values()),
         "critical": critical,
     }
+    raw_critical = value.get("critical")
     if (
-        any(
+        not isinstance(raw_critical, dict)
+        or raw_critical.keys() != critical.keys()
+        or any(
+            not isinstance(turns, list)
+            or not all(type(turn) is int for turn in turns)
+            or sorted(turns) != critical[case]
+            for case, turns in raw_critical.items()
+        )
+        or any(
             value.get(key) != summary[key]
-            for key in ("full", "turns", "first", "final", "critical")
+            for key in ("full", "turns", "first", "final")
         )
         or sorted(value["passed"]) != full
     ):
@@ -78,9 +87,7 @@ def _comparison(comparison: dict, candidate: str) -> tuple[dict, dict]:
     if families is not None and (
         not isinstance(families, dict)
         or families.keys() != a.keys()
-        or not all(
-            isinstance(value, str) and value.strip() for value in families.values()
-        )
+        or not all(compare.is_family_id(value) for value in families.values())
     ):
         raise ValueError("comparison_families_invalid")
     new_critical = {
@@ -249,6 +256,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--blind-key", type=Path, help="private arm mapping for the original packet"
     )
+    parser.add_argument(
+        "--blind-manifest",
+        type=Path,
+        help="original blinded packet manifest for qualification",
+    )
     parser.add_argument("--candidate")
     parser.add_argument("--qualification", type=Path)
     parser.add_argument("--campaign-review", type=Path)
@@ -265,11 +277,20 @@ def main(argv: list[str] | None = None) -> int:
                 args.rubric,
                 args.bind_review,
                 blind_key=compare.read(args.blind_key) if args.blind_key else None,
+                blind_intent=compare.read(args.blind_manifest)
+                if args.blind_manifest
+                else None,
                 independent_review=compare.read(args.independent_review)
                 if args.independent_review
                 else None,
             )
-        elif args.packet or args.rubric or args.independent_review or args.blind_key:
+        elif (
+            args.packet
+            or args.rubric
+            or args.independent_review
+            or args.blind_key
+            or args.blind_manifest
+        ):
             raise ValueError("review_inputs_require_binding")
         elif args.register_qualification:
             if args.candidate or args.qualification or args.campaign_review:

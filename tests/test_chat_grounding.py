@@ -1772,7 +1772,8 @@ async def test_studio_repeats_wikipedia_lookup_for_changed_topic(
         store,
         AsyncMock(),
     )
-    assert updated_url in combined and previous_url in combined
+    assert updated_url in combined
+    assert previous_url in combined
     assert lookup.await_count == 1
 
     blocked_request = request.model_copy(
@@ -1780,6 +1781,29 @@ async def test_studio_repeats_wikipedia_lookup_for_changed_topic(
     )
     await studio_normal_chat.prepare_studio_normal(blocked_request, store, AsyncMock())
     assert lookup.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scope", "forbidden"),
+    [
+        ("pliku lokalnego", False),
+        ("źródła w internecie", True),
+        ("pliku lokalnego ani publicznego źródła", True),
+    ],
+)
+async def test_local_file_prohibition_does_not_cancel_public_scope(
+    monkeypatch, scope, forbidden
+):
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
+    await chat_grounding.current_chat_context(
+        f"Sprawdź w internecie, co Wikipedia podaje o chronometrze. Nie wykonuj odczytu {scope}."
+    )
+    if forbidden:
+        search.assert_not_awaited()
+    else:
+        search.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -1801,6 +1825,102 @@ async def test_wiki_entry_grammar_does_not_authorize_forwarding_private_data(
     monkeypatch.setattr(chat_grounding, "_execute_public_source_read", fetch)
     assert await chat_grounding.current_chat_context(query) == ""
     fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_studio_source_followups_survive_paired_reuse_and_scope(monkeypatch):
+    queries = []
+    records = []
+
+    async def source_for(topic, **_kwargs):
+        queries.append(topic)
+        return [
+            chat_grounding.WikipediaSource(
+                topic, f"https://pl.wikipedia.org/wiki/{topic}", "Wycinek.", "today"
+            )
+        ]
+
+    monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", source_for)
+    store = SimpleNamespace(get_history=lambda _: records)
+    for index, content in enumerate(
+        [
+            "Sprawdź w Wikipedii, co mierzy barometr.",
+            "To samo dla woltomierza.",
+            "Zestaw oba źródła.",
+            "Zestaw oba źródła.",
+            "Podaj zakres poprzedniego odczytu.",
+            "To samo dla amperomierza.",
+        ],
+        start=1,
+    ):
+        prepared, _ = await studio_normal_chat.prepare_studio_normal(
+            SimpleChatRequest(content=content, studio_normal=True, session_id="scope"),
+            store,
+            AsyncMock(),
+        )
+        receipt = prepared._studio_public_source_evidence
+        assert receipt and receipt["scope"] == "wiki"
+        if index in {3, 4}:
+            assert all(
+                f"/wiki/{item}" in receipt["excerpt"]
+                for item in ("barometr", "woltomierza")
+            )
+        records.extend(
+            [
+                {"role": "user", "request_id": str(index), "content": content},
+                {
+                    "role": "assistant",
+                    "request_id": str(index),
+                    "status": "COMPLETED",
+                    "content": "Wynik.",
+                    "public_source_evidence": receipt,
+                },
+            ]
+        )
+    assert queries == ["barometr", "woltomierza", "amperomierza"]
+
+
+def test_combining_wikipedia_reads_preserves_complete_headers():
+    from venom_core.services.chat_policy.studio_sources import combine_wikipedia_reads
+    from venom_core.services.public_source_evidence import (
+        MAX_PUBLIC_EXCERPT_CHARS,
+        PublicSourceEvidence,
+    )
+
+    long_path = "%C5%9B" * 75
+    urls = [
+        f"https://pl.wikipedia.org/wiki/{part}" for part in (long_path, "A", "B", "C")
+    ]
+    articles = [
+        f"[{number}] Tytuł {number} | {url} | " + ("Opis i dane. " * 22)
+        for number, url in enumerate(urls, 1)
+    ]
+    earlier = PublicSourceEvidence("wiki", excerpt="\n".join(articles[2:]))
+    later = PublicSourceEvidence("wiki", excerpt="\n".join(articles[:2]))
+    combined = combine_wikipedia_reads(earlier, later).excerpt
+    assert len(combined) <= MAX_PUBLIC_EXCERPT_CHARS
+    assert all(f"{url} | " in combined for url in urls)
+
+
+@pytest.mark.parametrize(
+    ("text", "scope", "blocked"),
+    [
+        ("Odczytałem nagłówki RSS.", "weather", True),
+        ("Odczytałem nagłówki RSS.", "wiki", True),
+        ("Odczytałem nagłówki RSS.", "rss_headlines", False),
+        ("Sprawdziłem prognozę pogody.", "rss_headlines", True),
+        ("Sprawdziłem prognozę pogody.", "weather", False),
+    ],
+)
+def test_studio_source_receipts_match_named_scope(text, scope, blocked):
+    from venom_core.services.public_source_evidence import unverified_read_claim
+
+    evidence = {"scope": scope}
+    if scope == "wiki":
+        evidence["excerpt"] = (
+            "[1] Miernik | https://pl.wikipedia.org/wiki/Miernik | Urządzenie."
+        )
+    assert unverified_read_claim(text, evidence) is blocked
 
 
 @pytest.mark.asyncio
@@ -1830,7 +1950,8 @@ async def test_exact_article_title_followup_keeps_the_actual_outcome(
             req, store, AsyncMock()
         )
         receipt = prepared._studio_public_source_evidence
-        assert receipt and receipt["scope"] == expected
+        assert receipt
+        assert receipt["scope"] == expected
         if idx and not found:
             assert ("Nie znaleziono" in prepared._studio_public_scope_reply) == (
                 found == []
@@ -1888,7 +2009,8 @@ async def test_studio_relation_uses_only_subject_and_binds_successful_reuse(
     lookup.assert_awaited_once_with(subject, limit=2)
     assert initial["scope"] == "wiki"
     reused, context = await turn("Czy według źródła jest planetą?")
-    assert initial == reused and url in context
+    assert initial == reused
+    assert url in context
     new, _ = await turn("Sprawdź w Wikipedii, czym jest inny obiekt.")
     assert new == {"scope": "unavailable"}
     assert lookup.await_count == 2
@@ -1911,6 +2033,7 @@ async def test_studio_relation_uses_only_subject_and_binds_successful_reuse(
         ("Nie mam potwierdzenia odczytu.", False),
         ("Nie odczytałem artykułu, ale sprawdziłem stronę.", True),
         ("Sprawdziłem obliczenia.", False),
+        ("Sprawdziłem obliczenia. Nie odczytałem artykułu.", False),
         ("Zweryfikowano artykuł.", True),
         ("Odbiór potwierdzono.", False),
         ("Sprawdzono etykietę i podpisano kartę.", False),
@@ -2032,7 +2155,8 @@ async def test_two_read_summary_checks_each_target_and_does_not_fetch(
         request, store, AsyncMock()
     )
     if second == "Drugie":
-        assert "Pierwsze" in context and "Drugie" in context
+        assert "Pierwsze" in context
+        assert "Drugie" in context
         assert prepared._studio_public_source_evidence["scope"] == "wiki"
     else:
         assert "Nie mam potwierdzenia" in prepared._studio_public_scope_reply
@@ -2173,7 +2297,8 @@ async def test_studio_wikipedia_attribution_uses_new_subject_without_forwarding_
             request, store, AsyncMock()
         )
         receipt = prepared._studio_public_source_evidence
-        assert receipt and receipt["scope"] == "wiki"
+        assert receipt
+        assert receipt["scope"] == "wiki"
         records.extend(
             [
                 {"role": "user", "request_id": str(index), "content": message},
@@ -2231,7 +2356,8 @@ async def test_studio_accepts_question_before_explicit_wikipedia_lookup(
     )
     search.assert_awaited_once_with(subject, limit=2)
     receipt = prepared._studio_public_source_evidence
-    assert receipt and receipt["scope"] == "wiki"
+    assert receipt
+    assert receipt["scope"] == "wiki"
     records.extend(
         [
             {"role": "user", "request_id": "read", "content": first},

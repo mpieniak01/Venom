@@ -457,6 +457,10 @@ def grounding_follow_up(message: str, previous_user: str) -> str:
     return message
 
 
+def is_wikipedia_follow_up(message: str) -> bool:
+    return _WIKI_SAME_LOOKUP.fullmatch(message.strip()) is not None
+
+
 def wikipedia_follow_up_query(message: str, previous_user: str) -> str | None:
     """Repeat the verified lookup operation with the new topic supplied by the user."""
     next_topic = _WIKI_SAME_LOOKUP.fullmatch(message.strip())

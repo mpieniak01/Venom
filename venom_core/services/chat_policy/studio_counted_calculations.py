@@ -17,7 +17,8 @@ _TOTAL_COST = r"(?:jaki (?:jest )?koszt(?: (?:razem|po (?:zniżkach|rabacie)))?|
 _DISCOUNT = re.compile(
     rf"{_START}(?P<total>{QUANTITY}) (?P<item>{_LABEL}) po (?P<price>{_PRICE}) zł[,;] "
     rf"(?P<count>{QUANTITY}) z nich (?:ma(?:ją)? (?:zniżkę|rabat)|ze zniżką|z rabatem)"
-    rf" (?:po |o |w wysokości )?(?P<discount>{_PRICE}) zł"
+    rf" (?P<basis>po |o |w wysokości )?(?P<discount>{_PRICE}) zł"
+    rf"(?P<group> (?:łącznie|razem))?"
     rf"(?:[.!?] {_TOTAL_COST})?"
 )
 _DISCOUNT_COUNT = re.compile(
@@ -81,31 +82,60 @@ def _price(value: str) -> Decimal:
     return Decimal(value.replace(",", "."))
 
 
+def _discount_revision(
+    turn: str, item: str, total: int, price: Decimal, discount: Decimal, *, group: bool
+) -> tuple[int, Decimal] | None:
+    update = _DISCOUNT_COUNT.fullmatch(turn) or _DISCOUNT_REAPPLY.fullmatch(turn)
+    if update is None or total != _count(update["total"]) or item != update["item"]:
+        return None
+    if "discount" in update.groupdict():
+        discount = _price(update["discount"])
+    count = _count(update["count"])
+    maximum = price * count if group else price
+    return None if count > total or discount > maximum else (count, discount)
+
+
+def _explicit_discount_basis(match: re.Match[str]) -> bool:
+    return bool(match["group"]) != (match["basis"] == "po ")
+
+
+def ambiguous_discount_basis(message: str) -> bool:
+    normalized = " ".join(message.lower().split()).rstrip(".!?")
+    match = _DISCOUNT.fullmatch(normalized)
+    return match is not None and not _explicit_discount_basis(match)
+
+
 def _discount_plan(
     start: re.Match[str], turns: Sequence[str]
 ) -> StudioCalculation | None:
     total = _count(start["total"])
     count = _count(start["count"])
     price, discount = _price(start["price"]), _price(start["discount"])
-    if count > total or discount > price or _UNBOUND.search(start["item"]):
+    group = bool(start["group"])
+    if (
+        not _explicit_discount_basis(start)
+        or count > total
+        or discount > (price * count if group else price)
+        or _UNBOUND.search(start["item"])
+    ):
         return None
     render = str
     for turn in turns:
-        if turn == _FINAL or _MONEY_WORD_REQUEST.fullmatch(turn):
-            render = words_for_pln if _MONEY_WORD_REQUEST.fullmatch(turn) else str
+        if _MONEY_WORD_REQUEST.fullmatch(turn):
+            render = words_for_pln
             continue
-        update = _DISCOUNT_COUNT.fullmatch(turn) or _DISCOUNT_REAPPLY.fullmatch(turn)
-        if update is None or total != _count(update["total"]):
+        if turn == _FINAL:
+            render = str
+            continue
+        revised = _discount_revision(
+            turn, start["item"], total, price, discount, group=group
+        )
+        if revised is None:
             return None
-        if start["item"] != update["item"]:
-            return None
-        if "discount" in update.groupdict():
-            discount = _price(update["discount"])
-        count = _count(update["count"])
-        if count > total or discount > price:
-            return None
+        count, discount = revised
         render = str
-    return StudioCalculation(f"{total}*{price:f}-{count}*{discount:f}", "zł", render)
+    deduction = f"{discount:f}" if group else f"{count}*{discount:f}"
+    return StudioCalculation(f"{total}*{price:f}-{deduction}", "zł", render)
 
 
 def _seconds(step: re.Match[str]) -> int:
@@ -119,11 +149,9 @@ def _same_label(label: str, inflected: str) -> bool:
     return inflected in {label, head, head + "em", head + "iem", head + "ą"}
 
 
-def _named_step_plan(
-    start: re.Match[str], turns: Sequence[str]
-) -> StudioCalculation | None:
-    segments = _STEP_BREAK.split(start["steps"])
-    if not 2 <= len(segments) <= 8 or _UNBOUND.search(start["steps"]):
+def _initial_steps(text: str) -> dict[str, int] | None:
+    segments = _STEP_BREAK.split(text)
+    if not 2 <= len(segments) <= 8 or _UNBOUND.search(text):
         return None
     steps: dict[str, int] = {}
     for part in segments:
@@ -132,26 +160,43 @@ def _named_step_plan(
             return None
         steps[step["name"]] = _seconds(step)
 
+    return steps
+
+
+def _revise_named_step(turn: str, steps: dict[str, int]) -> bool:
+    revision = _STEP_REVISION.fullmatch(turn)
+    if revision is None or _UNBOUND.search(turn):
+        return False
+    step = _STEP.fullmatch(revision["step"])
+    if step is None:
+        return False
+    name = step["name"]
+    matching = [key for key in steps if key == name or key.startswith(name + " ")]
+    if len(matching) != 1:
+        return False
+    key = matching[0]
+    if companion := revision["companion"]:
+        if len(steps) != 2 or not any(
+            other != key and _same_label(other, companion) for other in steps
+        ):
+            return False
+    steps[key] = _seconds(step)
+    return True
+
+
+def _named_step_plan(
+    start: re.Match[str], turns: Sequence[str]
+) -> StudioCalculation | None:
+    steps = _initial_steps(start["steps"])
+    if steps is None:
+        return None
     limit = None
     for turn in turns:
         if remaining := _REMAINING_TIME.fullmatch(turn):
             limit = _count(remaining["limit"])
             continue
-        revision = _STEP_REVISION.fullmatch(turn)
-        step = _STEP.fullmatch(revision["step"]) if revision else None
-        if step is None or _UNBOUND.search(turn):
+        if not _revise_named_step(turn, steps):
             return None
-        name = step["name"]
-        matching = [key for key in steps if key == name or key.startswith(name + " ")]
-        if len(matching) != 1:
-            return None
-        key = matching[0]
-        if companion := revision["companion"]:
-            if len(steps) != 2 or not any(
-                other != key and _same_label(other, companion) for other in steps
-            ):
-                return None
-        steps[key] = _seconds(step)
         limit = None
 
     sum_seconds = "+".join(str(value) for value in steps.values())

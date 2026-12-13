@@ -31,8 +31,8 @@ _FOLLOWUP = re.compile(
     r"(?:dodaj|dopisz|usuń|wykreśl|pomiń|zastąp|zamień|odmień|skróć|"
     r"przerób|przeredaguj|przeformułuj|przepisz|zmień|popraw|zachowaj|zostaw|"
     r"użyj|umieść|cofnij|cofam|obiecaj|zadeklaruj|zapewnij|zobowiąż|zawrzyj)"
-    r"(?:,?\s+(?!\d)|[.!?]?\s*$)"
-    r"|napisz (?:to|tę|ten) jako"
+    r"(?:[,:]?\s+(?!\d)|[.!?]?\s*$)"
+    r"|napisz (?:to|tę|ten) jako\b"
     rf"|niech (?:{_DRAFT}|to)\b"
     r"|(?:(?:podaj|oddaj|zwróć) )?(?:sam[oa]?|tylko|wyłącznie) (?:to |ten |tę |te )?"
     rf"(?:{_DRAFT}|pytanie|zdanie|wersj[ęa])\b"
@@ -50,7 +50,7 @@ _LITERAL = re.compile(
     r"nie musi (?:już )?zawierać|możesz odmienić|(?:usuń|cofam|cofnij) "
     r"(?:wymóg|obowiązek) (?:użycia|zachowania)|bez)"
     r"\s+(?:dokładn\w+\s+)?(?:słow[oa]|wyraz(?:u)?)\s*)"
-    r"|(?P<add>(?:zawiera(?:ło|ła|ć)?|użyj|umieść|zachowaj|wstaw|zostaw)"
+    r"|(?P<add>(?:zawiera(?:ło|ła|ć)?|zawieraj(?:ący|ącą|ące)|użyj|umieść|zachowaj|wstaw|zostaw)"
     r"\s+(?:dokładn\w+\s+)?(?:słow[oa]|wyraz(?:u)?)\s*)"
     r"|(?P<include>(?:z(?:e)? (?:słowem|wyrazem)|z użyciem (?:słowa|wyrazu)|"
     r"posłuż się (?:słowem|wyrazem))\s+)"
@@ -72,7 +72,7 @@ _WORD_LIMIT = re.compile(
 )
 _NO_WORD_LIMIT = re.compile(r"\bbez (?:limitu|ograniczenia) (?:liczby )?słów\b", re.I)
 _QUESTION = re.compile(
-    r"\b(?:w formie pytania|(?:będzie|było|być) pytaniem|(?:w|na) (?:jedno|1) pytanie)\b",
+    r"\b(?:jako pytanie|w formie pytania|(?:będzie|było|być) pytaniem|(?:w|na) (?:jedno|1) pytanie)\b",
     re.I,
 )
 _NO_QUESTION = re.compile(
@@ -102,7 +102,7 @@ _COMPLETED_PERSON = re.compile(
     r"(?<!\bnie )\b(?P<stem>[^\W\d_]{2,}?)(?:liśmy|łyśmy|łem|łam)\b", re.I
 )
 _STATED_ACTION = re.compile(
-    r"(?<!\bnie )\b(?P<stem>[^\W\d_]{2,}?)(?:liśmy|łyśmy|łem|łam|li|ły|ł|ła|ło|to|no)\b",
+    r"\b(?:(?P<negated>nie)\s+)?(?P<stem>[^\W\d_]{2,}?)(?:liśmy|łyśmy|łem|łam|li|ły|ł|ła|ło|to|no)\b",
     re.I,
 )
 _EDITORIAL_HINT = (
@@ -186,6 +186,46 @@ def _editorial_thread(text: str, users: Sequence[str]) -> list[str]:
     return list(reversed(thread)) if _starts_draft(without_quotes(thread[-1])) else []
 
 
+def _update_literal_words(words: dict[str, None], message: str) -> None:
+    quoted_starts = {match.start() for match in _QUOTED_TEXT.finditer(message)}
+    for rule in _LITERAL.finditer(message):
+        if rule.start("word") not in quoted_starts:
+            continue
+        word = rule["word"][1:-1].casefold()
+        if rule["remove"]:
+            words.pop(word, None)
+        else:
+            words[word] = None
+
+
+def _update_stated_actions(stems: set[str], visible: str) -> None:
+    for sentence in re.findall(r"[^.!?;]+[.!?;]?", visible.casefold()):
+        if sentence.endswith("?") or re.search(
+            r"\b(?:czy|jeżeli|gdyby|jeśli|podobno|może|rzekomo)\b", sentence
+        ):
+            continue
+        negated = bool(re.search(r"\bnie\b", sentence))
+        for action in _STATED_ACTION.finditer(sentence):
+            if action["negated"]:
+                stems.discard(action["stem"])
+            elif not negated:
+                stems.add(action["stem"])
+
+
+def _update_word_limit(current: int | None, visible: str) -> int | None:
+    matches = [
+        *_WORD_LIMIT.finditer(visible),
+        *_NO_WORD_LIMIT.finditer(visible),
+    ]
+    if not matches:
+        return current
+    last = max(matches, key=lambda match: match.start())
+    if last.re is _NO_WORD_LIMIT:
+        return None
+    count = last["count"].casefold()
+    return int(count) if count.isdecimal() else _NAME_TO_COUNT[count]
+
+
 def editorial_contract(text: str, users: Sequence[str]) -> EditorialContract | None:
     thread = _editorial_thread(text, users)
     if not thread:
@@ -197,29 +237,11 @@ def editorial_contract(text: str, users: Sequence[str]) -> EditorialContract | N
     check_commitments = represents
     stated_actions: set[str] = set()
     for message in thread:
-        quoted_starts = {match.start() for match in _QUOTED_TEXT.finditer(message)}
-        for rule in _LITERAL.finditer(message):
-            if rule.start("word") not in quoted_starts:
-                continue
-            word = rule["word"][1:-1].casefold()
-            if rule["remove"]:
-                literal_words.pop(word, None)
-            else:
-                literal_words[word] = None
+        _update_literal_words(literal_words, message)
         visible = without_quotes(message)
         if represents:
-            for sentence in re.split(r"[.!?;]", visible.casefold()):
-                if sentence.strip() and not re.search(
-                    r"\b(?:nie|jeżeli|gdyby|jeśli|podobno|może|rzekomo)\b", sentence
-                ):
-                    stated_actions.update(
-                        action["stem"] for action in _STATED_ACTION.finditer(sentence)
-                    )
-        if _NO_WORD_LIMIT.search(visible):
-            max_words = None
-        for match in _WORD_LIMIT.finditer(visible):
-            count = match["count"].casefold()
-            max_words = int(count) if count.isdecimal() else _NAME_TO_COUNT[count]
+            _update_stated_actions(stated_actions, visible)
+        max_words = _update_word_limit(max_words, visible)
         if _NO_QUESTION.search(visible):
             one_question = False
         elif _QUESTION.search(visible):

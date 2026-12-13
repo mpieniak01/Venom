@@ -97,7 +97,20 @@ def test_select_model_gap_from_sealed_studio_and_route_tool_issues(tmp_path):
             "unrounded_ms": {"median": 638.7, "p90": 1000},
         },
     )
-    result = program.recommend(tmp_path)
+    gate = tmp_path / "gate.json"
+    original_gate_sha = program.sha256(gate)
+    read_bytes = Path.read_bytes
+
+    def change_file_after_read(path):
+        content = read_bytes(path)
+        if path == gate:
+            path.write_bytes(content + bytes([10]))
+        return content
+
+    with patch.object(Path, "read_bytes", change_file_after_read):
+        result = program.recommend(tmp_path)
+    assert result["studio_gate_sha256"] == original_gate_sha
+    assert program.sha256(gate) != original_gate_sha
     assert result["focus"] == "redakcja"
     assert result["lost_before_final"]["redakcja"] == 1
     assert result["product_review"] == {
@@ -118,7 +131,7 @@ def test_pair_separates_final_and_uses_real_sampler_exposure(tmp_path, monkeypat
         }
 
     def mock_arm(source, encoded_path, profile):
-        del encoded_path, profile
+        del profile
         train = {
             "control.json": [
                 row("room", "Zarezerwuj salę 10"),
@@ -132,7 +145,11 @@ def test_pair_separates_final_and_uses_real_sampler_exposure(tmp_path, monkeypat
         return (
             {"train": train, "validation": [row("validation", "Dodaj dopisek")]},
             {"train": train},
-            "1" * 64,
+            {
+                "encoding_identity": "1" * 64,
+                "source_sha256": program.sha256(source),
+                "encoded_sha256": program.sha256(encoded_path),
+            },
         )
 
     for file in (
@@ -235,5 +252,9 @@ def test_program_cannot_be_submitted_with_another_dose_or_panel(tmp_path, monkey
     }
     program.bind_arm(pair, "candidate", manifest, archive, panel)
     manifest["identity"]["limits"]["max_updates"] = 20
+    with pytest.raises(ValueError, match="program_remote_job_differs"):
+        program.bind_arm(pair, "candidate", manifest, archive, panel)
+    manifest["identity"]["limits"]["max_updates"] = 21
+    write(panel, [{"id": "changed"}])
     with pytest.raises(ValueError, match="program_remote_job_differs"):
         program.bind_arm(pair, "candidate", manifest, archive, panel)

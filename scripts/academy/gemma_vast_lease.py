@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 from pathlib import Path
 
 from venom_core.infrastructure.providers.vast.client import ssh_fingerprint
-from venom_core.services.remote_training.bundles import sha256
 from venom_core.services.training_experiments.remote_text_vast import _host_values
 from venom_core.services.vast_environments.ssh import ssh_args
 
@@ -49,6 +49,12 @@ def _check_code(commit):
             raise ValueError("controller_worker_changed")
 
 
+def _known_hosts_digest(path: Path) -> str:
+    # SSH profiles can legitimately pin ~/.ssh/known_hosts, outside bundle roots.
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def _check_trust(plan, record, known_hash):
     key = Path(plan.ssh_identity_file)
     known = Path(plan.ssh_known_hosts)
@@ -60,7 +66,7 @@ def _check_trust(plan, record, known_hash):
         or known.is_symlink()
         or known.stat().st_mode & 0o022
         or not known.stat().st_size
-        or sha256(known) != known_hash
+        or _known_hosts_digest(known) != known_hash
         or ssh_fingerprint(Path(str(key) + ".pub").read_text()) != plan.ssh_fingerprint
     ):
         raise ValueError("prepared_host_key_mismatch")

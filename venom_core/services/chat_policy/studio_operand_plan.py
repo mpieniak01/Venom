@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Collection, Iterator
+from dataclasses import dataclass, field
 from decimal import Decimal
 
-from venom_core.contracts.chat import HistoryMessage
+from venom_core.contracts.chat import MAX_CHAT_MESSAGE_CHARS, HistoryMessage
 from venom_core.services.chat_policy.direct_calculator import (
     plan_simple_calculation,
     plan_studio_calculator_command,
@@ -28,6 +28,7 @@ from venom_core.services.chat_policy.studio_calculation_plan import (
 )
 from venom_core.services.chat_policy.studio_counted_calculations import (
     _same_label,
+    ambiguous_discount_basis,
     plan_counted_calculation,
     words_for_pln,
 )
@@ -49,6 +50,10 @@ _SLOT = re.compile(
     rf"(?:\s*(?P<unit>{_UNIT}))?\b",
     re.I,
 )
+_DIRECT_OPERAND = re.compile(
+    rf"(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[ \t]*(?:{_UNIT})\b)?", re.I
+)
+_MAX_LEDGER_TEXT = 640
 _UNSAFE = re.compile(
     r"\b(?:nie|ani|albo|lub|jeśli|jeżeli|około|może|chyba|bez|oprócz|zamiast|"
     r"gratis\w*|darm\w*|równocześnie|równolegle|co najmniej|ponad|mniej niż|więcej niż)\b"
@@ -64,7 +69,7 @@ _KEEP = re.compile(
     r"(?P<field>cenę|ilość|liczbę) (?P<label>.+?) (?:zachowaj|pozostaw|utrzymaj)"
 )
 _KEEP_FIRST = re.compile(
-    r"(?:zachowaj|pozostaw|utrzymaj) (?P<field>cenę|ilość|liczbę) (?P<label>.+?)"
+    r"(?:zachowaj|pozostaw|utrzymaj) (?P<field>cenę|ilość|liczbę) (?P<label>.+)"
 )
 _COMPANION = re.compile(
     r"(?:podaj|oblicz|policz|wylicz) (?:łączny|nowy|całkowity) czas (?:razem )?z (.+)"
@@ -72,16 +77,19 @@ _COMPANION = re.compile(
 _CONTEXT = re.compile(
     r"^(?:(?:po (?:korekcie|zmianie)|tym razem|teraz) |(?:z|na podstawie) (?:podanego |ostatniego |poprzedniego )?(?:obliczenia|wyniku|rachunku) )"
 )
-_CLAUSE = re.compile(
-    r"\s*[.,;!?]\s*| (?:i|oraz|plus) (?=# |(?:podaj|daj|wyświetl|pokaż|policz|oblicz|wylicz|przelicz|zsumuj|zachowaj|pozostaw|utrzymaj|zapisz)\b)"
+_CONJUNCTION = re.compile(r" (?:i|oraz|plus)(?= (# |\w+))")
+_CLAUSE_HEADS = frozenset(
+    "podaj daj wyświetl pokaż policz oblicz wylicz przelicz zsumuj zachowaj pozostaw utrzymaj zapisz".split()
 )
+_UNCHANGED = "reszta bez zmian"
+_SAME_PRICE = re.compile(r" (?:w|po) (?:tej samej|dotychczasowej) cenie$")
 _PRICE_FORMAT = r"(?:z dokładnością do grosza|z (?:dwiema|dwoma) (?:cyframi|miejscami) po przecinku)"
 
 _DURATION = re.compile(
     r"(.+?) (?:trwa|potrwa|zajm(?:ie|uje)|kolejne)(?: (?:jednak|teraz))? #"
 )
 _ADD = re.compile(
-    r"(?:dodaj|dolicz|dokładam|dodaję|dokupuję|dochodz[ąi]) (?:jeszcze )?# (.+?)(?: (?:w|po) (?:tej samej|dotychczasowej) cenie)?"
+    r"(?:dodaj|dolicz|dokładam|dodaję|dokupuję|dochodz[ąi]) (?:jeszcze )?# (.+)"
 )
 _REPRICE = re.compile(
     r"(?:cena )?(.+?) (?:potaniał[yao]? do|podrożał[yao]? do|teraz po|zmienia się na|spada do|wzrasta do) #"
@@ -116,6 +124,13 @@ _UNKNOWN_PRICE = (
     "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
 )
 _CLARIFY = "Jakie działanie, wartości i jednostki mam przyjąć do obliczenia?"
+_ADD_PRICE_REQUIRED = (
+    "Czy nowa sztuka ma tę samą cenę, czy mam przyjąć inną cenę za sztukę?"
+)
+_REMAINING_BUDGET_REQUIRED = "Jaki jest łączny czas pracy, który mam odjąć od limitu?"
+_DISCOUNT_BASIS_REQUIRED = (
+    "Czy rabat dotyczy każdej wskazanej sztuki, czy wszystkich razem?"
+)
 
 
 @dataclass(frozen=True)
@@ -148,9 +163,16 @@ def _quantity(m: re.Match[str], offset: int) -> _Quantity:
     return _Quantity(value, unit, OperandSource(offset, m.start(), m.end(), m[0]))
 
 
+def _bounded_turn(text: str) -> bool:
+    return (
+        0 < len(text) <= MAX_CHAT_MESSAGE_CHARS
+        and len(" ".join(text.split())) <= _MAX_LEDGER_TEXT
+    )
+
+
 def _lex(text: str, offset: int) -> tuple[str, list[_Quantity]]:
     if (
-        len(text) > 640
+        not _bounded_turn(text)
         or not re.fullmatch(r"[\w\s.,;:!?-]+", text)
         or re.search(r"\d\s*-|-\s*\d", text)
     ):
@@ -159,14 +181,14 @@ def _lex(text: str, offset: int) -> tuple[str, list[_Quantity]]:
     body = " ".join(_SLOT.sub("#", text).lower().split()).rstrip("!.?")
     body = re.sub(
         r"(?:reszty|pozostałych)(?: zamówienia| rachunku| pozycji)? nie zmieniam",
-        "reszta bez zmian",
+        _UNCHANGED,
         body,
     )
     if (
         len(slots) > 16
         or any(c.isdigit() for c in body)
         or _UNSAFE.search(
-            body.replace("reszta bez zmian", "").replace("pozostałe ceny bez zmian", "")
+            body.replace(_UNCHANGED, "").replace("pozostałe ceny bez zmian", "")
         )
     ):
         raise BillQuestion(_CLARIFY)
@@ -229,6 +251,48 @@ def _sources(turns: list[str], offset: int = 0) -> list[OperandSource]:
     ]
 
 
+def _clauses(body: str) -> Iterator[str]:
+    """Split instructions and quantities while keeping compound labels intact."""
+    for sentence in re.split(r"[.,;!?]", body):
+        sentence = sentence.strip()
+        start = 0
+        for conjunction in _CONJUNCTION.finditer(sentence):
+            head = conjunction[1]
+            if head == "# " or head in _CLAUSE_HEADS:
+                yield sentence[start : conjunction.start()]
+                start = conjunction.end() + 1
+        yield sentence[start:]
+
+
+def _with_sources(
+    plan: StudioCalculation, sources: list[OperandSource]
+) -> StudioCalculation:
+    return StudioCalculation(
+        expression=plan.expression,
+        unit=plan.unit,
+        render=plan.render,
+        failure_reply=plan.failure_reply,
+        operands=tuple(sources),
+    )
+
+
+def _matches_companion(name: str, reference: str) -> bool:
+    if _same_label(name, reference):
+        return True
+    return name.endswith(("nie", "cie")) and name + "m" == reference
+
+
+def _check_question(part: str, *, duration: bool) -> None:
+    tokens = set(part.split())
+    wrong_unit = (
+        {"kwota", "kwotę", "koszt", "zapłacę", "cena", "cenę", "walutą", "należność"}
+        if duration
+        else {"czas", "czasu", "minut"}
+    )
+    if not tokens or tokens & wrong_unit or not tokens <= _QUESTION:
+        raise BillQuestion(_CLARIFY)
+
+
 @dataclass
 class _Ledger:
     bill: Bill = field(default_factory=Bill)
@@ -237,10 +301,15 @@ class _Ledger:
     deduction: str = ""
     limit: str = ""
     previous: StudioCalculation | None = None
+    previous_is_remaining: bool = False
 
     def plan(self) -> StudioCalculation:
         if self.previous is not None:
             current = self.previous
+            if self.limit:
+                current = StudioCalculation(
+                    f"{self.limit}-({current.expression})", current.unit, current.render
+                )
         elif self.durations:
             total = "+".join(self.durations.values())
             expression = f"{self.limit}-({total})" if self.limit else total
@@ -251,7 +320,7 @@ class _Ledger:
                 current = StudioCalculation(
                     current.expression + "-" + self.deduction, "zł", str
                 )
-        return replace(current, operands=tuple(self.sources))
+        return _with_sources(current, self.sources)
 
     def add_line(self, part: str, values: list[_Quantity]) -> None:
         each = _EACH.search(part)
@@ -299,7 +368,13 @@ class _Ledger:
         )
         if not change:
             raise BillQuestion(_CLARIFY)
-        name = _resolve(change[1], self.bill.items)
+        label = change[1]
+        same_price = _SAME_PRICE.search(label) if change.re is _ADD else None
+        name = _resolve(
+            label[: same_price.start()] if same_price else label, self.bill.items
+        )
+        if change.re is _ADD and same_price is None:
+            raise BillQuestion(_ADD_PRICE_REQUIRED)
         item = self.bill.items[name]
         if change.re is _REPRICE and value.unit == "zł":
             item.price = value.literal()
@@ -331,6 +406,24 @@ class _Ledger:
             or amount.value > Decimal(item.price)
         ):
             raise BillQuestion(_CLARIFY)
+        named = self._discount_scope(part, name)
+        if "wszystkich" in part and count.value != int(item.count):
+            raise BillQuestion(_CLARIFY)
+        if initial and (
+            "z nich" not in part or "po #" not in part or values[0] is not count
+        ):
+            raise BillQuestion(_CLARIFY)
+        if not initial and (
+            not self.deduction
+            or "wszystkich" not in part
+            or not named
+            or "dotyczy" not in part
+            and "obejmuje" not in part
+        ):
+            raise BillQuestion(_CLARIFY)
+        self.deduction = f"{int(count.value)}*{amount.literal()}"
+
+    def _discount_scope(self, part: str, name: str) -> bool:
         if not re.fullmatch(r"[a-ząćęłńóśźż #]+", part):
             raise BillQuestion(_CLARIFY)
         # Bind the affected subset explicitly. A total discount and a
@@ -341,32 +434,9 @@ class _Ledger:
         words = " ".join(w for w in _CUT.sub("", part).split() if w not in other)
         if words and _resolve(words, self.bill.items) != name:
             raise BillQuestion(_CLARIFY)
-        if "wszystkich" in part and count.value != int(item.count):
-            raise BillQuestion(_CLARIFY)
-        if initial and (
-            "z nich" not in part or "po #" not in part or values[0] is not count
-        ):
-            raise BillQuestion(_CLARIFY)
-        if not initial and (
-            not self.deduction
-            or "wszystkich" not in part
-            or not words
-            or "dotyczy" not in part
-            and "obejmuje" not in part
-        ):
-            raise BillQuestion(_CLARIFY)
-        self.deduction = f"{int(count.value)}*{amount.literal()}"
+        return bool(words)
 
-    def present(self, match: re.Match[str]) -> StudioCalculation:
-        current = self.plan()
-        if match["target"] == "czas" and current.unit not in {"min", "s", "h"}:
-            raise BillQuestion(_CLARIFY)
-        if current.unit != "zł" and (
-            match["target"] in {"kwotę", "należność"}
-            or re.search("walutą|złotych", match[0])
-        ):
-            raise BillQuestion(_CLARIFY)
-        items = match["items"]
+    def _check_items(self, items: str | None) -> None:
         if items and items not in {
             "wszystko",
             "całość",
@@ -379,56 +449,68 @@ class _Ledger:
             referenced = {_resolve(label, self.bill.items) for label in labels}
             if referenced != self.bill.items.keys():
                 raise BillQuestion(_CLARIFY)
-        render: Callable[[str], str] = str
-        if "słownie" in match[0] or match["precision"]:
-            if current.unit != "zł":
+
+    def _renderer(
+        self, current: StudioCalculation, match: re.Match[str]
+    ) -> Callable[[str], str]:
+        words = "słownie" in match[0]
+        if not words and not match["precision"]:
+            return str
+        if current.unit != "zł":
+            raise BillQuestion(_CLARIFY)
+        if self.previous is not None:
+            # A repeating decimal cannot be expressed exactly as cents.
+            value = Decimal(calculate(current.expression))
+            if value < 0 or value != value.quantize(Decimal("0.01")):
                 raise BillQuestion(_CLARIFY)
-            if self.previous is not None:
-                # A repeating decimal cannot be expressed exactly as cents.
-                value = Decimal(calculate(current.expression))
-                if value < 0 or value != value.quantize(Decimal("0.01")):
-                    raise BillQuestion(_CLARIFY)
-            render = words_for_pln if "słownie" in match[0] else _only_amount
-        return replace(current, render=render)
+        return words_for_pln if words else _only_amount
+
+    def present(self, match: re.Match[str]) -> StudioCalculation:
+        current = self.plan()
+        if match["target"] == "czas" and current.unit not in {"min", "s", "h"}:
+            raise BillQuestion(_CLARIFY)
+        if current.unit != "zł" and (
+            match["target"] in {"kwotę", "należność"}
+            or re.search("walutą|złotych", match[0])
+        ):
+            raise BillQuestion(_CLARIFY)
+        self._check_items(match["items"])
+        return StudioCalculation(
+            expression=current.expression,
+            unit=current.unit,
+            render=self._renderer(current, match),
+            failure_reply=current.failure_reply,
+            operands=current.operands,
+        )
 
     def apply(self, user: str, offset: int, initial: bool) -> StudioCalculation:
         command = plan_studio_calculator_command(user) or plan_simple_calculation(user)
         if initial and command and command.expression:
             self.previous = StudioCalculation(command.expression, command.unit, str)
-            self.sources.extend(_sources([user], offset))
+            self.sources.extend(
+                OperandSource(offset, match.start(), match.end(), match[0])
+                for match in _DIRECT_OPERAND.finditer(user)
+            )
             return self.plan()
         body, values = _lex(user, offset)
         self.sources.extend(q.source for q in values)
         if initial:
-            body = _ENTRY.sub("", body, count=1)
-        else:
-            body = _CONTEXT.sub("", body, count=1)
-        if not initial and not values and (view := _PRESENT.fullmatch(body)):
-            return self.present(view)
-        if (
-            not initial
-            and len(values) == 1
-            and (edit := _ARITHMETIC_EDIT.fullmatch(body))
-        ):
-            plan = self.plan()
-            operator = {
-                "dodaj": "+",
-                "dolicz": "+",
-                "odejmij": "-",
-                "pomnóż przez": "*",
-                "podziel przez": "/",
-            }[edit["op"]]
-            if values[0].unit and (operator in "*/" or values[0].unit != plan.unit):
-                raise BillQuestion(_CLARIFY)
-            self.previous = StudioCalculation(
-                f"({plan.expression}){operator}{values[0].literal()}", plan.unit, str
+            return self._apply_clauses(
+                _ENTRY.sub("", body, count=1), values, initial=True
             )
-            return self.plan()
-        if (
-            not initial
-            and self.durations
-            and re.search(r"\b(?:zostanie|pozostanie|pozostaje|zostaje)\b", body)
+        body = _CONTEXT.sub("", body, count=1)
+        if not values and (view := _PRESENT.fullmatch(body)):
+            return self.present(view)
+        if len(values) == 1 and (edit := _ARITHMETIC_EDIT.fullmatch(body)):
+            return self._edit_result(edit["op"], values[0])
+        has_duration = self.durations or (
+            self.previous is not None and self.previous.unit == "min"
+        )
+        if has_duration and re.search(
+            r"\b(?:zostanie|pozostanie|pozostaje|zostaje)\b", body
         ):
+            if self.previous_is_remaining:
+                raise BillQuestion(_REMAINING_BUDGET_REQUIRED)
             self.limit = _time_budget(body, values)
             if not values:
                 idx = user.lower().index("godzinę")
@@ -436,13 +518,35 @@ class _Ledger:
                     OperandSource(offset, idx, idx + 7, user[idx : idx + 7])
                 )
             return self.plan()
+        return self._apply_clauses(body, values, initial=False)
+
+    def _edit_result(self, action: str, value: _Quantity) -> StudioCalculation:
+        plan = self.plan()
+        operator = {
+            "dodaj": "+",
+            "dolicz": "+",
+            "odejmij": "-",
+            "pomnóż przez": "*",
+            "podziel przez": "/",
+        }[action]
+        if value.unit and (operator in "*/" or value.unit != plan.unit):
+            raise BillQuestion(_CLARIFY)
+        self.previous = StudioCalculation(
+            f"({plan.expression}){operator}{value.literal()}", plan.unit, str
+        )
+        self.previous_is_remaining = self.previous_is_remaining or bool(self.limit)
+        self.limit = ""
+        return self.plan()
+
+    def _apply_clauses(
+        self, body: str, values: list[_Quantity], *, initial: bool
+    ) -> StudioCalculation:
         # Parse values and commands independently. Validate any declared
         # scope against the completed operation, including unchanged fields.
-        parts = _CLAUSE.split(body)
         used = 0
         changed = None
         instructions = []
-        for part in parts:
+        for part in _clauses(body):
             n = part.count("#")
             if not n:
                 instructions.append(part)
@@ -461,61 +565,43 @@ class _Ledger:
             raise BillQuestion(_CLARIFY)
         return self.render_request(instructions, changed)
 
+    def _check_companion(self, reference: str, changed: tuple[str, str] | None) -> None:
+        if not changed or len(self.durations) != 2:
+            raise BillQuestion(_CLARIFY)
+        if not any(
+            key != changed[1] and _matches_companion(key, reference)
+            for key in self.durations
+        ):
+            raise BillQuestion(_CLARIFY)
+
+    def _check_scope(self, part: str, changed: tuple[str, str] | None) -> None:
+        if part in {_UNCHANGED, "pozostałe ceny bez zmian"}:
+            return
+        if keep := _KEEP.fullmatch(part) or _KEEP_FIRST.fullmatch(part):
+            field = "price" if keep["field"] == "cenę" else "count"
+            if (
+                not changed
+                or (field, _resolve(keep["label"], self.bill.items)) == changed
+            ):
+                raise BillQuestion(_CLARIFY)
+            return
+        if companion := _COMPANION.fullmatch(part):
+            self._check_companion(companion[1], changed)
+            return
+        _check_question(part, duration=bool(self.durations))
+
     def render_request(
         self, instructions: list[str], changed: tuple[str, str] | None
     ) -> StudioCalculation:
         view = None
         for part in instructions:
-            if part in {"reszta bez zmian", "pozostałe ceny bez zmian"}:
+            output = _PRESENT.fullmatch(part)
+            if not output:
+                self._check_scope(part, changed)
                 continue
-            if keep := _KEEP.fullmatch(part) or _KEEP_FIRST.fullmatch(part):
-                field = "price" if keep["field"] == "cenę" else "count"
-                if (
-                    not changed
-                    or (field, _resolve(keep["label"], self.bill.items)) == changed
-                ):
-                    raise BillQuestion(_CLARIFY)
-                continue
-            if companion := _COMPANION.fullmatch(part):
-                if (
-                    not changed
-                    or len(self.durations) != 2
-                    or not any(
-                        key != changed[1]
-                        and (
-                            _same_label(key, companion[1])
-                            or (
-                                key.endswith(("nie", "cie"))
-                                and key + "m" == companion[1]
-                            )
-                        )
-                        for key in self.durations
-                    )
-                ):
-                    raise BillQuestion(_CLARIFY)
-                continue
-            if output := _PRESENT.fullmatch(part):
-                if view:
-                    raise BillQuestion(_CLARIFY)
-                view = output
-                continue
-            tokens = set(part.split())
-            wrong_unit = (
-                {
-                    "kwota",
-                    "kwotę",
-                    "koszt",
-                    "zapłacę",
-                    "cena",
-                    "cenę",
-                    "walutą",
-                    "należność",
-                }
-                if self.durations
-                else {"czas", "czasu", "minut"}
-            )
-            if not tokens or tokens & wrong_unit or not tokens <= _QUESTION:
+            if view:
                 raise BillQuestion(_CLARIFY)
+            view = output
         return self.present(view) if view else self.plan()
 
 
@@ -551,7 +637,7 @@ def _previous(records: list[dict[str, object]]) -> list[str]:
             and user.get("request_id")
             and user["request_id"] == assistant.get("request_id")
             and isinstance(content, str)
-            and 0 < len(content) <= 640
+            and _bounded_turn(content)
         ):
             break
         past.append(content)
@@ -592,7 +678,7 @@ def _verified_plan(
 ) -> StudioCalculation | str | None:
     history = [HistoryMessage(role="user", content=t) for t in past]
     if plan := plan_counted_calculation(message, history):
-        return replace(plan, operands=tuple(_sources([*past, message])))
+        return _with_sources(plan, _sources([*past, message]))
     prior = plan_studio_bill(message, records)
     if isinstance(prior, StudioCalculation):
         turns = _bill_turns(message.strip(), records)
@@ -606,8 +692,30 @@ def _verified_plan(
             if len(turns) > 1
             else []
         )
-        return replace(prior, operands=tuple(_sources([*users, message])))
+        return _with_sources(prior, _sources([*users, message]))
     return prior
+
+
+def _without_history(text: str, prior: str | None) -> str | None:
+    if prior is not None:
+        return prior
+    if re.search(r"\b(?:poprzedni\w*|ostatni\w*) obliczeni\w*\b", text, re.I):
+        return _CLARIFY
+    return None
+
+
+def _unresolved_request(text: str, past: list[str]) -> str | None:
+    if not past:
+        return _CLARIFY
+    follow_up = re.search(r"\b(?:pytani\w*|przelicz\w*|brakuj\w*)\b", text, re.I)
+    missing_price = _uncertain_price(past[-1]) and follow_up
+    if _uncertain_price(text) or missing_price:
+        return _UNKNOWN_PRICE
+    if _CONTINUATION.search(text) or _PRESENT.fullmatch(
+        _CONTEXT.sub("", text.lower().rstrip(".!?"))
+    ):
+        return _CLARIFY
+    return None
 
 
 def plan_studio_request(
@@ -623,35 +731,18 @@ def plan_studio_request(
         return None
     fresh = bool(_ENTRY.match(text))
     past = [] if fresh else _previous(records)
+    if ambiguous_discount_basis(text):
+        return _DISCOUNT_BASIS_REQUIRED
     prior = _verified_plan(message, past, records)
     if isinstance(prior, StudioCalculation):
         return prior
     if not fresh and not past:
-        if prior is None and re.search(
-            r"\b(?:poprzedni\w*|ostatni\w*) obliczeni\w*\b", text, re.I
-        ):
-            return _CLARIFY
-        return prior
+        return _without_history(text, prior)
     try:
         return _replay([*past, message])
-    except (BillQuestion, CalculationError):
-        if prior is not None:
+    except (BillQuestion, CalculationError) as error:
+        if str(error) in {_ADD_PRICE_REQUIRED, _REMAINING_BUDGET_REQUIRED}:
+            return str(error)
+        if prior is not None or cmd:
             return prior
-        if cmd:
-            return None
-        if fresh:
-            return _CLARIFY
-        if past and (
-            _uncertain_price(text)
-            or (
-                _uncertain_price(past[-1])
-                and re.search(r"\b(?:pytani\w*|przelicz\w*|brakuj\w*)\b", text, re.I)
-            )
-        ):
-            return _UNKNOWN_PRICE
-        if past and (
-            _CONTINUATION.search(text)
-            or _PRESENT.fullmatch(_CONTEXT.sub("", text.lower().rstrip(".!?")))
-        ):
-            return _CLARIFY
-        return None
+        return _unresolved_request(text, past)

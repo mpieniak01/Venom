@@ -54,9 +54,7 @@ def test_contiguous_refinements_preserve_scope_after_partial_change():
 @pytest.mark.parametrize(
     "boundary",
     [
-        "Teraz mogę używać obu rąk.",
         "Cofam ograniczenie.",
-        "Już nie muszę trzymać poręczy.",
         "Rozwiń to, ale zakaz już nie obowiązuje.",
         "Podaj sposób na suszenie prania.",
         "Zmiana tematu. Jak złożyć serwetkę?",
@@ -82,6 +80,29 @@ def test_release_or_fresh_goal_breaks_the_advice_chain(boundary):
 def test_non_declaration_is_not_a_constraint(message):
     assert not studio_constraint_hint(message, ["Jak to zrobić?"])
     assert not studio_constraint_hint("Wybierz jedną czynność.", [message])
+
+
+def test_partial_release_keeps_earlier_constraints_in_scope():
+    users = [
+        "Nie mogę używać narzędzi ani znaczników.",
+        "Teraz mogę używać znaczników.",
+    ]
+    assert not studio_constraint_hint(users[-1], users[:1])
+    hint = studio_constraint_hint("Rozwiń to.", users)
+    assert "nadal obowiązujące ograniczenia" in hint
+    assert "Pomiń warunki, które użytkownik odwołał" in hint
+
+
+def test_constraint_outside_code_is_retained_and_code_examples_are_not():
+    example = "```\nNie można używać narzędzi.\n```"
+    users = ["Jak oddzielić drobne elementy?"]
+    assert not studio_constraint_hint(example, users)
+    assert "bieżącej wiadomości" in studio_constraint_hint(
+        f"Rozwiń to bez użycia kleju.\n{example}", users
+    )
+    assert "bieżącej wiadomości" in studio_constraint_hint(
+        f"{example}\nRozwiń to bez użycia kleju.", users
+    )
 
 
 def test_first_turn_keeps_existing_policy():

@@ -18,8 +18,11 @@ _LIMIT = re.compile(
 _BOUNDARY = re.compile(
     r"\b(?:nowy temat|inna sprawa|inne pytanie|zmieniam temat|nowe zadanie"
     r"|zacznijmy od nowa|cofam (?:wszystkie )?(?:ograniczeni\w*|zakaz\w*|warun\w*)"
-    r"|(?:już|jednak|teraz) (?:mogę|możemy|wolno|można)"
-    r"|już nie (?:muszę|musimy|musi|muszą)|(?:zakaz|ograniczenie|warunek) (?:już )?nie obowiązuje)\b"
+    r"|(?:zakaz|ograniczenie|warunek) (?:już )?nie obowiązuje)\b"
+)
+_RELEASE = re.compile(
+    r"\b(?:(?:już|jednak|teraz) (?:mogę|możemy|wolno|można)"
+    r"|już nie (?:muszę|musimy|musi|muszą))\b"
 )
 # Only follow turns that select, adapt or expand a prior suggestion. In
 # particular, "podaj sposób na <new goal>" must not inherit the previous task.
@@ -43,9 +46,10 @@ _CHECK = (
 
 
 def _visible(text: str) -> str:
-    if is_text_transformation(text.strip()) or "```" in text:
+    if is_text_transformation(text.strip()):
         return ""
-    return " ".join(without_quotes(text).casefold().split())
+    prose = " ".join(text.split("```")[::2])
+    return " ".join(without_quotes(prose).casefold().split())
 
 
 def _has_limit(text: str) -> bool:
@@ -69,8 +73,12 @@ def studio_constraint_hint(text: str, users: Sequence[str]) -> str:
         return "Uwzględnij nowe ograniczenia z bieżącej wiadomości. " + _CHECK
     # Stay within an uninterrupted run of short refinements. A fresh request,
     # even without a topic-reset marker, breaks the link to prior advice.
+    if not _FOLLOWUP.match(current) or _BOUNDARY.search(current):
+        return ""
     for previous in reversed(users):
-        if _BOUNDARY.search(current) or not _FOLLOWUP.match(current):
+        if _BOUNDARY.search(current) or not (
+            _FOLLOWUP.match(current) or _RELEASE.search(current)
+        ):
             break
         current = _visible(previous)
         if _has_limit(current):

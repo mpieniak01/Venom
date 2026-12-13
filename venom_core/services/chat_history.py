@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from fastapi.responses import StreamingResponse
 
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.core.intent_manager import IntentManager
 from venom_core.services.background_priority import run_drainable_thread
 from venom_core.services.public_source_evidence import (
     read_claim_start,
@@ -278,16 +279,48 @@ async def _stream_history(source: AsyncIterable[Any], history: DirectHistory):
             await close()
 
 
-_STUDIO_UNVERIFIED_READ = "Nie mogę potwierdzić odczytu tego źródła."
+_STUDIO_UNVERIFIED_READ = {
+    "pl": "Nie mogę potwierdzić odczytu tego źródła.",
+    "en": "I can't verify that this source was read.",
+    "de": "Ich kann nicht bestätigen, dass diese Quelle gelesen wurde.",
+}
+_ENGLISH_SOURCE_QUESTION = re.compile(
+    r"\b(?:please|according to|(?:the|this) (?:source|article|page)|in English)\b", re.I
+)
+_POLISH_SOURCE_QUESTION = re.compile(
+    r"[ąćęłńóśżź]|\b(?:czy|podaj|sprawdz|wedlug)\b", re.I
+)
 _PACKET_END = re.compile(r"\r?\n\r?\n")
-_PARTIAL_WORD = re.compile(r"\w+\Z")
+
+
+def _studio_read_fallback(question: str) -> str:
+    if _ENGLISH_SOURCE_QUESTION.search(question) and not _POLISH_SOURCE_QUESTION.search(
+        question
+    ):
+        return _STUDIO_UNVERIFIED_READ["en"]
+    language = IntentManager._detect_language(question)
+    return _STUDIO_UNVERIFIED_READ.get(language, _STUDIO_UNVERIFIED_READ["pl"])
+
+
+def _trailing_word_start(text: str) -> int:
+    # A delta ending inside bold markup has not established a word boundary.
+    end = len(text.rstrip("*"))
+    while end:
+        character = text[end - 1]
+        if not (character.isalnum() or character == "_"):
+            break
+        end -= 1
+    while end and text[end - 1] == "*":
+        end -= 1
+    return end
 
 
 class _StudioReadStream:
     """Hold only a possible source claim and decide from the server receipt."""
 
-    def __init__(self, evidence: dict[str, str] | None) -> None:
+    def __init__(self, evidence: dict[str, str] | None, fallback: str) -> None:
         self.evidence = evidence
+        self.fallback = fallback
         self.pending = ""
         self.before_claim: list[str] = []
 
@@ -295,8 +328,7 @@ class _StudioReadStream:
         self.pending += text
         if len(self.pending) > MAX_HISTORY_RESPONSE_CHARS:
             raise ValueError("chat_history_response_limit")
-        partial = _PARTIAL_WORD.search(self.pending)
-        end = partial.start() if partial else len(self.pending)
+        end = _trailing_word_start(self.pending)
         cue = read_claim_start(self.pending[:end])
         if cue is not None:
             end = cue
@@ -311,7 +343,7 @@ class _StudioReadStream:
             "".join(self.before_claim) + pending, self.evidence
         ):
             separator = "\n\n" if self.before_claim else ""
-            return separator + _STUDIO_UNVERIFIED_READ
+            return separator + self.fallback
         return pending
 
 
@@ -319,12 +351,25 @@ def _studio_content_packet(text: str) -> str:
     return "event: content\ndata: " + json.dumps({"text": text}) + "\n\n"
 
 
+def _guarded_studio_frames(guard: _StudioReadStream, frame: str) -> tuple[str, ...]:
+    packet = _parse_packet(frame.rstrip("\r\n").replace("\r\n", "\n"))
+    if packet is None:
+        return (frame,)
+    kind, data = packet
+    if kind == "content" and isinstance(text := data.get("text"), str):
+        ready = guard.push(text)
+        return (_studio_content_packet(ready),) if ready else ()
+    if kind == "done" and (final := guard.finish()):
+        return _studio_content_packet(final), frame
+    return (frame,)
+
+
 async def _guard_studio_reads(
-    source: AsyncIterable[Any], evidence: dict[str, str] | None
+    source: AsyncIterable[Any], evidence: dict[str, str] | None, fallback: str
 ) -> AsyncIterator[str]:
     """Check declarations before either the browser or session history sees them."""
     iterator = aiter(source)
-    guard = _StudioReadStream(evidence)
+    guard = _StudioReadStream(evidence, fallback)
     decoder = codecs.getincrementaldecoder("utf-8")()
     pending = ""
     try:
@@ -335,16 +380,8 @@ async def _guard_studio_reads(
                 raise ValueError("chat_history_response_limit")
             while end := _PACKET_END.search(pending):
                 frame, pending = pending[: end.end()], pending[end.end() :]
-                packet = _parse_packet(frame.rstrip("\r\n").replace("\r\n", "\n"))
-                if packet is not None:
-                    kind, data = packet
-                    if kind == "content" and isinstance(data.get("text"), str):
-                        if ready := guard.push(data["text"]):
-                            yield _studio_content_packet(ready)
-                        continue
-                    if kind == "done" and (final := guard.finish()):
-                        yield _studio_content_packet(final)
-                yield frame
+                for guarded in _guarded_studio_frames(guard, frame):
+                    yield guarded
     finally:
         close = getattr(iterator, "aclose", None)
         if callable(close):
@@ -361,7 +398,9 @@ def persist_direct_response(
     """Keep the actual stream/budget lifecycle and inject no independent store."""
     body = response.body_iterator
     if request.studio_normal:
-        body = _guard_studio_reads(body, public_source_evidence)
+        body = _guard_studio_reads(
+            body, public_source_evidence, _studio_read_fallback(request.content)
+        )
     if not request.session_id or store is None:
         response.body_iterator = body
         return response

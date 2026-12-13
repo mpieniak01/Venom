@@ -47,7 +47,16 @@ W katalogu data/training/gemma-remote/ID przygotuj request.json. Ścieżki są w
 | review_cache_root, qualification | Opcjonalne ścieżki do wspólnego rejestru OpenRouter i kwalifikacji recenzenta |
 | collection_reserve_seconds | Opcjonalna rezerwa na odebranie dowodów, odrębna od rezerwy na zwolnienie VM |
 
-[Usługa systemd](../../scripts/systemd/venom-gemma-vast@.service) zakłada repozytorium w ~/venom. Po instalacji szablonu wystarczy zlecenie. Pieczętowanie oblicza skróty wejść oraz wskazanej kwalifikacji. Start usługi przejmuje wskazaną VM. Od tego momentu awaria może skutkować jej usunięciem.
+[Usługa systemd](../../scripts/systemd/venom-gemma-vast@.service) zakłada repozytorium w ~/venom. Zainstaluj szablon kampanii, timer nadzoru i usługę nadzoru. Następnie przeładuj systemd użytkownika.
+
+```bash
+systemctl --user link "$PWD/scripts/systemd/venom-gemma-vast@.service" \
+  "$PWD/scripts/systemd/venom-gemma-vast-guard@.timer" \
+  "$PWD/scripts/systemd/venom-gemma-vast-guard@.service"
+systemctl --user daemon-reload
+```
+
+Pieczętowanie oblicza skróty wejść oraz wskazanej kwalifikacji. Start usługi przejmuje wskazaną VM. Od tego momentu awaria może skutkować jej usunięciem.
 
 ```bash
 .venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/ID --seal
@@ -57,9 +66,15 @@ systemctl --user start venom-gemma-vast@ID.service
 
 Przebieg obejmuje zdalną kwalifikację techniczną, trening, weryfikację obu archiwów, generacje bazy i kandydata z własnymi historiami, zamknięcie VM, pobranie rozliczenia i recenzję. Pliki cleanup.json i billing.json rozdzielają potwierdzenie zamknięcia od naliczonego kosztu. Plik comparison.json porównuje modele, a decision.json zapisuje decyzję z identyfikatorem kampanii, skrótem zlecenia i identyfikatorem próby. Bez zakwalifikowanych dowodów decyzja pozostaje nierozstrzygnięta. Ponowne uruchomienie w tym samym katalogu w trakcie ważnej dzierżawy uzgadnia zapisane próby i może odebrać wyniki już wykonanej pracy. Potwierdzone zwolnienie VM kończy wykonywanie zdalne. Zapisany pakiet może nadal posłużyć do wznowienia recenzji. ExecStopPost zachowuje pierwszeństwo sprzątania po zakończeniu nadzorowanej usługi. [Osobny timer systemd](../../scripts/systemd/venom-gemma-vast-guard@.timer) pilnuje końca zakwalifikowanej dzierżawy również podczas awarii procesu kampanii. Timer wymaga działającego hosta kontrolera.
 
-Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Pierwsze polecenie składa kwalifikację ze sprawdzonych porównań referencji i recenzenta. Drugie wiąże ją z dowodem bieżącej recenzji. Przy dodatnim wyniku decyzja o potwierdzeniu wymaga dołączonej niezależnej próby recenzji.
+Po potwierdzonym zamknięciu VM odśwież spóźnione rozliczenie poleceniem `--refresh-billing`. Zapis zamknięcia pozostaje dostępny niezależnie od wyniku rozliczenia. Gdy cleanup.json zgłasza `vast.destroy_reconciliation_required`, uzgodnij poprzednie usunięcie u dostawcy na podstawie ID VM oraz przypiętego planu. Jeśli dostawca potwierdzi brak wykonania, zamknij wskazaną VM. Polecenie `--cleanup-only` potwierdza wówczas stan zasobów. Kontroler nie ponawia niejednoznacznego żądania usunięcia.
+
+Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Polecenie rejestracji składa kwalifikację z porównania referencji i recenzenta, w tym źródłowego dowodu z oryginalnego manifestu i klucza. Polecenie decyzji wiąże zarejestrowaną kwalifikację z dowodem bieżącej recenzji. Przy dodatnim wyniku decyzja o potwierdzeniu wymaga dołączonej niezależnej próby recenzji.
 
 ```bash
+# Na potrzeby kalibracji zapisz dowód z oryginalnego pakietu i manifestu zaślepienia.
+.venv/bin/python -m scripts.academy.gemma_campaign_decision --bind-review REVIEW_DIR \
+  --packet blind/reviewer.json --rubric rubric.md --blind-manifest blind/manifest.json \
+  --blind-key blind/key.json --output review-proof.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --register-qualification calibration.json --output qualification.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --comparison comparison.json --candidate candidate \
   --qualification qualification.json --campaign-review campaign-review.json

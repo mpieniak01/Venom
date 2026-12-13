@@ -52,6 +52,10 @@ def read(path: Path):
     return json.loads(operator_path(path).read_bytes())
 
 
+def is_family_id(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 160 and value == value.strip()
+
+
 def read_panel(path: Path) -> tuple[list[dict], str]:
     raw = operator_path(path).read_bytes()
     cases = json.loads(raw)
@@ -73,11 +77,7 @@ def read_panel(path: Path) -> tuple[list[dict], str]:
             or not all(isinstance(t, str) and t.strip() for t in turns)
         ):
             raise ValueError(f"Invalid panel inputs for {name}")
-        if "family_id" in case and (
-            not isinstance(case["family_id"], str)
-            or not case["family_id"].strip()
-            or len(case["family_id"]) > 160
-        ):
+        if "family_id" in case and not is_family_id(case["family_id"]):
             raise ValueError(f"Invalid panel family for {name}")
         ids.add(name)
     return cases, hashlib.sha256(raw).hexdigest()

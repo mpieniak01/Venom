@@ -32,6 +32,17 @@ _NO_LOOKUP = re.compile(
     r"(?:internetu|w internecie|w sieci|online|na stronie)|nie korzystaj z internetu)\b",
     re.I,
 )
+_LOCAL_LOOKUP_OBJECT = re.compile(
+    r"\s+(?:(?:lokaln\w*|prywatn\w*|zapisan\w*) )?"
+    r"(?:plik\w*|załącznik\w*|notat\w*|lokaln\w* dokument\w*)\b",
+    re.I,
+)
+_ALSO_PUBLIC_LOOKUP_OBJECT = re.compile(
+    r"\b(?:ani|i|lub|oraz)\s+(?:(?:odczytu|sprawdzania)\s+)?"
+    r"(?:(?:publiczn\w*|zewnętrzn\w*)\s+)?"
+    r"(?:źródł\w*|internet\w*|wikipedi\w*|rss)\b",
+    re.I,
+)
 _LOCAL_REVISION = re.compile(
     r"(?:^|[.!?]\s+)(?:skróć|doprecyzuj|przeredaguj|przeformułuj)\s+"
     r"(?:to\b|(?:(?:poprzedni[ąe]|powyższ[ąe])\s+)?"
@@ -76,12 +87,25 @@ def source_revision_hint(text: str) -> str:
     return ""
 
 
+def _blocks_public_lookup(visible: str, end: int) -> bool:
+    local = _LOCAL_LOOKUP_OBJECT.match(visible, end)
+    if local is None:
+        return True
+    remaining_clause = re.split(r"[.!?;]", visible[local.end() :], maxsplit=1)[0]
+    return _ALSO_PUBLIC_LOOKUP_OBJECT.search(remaining_clause) is not None
+
+
 def _lookup_instruction(visible: str) -> bool | None:
     requested = max(
         (match.start() for match in _PUBLIC_CHECK.finditer(visible)), default=-1
     )
     declined = max(
-        (match.start() for match in _NO_LOOKUP.finditer(visible)), default=-1
+        (
+            match.start()
+            for match in _NO_LOOKUP.finditer(visible)
+            if _blocks_public_lookup(visible, match.end())
+        ),
+        default=-1,
     )
     if requested == declined:
         return None

@@ -139,6 +139,15 @@ for file in omni_pl_chat_data.py omni_pl_chat_masks.py omni_pl_chat_recipe.py om
 done
 file_ro "$job/../llm/omni_native_snapshot.json" "$scratch/job/scripts/llm/omni_native_snapshot.json"
 
+case "$mode" in
+    audit-mix|evaluate|evaluate-resumable)
+        rubric_directory="$scratch/job/venom_core/services/training_experiments"
+        mkdir -p "$rubric_directory"
+        file_ro "$job/../../venom_core/services/training_experiments/rubric_criteria.py" \
+            "$rubric_directory/rubric_criteria.py"
+        ;;
+esac
+
 worker=(scripts.academy.omni_pl_chat_p1 "$mode")
 case "$mode" in
     audit-mix)
@@ -151,10 +160,6 @@ case "$mode" in
         ;;
     merge) worker=(scripts.academy.omni_pl_chat_export) ;;
     evaluate|evaluate-resumable)
-        rubric_directory="$scratch/job/venom_core/services/training_experiments"
-        mkdir -p "$rubric_directory"
-        file_ro "$job/../../venom_core/services/training_experiments/rubric_criteria.py" \
-            "$rubric_directory/rubric_criteria.py"
         mkdir "$scratch/inputs/adapters"
         worker=(scripts.academy.omni_pl_chat_evaluate)
         for variant in "$@"; do

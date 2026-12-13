@@ -32,6 +32,7 @@ _SANDBOX_UNQUALIFIED_ERROR = "vast.text_sandbox_unqualified"
 
 _CLEANUP_RESERVE_SECONDS = 180
 _RECEIPT_SUFFIX = ".academy-text.json"
+_AUTHORIZATION_SUFFIX = ".academy-text-release.json"
 _CLEANUP_SUFFIX = ".academy-text-cleanup.json"
 _MICRO = Decimal(1_000_000)
 _BYTES_PER_GB = Decimal(1_000_000_000)
@@ -237,6 +238,72 @@ class VastTextRental:
         )
         return value
 
+    def _release_pin(self, plan, campaign_id):
+        """A release pin alone must never authorize SSH, validation or acquisition."""
+        path = self.journal.path(plan.plan_id, _AUTHORIZATION_SUFFIX)
+        if path.is_symlink():
+            raise VastError(_MISMATCH)
+        if not path.exists():
+            return None
+        pin = json.loads(path.read_bytes())
+        if (
+            not isinstance(pin, dict)
+            or plan.finish_policy != "destroy"
+            or pin.get("campaign_id") != campaign_id
+            or pin.get("plan_sha256") != plan.checksum
+            or type(pin.get("instance_id")) is not int
+            or pin["instance_id"] != self.journal.record(plan.plan_id).instance_id
+        ):
+            raise VastError(_MISMATCH)
+        return pin
+
+    def authorize_prepared_cleanup(
+        self,
+        plan_id: str,
+        *,
+        campaign_id: str,
+        plan_sha256: str,
+        instance_id: int,
+        commit: str,
+    ) -> None:
+        """Reserve only the right to close this dedicated assignment before SSH."""
+        ensure_data_mutation_allowed("academy_text_vast_cleanup")
+        with self.journal.lock(plan_id):
+            plan = self._plan(plan_id)
+            record = self.journal.record(plan_id)
+            self._verify_running(plan, record)
+            if (
+                plan.finish_policy != "destroy"
+                or plan.checksum != plan_sha256
+                or type(instance_id) is not int
+                or instance_id != record.instance_id
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", campaign_id)
+                or not re.fullmatch(r"[a-f0-9]{40}", commit)
+            ):
+                raise VastError(_MISMATCH)
+            pin = dict(
+                campaign_id=campaign_id,
+                plan_sha256=plan_sha256,
+                instance_id=instance_id,
+                commit=commit,
+            )
+            prior = self._release_pin(plan, campaign_id)
+            path = self._qualification_path(plan, campaign_id)
+            if path.exists() or path.is_symlink():
+                receipt = self._receipt(plan, campaign_id)
+                if any(receipt[key] != value for key, value in pin.items()):
+                    raise VastError(_MISMATCH)
+            if prior is not None and prior != pin:
+                raise VastError(_MISMATCH)
+            if prior is None:
+                self.journal.write(
+                    self.journal.path(plan_id, _AUTHORIZATION_SUFFIX), pin
+                )
+
+    def release_authority(self, plan: EnvironmentPlan, campaign_id: str) -> dict:
+        pin = self._release_pin(plan, campaign_id)
+        return pin if pin is not None else self._receipt(plan, campaign_id)
+
     def qualify_prepared(
         self,
         plan_id: str,
@@ -285,6 +352,11 @@ class VastTextRental:
             fresh = self.journal.record(plan_id)
             self._verify_running(plan, fresh)
             if fresh.instance_id != record.instance_id:
+                raise VastError(_MISMATCH)
+            pin = self._release_pin(plan, campaign_id)
+            if pin is not None and any(
+                receipt.get(key) != value for key, value in pin.items()
+            ):
                 raise VastError(_MISMATCH)
             self.journal.write(path, receipt)
         return receipt
@@ -394,7 +466,7 @@ class VastTextRental:
         """Apply the rental's finish policy and confirm its state with the provider."""
         ensure_data_mutation_allowed("academy_text_vast_cleanup")
         plan = self._plan(plan_id)
-        receipt = self._receipt(plan, campaign_id)
+        receipt = self.release_authority(plan, campaign_id)
         instance_id = receipt["instance_id"]
         # Serialize our cleanup attempts across processes while the native
         # lifecycle service takes its own per-plan journal lock.
@@ -414,6 +486,12 @@ class VastTextRental:
                 result["error"] = "vast.cleanup_io_error"
                 if isinstance(error, VastError):
                     result["error"] = error.code
+            if result.get("error") == "vast.destroy_reconciliation_required":
+                result.update(
+                    intervention_required=True,
+                    plan_id=plan_id,
+                    plan_sha256=plan.checksum,
+                )
             result["checked_at"] = now().isoformat()
             if result["state"] == "destroyed" and closed is None:
                 closed = datetime.fromisoformat(result["checked_at"])
@@ -470,7 +548,11 @@ class VastTextRental:
         if current.state == "destroyed":
             return self._observe_closed(service, plan, instance_id)
         _bound_record(plan, current, current.instance)
+        if current.instance_id != instance_id:
+            raise VastError(_MISMATCH)
         if current.pending_action == "destroy":
+            if current.state == "running":
+                raise VastError("vast.destroy_reconciliation_required")
             return False
         # Export before deletion, as required by the shared Vast lifecycle.
         service.cleanup(plan.plan_id)
@@ -482,7 +564,7 @@ class VastTextRental:
     def cost(self, plan_id: str, *, campaign_id: str) -> dict:
         """Return attributable provider charges separately from quote exposure."""
         plan = self._plan(plan_id)
-        receipt = self._receipt(plan, campaign_id)
+        receipt = self.release_authority(plan, campaign_id)
         record = self.journal.record(plan_id)
         if record.instance_id != receipt["instance_id"] or record.submitted_at is None:
             raise VastError(_MISMATCH)

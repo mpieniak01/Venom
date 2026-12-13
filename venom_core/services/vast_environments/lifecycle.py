@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -111,12 +112,16 @@ class Environments:
         known_hosts: Path,
         finish_policy: Literal["manual", "stop", "destroy"] = "manual",
         retest: bool = False,
+        *,
+        check_offer: Callable[[OfferAssessment], None] | None = None,
     ) -> EnvironmentPlan:
         verify_template(self.client, profile)
         offer = self._offer(profile, offer_id)
         assessment = self.assess(profile, offer, retest)
         if assessment.status != "eligible":
             raise VastError("vast.offer_not_eligible")
+        if check_offer is not None:
+            check_offer(assessment)
         plan_id = uuid4().hex
         plan = EnvironmentPlan(
             plan_id=plan_id,

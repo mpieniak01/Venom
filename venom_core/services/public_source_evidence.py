@@ -258,10 +258,16 @@ _READ_DECLARATION = re.compile(
     r")\b",
     re.I,
 )
+_READ_MARKUP = re.compile(r"\*\*")
+_WIKI_OBJECT = re.compile(r"\bwikipedi\w*\b", re.I)
+_RSS_OBJECT = re.compile(r"\b(?:rss|nagłów\w*|headlines?)\b", re.I)
+_ARTICLE_OBJECT = re.compile(r"\b(?:artyku\w*|article)\b", re.I)
+_WEATHER_OBJECT = re.compile(r"\b(?:pogod\w*|prognoz\w*|weather|forecasts?)\b", re.I)
 _GENERIC_PASSIVE = re.compile(r"(?:sprawdzono|zweryfikowano|potwierdzono)", re.I)
 _SOURCE_OBJECT = re.compile(
     r"\b(?:wikipedi\w*|źródł\w*|artyku\w*|hasł\w*|tytuł\w*|odczyt(?:u|em)?|rss|"
-    r"nagłów\w*|stron\w*|source|article|page|website|headlines?)\b|https?://|\[\d+\]",
+    r"nagłów\w*|stron\w*|pogod\w*|prognoz\w*|source|article|page|website|headlines?|"
+    r"weather|forecasts?)\b|https?://|\[\d+\]",
     re.I,
 )
 _NEGATED = re.compile(
@@ -284,28 +290,50 @@ _NAMED_TITLE = re.compile(
 
 
 def read_claim_start(text: str) -> int | None:
-    """Hold the first potential read assertion until its full text can be checked."""
-    match = _READ_START.search(text)
-    return match.start() if match else None
+    """Find a potential assertion in normalized text, returning its raw offset."""
+    match = _READ_START.search(_READ_MARKUP.sub("", text))
+    if match is None:
+        return None
+    start = match.start()
+    for markup in _READ_MARKUP.finditer(text):
+        if markup.start() >= start:
+            break
+        start += len(markup.group())
+    return start
 
 
-def _claims_read(text: str) -> bool:
-    visible = " ".join(without_quotes(text).replace("**", "").split())
-    source = _SOURCE_OBJECT.search(visible)
-    for clause in re.split(r"(?<=[.!?;])\s+|\s+(?:ale|lecz|but)\s+", visible):
-        if clause.endswith("?"):
+def _clause_claims_read(clause: str) -> bool:
+    if clause.endswith("?"):
+        return False
+    source = _SOURCE_OBJECT.search(clause) is not None
+    for match in _READ_DECLARATION.finditer(clause):
+        if _NEGATED.search(clause[: match.start()]):
             continue
-        for match in _READ_DECLARATION.finditer(clause):
-            if _NEGATED.search(clause[: match.start()]):
-                continue
-            # An impersonal task status needs an explicit source in its own clause.
-            if _GENERIC_PASSIVE.fullmatch(match.group()) and not _SOURCE_OBJECT.search(
-                clause
-            ):
-                continue
-            if source or match.end() == len(clause.rstrip(".,!")):
-                return True
+        if source:
+            return True
+        if not _GENERIC_PASSIVE.fullmatch(match.group()) and match.end() == len(
+            clause.rstrip(".,!")
+        ):
+            return True
     return False
+
+
+def _read_clauses(text: str) -> tuple[str, ...]:
+    visible = " ".join(_READ_MARKUP.sub("", without_quotes(text)).split())
+    clauses = re.split(r"(?<=[.!?;]) | (?:ale|lecz|but) ", visible)
+    return tuple(clause for clause in clauses if _clause_claims_read(clause))
+
+
+def _named_read_scope(clause: str) -> PublicSourceScope | None:
+    if _WIKI_OBJECT.search(clause):
+        return "wiki"
+    if _RSS_OBJECT.search(clause):
+        return "rss_headlines"
+    if _ARTICLE_OBJECT.search(clause):
+        return "article_excerpt"
+    if _WEATHER_OBJECT.search(clause):
+        return "weather"
+    return None
 
 
 def _wrong_wiki_reference(text: str, excerpt: str) -> bool:
@@ -325,7 +353,7 @@ def _wrong_wiki_reference(text: str, excerpt: str) -> bool:
 
 def unverified_read_claim(text: str, record: object) -> bool:
     """Check affirmative source-read claims against this turn's server evidence."""
-    if read_claim_start(text.replace("**", "")) is None or not _claims_read(text):
+    if read_claim_start(text) is None or not (claims := _read_clauses(text)):
         return False
     evidence = PublicSourceEvidence.from_record(record)
     if evidence is None or evidence.scope in {"unavailable", "wiki_title_missing"}:
@@ -336,12 +364,13 @@ def unverified_read_claim(text: str, record: object) -> bool:
         for match in _WHOLE_ARTICLE.finditer(visible)
     ):
         return True
-    if evidence.scope == "wiki":
-        return not evidence.excerpt.strip() or _wrong_wiki_reference(
-            text, evidence.excerpt
-        )
-    if re.search(r"\bwikipedi\w*\b", text, re.I):
-        return True
-    return evidence.scope != "article_excerpt" and bool(
-        re.search(r"\b(?:artyku\w*|article)\b", text, re.I)
+    for claim in claims:
+        scope = _named_read_scope(claim)
+        if scope is not None and not (
+            scope == evidence.scope
+            or (scope == "article_excerpt" and evidence.scope == "wiki")
+        ):
+            return True
+    return evidence.scope == "wiki" and (
+        not evidence.excerpt.strip() or _wrong_wiki_reference(text, evidence.excerpt)
     )

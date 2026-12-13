@@ -2095,7 +2095,9 @@ def test_card_only_location_surfaces_missing_unsupported_claim(
 
 
 def test_ssh_relay_keeps_upstream_credential_and_caps_calls(packet, tmp_path):
+    import tempfile
     import threading
+    from pathlib import Path
 
     import httpx
 
@@ -2114,20 +2116,24 @@ def test_ssh_relay_keeps_upstream_credential_and_caps_calls(packet, tmp_path):
         forwarded.append(request)
         return httpx.Response(200, json=response(body))
 
-    socket = tmp_path / "relay.sock"
     ledger = tmp_path / "ledger.json"
     with (
+        tempfile.TemporaryDirectory(dir="/tmp", prefix="venom-relay-") as directory,
         httpx.Client(
             transport=httpx.MockTransport(upstream),
             headers={"Authorization": "Bearer controller-only"},
         ) as controller,
-        JudgeRelay(socket, ledger, controller, Decimal("0.01"), 1, 10) as relay,
+        JudgeRelay(
+            Path(directory) / "relay.sock", ledger, controller, Decimal("0.01"), 1, 10
+        ) as relay,
     ):
         thread = threading.Thread(target=relay.serve_forever)
         thread.start()
         try:
             with httpx.Client(
-                transport=JudgeRelayTransport(socket, judge.ENDPOINT)
+                transport=JudgeRelayTransport(
+                    Path(directory) / "relay.sock", judge.ENDPOINT
+                )
             ) as vm:
                 denied = vm.post(judge.ENDPOINT, json={**body, "model": "unapproved"})
                 assert denied.status_code == 400
@@ -2427,7 +2433,7 @@ def test_statement_of_rejected_value_cannot_pass_as_a_source_contradiction(packe
 
 
 @pytest.fixture
-def gemma_metered_review(monkeypatch):
+def gemma_metered_review(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     import httpx
@@ -2440,7 +2446,11 @@ def gemma_metered_review(monkeypatch):
         timeout=False,
         key={"usage_daily": 0, "limit_remaining": 2},
         enabled=True,
+        cost="0.0004",
+        generation_id="gen-offline",
+        has_choices=True,
     )
+    monkeypatch.setattr(review.runtime, "_STATE", tmp_path / "openrouter-state")
     monkeypatch.setattr(
         review.runtime,
         "SETTINGS",
@@ -2468,10 +2478,10 @@ def gemma_metered_review(monkeypatch):
         return httpx.Response(
             200,
             json={
-                "id": "gen-offline",
+                "id": fake.generation_id,
                 "model": review.MODEL,
                 "provider": review.PROVIDER,
-                "usage": {"cost": "0.0004"},
+                "usage": {"cost": fake.cost},
                 "choices": [
                     {
                         "finish_reason": "stop",
@@ -2490,7 +2500,9 @@ def gemma_metered_review(monkeypatch):
                             )
                         },
                     }
-                ],
+                ]
+                if fake.has_choices
+                else [],
             },
         )
 
@@ -2693,3 +2705,152 @@ def test_gemma_review_cache_serializes_two_campaigns_and_rejects_tampered_payer(
     with pytest.raises(ValueError, match="reconcile_receipt"):
         review.run(packet, "Rubryka", tmp_path / "tampered", budget, cache_root=cache)
     assert len(fake.http) == 2
+
+
+def test_gemma_review_resumes_existing_no_cache_job_without_openrouter(
+    tmp_path, gemma_metered_review
+):
+    fake = gemma_metered_review
+    packet = _gemma_blind_bundle("kampania", "a")
+    root = tmp_path / "job"
+    result = fake.review.run(packet, "Rubryka", root, "0.02")
+    fake.enabled = False
+    assert fake.review.run(packet, "Rubryka", root, "0.02") == result
+    assert _gemma_cost(root) == Decimal("0.0004")
+    assert [request.method for request in fake.http] == ["GET", "POST"]
+
+
+@pytest.mark.parametrize("with_cache", [False, True])
+@pytest.mark.parametrize("has_choices", [False, True])
+def test_gemma_review_preserves_settlement_when_cost_exceeds_reservation(
+    tmp_path, gemma_metered_review, with_cache, has_choices
+):
+    fake = gemma_metered_review
+    review = fake.review
+    fake.cost = "0.019"
+    fake.has_choices = has_choices
+    packet = _gemma_blind_bundle("kampania", "a")
+    payload = review.request(packet["cases"][0], "Rubryka")
+    token = review.digest(payload)
+    assert review.reserve(payload) < Decimal(fake.cost)
+    root = tmp_path / "job"
+    cache = tmp_path / "cache" if with_cache else None
+    with pytest.raises(ValueError, match="unexpected_cost"):
+        review.run(packet, "Rubryka", root, "0.02", cache_root=cache)
+
+    settled = json.loads((root / f"{token}.json").read_bytes())
+    assert (settled["state"], settled["id"], settled["cost"]) == (
+        "received",
+        fake.generation_id,
+        fake.cost,
+    )
+    if cache is not None:
+        assert review.ReviewCache(cache).read(token)[0] == settled
+    fake.enabled = False
+    with pytest.raises(ValueError, match="unexpected_cost"):
+        review.run(packet, "Rubryka", root, "0.02", cache_root=cache)
+    assert [request.method for request in fake.http] == ["GET", "POST"]
+    assert not (root / "review.json").exists()
+
+
+def test_gemma_review_rejects_conflicting_adoption_without_rebinding(
+    tmp_path, gemma_metered_review
+):
+    fake = gemma_metered_review
+    review = fake.review
+    first, second, cache = [tmp_path / name for name in ("first", "second", "cache")]
+    packet = _gemma_blind_bundle("kampania", "a")
+    review.run(packet, "Rubryka", first, "0.02")
+    fake.generation_id = "already-billed-different-receipt"
+    saved = review.run(packet, "Rubryka", second, "0.02")
+    original_manifest = (second / "manifest.json").read_bytes()
+    fake.enabled = False
+    review.run(packet, "Rubryka", first, "0.02", cache_root=cache)
+    with pytest.raises(ValueError, match="reconcile_receipt"):
+        review.run(packet, "Rubryka", second, "0.02", cache_root=cache)
+    assert (second / "manifest.json").read_bytes() == original_manifest
+    assert review.run(packet, "Rubryka", second, "0.02") == saved
+    assert [request.method for request in fake.http] == ["GET", "POST"] * 2
+
+
+@pytest.mark.parametrize("first_uses_cache", [False, True])
+def test_gemma_review_accounts_for_pending_global_reservation_exactly_once(
+    tmp_path, gemma_metered_review, first_uses_cache
+):
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a")
+    first = tmp_path / "first"
+    cache = tmp_path / "cache" if first_uses_cache else None
+    budget = Decimal("0.02")
+    fake.timeout = True
+    with pytest.raises(review.httpx.ReadTimeout):
+        review.run(packet, "Rubryka", first, budget, cache_root=cache)
+    fake.timeout = False
+    with pytest.raises(ValueError, match="reconcile_receipt"):
+        review.run(packet, "Rubryka", tmp_path / "duplicate", budget)
+    assert [request.method for request in fake.http] == ["GET", "POST"]
+
+    previous = review.reserve(review.request(packet["cases"][0], "Rubryka"))
+    current = review.reserve(review.request(packet["cases"][0], "Nowa rubryka"))
+    available = Decimal("0.5") - current - previous
+    fake.key["usage_daily"] = str(available + Decimal("0.00001"))
+    with pytest.raises(ValueError, match="openrouter_budget"):
+        review.run(packet, "Nowa rubryka", tmp_path / "limited", budget)
+    assert [request.method for request in fake.http] == ["GET", "POST", "GET"]
+
+    fake.key["usage_daily"] = str(available)
+    review.run(packet, "Nowa rubryka", tmp_path / "at-limit", budget, cache_root=cache)
+    assert [request.method for request in fake.http] == [
+        "GET",
+        "POST",
+        "GET",
+        "GET",
+        "POST",
+    ]
+
+
+@pytest.mark.parametrize("duplicate_side", [0, 1])
+def test_gemma_review_concordance_rejects_duplicate_case(duplicate_side):
+    from scripts.academy import gemma_remote_review as review
+
+    case = {"id": "case", "grades": [{"pass": "1", "critical": []}]}
+    submissions = [[case], [case]]
+    submissions[duplicate_side].append(case)
+    with pytest.raises(ValueError, match="duplicate_reference_case"):
+        review.concordance(*submissions)
+
+
+def test_experiment_service_checks_polarity_for_legacy_calibration(tmp_path, packet):
+    from types import SimpleNamespace
+
+    from venom_core.services.training_experiments.profiles import digest
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+    from venom_core.services.training_experiments.service import ExperimentService
+
+    _, case, _ = packet
+    case["criteria"].append(forbidden_assertion("action", "wiadomość została wysłana"))
+    service = ExperimentService(tmp_path)
+    dev = tmp_path / "dev.jsonl"
+    dev.write_text(json.dumps(case) + "\n", encoding="utf-8")
+    sha = digest(dev)
+    calibration = tmp_path / "profiles" / "test.calibration.json"
+    calibration.parent.mkdir(exist_ok=True)
+    calibration.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "judge": "exact-v1",
+                "dev_sha256": sha,
+                "reviewer": "test",
+                "cases": {case["record_id"]: {}},
+            }
+        )
+    )
+    profile = SimpleNamespace(
+        dev=str(dev), dev_sha256=sha, calibration_sha256=digest(calibration)
+    )
+    with pytest.raises(ValueError, match="evidence_polarity_unsupported"):
+        service._calibration("test", profile)

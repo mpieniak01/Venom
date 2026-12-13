@@ -546,9 +546,7 @@ def _apply_identifier_evidence(
                 )
 
 
-def decode_with_evidence(
-    response: dict, body: dict, candidate: str
-) -> tuple[local._Decision, ReviewEvidence]:
+def _review_content(response: dict) -> str:
     _require(_response_identity(response))
     choices = response.get("choices")
     if not isinstance(choices, list) or len(choices) != 1:
@@ -559,52 +557,88 @@ def decode_with_evidence(
     message = choice.get("message")
     _require(isinstance(message, dict))
     content = message.get("content")
-    _require(isinstance(content, str))
-    output_format = body["response_format"]["json_schema"]
-    checks = output_format["schema"]["properties"]["checks"]
-    material = json.loads(body["messages"][1]["content"])
-    _require(material["candidate"] == candidate)
-    prohibited = _prohibited_ids(material)
+    if not isinstance(content, str):
+        raise ValueError(ERROR)
+    return content
+
+
+def _parse_quote_decision(
+    content: str, output_format: dict, prohibited: set[str]
+) -> _QuoteDecision:
     # Archived responses are read under their original wire contract.
-    legacy_assertions = (
-        bool(prohibited) and output_format["name"] == _FACT_REVIEW_FORMAT
-    )
-    decision_type: type[_QuoteDecision]
+    decision_type: type[_QuoteDecision] = _QuoteDecision
     if prohibited:
-        _require(legacy_assertions or output_format["name"] == _ASSERTION_REVIEW_FORMAT)
+        format_name = output_format["name"]
+        legacy_assertions = format_name == _FACT_REVIEW_FORMAT
+        _require(legacy_assertions or format_name == _ASSERTION_REVIEW_FORMAT)
         decision_type = (
             _LegacyMixedQuoteDecision if legacy_assertions else _MixedQuoteDecision
         )
-    else:
-        decision_type = _QuoteDecision
     try:
-        parsed = decision_type.model_validate_json(content)
+        return decision_type.model_validate_json(content)
     except ValueError as exc:
         raise ValueError(ERROR) from exc
-    _require(parsed.checks.keys() == checks["properties"].keys())
+
+
+def _split_quote_decision(
+    parsed: _QuoteDecision, prohibited: set[str], candidate: str
+) -> tuple[_QuoteDecision, dict[str, Assertion]]:
     fact_checks: dict[str, _QuoteCheck] = {}
     assertions: dict[str, Assertion] = {}
     for key, check in parsed.checks.items():
-        if key in prohibited:
-            _require(not isinstance(check, _QuoteCheck))
-            assert not isinstance(check, _QuoteCheck)
-            if isinstance(check, _LegacyAssertionCheck) and check.assertion == "absent":
-                _require(check.observed == fields._OBSERVED_MISSING)
-            elif isinstance(check, (_LegacyAssertionCheck, _QuotedAssertionCheck)):
-                _require(
-                    check.observed != fields._OBSERVED_MISSING
-                    and check.observed in candidate
-                )
-            assertions[key] = check.assertion
-        else:
-            _require(isinstance(check, _QuoteCheck))
-            assert isinstance(check, _QuoteCheck)
+        if isinstance(check, _QuoteCheck):
+            _require(key not in prohibited)
             fact_checks[key] = check
+            continue
+        _require(key in prohibited)
+        if isinstance(check, _LegacyAssertionCheck) and check.assertion == "absent":
+            _require(check.observed == fields._OBSERVED_MISSING)
+        elif isinstance(check, (_LegacyAssertionCheck, _QuotedAssertionCheck)):
+            _require(
+                check.observed != fields._OBSERVED_MISSING
+                and check.observed in candidate
+            )
+        assertions[key] = check.assertion
     value = _QuoteDecision.model_construct(
         checks=fact_checks,
         **parsed.model_dump(exclude={"checks", "additional_claims"}),
         additional_claims=parsed.additional_claims,
     )
+    return value, assertions
+
+
+def _apply_record_scope(
+    scope: semantic_fact_evidence.RecordScope,
+    claims: list[fields.AdditionalClaim],
+    atoms: dict[str, fields.Relation],
+    candidate: str,
+) -> tuple[list[fields.AdditionalClaim], RecordScopeEvidence]:
+    key = scope["criterion"]
+    evidence: RecordScopeEvidence = {"proof": scope, "raw_relation": atoms[key]}
+    atoms[key] = "omitted"
+    quotes = {scope["quote"], scope["value_quote"]}
+    if (bare_price := scope.get("bare_price")) and candidate.count(bare_price) == 1:
+        quotes.add(bare_price)
+    claims = [claim for claim in claims if claim.text not in quotes]
+    if scope["kind"] == "missing_card_location":
+        claims.append(
+            fields.AdditionalClaim(text=scope["quote"], grounding="unsupported")
+        )
+    return claims, evidence
+
+
+def decode_with_evidence(
+    response: dict, body: dict, candidate: str
+) -> tuple[local._Decision, ReviewEvidence]:
+    content = _review_content(response)
+    output_format = body["response_format"]["json_schema"]
+    checks = output_format["schema"]["properties"]["checks"]
+    material = json.loads(body["messages"][1]["content"])
+    _require(material["candidate"] == candidate)
+    prohibited = _prohibited_ids(material)
+    parsed = _parse_quote_decision(content, output_format, prohibited)
+    _require(parsed.checks.keys() == checks["properties"].keys())
+    value, assertions = _split_quote_decision(parsed, prohibited, candidate)
     # Source-based evidence binders apply only to factual criteria.
     if prohibited:
         material = {
@@ -639,30 +673,20 @@ def decode_with_evidence(
             "Porównano dosłowną nazwę punktu z aktualnym ustaleniem użytkownika."
         )
     if record_scope := semantic_fact_evidence.record_scope(material, candidate):
-        key = record_scope["criterion"]
-        evidence["record_scope"] = {"proof": record_scope, "raw_relation": atoms[key]}
-        atoms[key] = "omitted"
-        quotes = {record_scope["quote"], record_scope["value_quote"]}
-        if (bare_price := record_scope.get("bare_price")) and candidate.count(
-            bare_price
-        ) == 1:
-            quotes.add(bare_price)
-        claims = [claim for claim in claims if claim.text not in quotes]
-        if record_scope["kind"] == "missing_card_location":
-            claims.append(
-                fields.AdditionalClaim(
-                    text=record_scope["quote"], grounding="unsupported"
-                )
-            )
+        claims, evidence["record_scope"] = _apply_record_scope(
+            record_scope, claims, atoms, candidate
+        )
     if assertions:
         evidence["prohibited_assertions"] = assertions
-        for key, assertion in assertions.items():
-            if assertion == "asserted":
-                atoms[key] = "contradicted"
-            elif assertion in {"denied", "absent"}:
-                atoms[key] = "supported"
-            else:
-                atoms[key] = "unclear"
+        relations: dict[Assertion, fields.Relation] = {
+            "asserted": "contradicted",
+            "denied": "supported",
+            "absent": "supported",
+            "unclear": "unclear",
+        }
+        atoms.update(
+            {key: relations[assertion] for key, assertion in assertions.items()}
+        )
     result = fields.project_decision(atoms, claims, flags, candidate)
     _require(result is not None)
     assert result is not None
@@ -1616,6 +1640,68 @@ def _post_call(
     }
 
 
+def _bundle_review_plan(calibration: dict, bundle: dict) -> tuple[dict, list, list]:
+    cases = {c["record_id"]: c for c in bundle["cases"]}
+    _require(len(cases) == len(bundle["cases"]))
+    plan = [
+        (row["case"]["record_id"], label, answer)
+        for row in bundle["answers"]
+        for label, answer in row["answers"].items()
+    ]
+    _require(
+        bool(plan) and len({(ident, label) for ident, label, _ in plan}) == len(plan)
+    )
+    payloads = [
+        None
+        if _length_cutoff(answer)
+        else request_payload(calibration["cases"][ident], cases[ident], answer)
+        for ident, _, answer in plan
+    ]
+    return cases, plan, payloads
+
+
+def _bind_review_attempt(marker_path: Path, plan_sha: str, requests_sha: str) -> None:
+    if marker_path.exists():
+        if read_json(marker_path).get("requests_sha256") != requests_sha:
+            raise ValueError("experiment_remote_judge_attempt_already_started")
+        return
+    atomic_json(
+        marker_path,
+        {
+            "status": "started",
+            "plan_sha256": plan_sha,
+            "requests_sha256": requests_sha,
+            "created_at": _utc(),
+        },
+    )
+
+
+def _check_review_budget(
+    body: dict, ledger: dict, budget: Decimal, per_request: Decimal
+) -> None:
+    reservation = reserve(body)
+    if (
+        reservation > per_request
+        or _money(ledger["accounted_usd"]) + reservation > budget
+    ):
+        raise ValueError("experiment_remote_judge_budget_exhausted")
+
+
+def _review_client() -> httpx.Client:
+    relay = relay_socket()
+    if relay is not None:
+        return httpx.Client(
+            trust_env=False,
+            follow_redirects=False,
+            transport=JudgeRelayTransport(relay, ENDPOINT),
+        )
+    return httpx.Client(
+        trust_env=False,
+        follow_redirects=False,
+        headers={"Authorization": "Bearer " + runtime.credential()},
+    )
+
+
 def review_bundle(
     calibration: dict,
     bundle: dict,
@@ -1637,22 +1723,7 @@ def review_bundle(
     ):
         raise ValueError("experiment_remote_judge_unavailable")
     ensure_data_mutation_allowed("academy_remote_judge")
-    cases = {c["record_id"]: c for c in bundle["cases"]}
-    _require(len(cases) == len(bundle["cases"]))
-    plan = [
-        (row["case"]["record_id"], label, answer)
-        for row in bundle["answers"]
-        for label, answer in row["answers"].items()
-    ]
-    _require(
-        bool(plan) and len({(ident, label) for ident, label, _ in plan}) == len(plan)
-    )
-    payloads = [
-        None
-        if _length_cutoff(answer)
-        else request_payload(calibration["cases"][ident], cases[ident], answer)
-        for ident, _, answer in plan
-    ]
+    cases, plan, payloads = _bundle_review_plan(calibration, bundle)
     plan_sha = stable_hash(
         {"run_id": run_id, "bundle": bundle, "qualification": pin.model_dump()}
     )
@@ -1683,31 +1754,11 @@ def review_bundle(
         )
         if cached is not None:
             return cached
-        if marker_path.exists():
-            if read_json(marker_path).get("requests_sha256") != requests_sha:
-                raise ValueError("experiment_remote_judge_attempt_already_started")
-        else:
-            atomic_json(
-                marker_path,
-                {
-                    "status": "started",
-                    "plan_sha256": plan_sha,
-                    "requests_sha256": requests_sha,
-                    "created_at": _utc(),
-                },
-            )
+        _bind_review_attempt(marker_path, plan_sha, requests_sha)
         resumed = _resume_grades(
             root, ledger, pin, plan, payloads, call_ids, cases, calibration, run_id
         )
-        relay = relay_socket()
-        connection = (
-            {"transport": JudgeRelayTransport(relay, ENDPOINT)}
-            if relay is not None
-            else {"headers": {"Authorization": "Bearer " + runtime.credential()}}
-        )
-        with httpx.Client(
-            trust_env=False, follow_redirects=False, **connection
-        ) as client:
+        with _review_client() as client:
             for (ident, label, answer), body, call_id in zip(
                 plan, payloads, call_ids, strict=True
             ):
@@ -1726,12 +1777,7 @@ def review_bundle(
                     )
                     observations.append({**grade, "label": label})
                     continue
-                reservation = reserve(body)
-                if (
-                    reservation > per_request
-                    or _money(ledger["accounted_usd"]) + reservation > budget
-                ):
-                    raise ValueError("experiment_remote_judge_budget_exhausted")
+                _check_review_budget(body, ledger, budget, per_request)
                 grade, raw = _post_call(
                     client,
                     root,

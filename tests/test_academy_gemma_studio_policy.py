@@ -1,6 +1,7 @@
 """Verify claim and quantity policies through the Studio HTTP entry point."""
 
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -6205,6 +6206,14 @@ _SEMANTIC_HISTORY = (
         (
             {
                 "decision": "revise",
+                "evidence": "wyłącznie powojenne znaczki",
+                "answer": "W niedzielę zapraszamy na wymianę wyłącznie powojennych znaczków.",
+            },
+            _SEMANTIC_DRAFT,
+        ),
+        (
+            {
+                "decision": "revise",
                 "evidence": "bezpłatny parking",
                 "answer": _SEMANTIC_REVISED,
             },
@@ -6225,6 +6234,9 @@ _SEMANTIC_HISTORY = (
 def test_studio_semantic_review_publishes_only_a_bound_valid_repair(
     studio_chat, monkeypatch, review, expected
 ):
+    monkeypatch.setattr(
+        llm_simple_service, "time", SimpleNamespace(perf_counter=lambda: 0.0)
+    )
     settings = llm_simple_service.SETTINGS
     monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED", True)
     monkeypatch.setattr(settings, "ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED", True)
@@ -6285,13 +6297,71 @@ def test_studio_semantic_review_does_not_duplicate_hard_contract_retry(
     assert "format" not in sent[-1]["payload"]
 
 
+def test_checked_studio_explanation_keeps_requested_format_at_native_entry(studio_chat):
+    from venom_core.services.chat_policy.qualified_chat_explanations import (
+        explanation_hint,
+    )
+
+    question = "Co to znaczy, że pas bezpieczeństwa chroni podczas hamowania autobusu?"
+    constrained = question + " Odpowiedz w jednym zdaniu."
+    expected = "Podczas hamowania pas powstrzymuje pasażera przed ruchem do przodu."
+    chat, sent, replies = studio_chat
+    assert chat(question, (), max_tokens=256)
+    assert not sent
+    assert explanation_hint(constrained, (), token_budget=256)
+    replies.append(streamed(expected))
+    assert chat(constrained, (), max_tokens=256) == expected
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ("original", "revision", "allowed"),
+    [
+        ("Koło wysłało formularz.", "Popraw: koło nie wysłało formularza.", False),
+        ("Koło wysłało formularz.", "Dopisz krótkie podziękowanie.", True),
+        ("Czy wysłaliśmy formularz?", "Dopisz krótkie podziękowanie.", False),
+        ("Koło nie wysłało formularza.", "Popraw: koło wysłało formularz.", True),
+    ],
+)
+def test_editorial_execution_evidence_tracks_assertion_and_revocation(
+    original, revision, allowed
+):
+    request = f"Odpowiedz w imieniu koła. {original}"
+    contract = editorial_contract(revision, [request])
+    assert contract is not None
+    assert (contract.draft_issue("Wysłaliśmy formularz.") is None) is allowed
+
+
+@pytest.mark.parametrize(
+    ("revision", "limit"),
+    [
+        ("Skróć do pięciu słów. Jednak bez limitu słów.", None),
+        ("Bez limitu słów. Jednak skróć do pięciu słów.", 5),
+    ],
+)
+def test_editorial_word_limit_uses_last_directive(revision, limit):
+    contract = editorial_contract(revision, ["Napisz krótką notatkę o warsztatach."])
+    assert contract is not None
+    assert contract.max_words == limit
+
+
+def test_editorial_change_to_question_keeps_literal():
+    contract = editorial_contract(
+        "Napisz to jako pytanie.", ["Napisz slogan zawierający słowo «rzeka»."]
+    )
+    assert contract is not None
+    assert contract.one_question
+    assert contract.literal_words == ("rzeka",)
+
+
 def test_editorial_addressee_directive_survives_revision_without_forcing_a_tool():
     opening = "Napisz do prowadzącej z pytaniem, czy mogę zmienić grupę."
     draft = editorial_contract(opening, [])
     assert draft is not None
     assert "Podaj gotowy tekst" in draft.hint
     revision = editorial_contract("Dopisz, że mogę zacząć od jutra.", [opening])
-    assert revision is not None and revision.is_revision
+    assert revision is not None
+    assert revision.is_revision
     assert editorial_contract("Napisz do czego służy aerometr.", []) is None
 
 

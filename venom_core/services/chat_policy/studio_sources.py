@@ -2,14 +2,17 @@
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_grounding import (
+    PublicSourceRead,
     explicit_wikipedia_lookup,
     grounding_follow_up,
     grounding_kind,
     is_rss_read_request,
+    is_wikipedia_follow_up,
     rss_editorial_query,
     wikipedia_follow_up_query,
 )
@@ -79,13 +82,31 @@ def combine_wikipedia_reads(
             )
     if not articles:
         return current
-    retained = list(articles.values())[:_MAX_RETAINED_WIKI_ARTICLES]
-    share = (MAX_PUBLIC_EXCERPT_CHARS - len(retained) + 1) // len(retained)
-    lines = []
-    for index, article in enumerate(retained, 1):
-        numbered = f"[{index}]" + article[article.index("]") + 1 :]
-        lines.append(numbered[:share])
-    return PublicSourceEvidence("wiki", excerpt="\n".join(lines))
+    return PublicSourceEvidence(
+        "wiki", excerpt=_bounded_wiki_excerpt(articles.values())
+    )
+
+
+def _bounded_wiki_excerpt(articles: Iterable[str]) -> str:
+    remaining = MAX_PUBLIC_EXCERPT_CHARS
+    retained = []
+    for article in articles:
+        numbered = f"[{len(retained) + 1}]" + article[article.index("]") + 1 :]
+        header_match = _WIKI_ARTICLE.match(numbered)
+        if header_match is None:
+            continue
+        header, body = numbered[: header_match.end()], numbered[header_match.end() :]
+        cost = len(header) + 1 + bool(retained)
+        if not body or cost > remaining:
+            continue
+        retained.append((header, body))
+        remaining -= cost
+        if len(retained) == _MAX_RETAINED_WIKI_ARTICLES:
+            break
+    if not retained:
+        return ""
+    share = 1 + remaining // len(retained)
+    return "\n".join(header + body[:share] for header, body in retained)
 
 
 @dataclass(frozen=True)
@@ -153,25 +174,125 @@ def _previous_wikipedia_link(
     return "Nie mogę wskazać jednego użytego odnośnika."
 
 
-def _paired_read_plan(
-    message: str,
-    latest: PublicSourceEvidence | None,
+def _source_reuse(message: str, evidence: PublicSourceEvidence | None) -> bool:
+    return bool(
+        asks_for_paired_reads(message)
+        or asks_about_previous_scope(message)
+        or asks_for_used_wikipedia_link(message)
+        or _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
+        or previous_public_fact_context(message, evidence)
+    )
+
+
+def _latest_wikipedia_reads(
     records: list[dict[str, object]],
+) -> list[PublicSourceEvidence]:
+    reads = []
+    targets = set()
+    for end in range(len(records), 1, -2):
+        pair = records[end - 2 : end]
+        evidence = _previous_evidence(pair)
+        if evidence is None or evidence.scope != "wiki":
+            break
+        user_text = str(pair[0].get("content", ""))
+        if _source_reuse(user_text, evidence):
+            continue
+        if not (
+            is_wikipedia_follow_up(user_text)
+            or _WIKI_RIVER_FOLLOWUP.fullmatch(user_text.strip())
+            or grounding_kind(user_text) == PublicSourceRead.WIKIPEDIA
+        ):
+            break
+        article = _WIKI_ARTICLE.match(evidence.excerpt)
+        if article and article[2] not in targets:
+            reads.append(evidence)
+            targets.add(article[2])
+        if len(reads) == 2:
+            break
+    return reads
+
+
+def _paired_read_plan(
+    message: str, records: list[dict[str, object]]
 ) -> StudioSourcePlan:
-    previous = _previous_evidence(records[-4:-2])
-    if latest and previous and latest.scope == previous.scope == "wiki":
-        # One search can yield multiple articles. Only separate, completed
-        # operations with a new primary target may support a paired summary.
-        latest_article = _WIKI_ARTICLE.match(latest.excerpt)
-        earlier = _WIKI_ARTICLE.match(previous.excerpt)
-        if latest_article and earlier and latest_article[2] != earlier[2]:
-            combined = combine_wikipedia_reads(previous, latest)
-            context = previous_public_fact_context(message, combined)
-            if context:
-                return StudioSourcePlan(None, False, None, context, combined)
+    reads = _latest_wikipedia_reads(records)
+    if len(reads) == 2:
+        latest, previous = reads
+        combined = combine_wikipedia_reads(previous, latest)
+        context = previous_public_fact_context(message, combined)
+        if context:
+            return StudioSourcePlan(None, False, None, context, combined)
     return StudioSourcePlan(
         None, False, "Nie mam potwierdzenia dwóch odczytów źródeł.", "", None
     )
+
+
+def _wikipedia_lookup_template(
+    message: str, previous_users: list[str], prior: PublicSourceEvidence
+) -> str | None:
+    if not is_wikipedia_follow_up(message):
+        return None
+    for earlier in reversed(previous_users):
+        if query := wikipedia_follow_up_query(message, earlier):
+            return query
+        if not (is_wikipedia_follow_up(earlier) or _source_reuse(earlier, prior)):
+            break
+    return None
+
+
+def _repeat_wikipedia_plan(
+    message: str,
+    previous_users: list[str],
+    prior: PublicSourceEvidence | None,
+    *,
+    provided_information_only: bool,
+    use_notes: bool,
+) -> StudioSourcePlan | None:
+    if prior is None or prior.scope not in {"wiki", "unavailable"}:
+        return None
+    query = _wikipedia_lookup_template(message, previous_users, prior)
+    if explicit_topic := _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip()):
+        query = (
+            f"Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży "
+            f"{explicit_topic['topic']}."
+        )
+    if (
+        query is None
+        or provided_information_only
+        or lookup_forbidden(message, previous_users)
+    ):
+        return None
+    if grounding_kind(query, use_notes=use_notes) is None:
+        return StudioSourcePlan(None, False, previous_scope_reply(None), "", None)
+    retained = prior if prior.scope == "wiki" else None
+    return StudioSourcePlan(query, False, None, "", retained)
+
+
+def _prior_studio_source_context(
+    message: str,
+    previous: str,
+    prior: PublicSourceEvidence | None,
+    local_qualification: bool,
+    explicit_rss: bool,
+    *,
+    use_notes: bool,
+    provided_information_only: bool,
+) -> tuple[str | None, str]:
+    if explicit_wikipedia_lookup(message):
+        # A fresh target may never inherit the previous turn's scope.
+        return None, ""
+    scope_reply, prior_context = _previous_source_context(
+        message, prior, local_qualification, explicit_rss
+    )
+    if (
+        not use_notes
+        and not provided_information_only
+        and prior is None
+        and asks_about_previous_scope(previous)
+        and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
+    ):
+        scope_reply = previous_scope_reply(None)
+    return scope_reply, prior_context
 
 
 def plan_studio_source(
@@ -208,43 +329,27 @@ def plan_studio_source(
         and not explicit_wikipedia_lookup(message)
         and asks_for_paired_reads(message)
     ):
-        return _paired_read_plan(message, prior_evidence, history_records)
-    repeated_lookup = None
-    if prior_evidence is not None and prior_evidence.scope in {"wiki", "unavailable"}:
-        repeated_lookup = wikipedia_follow_up_query(message, previous)
-        if explicit_topic := _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip()):
-            repeated_lookup = (
-                f"Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży "
-                f"{explicit_topic['topic']}."
-            )
-    if repeated_lookup is not None and not (
-        provided_information_only or lookup_forbidden(message, previous_users)
+        return _paired_read_plan(message, history_records)
+    if repeat := _repeat_wikipedia_plan(
+        message,
+        previous_users,
+        prior_evidence,
+        provided_information_only=provided_information_only,
+        use_notes=use_notes,
     ):
-        if grounding_kind(repeated_lookup, use_notes=use_notes) is None:
-            return StudioSourcePlan(None, False, previous_scope_reply(None), "", None)
-        retained = (
-            prior_evidence
-            if prior_evidence and prior_evidence.scope == "wiki"
-            else None
-        )
-        return StudioSourcePlan(repeated_lookup, False, None, "", retained)
+        return repeat
     explicit_rss = (
         local_qualification and query is not None and is_rss_read_request(query)
     )
-    scope_reply, prior_context = _previous_source_context(
-        message, prior_evidence, local_qualification, explicit_rss
+    scope_reply, prior_context = _prior_studio_source_context(
+        message,
+        previous,
+        prior_evidence,
+        local_qualification,
+        explicit_rss,
+        use_notes=use_notes,
+        provided_information_only=provided_information_only,
     )
-    if explicit_wikipedia_lookup(message):
-        # A fresh target may never inherit the previous turn's scope.
-        scope_reply, prior_context = None, ""
-    elif (
-        not use_notes
-        and not provided_information_only
-        and prior_evidence is None
-        and asks_about_previous_scope(previous)
-        and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
-    ):
-        scope_reply = previous_scope_reply(None)
     query = _lookup_query(
         message,
         previous_users,

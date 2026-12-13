@@ -134,7 +134,7 @@ class ExperimentService:
             raise ValueError("experiment_calibration_changed")
         cases = (
             rows(resolve_input(self.root, profile.dev))
-            if isinstance(calibration, dict) and calibration.get("judge") != "exact-v1"
+            if isinstance(calibration, dict)
             else None
         )
         validate_calibration(calibration, profile.dev_sha256, cases)

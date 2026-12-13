@@ -132,6 +132,43 @@ async def test_studio_source_guard_keeps_ordinary_text_streaming_without_session
     assert packets[2] == event("done", {})
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "answer", "fallback"),
+    [
+        (
+            "Co mówi przekazany tekst?",
+            "Na **podstawie** źródła.",
+            "Nie mogę potwierdzić odczytu tego źródła.",
+        ),
+        (
+            "Could you summarize the article?",
+            "**I have checked** the article.",
+            "I can't verify that this source was read.",
+        ),
+    ],
+)
+async def test_studio_source_guard_localizes_split_markdown_claim(
+    tmp_path, question, answer, fallback
+):
+    async def upstream():
+        yield event("start", {})
+        for character in answer:
+            yield event("content", {"text": character})
+        yield event("done", {})
+
+    store = SessionStore(str(tmp_path / "session.json"))
+    request = SimpleChatRequest(
+        content=question, session_id="studio", studio_normal=True
+    )
+    response = persist_direct_response(StreamingResponse(upstream()), request, store)
+    wire = await consume(response)
+    assert wire == event("start", {}) + event("content", {"text": fallback}) + event(
+        "done", {}
+    )
+    assert store.get_history("studio")[-1]["content"] == fallback
+
+
 def test_clear_waits_for_direct_index_and_rejects_late_replay(
     fake_vector_store, monkeypatch, tmp_path
 ):

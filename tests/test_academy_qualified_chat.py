@@ -4751,7 +4751,8 @@ def test_studio_bill_unknown_unit_price_requires_an_item_and_its_value(studio_ch
     )
     clarification = chat("Poproś o brakujące dane do przeliczenia.", session=session)
     assert clarification == correction
-    assert "pozycji" in clarification and "cena za sztukę" in clarification
+    assert "pozycji" in clarification
+    assert "cena za sztukę" in clarification
     assert clarification.count("?") == 1
     assert "14 zł" not in clarification
     assert sent == []

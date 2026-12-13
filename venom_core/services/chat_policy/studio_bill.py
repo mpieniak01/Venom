@@ -103,7 +103,7 @@ _UNCHANGED_REST = re.compile(
     r"(?:reszta|pozostałe (?:dane|pozycje|ilości|ceny))(?: (?:zamówienia|rachunku))? "
     r"(?:pozostaje? )?bez zmian"
 )
-_UNCHANGED_ITEM = re.compile(rf"(?:(?:cena|liczba|ilość) )?{NAME} bez zmian")
+_UNCHANGED_ITEM = re.compile(rf"(?:(?P<field>cena|liczba|ilość) )?{NAME} bez zmian")
 _REMAINING_COUNT = re.compile(rf"{NAME} nadal {ROW_COUNT}")
 _PRINT_RATE = re.compile(
     rf"druk (?:będzie kosztował po|to teraz(?: po)?) {PRICE} za (?P<name>{NAME_WORD})"
@@ -251,6 +251,16 @@ def _stems(name: str) -> set[str]:
     return stems
 
 
+class _ConflictingRevision(BillQuestion):
+    """The user must state the current value for the disputed item."""
+
+
+class _FinalCountQuestion(BillQuestion):
+    def __init__(self, item: str) -> None:
+        super().__init__(f"Ile sztuk pozycji „{item}” ma być łącznie po dodaniu?")
+        self.item = item
+
+
 @dataclass
 class Bill:
     items: dict[str, Item] = field(default_factory=dict)
@@ -300,7 +310,9 @@ class Bill:
             return
         offer: str | None = None
         selected_in_turn = None
-        for index, clause in enumerate(_clauses(text)):
+        clauses = list(_clauses(text))
+        unchanged = self._unchanged_values(clauses)
+        for index, clause in enumerate(clauses):
             if _AMOUNT_ONLY.fullmatch(clause):
                 self._scope(clause)
                 continue
@@ -315,6 +327,23 @@ class Bill:
             else:
                 self._apply_clause(clause, clarify_price=clarify_price and index == 0)
             offer = None
+        if unchanged != self._unchanged_values(clauses):
+            raise _ConflictingRevision(
+                "Które ceny lub ilości mają się zmienić? Podaj aktualne wartości."
+            )
+
+    def _unchanged_values(self, clauses: list[str]) -> list[tuple]:
+        values = []
+        for clause in clauses:
+            if _UNCHANGED_REST.fullmatch(clause) or clause == FILLER:
+                continue
+            if match := _UNCHANGED_ITEM.fullmatch(clause):
+                item = self._active(match["name"])
+                if match["field"] != "cena":
+                    values.append((item.count, item.count_disputed))
+                if match["field"] in (None, "cena"):
+                    values.append((item.price, item.price_disputed))
+        return values
 
     def _select_once(self, name: str, previous: str | None) -> str:
         selected = self.resolve(name)
@@ -330,9 +359,7 @@ class Bill:
         if match := _ADD_AT_CURRENT_PRICE.fullmatch(clause):
             item = self._active(match["name"])
             if item.count is None or item.count_disputed:
-                raise BillQuestion(
-                    _missing_bill_value(match["name"], count_missing=True)
-                )
+                raise _FinalCountQuestion(self.resolve(match["name"]))
             count = match["quantity"]
             item.count = str(int(item.count) + int(COUNT_WORDS.get(count, count)))
         elif match := ROW.fullmatch(
@@ -347,12 +374,12 @@ class Bill:
         ):
             raise BillQuestion(GENERIC)
 
-    def _fill_missing(self, match: re.Match[str]) -> None:
+    def _fill_missing(self, match: re.Match[str], *, name: str | None = None) -> None:
         price = "price" in match.groupdict()
         active = (
             item
-            for name, item in self.items.items()
-            if not item.removed and self.only in (None, name)
+            for key, item in self.items.items()
+            if not item.removed and (key == name if name else self.only in (None, key))
         )
         missing = [item for item in active if item.needs_value(price)]
         if len(missing) != 1:
@@ -373,7 +400,7 @@ class Bill:
             )
         return item
 
-    def _revise(self, clause: str, *, clarify_price: bool) -> bool:
+    def _revise_count(self, clause: str) -> bool:
         if match := ADD_WITHOUT_PRICE.fullmatch(clause):
             count = COUNT_WORDS.get(match["quantity"], match["quantity"])
             self.add(match["name"], count, None)
@@ -390,7 +417,14 @@ class Bill:
             )
             item.count = COUNT_WORDS.get(match["count"], match["count"])
             item.count_disputed = False
-        elif match := _PRINT_RATE.fullmatch(clause):
+        else:
+            return False
+        return True
+
+    def _revise(self, clause: str, *, clarify_price: bool) -> bool:
+        if self._revise_count(clause):
+            return True
+        if match := _PRINT_RATE.fullmatch(clause):
             self._price(match, correction=True)
         elif _UNCHANGED_REST.fullmatch(clause):
             return True
@@ -724,15 +758,19 @@ def _short_field(text: str) -> str | None:
 def _clarifies(text: str, field: str | None) -> bool:
     if field is None:
         return False
-    if field != "named_price" and _short_field(text) == field:
+    if field in {"count", "price"} and _short_field(text) == field:
         return True
     clause = next(iter(_clauses(text.strip().lower())), "")
     if match := CHANGE_FROM.fullmatch(clause):
         return field in (
-            {"price", "named_price"} if match["field"] == "cenę" else {"count"}
+            {"price", "named_price", "named_adjustment"}
+            if match["field"] == "cenę"
+            else {"count", "named_adjustment"}
         )
+    if field in {"count", "named_adjustment"} and CHANGE_COUNT.fullmatch(clause):
+        return True
     if field == "count":
-        return CHANGE_COUNT.fullmatch(clause) is not None
+        return False
     return bool(
         CHANGE_PRICE.fullmatch(clause)
         or ITEM_PRICE.fullmatch(clause)
@@ -748,6 +786,7 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
     bill = Bill()
     question = ""
     disputed_field = None
+    pending_count = None
     for text in turns:
         if question and not _clarifies(text, disputed_field):
             continue
@@ -756,19 +795,33 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
             question = (
                 "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
             )
-            disputed_field = "named_price"
+            disputed_field, pending_count = "named_price", None
             continue
         # A rejected edit may contain several clauses. Commit them together
         # only after every clause has been accounted for.
         proposed = deepcopy(bill)
         try:
-            proposed.apply(
-                text, clarify_price=bool(question and disputed_field == "named_price")
-            )
+            count = BARE_COUNT.fullmatch(text.strip().rstrip(".!").rstrip())
+            if pending_count and count:
+                proposed._fill_missing(count, name=pending_count)
+            else:
+                proposed.apply(
+                    text,
+                    clarify_price=bool(
+                        question
+                        and disputed_field in {"named_price", "named_adjustment"}
+                    ),
+                )
+        except _ConflictingRevision as exc:
+            question, disputed_field, pending_count = str(exc), "named_adjustment", None
+        except _FinalCountQuestion as exc:
+            question, disputed_field, pending_count = str(exc), "count", exc.item
         except BillQuestion as exc:
-            question, disputed_field = str(exc), _short_field(text)
+            question = str(exc)
+            disputed_field = disputed_field or _short_field(text)
         else:
             bill, question = proposed, ""
+            disputed_field, pending_count = None, None
     return question or bill.result(
         include_subtotal=any(
             KNOWN_SUBTOTAL.fullmatch(clause) for clause in _clauses(turns[-1].lower())

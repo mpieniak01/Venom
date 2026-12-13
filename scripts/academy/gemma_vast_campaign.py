@@ -37,6 +37,16 @@ from venom_core.services.training_experiments.remote_text_vast import (
     VastTextRental,
 )
 
+# Reserve space for the remote worker's checkpoint file hashes and step.
+_RECEIPT_RPC_RESERVE = 16 * 1024
+
+
+def _rpc_bytes(payload, *, reserve=0):
+    raw = json.dumps(payload, allow_nan=False).encode()
+    if len(raw) + reserve > MAX_RPC_BYTES:
+        raise ValueError("rpc_size")
+    return raw
+
 
 class Host:
     def __init__(self, prefix, host, deadline, collection_reserve):
@@ -44,6 +54,7 @@ class Host:
         self.prefix = prefix
         self.host = host
         self.deadline = deadline
+        self.collecting = False
 
     def remaining(self):
         seconds = int(self.deadline - time.monotonic())
@@ -57,28 +68,33 @@ class Host:
             raise TimeoutError("vast_collection_reserve")
         return seconds
 
-    def call(self, module, args, payload, timeout, limit):
-        raw = json.dumps(payload, allow_nan=False).encode()
-        if len(raw) > MAX_RPC_BYTES:
-            raise ValueError("rpc_size")
+    def call(self, module, args, payload, timeout, limit, *, work=False):
+        raw = _rpc_bytes(payload)
         cmd = shlex.join([self.host["python"], "-m", module, *args])
         command = "cd -- " + shlex.quote(self.host["repo"]) + " && exec " + cmd
-        return execute_ssh(
-            [*self.prefix, command], raw, min(timeout, self.remaining()), limit
-        )
+        remaining = self.work_remaining() if work else self.remaining()
+        return execute_ssh([*self.prefix, command], raw, min(timeout, remaining), limit)
 
     def request(self, action, payload):
         if action not in ACTIONS:
             raise ValueError("rpc_action")
+        timeout = 90
+        work = action in {"start", "upload"} or (
+            action in {"status", "prepare"} and not self.collecting
+        )
         if action == "start":
             payload = {**payload, "timeout_seconds": self.work_remaining()}
+        elif not work and action in {"stop", "status", "prepare"}:
+            # Leave room for a terminal status and the archive transfer.
+            timeout = min(timeout, max(1, self.remaining() // 3))
         return decode_reply(
             *self.call(
                 "venom_core.services.remote_training.remote",
                 ["--root", self.host["root"], action],
                 payload,
-                90,
+                timeout,
                 MAX_RPC_BYTES,
+                work=work,
             )
         )
 
@@ -89,6 +105,7 @@ class Host:
             payload,
             self.remaining() if payload["recover_only"] else self.work_remaining(),
             16 * 1024**2,
+            work=not payload["recover_only"],
         )
         if code:
             raise TransportError(
@@ -149,10 +166,24 @@ def _pin(path, data):
     atomic_json(path, data)
 
 
+def _observe_rpc(host, read, argument):
+    try:
+        return read(argument)
+    except (TimeoutError, TransportError):
+        if host.remaining() > host.collection_reserve or getattr(
+            host, "collecting", False
+        ):
+            raise
+        # The last work poll exhausted its own deadline. From here on only
+        # identify the running attempt, stop it if active, and collect it.
+        host.collecting = True
+        return read(argument)
+
+
 def _observe(host, client, run, stage, attempt, output):
     stopping = False
     while True:
-        status = client.status(run)
+        status = _observe_rpc(host, client.status, run)
         _assert_stage(status, run, stage, attempt)
         atomic_json(output / (stage + "-status.json"), status)
         if status["status"] in TERMINAL:
@@ -163,7 +194,10 @@ def _observe(host, client, run, stage, attempt, output):
             # Leave time to seal and collect a terminal failure, never retry training.
             client.stop(run)
             stopping = True
-        time.sleep(min(2 if stopping else 10, host.remaining()))
+        if stopping:
+            time.sleep(min(2, host.remaining()))
+        else:
+            time.sleep(min(10, max(0, host.remaining() - host.collection_reserve)))
 
 
 def train(host, manifest, bundle, output):
@@ -172,7 +206,7 @@ def train(host, manifest, bundle, output):
     transfer = RemoteClient(host, attempts=3, chunk_bytes=1024**2)
     run = manifest["run_id"]
     # prepare is idempotent and verifies the entire remote manifest hash.
-    current = transfer.prepare(manifest)
+    current = _observe_rpc(host, transfer.prepare, manifest)
     if current["run_id"] != run or current["attempt"] not in (0, 1, 2):
         raise RuntimeError("run_id_already_used")
     if not current["attempt"]:
@@ -198,7 +232,7 @@ def train(host, manifest, bundle, output):
                 initial = client.start(run, stage=stage)
             except TransportError:
                 # The SSH reply may have been lost after the supervisor started.
-                initial = transfer.status(run)
+                initial = _observe_rpc(host, transfer.status, run)
             _assert_stage(initial, run, stage, attempt)
             atomic_json(output / (stage + "-start.json"), initial)
             current = initial
@@ -218,6 +252,7 @@ def train(host, manifest, bundle, output):
 
 
 def _generation_reply(host, payload, output):
+    _rpc_bytes({**payload, "recover_only": False})
     intent = output / "generation-intent.json"
     recover = intent.exists()
     _pin(intent, {"request_sha256": panel.fingerprint(payload)})
@@ -244,23 +279,24 @@ def _generation_reply(host, payload, output):
     return envelope["data"]
 
 
+def _dev_request(cfg, manifest, cases, weights, receipt, attempt):
+    return {
+        **{k: cfg[k] for k in ("system", "context", "max_new_tokens", "seed")},
+        "questions": [case["turns"] for case in cases],
+        "weights": weights,
+        "receipt": receipt,
+        "run_id": manifest["run_id"],
+        "attempt": attempt,
+    }
+
+
 def collect_dev(host, manifest, attempt, receipt, cfg, output):
     validate(cfg, require_review=False)
     cases, panel_hash = panel.read_panel(Path(cfg["panel"]))
-    config = {k: cfg[k] for k in ("system", "context", "max_new_tokens", "seed")}
     weights = panel.read(Path(cfg["weights"]))
-    data = _generation_reply(
-        host,
-        {
-            **config,
-            "questions": [c["turns"] for c in cases],
-            "weights": weights,
-            "receipt": receipt,
-            "run_id": manifest["run_id"],
-            "attempt": attempt,
-        },
-        output,
-    )
+    request = _dev_request(cfg, manifest, cases, weights, receipt, attempt)
+    config = {k: request[k] for k in ("system", "context", "max_new_tokens", "seed")}
+    data = _generation_reply(host, request, output)
     _pin(output / "generations.json", data)
     profile = {
         **config,
@@ -352,23 +388,61 @@ def review(cfg, output):
     atomic_json(output / "comparison.json", result)
 
 
+def _closed(output):
+    path = output / "cleanup.json"
+    return path.exists() and panel.read(path).get("state") == "destroyed"
+
+
+def _needs_billing(output):
+    path = output / "billing.json"
+    return not path.exists() or panel.read(path).get("billing_status") in {
+        "unavailable",
+        "pending",
+        "partial",
+    }
+
+
+def _refresh_cost(rental, binding, output):
+    if not _closed(output) or panel.read(output / "release-intent.json") != binding:
+        raise ValueError("confirmed_cleanup_required")
+    if _needs_billing(output):
+        atomic_json(output / "billing.json", rental.cost(**binding))
+
+
+def refresh_billing(output):
+    """Read charges only. This entry point can never request a provider mutation."""
+    with file_lock(output / "release.lock"):
+        owner = _release_owner(output)
+        if not owner:
+            raise ValueError("confirmed_cleanup_required")
+        binding = owner["binding"]
+        _refresh_cost(VastTextRental.from_settings(), binding, output)
+
+
 def release(rental, binding, output):
     # The independent timer can race the normal collector. Never take its
     # campaign lock, serialize just the final cleanup and cost confirmation.
     with file_lock(output / "release.lock"):
-        if not (output / "billing.json").exists():
+        _pin(output / "release-intent.json", binding)
+        if not _closed(output):
             _release_locked(rental, binding, output)
+        _refresh_cost(rental, binding, output)
 
 
 def _release_locked(rental, binding, output):
-    _pin(output / "release-intent.json", binding)
-    for _ in range(6):
+    for attempt in range(6):
         result = rental.cleanup(**binding)
         atomic_json(output / "cleanup.json", result)
         if result["state"] == "destroyed":
-            atomic_json(output / "billing.json", rental.cost(**binding))
             return
-        time.sleep(10)
+        if attempt == 5 and result.get("intervention_required"):
+            # Never replay an ambiguous DELETE. The operator must reconcile
+            # this exact instance with Vast. --cleanup-only rechecks absence.
+            raise RuntimeError(
+                f"vast_cleanup_intervention_required:{result['instance_id']}"
+            )
+        if attempt < 5:
+            time.sleep(10)
     raise RuntimeError("vast_cleanup_pending")
 
 
@@ -450,6 +524,8 @@ def validate(cfg, *, require_review=True):
         or not set(panel._WEIGHTS) <= weights["files"].keys()
     ):
         raise ValueError("snapshot_identity")
+    request = _dev_request(cfg, manifest, cases, weights, {}, 2)
+    _rpc_bytes({**request, "recover_only": False}, reserve=_RECEIPT_RPC_RESERVE)
     if cfg.get("qualification"):
         qualification = panel.read(Path(cfg["qualification"]))
         if not isinstance(qualification, dict) or "campaign_review" in qualification:
@@ -563,87 +639,103 @@ def _collect_remote(host, manifest, cfg, output):
     raise AssertionError("unreachable")
 
 
-def run(cfg, output, cleanup_only):
-    if cleanup_only:
+def _adopt(rental, cfg, binding, output, deadline):
+    check_prepared(rental, cfg)
+    admission = output / "adoption.json"
+    if admission.exists():
+        prior = panel.read(admission)
+        if prior["job_sha256"] != panel.fingerprint(cfg) or prior["binding"] != binding:
+            raise ValueError("job_changed")
+        deadline = prior["deadline_unix"]
+    rental.authorize_prepared_cleanup(
+        **binding,
+        plan_sha256=cfg["plan_sha256"],
+        instance_id=cfg["prepared_host"]["instance_id"],
+        commit=cfg["commit"],
+    )
+    _pin(
+        admission,
+        {
+            "binding": binding,
+            "plan_sha256": cfg["plan_sha256"],
+            "job_sha256": panel.fingerprint(cfg),
+            "deadline_unix": deadline,
+            "quote": {
+                "instance_id": cfg["prepared_host"]["instance_id"],
+                "commit": cfg["commit"],
+                "cleanup_reserve_seconds": _CLEANUP_RESERVE_SECONDS,
+            },
+        },
+    )
+    remaining = deadline - time.time()
+    if (
+        output / "release-intent.json"
+    ).exists() or not _CLEANUP_RESERVE_SECONDS < remaining <= cfg["seconds"]:
         watchdog(output, cleanup_only=True)
-        return
-    rental = VastTextRental.from_settings()
+        raise TimeoutError("vast_cleanup_reserve")
+    return deadline
+
+
+def _ownership(rental, cfg, binding, output):
     marker = output / "ownership.json"
-    binding = {k: cfg[k] for k in ("plan_id", "campaign_id")}
     if marker.exists():
         owner = panel.read(marker)
         if owner["job_sha256"] != panel.fingerprint(cfg) or owner["binding"] != binding:
             raise ValueError("job_changed")
-    else:
-        manifest = validate(cfg)
-        deadline = time.time() + cfg["seconds"]
-        seconds = cfg["seconds"]
+        return owner
+    manifest = validate(cfg)
+    seconds = cfg["seconds"]
+    deadline = time.time() + seconds
+    if "prepared_host" in cfg:
+        deadline = _adopt(rental, cfg, binding, output, deadline)
+    try:
         if "prepared_host" in cfg:
-            check_prepared(rental, cfg)
-            admission = output / "adoption.json"
-            if admission.exists():
-                deadline = panel.read(admission)["deadline_unix"]
-            _pin(
-                admission,
-                {
-                    "binding": binding,
-                    "job_sha256": panel.fingerprint(cfg),
-                    "deadline_unix": deadline,
-                    "quote": {
-                        "instance_id": cfg["prepared_host"]["instance_id"],
-                        "commit": cfg["commit"],
-                        "cleanup_reserve_seconds": _CLEANUP_RESERVE_SECONDS,
-                    },
-                },
-            )
-            if (
-                (output / "release-intent.json").exists()
-                or not _CLEANUP_RESERVE_SECONDS < deadline - time.time() <= seconds
-            ):
-                watchdog(output, cleanup_only=True)
-                raise TimeoutError("vast_cleanup_reserve")
             qualify(rental, cfg, binding)
             seconds = int(deadline - time.time())
-        try:
-            quote = _quote(rental, cfg, binding, seconds)
-        except Exception:
-            if "prepared_host" in cfg:
-                watchdog(output, cleanup_only=True)
-            raise
-        reserve = _collection_reserve(cfg, quote["cleanup_reserve_seconds"])
+        quote = _quote(rental, cfg, binding, seconds)
         owner = {
             "job_sha256": panel.fingerprint(cfg),
             "quote": quote,
             "binding": binding,
             "deadline_unix": deadline,
             "run_id": manifest["run_id"],
-            "collection_reserve_seconds": reserve,
+            "collection_reserve_seconds": _collection_reserve(
+                cfg, quote["cleanup_reserve_seconds"]
+            ),
         }
         atomic_json(marker, owner)
-    if not (output / "billing.json").exists():
-        try:
-            if (
-                "deadline_unix" in owner
-                and not (output / "release-intent.json").exists()
-                and not (output / "cleanup.json").exists()
-                and not (output / "dev-collected.json").exists()
-            ):
-                manifest = validate(cfg, require_review=False)
-                if manifest["run_id"] != owner["run_id"]:
-                    raise ValueError("run_changed")
-                host = _owned_host(rental, cfg, owner)
-                attempt = _collect_remote(host, manifest, cfg, output)
-                atomic_json(
-                    output / "dev-collected.json",
-                    {
-                        "run_id": owner["run_id"],
-                        "attempt": attempt,
-                        "archive": sha256(output / "train.zip"),
-                        "generations": sha256(output / "generations.json"),
-                    },
-                )
-        finally:
-            release(rental, binding, output)
+        return owner
+    except Exception:
+        if "prepared_host" in cfg:
+            watchdog(output, cleanup_only=True)
+        raise
+
+
+def _collect_owned(rental, cfg, owner, output):
+    if (
+        "deadline_unix" not in owner
+        or (output / "release-intent.json").exists()
+        or (output / "cleanup.json").exists()
+        or (output / "dev-collected.json").exists()
+    ):
+        return
+    manifest = validate(cfg, require_review=False)
+    if manifest["run_id"] != owner["run_id"]:
+        raise ValueError("run_changed")
+    host = _owned_host(rental, cfg, owner)
+    attempt = _collect_remote(host, manifest, cfg, output)
+    atomic_json(
+        output / "dev-collected.json",
+        {
+            "run_id": owner["run_id"],
+            "attempt": attempt,
+            "archive": sha256(output / "train.zip"),
+            "generations": sha256(output / "generations.json"),
+        },
+    )
+
+
+def _finish_review(cfg, owner, output):
     # Legacy runs can still recover their completed comparison. Never submit
     # a paid review of a partial, failed or merely prepared run.
     if not (output / "comparison.json").exists():
@@ -665,16 +757,36 @@ def run(cfg, output, cleanup_only):
         _issue_decision(cfg, output)
 
 
-def watchdog(output, *, cleanup_only=False):
-    """Independently enforce the hard deadline, even if the campaign lock is held."""
-    if (output / "billing.json").exists():
+def run(cfg, output, cleanup_only):
+    if cleanup_only:
+        watchdog(output, cleanup_only=True)
         return
+    rental = VastTextRental.from_settings()
+    binding = {k: cfg[k] for k in ("plan_id", "campaign_id")}
+    owner = _ownership(rental, cfg, binding, output)
+    if _closed(output):
+        if _needs_billing(output):
+            refresh_billing(output)
+    else:
+        try:
+            _collect_owned(rental, cfg, owner, output)
+        finally:
+            release(rental, binding, output)
+    _finish_review(cfg, owner, output)
+
+
+def _release_owner(output):
     marker = output / "ownership.json"
     if not marker.exists():
         marker = output / "adoption.json"
-    if not marker.exists():
+    return panel.read(marker) if marker.exists() else None
+
+
+def watchdog(output, *, cleanup_only=False):
+    """Independently enforce the hard deadline, even if the campaign lock is held."""
+    owner = _release_owner(output)
+    if not owner or _closed(output):
         return
-    owner = panel.read(marker)
     if not cleanup_only and not (output / "release-intent.json").exists():
         if "deadline_unix" not in owner:
             return  # Legacy jobs rely on their service stop hook.
@@ -684,16 +796,24 @@ def watchdog(output, *, cleanup_only=False):
     rental = VastTextRental.from_settings()
     binding = owner["binding"]
     if "deadline_unix" in owner:
-        # Only a successfully qualified assignment confers cleanup authority.
-        plan = rental._plan(binding["plan_id"])
-        receipt = rental._receipt(plan, binding["campaign_id"])
-        if (
-            plan.finish_policy != "destroy"
-            or receipt["instance_id"] != owner["quote"]["instance_id"]
-            or receipt["commit"] != owner["quote"]["commit"]
-        ):
-            raise ValueError("watchdog_binding_changed")
+        _verify_release_owner(rental, owner, binding)
     release(rental, binding, output)
+
+
+def _verify_release_owner(rental, owner, binding):
+    plan = rental._plan(binding["plan_id"])
+    if "plan_sha256" in owner:
+        if plan.checksum != owner["plan_sha256"]:
+            raise ValueError("watchdog_binding_changed")
+        receipt = rental.release_authority(plan, binding["campaign_id"])
+    else:
+        receipt = rental._receipt(plan, binding["campaign_id"])
+    if (
+        plan.finish_policy != "destroy"
+        or receipt["instance_id"] != owner["quote"]["instance_id"]
+        or receipt["commit"] != owner["quote"]["commit"]
+    ):
+        raise ValueError("watchdog_binding_changed")
 
 
 def preflight(cfg):
@@ -723,6 +843,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cleanup-only", action="store_true")
     mode.add_argument(
+        "--refresh-billing",
+        action="store_true",
+        help="Refresh pending charges after confirmed VM closure",
+    )
+    mode.add_argument(
         "--watchdog",
         action="store_true",
         help="Enforce the existing lease deadline independently of campaign.lock",
@@ -739,6 +864,9 @@ def main():
     )
     args = parser.parse_args()
     output = args.directory.resolve(strict=True)
+    if args.refresh_billing:
+        refresh_billing(output)
+        return
     if args.watchdog:
         watchdog(output)
         return

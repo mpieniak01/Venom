@@ -1002,6 +1002,14 @@ def saved_gemma_campaign(tmp_path):
     rubric.write_text("Zatwierdzona rubryka", encoding="utf-8")
     sha = hashlib.sha256(rubric.read_bytes()).hexdigest()
     calibration_families = {"P": "independent-positive", "K": "independent-critical"}
+    blind_key = {
+        "salt": "b" * 64,
+        "base": "base",
+        "mapping": {case: ["base", "candidate"] for case in calibration_families},
+    }
+    blind_intent = conversations._review_intent(
+        "a" * 64, sha, {"base": "d" * 64, "candidate": "e" * 64}
+    )
     packet, root, submitted = _campaign_receipts(
         tmp_path,
         rubric,
@@ -1009,10 +1017,12 @@ def saved_gemma_campaign(tmp_path):
             "P": [_campaign_mark(), _campaign_mark("10")],
             "K": [_campaign_mark("01", critical=(1,)), _campaign_mark()],
         },
-        "a" * 64,
+        conversations._bundle_id(blind_intent, blind_key),
         calibration_families,
     )
-    proof = qualification.bind_review(packet, rubric, root)
+    proof = qualification.bind_review(
+        packet, rubric, root, blind_key=blind_key, blind_intent=blind_intent
+    )
     evidence = {
         "panel_sha256": "a" * 64,
         "rubric_sha256": sha,
@@ -1273,3 +1283,105 @@ def test_sealed_conversation_cutoff_is_a_failed_turn_and_transport_is_unconfirme
     conversations.atomic_json(base / "A.json", row)
     with pytest.raises(ValueError, match="Incomplete or changed generation"):
         conversations.compare(*args)
+
+
+def test_gemma_qualification_rejects_relabelled_panel_and_legacy_evidence(
+    saved_gemma_campaign,
+):
+    _, evidence = saved_gemma_campaign
+    with pytest.raises(ValueError, match="qualification_panel_source_differs"):
+        qualification.register({**evidence, "panel_sha256": "0" * 64})
+
+    proof = dict(evidence["review_proof"])
+    proof.pop("unblinding")
+    proof.pop("unblinding_sha256")
+    proof["binding_sha256"] = conversations.fingerprint(
+        {key: proof[key] for key in qualification._PROOF_FIELDS}
+    )
+    with pytest.raises(ValueError, match="qualification_panel_source_missing"):
+        qualification.register({**evidence, "review_proof": proof})
+
+
+def test_gemma_qualification_reads_and_hashes_one_rubric_snapshot(
+    tmp_path, monkeypatch
+):
+    rubric = tmp_path / "rubric.md"
+    raw = "Ważne.\r\nDruga linia.\r\n".encode()
+    rubric.write_bytes(raw)
+    packet, root, _ = _campaign_receipts(
+        tmp_path,
+        rubric,
+        {"A": [_campaign_mark()], "B": [_campaign_mark()]},
+        "a" * 64,
+        {"A": "sample-a", "B": "sample-b"},
+    )
+    original = Path.read_bytes
+    reads = []
+
+    def read_bytes(path):
+        result = original(path)
+        if path == rubric:
+            reads.append(result)
+            rubric.write_bytes(b"Changed after reading")
+        return result
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    result = qualification.bind_review(packet, rubric, root)
+    assert reads == [raw]
+    assert result["rubric_sha256"] == hashlib.sha256(raw).hexdigest()
+
+
+def test_gemma_decision_rejects_a_malformed_third_arm(saved_gemma_campaign):
+    evaluate, _ = saved_gemma_campaign
+    comparison, evidence, _ = evaluate({name: _campaign_mark() for name in "ABC"})
+    proof = evidence["campaign_review"]
+    sealed = proof["unblinding"]
+    comparison["arms"]["unselected"] = {"cases": []}
+    comparison["generation_seals"]["unselected"] = "5" * 64
+    key = sealed["key"]
+    bundle = conversations._bundle_id(
+        conversations._review_intent(
+            comparison["panel_sha256"],
+            comparison["rubric_sha256"],
+            comparison["generation_seals"],
+        ),
+        key,
+    )
+    for source in (comparison, proof, sealed["review"]):
+        source["bundle_id"] = bundle
+    proof["review_sha256"] = comparison["review_sha256"] = conversations.fingerprint(
+        sealed["review"]
+    )
+    proof["unblinding_sha256"] = conversations.fingerprint(sealed)
+    fields = qualification._PROOF_FIELDS | {"unblinding_sha256"}
+    proof["binding_sha256"] = conversations.fingerprint(
+        {key: proof[key] for key in fields}
+    )
+    outcome = decision.decide(comparison, "candidate", evidence)
+    assert outcome["status"] == "unresolved"
+    assert outcome["reasons"] == ["campaign_review_key_invalid"]
+    assert outcome["activation_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"), [([2, 1], True), ([1, 1], False), ([True, 2], False)]
+)
+def test_gemma_decision_compares_critical_turns_without_order(reported, expected):
+    arm = _campaign_arm({"A": _campaign_mark("00", critical=(1, 2))})
+    arm["critical"] = {"A": reported}
+    if expected:
+        _, summary = decision._arm(arm)
+        assert summary["critical"] == {"A": [1, 2]}
+    else:
+        with pytest.raises(ValueError, match="comparison_summary_differs"):
+            decision._arm(arm)
+
+
+@pytest.mark.parametrize("value", [" rodzinny", "rodzinny ", "rodzinny\n", "a" * 161])
+def test_gemma_comparison_rejects_noncanonical_family(tmp_path, value):
+    path = tmp_path / "panel.json"
+    conversations.atomic_json(
+        path, [{"id": "test", "turns": ["Przykładowe zadanie."], "family_id": value}]
+    )
+    with pytest.raises(ValueError, match="Invalid panel family"):
+        conversations.read_panel(path)

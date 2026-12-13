@@ -1,5 +1,6 @@
 """Exercise selection and budget enforcement without a provider account."""
 
+import json
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -62,7 +63,8 @@ def planner(tmp_path, monkeypatch):
     ]
     chosen = env.search.return_value[-1]
 
-    def plan(*args):
+    def plan(*args, check_offer):
+        check_offer(chosen)
         env.journal.plan.return_value = SimpleNamespace(
             plan_id="planned",
             checksum="sealed",
@@ -90,6 +92,9 @@ def test_select_plan_once_without_renting(planner, tmp_path):
     )
     receipt = vast_quote.save_plan(*args)
     assert receipt["offer"] == 7
+    assert receipt["binding"]["profile"]["min_compute_cap"] == 800
+    assert env.plan.call_args.args[0].min_compute_cap == 800
+    assert "min_compute_cap" not in profile.model_dump(mode="json")
     assert receipt["rented"] is False
     assert env.plan.call_args.args[1] == 7
     assert env.plan.call_args.args[-1] == "destroy"
@@ -146,3 +151,75 @@ def test_campaign_reuses_plan_receipt_with_matching_scope(planner, tmp_path):
     ):
         with pytest.raises(ValueError, match="rental_plan_receipt_mismatch"):
             _plan_from_receipt({**job, **changes})
+
+
+def test_quote_only_overwrites_previous_quote(planner, tmp_path, monkeypatch):
+    env, profile = planner
+    output = tmp_path / "report.json"
+    report = Mock(side_effect=[{"offers": []}, {"offers": [{"offer": 9}]}])
+    monkeypatch.setattr(vast_quote, "quote", report)
+    for count in (0, 1):
+        vast_quote.save_quote(profile, output)
+        assert len(json.loads(output.read_text())["offers"]) == count
+    output.unlink()
+    receipt = vast_quote.save_plan(
+        env, profile, output, "gemma", Decimal("0.5"), Decimal("0.8"), tmp_path / "cfg"
+    )
+    with pytest.raises(ValueError, match="vast_quote_output_not_report"):
+        vast_quote.save_quote(profile, output)
+    assert report.call_count == 2
+    assert json.loads(output.read_text()) == receipt
+
+
+def test_private_plan_output_fails_before_side_effects(planner, tmp_path):
+    env, profile = planner
+    output = tmp_path / "secrets" / "plan.json"
+    with pytest.raises(ValueError, match="operator_path_sensitive"):
+        vast_quote.save_plan(
+            env,
+            profile,
+            output,
+            "gemma",
+            Decimal("0.5"),
+            Decimal("0.8"),
+            tmp_path / "cfg",
+        )
+    env.plan.assert_not_called()
+    env.search.assert_not_called()
+    assert not output.parent.exists()
+
+
+def test_quote_allows_unknown_gpu_name(planner, monkeypatch):
+    from contextlib import nullcontext
+
+    env, profile = planner
+    env.client.instances.return_value = []
+    env.client.volumes.return_value = []
+    rental = Mock()
+    rental._service.return_value = nullcontext(env)
+    monkeypatch.setattr(vast_quote.VastTextRental, "from_settings", lambda: rental)
+    monkeypatch.setattr(vast_quote, "verify_template", Mock())
+    offers = vast_quote.quote(profile)["offers"]
+    assert offers
+    assert all(row["gpu"] is None for row in offers)
+
+
+def test_refreshed_offer_rejected_before_save(planner, tmp_path):
+    env, profile = planner
+
+    def changed(*args, check_offer):
+        check_offer(offer(7, "0", "0.1"))
+        env.journal.save_plan()
+
+    env.plan.side_effect = changed
+    with pytest.raises(ValueError, match="vast_offer_changed"):
+        vast_quote.save_plan(
+            env,
+            profile,
+            tmp_path / "plan.json",
+            "gemma",
+            Decimal("0.5"),
+            Decimal("0.8"),
+            tmp_path / "cfg",
+        )
+    env.journal.save_plan.assert_not_called()

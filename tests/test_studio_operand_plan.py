@@ -4,10 +4,12 @@ from uuid import uuid4
 
 import pytest
 
-from tests.test_academy_qualified_chat import studio_chat as studio_chat
+from tests import test_academy_qualified_chat
 from venom_core.services import llm_simple_service, studio_normal_chat
 from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 from venom_core.services.chat_policy.studio_operand_plan import plan_studio_request
+
+studio_chat = test_academy_qualified_chat.studio_chat
 
 
 def _records(*users):
@@ -31,7 +33,8 @@ def _records(*users):
 def _verify(*users):
     result = plan_studio_request(users[-1], _records(*users[:-1]))
     assert isinstance(result, StudioCalculation), result
-    assert result.operands and "761" not in result.expression
+    assert result.operands
+    assert "761" not in result.expression
     for op in result.operands:
         assert users[op.turn_offset - 1][op.start : op.end] == op.text
     data = result.publish()
@@ -145,9 +148,8 @@ def test_ledger_rebinds_only_user_values(users, expected, unit):
 )
 def test_unsupported_explicit_request_does_not_fall_through(message):
     result = plan_studio_request(message, [])
-    assert isinstance(result, str) and (
-        "?" in result or result.startswith("Podaj pełny rachunek")
-    )
+    assert isinstance(result, str)
+    assert "?" in result or result.startswith("Podaj pełny rachunek")
 
 
 @pytest.mark.parametrize(
@@ -180,9 +182,8 @@ def test_unsupported_explicit_request_does_not_fall_through(message):
 )
 def test_ambiguous_revision_keeps_no_old_total(initial, change):
     result = plan_studio_request(change, _records(initial))
-    assert isinstance(result, str) and (
-        "?" in result or result.startswith("Podaj pełny rachunek")
-    )
+    assert isinstance(result, str)
+    assert "?" in result or result.startswith("Podaj pełny rachunek")
 
 
 @pytest.mark.parametrize(
@@ -221,8 +222,8 @@ def test_no_cross_topic_arithmetic():
     )
 
 
-def test_studio_operand_plan_http_after_view(request, monkeypatch):
-    chat, sent, _ = request.getfixturevalue("studio_chat")
+def test_studio_operand_plan_http_after_view(studio_chat, monkeypatch):
+    chat, sent, _ = studio_chat
     monkeypatch.setattr(
         studio_normal_chat,
         "get_active_llm_runtime",
@@ -343,8 +344,8 @@ def test_conversion_replays_prior_edit_without_using_assistant():
         )
 
 
-def test_http_revision_after_unit_change(request, monkeypatch):
-    chat, sent, _ = request.getfixturevalue("studio_chat")
+def test_http_revision_after_unit_change(studio_chat, monkeypatch):
+    chat, sent, _ = studio_chat
     monkeypatch.setattr(
         studio_normal_chat,
         "get_active_llm_runtime",
@@ -372,3 +373,130 @@ def test_http_revision_after_unit_change(request, monkeypatch):
         )
     assert answer == "21 zł"
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("instruction", "expected"),
+    [
+        ("Dodaj jeszcze dwie paczki po dotychczasowej cenie i przelicz.", "30"),
+        ("Dochodzą dwie paczki w tej samej cenie oraz podaj wynik.", "30"),
+    ],
+)
+def test_price_reference_is_separate_from_item_label(instruction, expected):
+    _, response = _verify("Kalkulator: trzy paczki po 6 zł każda.", instruction)
+    assert response["tool_result"]["value"] == expected
+
+
+def test_compound_name_preserves_internal_conjunction():
+    plan, response = _verify(
+        "Oblicz cenę dwóch zestawów sól i pieprz po 5 zł oraz trzech łyżek po 2 zł."
+    )
+    assert response["tool_result"]["value"] == "16"
+    assert "sól i pieprz" in response["text"]
+    assert len(plan.operands) == 4
+
+
+def test_reference_requires_previous_verified_calculation():
+    result = plan_studio_request("Podaj wynik ostatniego obliczenia.", [])
+    assert isinstance(result, str)
+    assert result.endswith("?")
+
+
+def test_duration_requires_matching_scope_after_revision():
+    initial = "Kalkulator: pokaz trwa 12 minut, wykład trwa 9 minut."
+    edit = "Wykład potrwa 6 minut. Podaj całkowity czas z pokazem."
+    _, result = _verify(initial, edit)
+    assert result["tool_result"]["value"] == "18"
+    missing = plan_studio_request(edit, _records("Kalkulator: wykład trwa 9 minut."))
+    assert isinstance(missing, str)
+
+
+@pytest.mark.parametrize("command", ["Kalkulator: 1/3 zł", "Kalkulator: 2+3 min"])
+def test_amount_in_words_requires_exact_money(command):
+    reply = plan_studio_request("Podaj wynik słownie.", _records(command))
+    assert isinstance(reply, str)
+    assert reply.endswith("?")
+
+
+def test_other_items_preserved_unless_price_is_in_doubt():
+    initial = (
+        "Policz cenę trzech deskorolek po 60 zł każda oraz dwóch kasków po 40 zł każdy."
+    )
+    update = "Cena kasków spada do 30 zł. Reszta bez zmian. Podaj kwotę."
+    _, result = _verify(initial, update)
+    assert result["tool_result"]["value"] == "240"
+    uncertain = plan_studio_request(
+        "Nie wiem, którą z cen poprawić.", _records(initial, update)
+    )
+    assert isinstance(uncertain, str)
+    assert "pozycji" in uncertain
+    assert "cena za sztukę" in uncertain
+
+
+def test_direct_replay_keeps_full_decimal_literal():
+    result, data = _verify("Kalkulator: 1,125 + 2 zł", "Pokaż wynik.")
+    assert [op.text for op in result.operands] == ["1,125", "2 zł"]
+    assert data["tool_result"]["value"] == "3.125"
+
+
+def test_whitespace_normalized_counted_turn_can_be_replayed():
+    start = (
+        "Kalkulator: mam"
+        + " " * 640
+        + "trzy próby po 18 minut i dwie przerwy po 6 minut. Ile to razem?"
+    )
+    _, data = _verify(start, "Ile zostanie do 90 minut?")
+    assert data["tool_result"]["value"] == "24"
+
+
+def test_addition_requires_current_price_or_confirms_same_price():
+    initial = "Rachunek: 2 maty po 10 zł."
+    assert isinstance(plan_studio_request("Dodaj jedną matę.", _records(initial)), str)
+    _, data = _verify(initial, "Dodaj jedną matę w tej samej cenie.")
+    assert data["tool_result"]["value"] == "30"
+
+
+def test_duration_limit_applies_to_revised_duration_once():
+    initial = "Kalkulator: 10 + 5 min"
+    _, data = _verify(initial, "Dodaj 2 min.", "Ile zostanie do 40 minut?")
+    assert data["tool_result"]["value"] == "23"
+    remaining = _records(initial, "Ile zostanie do 40 minut?", "Dodaj 2 min.")
+    assert isinstance(plan_studio_request("Ile zostanie do 50 minut?", remaining), str)
+
+
+def test_user_selects_discount_scope():
+    root = "Kalkulator: cztery maty po 10 zł, dwie z nich mają rabat "
+    assert "razem" in str(plan_studio_request(root + "w wysokości 6 zł.", []))
+    _, by_item = _verify(root + "po 6 zł.")
+    _, whole = _verify(root + "w wysokości 6 zł łącznie.")
+    assert by_item["tool_result"]["value"] == "28"
+    assert whole["tool_result"]["value"] == "34"
+
+
+def test_bill_price_clarification_survives_unknown_name():
+    _, data = _verify(
+        "Rachunek: 2 maty po 10 zł.",
+        "Jedna z cen się zmieniła.",
+        "Cena plakatów spada do 8 zł.",
+        "Cena mat spada do 8 zł.",
+    )
+    assert data["tool_result"]["value"] == "16"
+
+
+def test_bill_rejects_price_change_and_unchanged_claim_for_same_item():
+    initial = "Rachunek: 4 spinacze po 2 zł i 2 magnesy po 3 zł."
+    message = "Cena spinaczy spada do 1 zł. Cena spinaczy bez zmian."
+    assert isinstance(plan_studio_request(message, _records(initial)), str)
+    _, data = _verify(initial, "Cena spinaczy spada do 1 zł. Cena magnesów bez zmian.")
+    assert data["tool_result"]["value"] == "10"
+    _, recovered = _verify(initial, message, "Cena spinaczy teraz 3 zł.")
+    assert recovered["tool_result"]["value"] == "18"
+
+
+def test_clarify_total_quantity_after_same_price_addition():
+    initial = "Rachunek: maty kosztują po 10 zł."
+    addition = "Dodaj jedną matę w tej samej cenie."
+    question = plan_studio_request(addition, _records(initial))
+    assert "łącznie" in str(question)
+    _, data = _verify(initial, addition, "3 sztuki.")
+    assert data["tool_result"]["value"] == "30"

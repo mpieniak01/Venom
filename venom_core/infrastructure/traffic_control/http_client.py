@@ -92,6 +92,14 @@ _ERROR_BODY_LIMIT = 2048
 _RUNTIME_ERROR_DIAGNOSTIC = "venom_runtime_error_diagnostic"
 
 
+class TrafficControlRejection(RuntimeError, RuntimeOperationRejection):
+    """The local traffic controller refused a request before dispatch."""
+
+    def __init__(self, message: str) -> None:
+        RuntimeError.__init__(self, message)
+        RuntimeOperationRejection.__init__(self)
+
+
 class _RuntimeHttpRejection(httpx.HTTPStatusError, RuntimeOperationRejection):
     """Actual pre-response rejection, retaining the normal HTTP exception ABI."""
 
@@ -383,18 +391,20 @@ class TrafficControlledHttpClient:
         self, reason: Optional[str], wait_seconds: Optional[float]
     ) -> None:
         if reason == "circuit_breaker_open":
-            raise RuntimeError(f"Circuit breaker open for provider '{self.provider}'")
+            raise TrafficControlRejection(
+                f"Circuit breaker open for provider '{self.provider}'"
+            )
         if reason == "degraded_mode_active":
-            raise RuntimeError("Traffic control is in degraded mode")
+            raise TrafficControlRejection("Traffic control is in degraded mode")
         if reason == "global_request_cap_exceeded":
-            raise RuntimeError("Global outbound request cap exceeded")
+            raise TrafficControlRejection("Global outbound request cap exceeded")
         if reason == "rate_limit_exceeded":
             wait = 0.0 if wait_seconds is None else wait_seconds
-            raise RuntimeError(
+            raise TrafficControlRejection(
                 f"Rate limit exceeded for provider '{self.provider}'. "
                 f"Retry after {wait:.1f} seconds"
             )
-        raise RuntimeError("Outbound request blocked by traffic control")
+        raise TrafficControlRejection("Outbound request blocked by traffic control")
 
     @staticmethod
     def _extract_status_code(error: Exception) -> Optional[int]:

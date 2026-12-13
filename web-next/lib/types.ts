@@ -59,7 +59,7 @@ export interface HistoryRequestDetail
   openrouter_cost?: OpenRouterCost;
   openrouter_metadata?: OpenRouterMetadata;
   openrouter_usage?: OpenRouterUsage;
-  studioCalculator?: import("./studio-evidence").StudioEvidence["calculator"];
+  studioCalculator?: NonNullable<import("./studio-evidence").StudioEvidence["calculator"]>;
   model_identity?: NativeTextIdentity;
   adapter_applied?: boolean | null;
   adapter_id?: string | null;

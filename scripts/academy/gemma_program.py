@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import unicodedata
@@ -11,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from zipfile import ZipFile
 
-from scripts.academy.gemma_conversation_compare import read, read_panel
+from scripts.academy.gemma_conversation_compare import is_family_id, read, read_panel
 from scripts.academy.gemma_review_qualification import grade
 from venom_core.services.gemma4_operator.data_release import build_release
 from venom_core.services.gemma4_operator.encoding import validate_encoded_release
@@ -37,29 +38,37 @@ _PROOFS = (
 )
 
 
-def _rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in operator_path(path).read_bytes().splitlines()]
+def _rows(raw: bytes) -> list[dict]:
+    return [json.loads(line) for line in raw.splitlines()]
+
+
+def _pinned_json(path: Path) -> tuple[dict, str]:
+    raw = operator_path(path).read_bytes()
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
 
 
 def recommend(studio: Path) -> dict:
     """Rank observed families while keeping tool and runtime defects separate."""
-    gate = read(studio / "gate.json")
-    proofs = {name: sha256(studio / name) for name in _PROOFS}
+    gate, gate_sha = _pinned_json(studio / "gate.json")
+    material = {name: operator_path(studio / name).read_bytes() for name in _PROOFS}
+    proofs = {name: hashlib.sha256(raw).hexdigest() for name, raw in material.items()}
     if (
         any(gate["proofs"].get(name) != seal for name, seal in proofs.items())
         or gate["disputes"]
     ):
         raise ValueError("studio_evidence_unresolved")
-    protocol = read(studio / "protocol.json")
+    protocol = json.loads(material["protocol.json"])
     if (
         protocol["panel_sha256"] != proofs["panel.jsonl"]
         or protocol["studio_normal"] is not True
     ):
         raise ValueError("studio_profile_mismatch")
-    cases = _rows(studio / "panel.jsonl")
-    assessments = read(studio / "review-DR.json") + read(studio / "review-SF.json")
+    cases = _rows(material["panel.jsonl"])
+    assessments = json.loads(material["review-DR.json"]) + json.loads(
+        material["review-SF.json"]
+    )
     marks = {item["case"]: grade(item) for item in assessments}
-    answers = _rows(studio / "answers.jsonl")
+    answers = _rows(material["answers.jsonl"])
     turns = {(item["case"], item["turn"]): item for item in answers}
     required = {
         (case["case_id"], i) for case in cases for i in range(1, len(case["turns"]) + 1)
@@ -83,8 +92,7 @@ def recommend(studio: Path) -> dict:
         bits, _, _ = marks[key]
         if (
             _GROUPS.get(group) != case["group"]
-            or not isinstance(family, str)
-            or not family.strip()
+            or not is_family_id(family)
             or len(bits) != len(case["turns"])
         ):
             raise ValueError("studio_case_invalid")
@@ -130,7 +138,7 @@ def recommend(studio: Path) -> dict:
     return {
         "schema_version": 1,
         "kind": "gemma_program_focus",
-        "studio_gate_sha256": sha256(studio / "gate.json"),
+        "studio_gate_sha256": gate_sha,
         "proofs": proofs,
         "studio_models": protocol["models"],
         "studio_digests": protocol["digests"],
@@ -194,7 +202,7 @@ def _audit_splits(
     for split, rows in buckets.items():
         families = set()
         for family, turns in rows:
-            if not isinstance(family, str) or not family.strip():
+            if not is_family_id(family):
                 raise ValueError("program_family_missing")
             signature = _trajectory(turns)
             if (
@@ -222,9 +230,10 @@ def _exposure(rows: list[dict], steps: int, accumulation: int, seed: int) -> dic
 
 def load_arm(
     source: Path, encoded_path: Path, profile: GemmaProfile
-) -> tuple[dict, dict, str]:
-    release = build_release(read(source), profile)
-    encoded = read(encoded_path)
+) -> tuple[dict, dict, dict[str, str]]:
+    source_rows, source_sha = _pinned_json(source)
+    encoded, encoded_sha = _pinned_json(encoded_path)
+    release = build_release(source_rows, profile)
     rows = validate_encoded_release(encoded, profile)
     canonical = release["training_payload"]["records"]
     if (
@@ -243,7 +252,15 @@ def load_arm(
         )
     ):
         raise ValueError("program_encoded_material_mismatch")
-    return canonical, rows, encoded["encoded_release_sha256"]
+    return (
+        canonical,
+        rows,
+        {
+            "source_sha256": source_sha,
+            "encoded_sha256": encoded_sha,
+            "encoding_identity": encoded["encoded_release_sha256"],
+        },
+    )
 
 
 def prepare(spec: dict) -> dict:
@@ -270,7 +287,7 @@ def prepare(spec: dict) -> dict:
     difference_limit = Decimal(str(spec["max_supervised_token_difference"]))
     if not difference_limit.is_finite() or not 0 <= difference_limit < 1:
         raise ValueError("program_exposure_tolerance_invalid")
-    focus = read(Path(spec["focus"]))
+    focus, focus_sha = _pinned_json(Path(spec["focus"]))
     if focus.get("kind") != "gemma_program_focus" or not focus.get("focus"):
         raise ValueError("program_focus_missing")
     panels, seals, split_keys = {}, {}, {}
@@ -280,13 +297,8 @@ def prepare(spec: dict) -> dict:
     for arm in ("control", "candidate"):
         cfg = spec[arm]
         source, encoded_path = Path(cfg["source"]), Path(cfg["encoded"])
-        records, encoded, encoding_id = load_arm(source, encoded_path, profile)
+        records, encoded, inputs[arm] = load_arm(source, encoded_path, profile)
         split_keys[arm] = _audit_splits(records["train"], records["validation"], panels)
-        inputs[arm] = {
-            "source_sha256": sha256(source),
-            "encoded_sha256": sha256(encoded_path),
-            "encoding_identity": encoding_id,
-        }
         material[arm] = records
         report[arm] = _exposure(encoded["train"], steps, accumulation, seed)
     if material["control"]["validation"] != material["candidate"]["validation"]:
@@ -301,7 +313,7 @@ def prepare(spec: dict) -> dict:
         "schema_version": 1,
         "kind": "gemma_program_pair",
         "focus": focus["focus"],
-        "focus_sha256": sha256(Path(spec["focus"])),
+        "focus_sha256": focus_sha,
         "model": profile.identity(),
         "parent": parent,
         "seed": seed,

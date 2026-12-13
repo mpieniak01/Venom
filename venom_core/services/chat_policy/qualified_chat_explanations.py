@@ -28,9 +28,7 @@ _OBSERVATION = re.compile(
     r"jak (?:mogę |można )?(?:pozna|rozpozna|stwierdzi)\w*[, ]+(?:czy|że))\b",
     re.I,
 )
-_RHYME = re.compile(
-    r"\brym(?:y|u|em|ie|ów|ami|ach|ować|ował\w*|uje\w*|ują\w*)?\b", re.I
-)
+_RHYME = re.compile(r"\brym(?:y|u|em|ie|ów|ami|ach|ować|ował\w*|uj[eą]\w*)?\b", re.I)
 _SOUND_FRAGMENT = re.compile(
     r"\b(?:brzmi\w*|głosk\w*|sylab\w*|końców\w*|wymow\w*|akcent\w*)\b", re.I
 )
@@ -193,6 +191,10 @@ def active_explanation_topic(history: Sequence[HistoryMessage]) -> str:
         if turn.role == "user" and not changes_example(turn.content):
             return turn.content if _is_explanation(without_quotes(turn.content)) else ""
     return ""
+
+
+def has_explicit_explanation_format(text: str) -> bool:
+    return _USER_FORMAT.search(without_quotes(text)) is not None
 
 
 def explanation_hint(

@@ -68,13 +68,16 @@ def bind_review(
     review_dir: Path,
     *,
     blind_key: dict | None = None,
+    blind_intent: dict | None = None,
     independent_review: dict | None = None,
 ) -> dict:
     """Rebuild the blinded review and, when available, bind the private arm key."""
     if not isinstance(packet, dict):
         raise ValueError("review_packet_invalid")
     rubric_file = operator_path(rubric_path)
-    rubric = rubric_file.read_text(encoding="utf-8")
+    rubric_bytes = rubric_file.read_bytes()
+    rubric_sha = hashlib.sha256(rubric_bytes).hexdigest()
+    rubric = rubric_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     bundle = packet.get("bundle_id")
     cases = packet.get("cases")
     if not is_sha(bundle) or not isinstance(cases, list) or not cases:
@@ -148,7 +151,7 @@ def bind_review(
     proof = {
         "bundle_id": bundle,
         "review_sha256": fingerprint(saved),
-        "rubric_sha256": hashlib.sha256(rubric_file.read_bytes()).hexdigest(),
+        "rubric_sha256": rubric_sha,
         "reviewer_sha256": reviewer_sha256(),
         "manifest_sha256": fingerprint(manifest),
         "receipts_sha256": fingerprint(receipts),
@@ -162,6 +165,12 @@ def bind_review(
     if blind_key is not None:
         _unblind(saved, blind_key)
         unblinding = {"key": blind_key, "review": saved}
+    if blind_intent is not None:
+        if unblinding is None:
+            raise ValueError("campaign_review_key_missing")
+        _verify_review_intent(blind_intent, blind_key, saved, rubric_sha)
+        unblinding["intent"] = blind_intent
+    if unblinding is not None:
         proof["unblinding_sha256"] = fingerprint(unblinding)
     receipt = {**proof, "binding_sha256": fingerprint(proof)}
     if unblinding is not None:
@@ -277,6 +286,24 @@ def _unblind(saved: dict, blind_key: object) -> dict:
     return marks
 
 
+def _verify_review_intent(intent: object, key: object, saved: dict, rubric: str) -> str:
+    if (
+        not isinstance(intent, dict)
+        or set(intent) != {"panel_sha256", "rubric_sha256", "generation_seals"}
+        or not is_sha(intent["panel_sha256"])
+        or intent["rubric_sha256"] != rubric
+        or not isinstance(intent["generation_seals"], dict)
+        or not all(is_sha(value) for value in intent["generation_seals"].values())
+    ):
+        raise ValueError("qualification_panel_source_invalid")
+    if (
+        intent["generation_seals"].keys() != _unblind(saved, key).keys()
+        or compare._bundle_id(intent, key) != saved["bundle_id"]
+    ):
+        raise ValueError("qualification_panel_source_differs")
+    return intent["panel_sha256"]
+
+
 def verify_unblinding(proof: dict, comparison: dict) -> None:
     unblinding = proof.get("unblinding")
     if not isinstance(unblinding, dict):
@@ -290,6 +317,10 @@ def verify_unblinding(proof: dict, comparison: dict) -> None:
         or not isinstance(seals, dict)
         or not isinstance(arms, dict)
         or seals.keys() != arms.keys()
+        or any(
+            not isinstance(result, dict) or not isinstance(result.get("cases"), dict)
+            for result in arms.values()
+        )
         or not is_sha(comparison.get("panel_sha256"))
         or not all(is_sha(value) for value in seals.values())
     ):
@@ -329,15 +360,24 @@ def _calibration(evidence: object) -> dict:
         rubric_sha256=evidence["rubric_sha256"],
         case_families=evidence["case_families"],
     )
+    unblinding = evidence["review_proof"].get("unblinding")
+    if not isinstance(unblinding, dict) or "intent" not in unblinding:
+        raise ValueError("qualification_panel_source_missing")
+    panel = _verify_review_intent(
+        unblinding["intent"],
+        unblinding.get("key"),
+        evidence["review"],
+        evidence["rubric_sha256"],
+    )
+    if panel != evidence["panel_sha256"]:
+        raise ValueError("qualification_panel_source_differs")
     families = evidence["case_families"]
     if (
         anchor != other
         or reference.keys() != observed.keys()
         or not isinstance(families, dict)
         or families.keys() != reference.keys()
-        or not all(
-            isinstance(value, str) and value.strip() for value in families.values()
-        )
+        or not all(compare.is_family_id(value) for value in families.values())
     ):
         raise ValueError("qualification_panels_differ")
     if len(set(families.values())) < 2:
@@ -406,8 +446,10 @@ def verify(qualification: object, comparison: dict) -> dict:
     if evidence["panel_sha256"] == comparison.get("panel_sha256"):
         raise ValueError("review_qualification_panel_overlap")
     campaign_families = comparison.get("case_families", {})
-    if not isinstance(campaign_families, dict) or set(
-        campaign_families.values()
-    ).intersection(evidence["case_families"].values()):
+    if not isinstance(campaign_families, dict) or not all(
+        compare.is_family_id(value) for value in campaign_families.values()
+    ):
+        raise ValueError("comparison_families_invalid")
+    if set(campaign_families.values()).intersection(evidence["case_families"].values()):
         raise ValueError("review_qualification_family_overlap")
     return expected["assessment"]

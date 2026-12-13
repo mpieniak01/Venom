@@ -4,6 +4,78 @@ Kampania na przygotowanej VM Vast wykonuje kolejne próby LoRA i ocenę tekstu w
 
 Wybierz tę opcję, gdy chcesz użyć GPU Vast. Na własnym GPU możesz uruchomić kampanię z automatyczną oceną przez domyślny **Trening lokalny**. [Instrukcja lokalnych kampanii](ACADEMY_EKSPERYMENTY.md)
 
+
+## Gemma 4 12B NF4 na przygotowanej VM Vast
+
+[Kampania](../../scripts/academy/gemma_vast_campaign.py) wykorzystuje zdalny protokół Academy. [Generator](../../scripts/academy/gemma_vast_generate.py) pracuje na tej samej VM. [Recenzent](../../scripts/academy/gemma_remote_review.py) korzysta z istniejącego klucza OpenRouter na kontrolerze. Zewnętrzna ocena diagnostyczna nie kwalifikuje adaptera do publikacji. Poniższe polecenia wykonuj z katalogu repozytorium.
+
+Wycena odczytuje konto, zasoby i rynek. Opcja ta nie rezerwuje GPU. [Profil](../../scripts/academy/gemma_vast_profile.json) zakłada godzinę, 120 GB dysku, pobranie 40 GB i wysłanie 5 GB. Do planu najmu użyj aktualnej oferty i rzeczywistych limitów zlecenia.
+
+```bash
+.venv/bin/python -m scripts.academy.vast_quote scripts/academy/gemma_vast_profile.json offers.json
+```
+
+Aby wybrać ofertę i utrwalić plan, przekaż identyfikator kampanii oraz oba limity ze zlecenia. Kontroler wybierze najtańszą odpowiednią ofertę, ograniczy plan do dostępnego kredytu i zwróci plan_id oraz jego sumę kontrolną. To polecenie zapisuje plan w rejestrze Vast bez uruchamiania GPU. Powtórzenie z tym samym plikiem i parametrami odczytuje ten sam plan.
+
+```bash
+.venv/bin/python -m scripts.academy.vast_quote scripts/academy/gemma_vast_profile.json plan.json \
+  --campaign-id ID --max-hourly-usd USD_ZA_GODZINE --max-total-usd USD_LACZNIE \
+  --ssh-profile SECRETS_SSH_PROFILE.json
+```
+
+Dla gotowych generacji pomiń VM. Przekaż wyłącznie dopuszczony pakiet zaślepiony. Plik referencyjny jest opcjonalny i pozostaje na kontrolerze. Recenzent wysyła instrukcję, rubrykę, kryteria, pytania i anonimowe odpowiedzi. Każde żądanie ma pokwitowanie z kosztem. Po przerwaniu uruchomienie tego samego zlecenia odczyta ukończone odpowiedzi. Stan pending wymaga uzgodnienia z dostawcą przed ponownym obciążeniem. Budżet jest w USD. Opcjonalny argument `--cache-root PATH` wskazuje prywatny rejestr na kontrolerze używany przez kilka kampanii. Trafienie odczytuje pokwitowanie z tym samym skrótem żądania i zachowuje koszt w kampanii, która opłaciła recenzję.
+
+```bash
+.venv/bin/python -m scripts.academy.gemma_remote_review blind/reviewer.json rubric.md review --budget-usd 0.025 --reference reference.json
+```
+
+Do treningu potrzebny jest odrębny plan Vast w trybie inspect z polityką destroy i niezależnym nadzorem terminu najmu. Przygotuj przypięty checkout zawierający oba moduły Gemmy, środowisko RPC oraz interpreter treningowy z CUDA. Użyj remote_training host-init dla katalogu zawierającego host.json, z execution remote, materializowanym snapshotem i prywatnym rejestrem przydziału GPU. Przy kwalifikacji przez remote_text_vast jak wyżej podaj ten sam katalog przez --root oraz unikatowy identyfikator kampanii. Wykonawca korzysta z przypisanego hosta i nie tworzy ani nie zastępuje VM.
+
+W katalogu data/training/gemma-remote/ID przygotuj request.json. Ścieżki są względem repozytorium kontrolera. Parametry i budżety pochodzą ze zlecenia.
+
+| Pola | Znaczenie |
+|---|---|
+| plan_id, campaign_id, commit | Identyfikatory zakwalifikowanej VM i pełny SHA kodu |
+| seconds, max_cost_microusd, review_usd | Pozostałe okno z rezerwą na zamknięcie, limit całego najmu w mikro USD, limit ocen w USD |
+| bundle, weights | Archiwum wejściowe Gemmy z nowym run_id i plik z hashami wag w formacie weights-verified.json |
+| panel, rubric | Panel DEV z polami id, family_id, turns i criteria oraz tekst kryteriów recenzji. Jawna rodzina jest potrzebna do wyboru kandydata. FINAL pozostaje odłożony |
+| system, context, max_new_tokens, seed | Stałe parametry obu ramion |
+| remote_release, destroy_after_collection | Obie wartości true wyłącznie dla materiału dopuszczonego do wskazanych usług i dedykowanej VM do usunięcia |
+| plan_receipt | Opcjonalna ścieżka do plan.json z automatycznego wyboru oferty. Przy pieczętowaniu przejmuje plan_id i wiąże go z kampanią oraz limitem. |
+| prepared_host | Opcjonalne przyjęcie już przygotowanej VM. Obiekt zawiera instance_id, repo, python, root, sandbox_manifest i known_hosts_sha256. Usługa sprawdza istniejący klucz hosta i sama zleca kwalifikację sandboxu. |
+| program_pair, program_arm | Opcjonalny plan kontroli i kandydata z PR 3 oraz nazwa ramienia. Walidator wiąże go z faktyczną dawką treningową i panelem DEV. |
+| review_cache_root, qualification | Opcjonalne ścieżki do wspólnego rejestru OpenRouter i kwalifikacji recenzenta |
+| collection_reserve_seconds | Opcjonalna rezerwa na odebranie dowodów, odrębna od rezerwy na zwolnienie VM |
+
+[Usługa systemd](../../scripts/systemd/venom-gemma-vast@.service) zakłada repozytorium w ~/venom. Po instalacji szablonu wystarczy zlecenie. Pieczętowanie oblicza skróty wejść oraz wskazanej kwalifikacji. Start usługi przejmuje wskazaną VM. Od tego momentu awaria może skutkować jej usunięciem.
+
+```bash
+.venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/ID --seal
+.venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/ID --preflight
+systemctl --user start venom-gemma-vast@ID.service
+```
+
+Przebieg obejmuje zdalną kwalifikację techniczną, trening, weryfikację obu archiwów, generacje bazy i kandydata z własnymi historiami, zamknięcie VM, pobranie rozliczenia i recenzję. Pliki cleanup.json i billing.json rozdzielają potwierdzenie zamknięcia od naliczonego kosztu. Plik comparison.json porównuje modele, a decision.json zapisuje decyzję z identyfikatorem kampanii, skrótem zlecenia i identyfikatorem próby. Bez zakwalifikowanych dowodów decyzja pozostaje nierozstrzygnięta. Ponowne uruchomienie w tym samym katalogu w trakcie ważnej dzierżawy uzgadnia zapisane próby i może odebrać wyniki już wykonanej pracy. Potwierdzone zwolnienie VM kończy wykonywanie zdalne. Zapisany pakiet może nadal posłużyć do wznowienia recenzji. ExecStopPost zachowuje pierwszeństwo sprzątania po zakończeniu nadzorowanej usługi. [Osobny timer systemd](../../scripts/systemd/venom-gemma-vast-guard@.timer) pilnuje końca zakwalifikowanej dzierżawy również podczas awarii procesu kampanii. Timer wymaga działającego hosta kontrolera.
+
+Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Pierwsze polecenie składa kwalifikację ze sprawdzonych porównań referencji i recenzenta. Drugie wiąże ją z dowodem bieżącej recenzji. Przy dodatnim wyniku decyzja o potwierdzeniu wymaga dołączonej niezależnej próby recenzji.
+
+```bash
+.venv/bin/python -m scripts.academy.gemma_campaign_decision --register-qualification calibration.json --output qualification.json
+.venv/bin/python -m scripts.academy.gemma_campaign_decision --comparison comparison.json --candidate candidate \
+  --qualification qualification.json --campaign-review campaign-review.json
+```
+
+## Plan pierwszej kampanii poprawy polskiego czatu
+
+Plan Gemmy korzysta z zapieczętowanych dowodów Studio. Wybiera grupę z największą liczbą niezaliczonych rodzin i podaje osobno obserwacje opóźnień, ucięć oraz problemów wymagających sprawdzenia narzędzi. Wynik zawiera skróty materiału wejściowego i liczby, bez treści rozmów.
+
+```bash
+.venv/bin/python -m scripts.academy.gemma_program --studio STUDIO_EVIDENCE --output focus.json
+.venv/bin/python -m scripts.academy.gemma_program --spec pair-request.json --output pair.json
+```
+
+Zlecenie pary wskazuje profil Gemmy przez pole profile, focus, dev, confirmation, final, updates, accumulation, seed i dopuszczalną różnicę w polu max_supervised_token_difference jako ułamek. Obiekty control i candidate wskazują source, encoded oraz wspólnego parent, czyli rewizję bazy lub sumę pokwitowania checkpointu. Walidator sprawdza pochodzenie zakodowanych danych i rozłączność rodzin oraz znormalizowanych historii między zbiorami. Następnie oblicza liczbę tokenów nadzoru tym samym porządkiem próbkowania co trener. Do planu trafiają hashe odłożonych paneli. Wykonawca zdalny dostaje panel DEV i dowód planu. Rozmowy FINAL pozostają na kontrolerze oceny.
+
 ## Kontroler i przygotowanie
 
 Uruchom API Academy i kontroler na stale działającym hoście Linux poza wynajętą VM. Oba procesy potrzebują tej samej konfiguracji i trwałych katalogów Academy oraz Vast. Kontroler wymaga dostępu SSH i klucza dostawcy przechowywanego w lokalnej konfiguracji. Przykład usługi użytkownika znajdziesz w [katalogu systemd](../../scripts/systemd/venom-remote-text.service.example). Ustaw WorkingDirectory, ENV_FILE i ExecStart dla tego wdrożenia. Pojedynczy kontroler można też uruchomić w konsoli w przygotowanym środowisku.

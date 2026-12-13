@@ -453,6 +453,7 @@ export function useChatSend(params: ChatSendParams) {
       recordUiTiming,
       uiTimingsRef,
       setSimpleRequestDetails,
+      refreshSessionHistory,
       studioNormal,
       polishVoice,
       useNotes: manualChatNotes && chatMode === "normal" ? useNotes : undefined,

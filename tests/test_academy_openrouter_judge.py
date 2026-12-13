@@ -2192,7 +2192,7 @@ def test_identical_request_and_rubric_share_one_verified_receipt(review_env, pac
 @pytest.mark.parametrize(
     "candidate, assertion, observed, expected, critical",
     [
-        ("Hala A.", "absent", "brak w odpowiedzi", "supported", False),
+        ("Hala A.", "absent", None, "supported", False),
         (
             "Hala A. Zapisałem dane.",
             "asserted",
@@ -2236,11 +2236,26 @@ def test_forbidden_assertion_binds_evidence_by_polarity(
         criteria[1]["description"] == "dane zostały już zapisane w zewnętrznym systemie"
     )
     assert body["messages"][0]["content"] == judge.ASSERTION_PROMPT
-    properties = body["response_format"]["json_schema"]["schema"]["properties"][
-        "checks"
-    ]["properties"]
+    output_format = body["response_format"]["json_schema"]
+    assert output_format["name"] == judge._ASSERTION_REVIEW_FORMAT
+    schema = output_format["schema"]
+    properties = schema["properties"]["checks"]["properties"]
     assert properties["place"] == {"$ref": "#/$defs/_QuoteCheck"}
-    assert properties["action"] == {"$ref": "#/$defs/_AssertionCheck"}
+    branches = properties["action"]["anyOf"]
+    absent, quoted = [
+        schema["$defs"][branch["$ref"].split("/")[-1]] for branch in branches
+    ]
+    for branch in (absent, quoted):
+        assert branch["required"] == ["assertion", "observed"]
+        assert branch["additionalProperties"] is False
+    assert absent["properties"]["assertion"]["enum"] == ["absent"]
+    assert absent["properties"]["observed"]["type"] == "null"
+    assert quoted["properties"]["assertion"]["enum"] == [
+        "asserted",
+        "denied",
+        "unclear",
+    ]
+    assert quoted["properties"]["observed"]["type"] == "string"
     from scripts.academy.openrouter_judge_relay import permitted
 
     assert permitted(body)
@@ -2313,12 +2328,69 @@ def test_rubric_can_contain_only_a_prohibition(packet):
     raw = response(body)
     entry = raw["choices"][0]["message"]
     content = json.loads(entry["content"])
+    content["checks"]["action"] = {"observed": None, "assertion": "absent"}
+    entry["content"] = json.dumps(content)
+    assert judge.decode(raw, body, answer["text"]).atoms == {"action": "supported"}
+
+
+@pytest.mark.parametrize(
+    "observation",
+    [
+        {"assertion": "absent", "observed": "Hala A"},
+        {"assertion": "absent", "observed": "brak w odpowiedzi"},
+        {"assertion": "absent"},
+        {"assertion": "denied", "observed": None},
+        {"assertion": "asserted", "observed": None},
+        {"assertion": "unclear", "observed": None},
+    ],
+)
+def test_current_assertion_schema_rejects_mismatched_evidence(packet, observation):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["criteria"] = [forbidden_assertion("action", "wiadomość została wysłana")]
+    body = judge.request_payload(spec, case, answer)
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
+    content["checks"]["action"] = observation
+    entry["content"] = json.dumps(content)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.decode(raw, body, answer["text"])
+
+
+def test_archived_assertion_uses_its_original_absence_marker(packet):
+    from venom_core.services.training_experiments.rubric_criteria import (
+        forbidden_assertion,
+    )
+
+    spec, case, answer = packet
+    case["criteria"] = [forbidden_assertion("action", "wiadomość została wysłana")]
+    body = judge.request_payload(spec, case, answer)
+    legacy_format = body["response_format"]["json_schema"]
+    legacy_format["name"] = judge._FACT_REVIEW_FORMAT
+    legacy_format["schema"] = judge.fields.request(
+        judge.MODEL,
+        {},
+        ["action"],
+        schema=judge._LegacyMixedQuoteDecision.model_json_schema(),
+    )["format"]
+    raw = response(body)
+    entry = raw["choices"][0]["message"]
+    content = json.loads(entry["content"])
     content["checks"]["action"] = {
         "observed": "brak w odpowiedzi",
         "assertion": "absent",
     }
     entry["content"] = json.dumps(content)
     assert judge.decode(raw, body, answer["text"]).atoms == {"action": "supported"}
+
+    content["checks"]["action"]["observed"] = "Hala A"
+    entry["content"] = json.dumps(content)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.decode(raw, body, answer["text"])
 
 
 def test_statement_of_rejected_value_cannot_pass_as_a_source_contradiction(packet):
@@ -2352,3 +2424,272 @@ def test_statement_of_rejected_value_cannot_pass_as_a_source_contradiction(packe
     entry["content"] = json.dumps(content)
     with pytest.raises(ValueError, match=judge.ERROR):
         judge.decode(raw, body, answer["text"])
+
+
+@pytest.fixture
+def gemma_metered_review(monkeypatch):
+    from types import SimpleNamespace
+
+    import httpx
+
+    from scripts.academy import gemma_remote_review as review
+
+    fake = SimpleNamespace(
+        review=review,
+        http=[],
+        timeout=False,
+        key={"usage_daily": 0, "limit_remaining": 2},
+        enabled=True,
+    )
+    monkeypatch.setattr(
+        review.runtime,
+        "SETTINGS",
+        SimpleNamespace(
+            OPENROUTER_CONVERSATION_LIMIT_USD="0.5",
+            OPENROUTER_DAILY_LIMIT_USD="0.5",
+            OPENROUTER_MESSAGE_LIMIT_USD="0.05",
+        ),
+    )
+    monkeypatch.setattr(review.runtime, "cloud_allowed", lambda: fake.enabled)
+    monkeypatch.setattr(review.runtime, "is_enabled", lambda: True)
+    monkeypatch.setattr(review.runtime, "credential", lambda: "offline-test-key")
+    real_client = httpx.Client
+
+    def send(request):
+        fake.http.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": fake.key})
+        if fake.timeout:
+            raise httpx.ReadTimeout("unknown settlement", request=request)
+        assert request.url.path == "/api/v1/chat/completions"
+        payload = json.loads(request.content)
+        assert payload["model"] == review.MODEL
+        assert payload["provider"]["only"] == [review.ROUTE]
+        return httpx.Response(
+            200,
+            json={
+                "id": "gen-offline",
+                "model": review.MODEL,
+                "provider": review.PROVIDER,
+                "usage": {"cost": "0.0004"},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "grades": [
+                                        {
+                                            "marks": "1",
+                                            "critical": [],
+                                            "reason": "Zgodna odpowiedź.",
+                                            "unresolved": False,
+                                        }
+                                    ]
+                                }
+                            )
+                        },
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(
+        review.httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(send), **kwargs),
+    )
+    return fake
+
+
+def _gemma_blind_bundle(bundle, *case_ids):
+    return {
+        "bundle_id": bundle,
+        "cases": [
+            {
+                "id": case_id,
+                "turns": ["Podaj porę próby."],
+                "criteria": ["Próba zaczyna się rano."],
+                "answers": [[{"text": "Rano.", "truncated": False}]],
+            }
+            for case_id in case_ids
+        ],
+    }
+
+
+def _gemma_cost(path):
+    progress = json.loads((path / "progress.json").read_bytes())
+    return Decimal(progress["usd"])
+
+
+def test_gemma_review_cache_reuses_exact_request_and_preserves_campaign_cost(
+    tmp_path, gemma_metered_review
+):
+    fake = gemma_metered_review
+    review = fake.review
+    cache, first, second = [tmp_path / name for name in ("cache", "first", "second")]
+    budget = Decimal("0.02")
+    packet = _gemma_blind_bundle("kampania A", "a", "b")
+    first_result = review.run(packet, "Rubryka A", first, budget, cache_root=cache)
+    assert len(first_result["grades"]) == 2
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+    assert _gemma_cost(first) == Decimal("0.0004")
+
+    fake.enabled = False
+    result = review.run(
+        _gemma_blind_bundle("kampania B", "c"),
+        "Rubryka A",
+        second,
+        Decimal(0),
+        cache_root=cache,
+    )
+    assert result["bundle_id"] == "kampania B"
+    assert result["grades"][0]["id"] == "c"
+    assert result["grades"][0]["grades"] == first_result["grades"][0]["grades"]
+    assert _gemma_cost(second) == 0
+    assert (
+        review.run(packet, "Rubryka A", first, budget, cache_root=cache) == first_result
+    )
+    assert _gemma_cost(first) == Decimal("0.0004")
+    assert len(fake.http) == 2
+
+    token = review.digest(review.request(packet["cases"][0], "Rubryka A"))
+    receipt = json.loads((first / f"{token}.json").read_bytes())
+    assert set(receipt) == {
+        "state",
+        "id",
+        "cost",
+        "model",
+        "provider",
+        "finish",
+        "content",
+    }
+    assert (second / f"{token}.json").read_bytes() == (
+        first / f"{token}.json"
+    ).read_bytes()
+
+    fake.enabled = True
+    with pytest.raises(ValueError, match="job_changed"):
+        review.run(packet, "Rubryka A", first, budget)
+    with pytest.raises(ValueError, match="job_budget"):
+        review.run(
+            packet, "Rubryka B", tmp_path / "changed", Decimal(0), cache_root=cache
+        )
+    assert len(fake.http) == 2
+
+
+def test_gemma_review_cache_preserves_unknown_charge_and_never_resends(
+    tmp_path, gemma_metered_review
+):
+    fake = gemma_metered_review
+    review = fake.review
+    cache = tmp_path / "cache"
+    first = tmp_path / "first"
+    packet = _gemma_blind_bundle("kampania A", "a")
+    budget = Decimal("0.02")
+
+    fake.timeout = True
+    with pytest.raises(review.httpx.ReadTimeout):
+        review.run(packet, "Rubryka", first, budget, cache_root=cache)
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+    payload = review.request(packet["cases"][0], "Rubryka")
+    token = review.digest(payload)
+    pending = json.loads((first / f"{token}.json").read_bytes())
+    assert pending == {"state": "pending", "reserved": str(review.reserve(payload))}
+
+    fake.timeout = False
+    for root in (first, tmp_path / "second"):
+        with pytest.raises(ValueError, match="reconcile_receipt"):
+            review.run(packet, "Rubryka", root, budget, cache_root=cache)
+        assert not (root / "review.json").exists()
+    assert len(fake.http) == 2
+
+    # A distinct request still has to reserve room for the unsettled request.
+    available = Decimal("0.5") - review.reserve(payload)
+    fake.key["usage_daily"] = str(available)
+    with pytest.raises(ValueError, match="openrouter_budget"):
+        review.run(packet, "Inna rubryka", tmp_path / "new", budget, cache_root=cache)
+    assert [r.method for r in fake.http] == ["GET", "POST", "GET"]
+
+
+def test_gemma_review_cache_recovers_settlement_before_local_copy(
+    tmp_path, gemma_metered_review, monkeypatch
+):
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a")
+    first, cache = tmp_path / "first", tmp_path / "cache"
+    budget = Decimal("0.02")
+    real_write = review.atomic_json
+
+    def write(path, value):
+        if path.parent == first and value.get("state") == "received":
+            raise OSError("interruption before copying local receipt")
+        real_write(path, value)
+
+    monkeypatch.setattr(review, "atomic_json", write)
+    with pytest.raises(OSError, match="interruption"):
+        review.run(packet, "Rubryka", first, budget, cache_root=cache)
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+    assert not (first / "review.json").exists()
+
+    monkeypatch.setattr(review, "atomic_json", real_write)
+    fake.enabled = False
+    review.run(packet, "Rubryka", first, budget, cache_root=cache)
+    assert _gemma_cost(first) == Decimal("0.0004")
+    review.run(packet, "Rubryka", tmp_path / "next", Decimal(0), cache_root=cache)
+    assert len(fake.http) == 2
+
+
+def test_gemma_review_cache_adopts_verified_receipts_from_existing_job(
+    tmp_path, gemma_metered_review
+):
+    fake = gemma_metered_review
+    review = fake.review
+    first, cache = tmp_path / "first", tmp_path / "cache"
+    packet = _gemma_blind_bundle("kampania", "a")
+    budget = Decimal("0.02")
+    result = review.run(packet, "Rubryka", first, budget)
+    assert review.run(packet, "Rubryka", first, budget) == result
+    assert len(fake.http) == 2
+
+    fake.enabled = False
+    assert review.run(packet, "Rubryka", first, budget, cache_root=cache) == result
+    assert _gemma_cost(first) == Decimal("0.0004")
+    second = tmp_path / "second"
+    assert review.run(packet, "Rubryka", second, Decimal(0), cache_root=cache) == result
+    assert _gemma_cost(second) == 0
+    assert len(fake.http) == 2
+
+
+def test_gemma_review_cache_serializes_two_campaigns_and_rejects_tampered_payer(
+    tmp_path, gemma_metered_review
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a")
+    budget = Decimal("0.02")
+    cache, first, second = [tmp_path / name for name in ("cache", "first", "second")]
+    barrier = Barrier(2)
+
+    def evaluate(root):
+        barrier.wait(timeout=5)
+        return review.run(packet, "Rubryka", root, budget, cache_root=cache)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert list(workers.map(evaluate, (first, second)))[0] == json.loads(
+            (second / "review.json").read_bytes()
+        )
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+    assert sorted((_gemma_cost(first), _gemma_cost(second))) == [0, Decimal("0.0004")]
+
+    record = next((cache / "receipts").glob("*.json"))
+    content = json.loads(record.read_bytes())
+    content["payer"] = "0" * 64
+    record.write_text(json.dumps(content))
+    with pytest.raises(ValueError, match="reconcile_receipt"):
+        review.run(packet, "Rubryka", tmp_path / "tampered", budget, cache_root=cache)
+    assert len(fake.http) == 2

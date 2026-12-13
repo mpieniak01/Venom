@@ -608,6 +608,93 @@ def test_nested_caught_transport_failure_remains_visible_to_admission(admission)
     assert admission.recover(confirm_quiescent=lambda: True)
 
 
+@pytest.mark.asyncio
+async def test_studio_review_drains_past_start_deadline_without_quarantining_chat(
+    admission, monkeypatch
+):
+    import time
+    from types import SimpleNamespace
+
+    import httpx
+
+    from venom_core.infrastructure.traffic_control.http_client import (
+        TrafficControlledHttpClient,
+    )
+    from venom_core.services import llm_simple_service
+    from venom_core.services.chat_policy.qualified_chat import QualifiedReply
+    from venom_core.services.chat_policy.studio_semantic_review import (
+        prepare_semantic_review,
+    )
+
+    url = "http://127.0.0.1:11434/api/chat"
+    runtime = SimpleNamespace(provider="ollama")
+    draft = "Przyjmujemy wyłącznie powojenne znaczki."
+    review = prepare_semantic_review("Podaj gotowe ogłoszenie o wymianie.", [])
+    assert review is not None
+    original = {
+        "done": True,
+        "done_reason": "stop",
+        "message": {"content": draft},
+    }
+    payload = {
+        "model": "gemma4:12b-it-q4_K_M",
+        "keep_alive": "2m",
+        "options": {"num_ctx": 4096, "num_predict": 128},
+    }
+    sent = []
+
+    async def daemon(request):
+        sent.append(request)
+        if len(sent) == 1:
+            await asyncio.sleep(0.15)
+            return httpx.Response(
+                200,
+                json={
+                    **original,
+                    "message": {
+                        "content": '{"decision":"keep","evidence":"","answer":""}'
+                    },
+                },
+            )
+        return httpx.Response(200, json=original)
+
+    real_enter = TrafficControlledHttpClient.__aenter__
+
+    async def enter_with_mock_daemon(client):
+        await real_enter(client)
+        await client._async_client.aclose()
+        client._async_client = httpx.AsyncClient(transport=httpx.MockTransport(daemon))
+        return client
+
+    monkeypatch.setattr(
+        TrafficControlledHttpClient, "__aenter__", enter_with_mock_daemon
+    )
+    monkeypatch.setattr(llm_simple_service, "_STUDIO_SEMANTIC_MIN_WINDOW_SECONDS", 0.01)
+
+    with admission.operation(kind="simple_chat_non_stream"):
+        deadline = time.perf_counter() + 0.10
+        answer = await llm_simple_service._review_studio_prose(
+            QualifiedReply(semantic_review=review),
+            draft,
+            original,
+            runtime,
+            url,
+            payload,
+            deadline,
+        )
+        assert time.perf_counter() > deadline
+        assert answer == draft
+
+    assert admission.snapshot()["status"] == "available"
+    with admission.operation(kind="simple_chat_non_stream"):
+        assert (
+            await llm_simple_service._read_non_stream_data(runtime, url, payload)
+            == original
+        )
+    assert len(sent) == 2
+    assert admission.snapshot()["active_operations"] == 0
+
+
 def test_uncertain_operation_ledger_has_bounded_growth(admission, monkeypatch):
     monkeypatch.setattr(admission_module, "_MAX_OPERATIONS", 2)
     for _ in range(2):

@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import codecs
 import json
-from collections.abc import AsyncIterable
+import re
+from collections.abc import AsyncIterable, AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -13,6 +14,10 @@ from fastapi.responses import StreamingResponse
 
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.services.background_priority import run_drainable_thread
+from venom_core.services.public_source_evidence import (
+    read_claim_start,
+    unverified_read_claim,
+)
 from venom_core.services.session_store import SessionStore
 from venom_core.utils.helpers import get_utc_now_iso
 
@@ -273,6 +278,79 @@ async def _stream_history(source: AsyncIterable[Any], history: DirectHistory):
             await close()
 
 
+_STUDIO_UNVERIFIED_READ = "Nie mogę potwierdzić odczytu tego źródła."
+_PACKET_END = re.compile(r"\r?\n\r?\n")
+_PARTIAL_WORD = re.compile(r"\w+\Z")
+
+
+class _StudioReadStream:
+    """Hold only a possible source claim and decide from the server receipt."""
+
+    def __init__(self, evidence: dict[str, str] | None) -> None:
+        self.evidence = evidence
+        self.pending = ""
+        self.before_claim: list[str] = []
+
+    def push(self, text: str) -> str:
+        self.pending += text
+        if len(self.pending) > MAX_HISTORY_RESPONSE_CHARS:
+            raise ValueError("chat_history_response_limit")
+        partial = _PARTIAL_WORD.search(self.pending)
+        end = partial.start() if partial else len(self.pending)
+        cue = read_claim_start(self.pending[:end])
+        if cue is not None:
+            end = cue
+        ready, self.pending = self.pending[:end], self.pending[end:]
+        if ready:
+            self.before_claim.append(ready)
+        return ready
+
+    def finish(self) -> str:
+        pending, self.pending = self.pending, ""
+        if pending and unverified_read_claim(
+            "".join(self.before_claim) + pending, self.evidence
+        ):
+            separator = "\n\n" if self.before_claim else ""
+            return separator + _STUDIO_UNVERIFIED_READ
+        return pending
+
+
+def _studio_content_packet(text: str) -> str:
+    return "event: content\ndata: " + json.dumps({"text": text}) + "\n\n"
+
+
+async def _guard_studio_reads(
+    source: AsyncIterable[Any], evidence: dict[str, str] | None
+) -> AsyncIterator[str]:
+    """Check declarations before either the browser or session history sees them."""
+    iterator = aiter(source)
+    guard = _StudioReadStream(evidence)
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    pending = ""
+    try:
+        async for chunk in iterator:
+            text = chunk if isinstance(chunk, str) else decoder.decode(bytes(chunk))
+            pending += text
+            if len(pending) > MAX_HISTORY_RESPONSE_CHARS:
+                raise ValueError("chat_history_response_limit")
+            while end := _PACKET_END.search(pending):
+                frame, pending = pending[: end.end()], pending[end.end() :]
+                packet = _parse_packet(frame.rstrip("\r\n").replace("\r\n", "\n"))
+                if packet is not None:
+                    kind, data = packet
+                    if kind == "content" and isinstance(data.get("text"), str):
+                        if ready := guard.push(data["text"]):
+                            yield _studio_content_packet(ready)
+                        continue
+                    if kind == "done" and (final := guard.finish()):
+                        yield _studio_content_packet(final)
+                yield frame
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if callable(close):
+            await close()
+
+
 def persist_direct_response(
     response: StreamingResponse,
     request: SimpleChatRequest,
@@ -281,7 +359,11 @@ def persist_direct_response(
     public_source_evidence: dict[str, str] | None = None,
 ) -> StreamingResponse:
     """Keep the actual stream/budget lifecycle and inject no independent store."""
+    body = response.body_iterator
+    if request.studio_normal:
+        body = _guard_studio_reads(body, public_source_evidence)
     if not request.session_id or store is None:
+        response.body_iterator = body
         return response
     request_id = response.headers.get("X-Request-Id", "")
     try:
@@ -292,5 +374,5 @@ def persist_direct_response(
     history = DirectHistory(
         request, request_id, store, public_source_evidence=public_source_evidence
     )
-    response.body_iterator = _stream_history(response.body_iterator, history)
+    response.body_iterator = _stream_history(body, history)
     return response

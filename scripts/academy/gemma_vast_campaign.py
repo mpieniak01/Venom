@@ -1,0 +1,772 @@
+"""One dedicated, already qualified Vast VM per Gemma training and blind DEV job."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import time
+from decimal import Decimal
+from pathlib import Path
+from zipfile import ZipFile
+
+from scripts.academy import gemma_conversation_compare as panel
+from scripts.academy import gemma_remote_review as reviewer
+from scripts.academy.gemma_vast_lease import check_prepared, qualify
+from venom_core.services.gemma4_operator.profile import MODEL, REVISION
+from venom_core.services.gemma4_operator.training import require_qualification
+from venom_core.services.remote_training.artifacts import verify_result_bundle
+from venom_core.services.remote_training.bundles import sha256, verify_bundle
+from venom_core.services.remote_training.client import RemoteClient
+from venom_core.services.remote_training.lifecycle import (
+    ACTIVE,
+    TERMINAL,
+    atomic_json,
+    file_lock,
+)
+from venom_core.services.remote_training.transport import (
+    ACTIONS,
+    MAX_RPC_BYTES,
+    TransportError,
+    decode_reply,
+    execute_ssh,
+)
+from venom_core.services.training_experiments.remote_text_vast import (
+    VastTextRental,
+    _CLEANUP_RESERVE_SECONDS,
+)
+
+
+class Host:
+    def __init__(self, prefix, host, deadline, collection_reserve):
+        self.collection_reserve = collection_reserve
+        self.prefix = prefix
+        self.host = host
+        self.deadline = deadline
+
+    def remaining(self):
+        seconds = int(self.deadline - time.monotonic())
+        if seconds <= 0:
+            raise TimeoutError("vast_cleanup_reserve")
+        return seconds
+
+    def work_remaining(self):
+        seconds = self.remaining() - self.collection_reserve
+        if seconds <= 0:
+            raise TimeoutError("vast_collection_reserve")
+        return seconds
+
+    def call(self, module, args, payload, timeout, limit):
+        raw = json.dumps(payload, allow_nan=False).encode()
+        if len(raw) > MAX_RPC_BYTES:
+            raise ValueError("rpc_size")
+        cmd = shlex.join([self.host["python"], "-m", module, *args])
+        command = "cd -- " + shlex.quote(self.host["repo"]) + " && exec " + cmd
+        return execute_ssh(
+            [*self.prefix, command], raw, min(timeout, self.remaining()), limit
+        )
+
+    def request(self, action, payload):
+        if action not in ACTIONS:
+            raise ValueError("rpc_action")
+        if action == "start":
+            payload = {**payload, "timeout_seconds": self.work_remaining()}
+        return decode_reply(
+            *self.call(
+                "venom_core.services.remote_training.remote",
+                ["--root", self.host["root"], action],
+                payload,
+                90,
+                MAX_RPC_BYTES,
+            )
+        )
+
+    def generate(self, payload):
+        code, raw = self.call(
+            "scripts.academy.gemma_vast_generate",
+            [self.host["root"]],
+            payload,
+            self.remaining() if payload["recover_only"] else self.work_remaining(),
+            16 * 1024**2,
+        )
+        if code:
+            raise TransportError(
+                "remote_generation_failed", retryable=payload["recover_only"]
+            )
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise TransportError("remote_generation_invalid") from None
+
+
+def _assert_stage(state, run, stage, attempt):
+    if (
+        state["run_id"] != run
+        or type(state["attempt"]) is not int
+        or state["attempt"] != attempt
+        or state["stage"] != stage
+        or state.get("checkpoint") is not None
+        or state.get("until_update") is not None
+    ):
+        raise RuntimeError("attempt_changed")
+
+
+def _verified_archive(transfer, manifest, output, stage, attempt):
+    run = manifest["run_id"]
+    archive = output / (stage + ".zip")
+    if not archive.exists():
+        transfer.collect(run, archive, include_checkpoint=True, attempt=attempt)
+    result = verify_result_bundle(
+        archive, expected_run_id=run, expected_identity=manifest["identity"]
+    )
+    if result["supervisor"]["attempt"] != attempt:
+        raise ValueError("archive_attempt_mismatch")
+    evidence = {"archive": sha256(archive), "result": result}
+    # Failure archives are useful for diagnosis but cannot start DEV.
+    if not result["complete"] or result["status"] != "succeeded":
+        atomic_json(output / (stage + "-incomplete.json"), evidence)
+        raise ValueError("archive_incomplete")
+    with ZipFile(archive) as z:
+        proof = json.loads(z.read("payload/qualification.json"))
+        require_qualification(proof, proof["fingerprint"])
+        receipt = json.loads(z.read("payload/checkpoint/receipt.json"))
+    if (
+        stage == "train"
+        and receipt["step"] != manifest["identity"]["limits"]["max_updates"]
+    ):
+        raise ValueError("training_incomplete")
+    evidence["receipt"] = receipt
+    _pin(output / (stage + "-verified.json"), evidence)
+    return receipt
+
+
+def _pin(path, data):
+    if path.exists():
+        if panel.read(path) != data:
+            raise ValueError("campaign_evidence_changed")
+        return
+    atomic_json(path, data)
+
+
+def _observe(host, client, run, stage, attempt, output):
+    stopping = False
+    while True:
+        status = client.status(run)
+        _assert_stage(status, run, stage, attempt)
+        atomic_json(output / (stage + "-status.json"), status)
+        if status["status"] in TERMINAL:
+            return status
+        if status["status"] not in ACTIVE:
+            raise RuntimeError("remote_stage_unknown")
+        if not stopping and host.remaining() <= host.collection_reserve:
+            # Leave time to seal and collect a terminal failure, never retry training.
+            client.stop(run)
+            stopping = True
+        time.sleep(min(2 if stopping else 10, host.remaining()))
+
+
+def train(host, manifest, bundle, output):
+    """Resume only the exact attempt authorized here, never submit the same intent twice."""
+    client = RemoteClient(host, attempts=1, chunk_bytes=1024**2)
+    transfer = RemoteClient(host, attempts=3, chunk_bytes=1024**2)
+    run = manifest["run_id"]
+    # prepare is idempotent and verifies the entire remote manifest hash.
+    current = transfer.prepare(manifest)
+    if current["run_id"] != run or current["attempt"] not in (0, 1, 2):
+        raise RuntimeError("run_id_already_used")
+    if not current["attempt"]:
+        _assert_stage(current, run, None, 0)
+        if current["status"] != "prepared" or (output / "smoke-intent.json").exists():
+            raise RuntimeError("unconfirmed_start")
+        host.work_remaining()
+        transfer.upload(run, bundle)
+    for attempt, stage in enumerate(("smoke", "train"), 1):
+        intent = output / (stage + "-intent.json")
+        identity = {
+            "run_id": run,
+            "stage": stage,
+            "attempt": attempt,
+            "manifest": panel.fingerprint(manifest),
+        }
+        if current["attempt"] < attempt:
+            if intent.exists():
+                raise RuntimeError("unconfirmed_start")
+            host.work_remaining()
+            atomic_json(intent, identity)
+            try:
+                initial = client.start(run, stage=stage)
+            except TransportError:
+                # The SSH reply may have been lost after the supervisor started.
+                initial = transfer.status(run)
+            _assert_stage(initial, run, stage, attempt)
+            atomic_json(output / (stage + "-start.json"), initial)
+            current = initial
+        elif not intent.exists() or panel.read(intent) != identity:
+            raise RuntimeError("run_id_already_used")
+        if current["attempt"] > attempt:
+            # Train could only have been authorized after smoke verification.
+            if not (output / "smoke-verified.json").exists():
+                raise RuntimeError("missing_smoke_evidence")
+        else:
+            _assert_stage(current, run, stage, attempt)
+            current = _observe(host, transfer, run, stage, attempt, output)
+        receipt = _verified_archive(transfer, manifest, output, stage, attempt)
+        if current["attempt"] == attempt and current["status"] != "succeeded":
+            raise RuntimeError("remote_stage_failed")
+    return attempt, receipt
+
+
+def _generation_reply(host, payload, output):
+    intent = output / "generation-intent.json"
+    recover = intent.exists()
+    _pin(intent, {"request_sha256": panel.fingerprint(payload)})
+    saved = output / "generation-reply.json"
+    if saved.exists():
+        envelope = panel.read(saved)
+    else:
+        try:
+            envelope = host.generate({**payload, "recover_only": recover})
+        except TransportError:
+            if recover:
+                raise
+            envelope = host.generate({**payload, "recover_only": True})
+    if (
+        not isinstance(envelope, dict)
+        or envelope.get("request_sha256") != panel.fingerprint(payload)
+        or envelope["sha256"] != panel.fingerprint(envelope["data"])
+    ):
+        raise ValueError("generation_evidence_mismatch")
+    if envelope.get("complete") is not True:
+        atomic_json(output / "generation-partial.json", envelope)
+        raise RuntimeError("incomplete_remote_generations")
+    _pin(saved, envelope)
+    return envelope["data"]
+
+
+def collect_dev(host, manifest, attempt, receipt, cfg, output):
+    validate(cfg, require_review=False)
+    cases, panel_hash = panel.read_panel(Path(cfg["panel"]))
+    config = {k: cfg[k] for k in ("system", "context", "max_new_tokens", "seed")}
+    weights = panel.read(Path(cfg["weights"]))
+    data = _generation_reply(
+        host,
+        {
+            **config,
+            "questions": [c["turns"] for c in cases],
+            "weights": weights,
+            "receipt": receipt,
+            "run_id": manifest["run_id"],
+            "attempt": attempt,
+        },
+        output,
+    )
+    _pin(output / "generations.json", data)
+    profile = {
+        **config,
+        "panel": panel_hash,
+        "weights": weights,
+        "do_sample": False,
+        **{k: data[k] for k in ("runtime", "gpu", "python", "evaluator", "worker")},
+    }
+    if profile["evaluator"] != sha256(
+        Path("scripts/academy/gemma_vast_generate.py")
+    ) or profile["worker"] != sha256(
+        Path("venom_core/services/gemma4_operator/training_worker.py")
+    ):
+        raise ValueError("generation_code_mismatch")
+    for arm in ("base", "candidate"):
+        folder = output / arm
+        folder.mkdir(mode=0o700, exist_ok=True)
+        meta = {"profile": profile, "arm": arm}
+        if arm == "candidate":
+            meta.update(
+                train=manifest["identity"],
+                adapter=receipt,
+                archive=sha256(output / "train.zip"),
+            )
+        _pin(folder / "identity.json", meta)
+        seal = panel.fingerprint(meta)
+        rows = []
+        for case, turns in zip(cases, data[arm], strict=True):
+            row = {
+                "id": case["id"],
+                "turns": turns,
+                "sha256": panel.fingerprint(turns),
+                "identity": seal,
+            }
+            _pin(folder / (case["id"] + ".json"), row)
+            rows.append(row)
+        _pin(
+            folder / "complete.json",
+            {
+                "identity": seal,
+                "sha256": panel.fingerprint(rows),
+                "conversations": len(cases),
+                "turns": sum(len(c["turns"]) for c in cases),
+                "diagnostic_only": True,
+            },
+        )
+
+        # Apply the same row, cutoff, identity and adapter checks used by PR1
+        # while the VM is still available.
+        panel.inspect_arm(folder, cases, panel_hash, base=arm == "base")
+
+
+def review(cfg, output):
+    from scripts.academy.gemma_review_qualification import bind_review
+
+    validate(cfg)
+    base = output / "base"
+    adapters = [output / "candidate"]
+    blind = output / "blind"
+    source, rubric = Path(cfg["panel"]), Path(cfg["rubric"])
+    panel.prepare_blind(source, base, adapters, rubric, blind)
+    packet = panel.read(blind / "reviewer.json")
+    reviewer.run(
+        packet,
+        rubric.read_text(),
+        output / "review",
+        Decimal(cfg["review_usd"]),
+        **(
+            {"cache_root": Path(cfg["review_cache_root"])}
+            if cfg.get("review_cache_root")
+            else {}
+        ),
+    )
+    result = panel.compare(
+        source,
+        base,
+        adapters,
+        blind / "reviewer.json",
+        blind / "key.json",
+        output / "review" / "review.json",
+        rubric,
+    )
+    bound = bind_review(
+        packet, rubric, output / "review", blind_key=panel.read(blind / "key.json")
+    )
+    if any(bound[k] != result[k] for k in ("bundle_id", "review_sha256")):
+        raise ValueError("review_binding_mismatch")
+    _pin(output / "campaign-review.json", bound)
+    atomic_json(output / "comparison.json", result)
+
+
+def release(rental, binding, output):
+    # The independent timer can race the normal collector. Never take its
+    # campaign lock, serialize just the final cleanup and cost confirmation.
+    with file_lock(output / "release.lock"):
+        if not (output / "billing.json").exists():
+            _release_locked(rental, binding, output)
+
+
+def _release_locked(rental, binding, output):
+    _pin(output / "release-intent.json", binding)
+    for _ in range(6):
+        result = rental.cleanup(**binding)
+        atomic_json(output / "cleanup.json", result)
+        if result["state"] == "destroyed":
+            atomic_json(output / "billing.json", rental.cost(**binding))
+            return
+        time.sleep(10)
+    raise RuntimeError("vast_cleanup_pending")
+
+
+def _inputs(cfg):
+    optional = tuple(
+        key for key in ("qualification", "plan_receipt", "program_pair") if cfg.get(key)
+    )
+    return ("bundle", "panel", "weights", "rubric") + optional
+
+
+def _plan_from_receipt(cfg):
+    receipt = panel.read(Path(cfg["plan_receipt"]))
+    binding = receipt["binding"]
+    if (
+        receipt["schema_version"] != 1
+        or binding["campaign_id"] != cfg["campaign_id"]
+        or ("plan_id" in cfg and cfg["plan_id"] != receipt["plan_id"])
+        or Decimal(cfg["max_cost_microusd"]) > Decimal(binding["max_total_usd"]) * 10**6
+    ):
+        raise ValueError("rental_plan_receipt_mismatch")
+    return receipt
+
+
+def _collection_reserve(cfg, cleanup):
+    if type(cfg["seconds"]) is not int:
+        raise ValueError("invalid_campaign_duration")
+    work = cfg["seconds"] - cleanup
+    reserve = cfg.get("collection_reserve_seconds", min(120, max(1, work // 5)))
+    if type(reserve) is not int or not 0 < reserve < work:
+        raise ValueError("collection_reserve_invalid")
+    return reserve
+
+
+def validate(cfg, *, require_review=True):
+    _collection_reserve(cfg, _CLEANUP_RESERVE_SECONDS)
+    for name in _inputs(cfg):
+        if sha256(Path(cfg[name])) != cfg[name + "_sha256"]:
+            raise ValueError("input_changed_" + name)
+    if cfg.get("plan_receipt"):
+        receipt = _plan_from_receipt(cfg)
+        if (
+            cfg["plan_sha256"] != receipt["plan_sha256"]
+            or cfg["plan_id"] != receipt["plan_id"]
+        ):
+            raise ValueError("rental_plan_receipt_mismatch")
+    manifest = verify_bundle(Path(cfg["bundle"]))
+    identity = manifest["identity"]
+    if (
+        manifest["kind"] != "input"
+        or identity["model"] != MODEL
+        or identity["revision"] != REVISION
+        or cfg["remote_release"] is not True
+        or cfg["destroy_after_collection"] is not True
+    ):
+        raise ValueError("remote_release_required")
+    cases, _ = panel.read_panel(Path(cfg["panel"]))
+    if cfg.get("program_pair"):
+        from scripts.academy.gemma_program import bind_arm
+
+        bind_arm(
+            panel.read(Path(cfg["program_pair"])),
+            cfg.get("program_arm", "candidate"),
+            manifest,
+            Path(cfg["bundle"]),
+            Path(cfg["panel"]),
+        )
+    if (
+        not all(c.get("criteria") for c in cases)
+        or not cfg["system"].strip()
+        or not 0 < cfg["max_new_tokens"] < cfg["context"]
+        or cfg["seed"] < 0
+        or not Path(cfg["rubric"]).read_text().strip()
+    ):
+        raise ValueError("invalid_dev_configuration")
+    weights = panel.read(Path(cfg["weights"]))
+    if (
+        weights["model"] != MODEL
+        or weights["revision"] != REVISION
+        or not set(panel._WEIGHTS) <= weights["files"].keys()
+    ):
+        raise ValueError("snapshot_identity")
+    if cfg.get("qualification"):
+        qualification = panel.read(Path(cfg["qualification"]))
+        if not isinstance(qualification, dict) or "campaign_review" in qualification:
+            raise ValueError("unexpected_prebound_campaign_review")
+    if require_review and (
+        not 0
+        < Decimal(cfg["review_usd"])
+        <= Decimal(str(reviewer.runtime.SETTINGS.OPENROUTER_CONVERSATION_LIMIT_USD))
+    ):
+        raise ValueError("review_budget")
+    if require_review and (
+        not reviewer.runtime.cloud_allowed()
+        or not reviewer.runtime.is_enabled()
+        or not reviewer.runtime.credential()
+    ):
+        raise ValueError("review_unavailable")
+    return manifest
+
+
+def _quote(rental, cfg, binding, seconds):
+    quote = rental.validate(
+        **binding,
+        max_seconds=seconds,
+        max_cost_microusd=cfg["max_cost_microusd"],
+    )
+    plan = rental._plan(cfg["plan_id"])
+    if (
+        plan.finish_policy != "destroy"
+        or quote["commit"] != cfg["commit"]
+        or (cfg.get("plan_receipt") and cfg["plan_sha256"] != plan.checksum)
+    ):
+        raise ValueError("dedicated_vm_required")
+    return quote
+
+
+def _owned_host(rental, cfg, ownership):
+    binding = ownership["binding"]
+    quote = ownership["quote"]
+    left = ownership["deadline_unix"] - time.time()
+    if not quote["cleanup_reserve_seconds"] < left <= cfg["seconds"]:
+        raise TimeoutError("vast_cleanup_reserve")
+    deadline = time.monotonic() + left - quote["cleanup_reserve_seconds"]
+    if "prepared_host" in cfg:
+        check_prepared(rental, cfg)
+    lease = rental.acquire(**binding)
+    seconds = int(ownership["deadline_unix"] - time.time())
+    if not quote["cleanup_reserve_seconds"] < seconds <= cfg["seconds"]:
+        raise TimeoutError("vast_cleanup_reserve")
+    observed = _quote(rental, cfg, binding, seconds)
+    for k in ("instance_id", "commit", "repo", "root", "python"):
+        if quote[k] != lease[k] or quote[k] != observed[k]:
+            raise RuntimeError("lease_changed")
+    if observed["cleanup_reserve_seconds"] != quote["cleanup_reserve_seconds"]:
+        raise ValueError("cleanup_reserve_changed")
+    return Host(
+        rental.ssh_prefix(**binding),
+        lease,
+        deadline,
+        ownership["collection_reserve_seconds"],
+    )
+
+
+def _issue_decision(cfg, output):
+    from scripts.academy.gemma_campaign_decision import decide
+
+    qualification = None
+    if cfg.get("qualification"):
+        path = Path(cfg["qualification"])
+        if sha256(path) != cfg["qualification_sha256"]:
+            raise ValueError("input_changed_qualification")
+        qualification = panel.read(path)
+        if "campaign_review" in qualification:
+            raise ValueError("unexpected_prebound_campaign_review")
+        if (output / "campaign-review.json").exists():
+            qualification["campaign_review"] = panel.read(
+                output / "campaign-review.json"
+            )
+    result = panel.read(output / "comparison.json")
+    decision = decide(result, "candidate", qualification)
+    owner = panel.read(output / "ownership.json")
+    atomic_json(
+        output / "decision.json",
+        {
+            "campaign_id": cfg["campaign_id"],
+            "job_sha256": panel.fingerprint(cfg),
+            "run_id": owner.get("run_id"),
+            "decision": decision,
+        },
+    )
+
+
+def _collect_remote(host, manifest, cfg, output):
+    # Retry only bounded transport failures on this exact host and deadline.
+    # Durable intents turn repeated non-idempotent operations into reads.
+    for retry in range(3):
+        try:
+            attempt, receipt = train(host, manifest, Path(cfg["bundle"]), output)
+            collect_dev(host, manifest, attempt, receipt, cfg, output)
+            return attempt
+        except TransportError as exc:
+            if not exc.retryable or retry == 2:
+                raise
+            delay = min(2**retry, host.remaining() - 1)
+            if delay <= 0:
+                raise
+            atomic_json(
+                output / f"transport-recovery-{retry + 1}.json",
+                {"run_id": manifest["run_id"], "remaining_seconds": host.remaining()},
+            )
+            time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def run(cfg, output, cleanup_only):
+    if cleanup_only:
+        watchdog(output, cleanup_only=True)
+        return
+    rental = VastTextRental.from_settings()
+    marker = output / "ownership.json"
+    binding = {k: cfg[k] for k in ("plan_id", "campaign_id")}
+    if marker.exists():
+        owner = panel.read(marker)
+        if owner["job_sha256"] != panel.fingerprint(cfg) or owner["binding"] != binding:
+            raise ValueError("job_changed")
+    else:
+        manifest = validate(cfg)
+        deadline = time.time() + cfg["seconds"]
+        seconds = cfg["seconds"]
+        if "prepared_host" in cfg:
+            check_prepared(rental, cfg)
+            admission = output / "adoption.json"
+            if admission.exists():
+                deadline = panel.read(admission)["deadline_unix"]
+            _pin(
+                admission,
+                {
+                    "binding": binding,
+                    "job_sha256": panel.fingerprint(cfg),
+                    "deadline_unix": deadline,
+                    "quote": {
+                        "instance_id": cfg["prepared_host"]["instance_id"],
+                        "commit": cfg["commit"],
+                        "cleanup_reserve_seconds": _CLEANUP_RESERVE_SECONDS,
+                    },
+                },
+            )
+            if (
+                (output / "release-intent.json").exists()
+                or not _CLEANUP_RESERVE_SECONDS < deadline - time.time() <= seconds
+            ):
+                watchdog(output, cleanup_only=True)
+                raise TimeoutError("vast_cleanup_reserve")
+            qualify(rental, cfg, binding)
+            seconds = int(deadline - time.time())
+        try:
+            quote = _quote(rental, cfg, binding, seconds)
+        except Exception:
+            if "prepared_host" in cfg:
+                watchdog(output, cleanup_only=True)
+            raise
+        reserve = _collection_reserve(cfg, quote["cleanup_reserve_seconds"])
+        owner = {
+            "job_sha256": panel.fingerprint(cfg),
+            "quote": quote,
+            "binding": binding,
+            "deadline_unix": deadline,
+            "run_id": manifest["run_id"],
+            "collection_reserve_seconds": reserve,
+        }
+        atomic_json(marker, owner)
+    if not (output / "billing.json").exists():
+        try:
+            if (
+                "deadline_unix" in owner
+                and not (output / "release-intent.json").exists()
+                and not (output / "cleanup.json").exists()
+                and not (output / "dev-collected.json").exists()
+            ):
+                manifest = validate(cfg, require_review=False)
+                if manifest["run_id"] != owner["run_id"]:
+                    raise ValueError("run_changed")
+                host = _owned_host(rental, cfg, owner)
+                attempt = _collect_remote(host, manifest, cfg, output)
+                atomic_json(
+                    output / "dev-collected.json",
+                    {
+                        "run_id": owner["run_id"],
+                        "attempt": attempt,
+                        "archive": sha256(output / "train.zip"),
+                        "generations": sha256(output / "generations.json"),
+                    },
+                )
+        finally:
+            release(rental, binding, output)
+    # Legacy runs can still recover their completed comparison. Never submit
+    # a paid review of a partial, failed or merely prepared run.
+    if not (output / "comparison.json").exists():
+        if not (output / "dev-collected.json").exists() and (
+            "deadline_unix" in owner
+            or not (output / "candidate/complete.json").exists()
+        ):
+            raise RuntimeError("remote_evidence_incomplete")
+        if (output / "dev-collected.json").exists():
+            dev = panel.read(output / "dev-collected.json")
+            if (
+                dev["run_id"] != owner["run_id"]
+                or dev["archive"] != sha256(output / "train.zip")
+                or dev["generations"] != sha256(output / "generations.json")
+            ):
+                raise ValueError("collected_evidence_changed")
+        review(cfg, output)
+    if not (output / "decision.json").exists():
+        _issue_decision(cfg, output)
+
+
+def watchdog(output, *, cleanup_only=False):
+    """Independently enforce the hard deadline, even if the campaign lock is held."""
+    if (output / "billing.json").exists():
+        return
+    marker = output / "ownership.json"
+    if not marker.exists():
+        marker = output / "adoption.json"
+    if not marker.exists():
+        return
+    owner = panel.read(marker)
+    if not cleanup_only and not (output / "release-intent.json").exists():
+        if "deadline_unix" not in owner:
+            return  # Legacy jobs rely on their service stop hook.
+        cutoff = owner["deadline_unix"] - owner["quote"]["cleanup_reserve_seconds"]
+        if time.time() < cutoff:
+            return
+    rental = VastTextRental.from_settings()
+    binding = owner["binding"]
+    if "deadline_unix" in owner:
+        # Only a successfully qualified assignment confers cleanup authority.
+        plan = rental._plan(binding["plan_id"])
+        receipt = rental._receipt(plan, binding["campaign_id"])
+        if (
+            plan.finish_policy != "destroy"
+            or receipt["instance_id"] != owner["quote"]["instance_id"]
+            or receipt["commit"] != owner["quote"]["commit"]
+        ):
+            raise ValueError("watchdog_binding_changed")
+    release(rental, binding, output)
+
+
+def preflight(cfg):
+    """Read-only preflight of a sealed job. No network, GPU or provider mutation."""
+    manifest = validate(cfg)
+    rental = VastTextRental.from_settings()
+    if "prepared_host" in cfg:
+        check_prepared(rental, cfg)
+        state = "sandbox_qualification_required"
+    else:
+        _quote(
+            rental, cfg, {k: cfg[k] for k in ("plan_id", "campaign_id")}, cfg["seconds"]
+        )
+        state = "qualified"
+    return dict(
+        campaign_id=cfg["campaign_id"],
+        run_id=manifest["run_id"],
+        job_sha256=panel.fingerprint(cfg),
+        state=state,
+    )
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cleanup-only", action="store_true")
+    mode.add_argument(
+        "--watchdog",
+        action="store_true",
+        help="Enforce the existing lease deadline independently of campaign.lock",
+    )
+    mode.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Check the sealed job and the local Vast journal only",
+    )
+    mode.add_argument(
+        "--seal",
+        action="store_true",
+        help="Pin released files from request.json without starting a VM",
+    )
+    args = parser.parse_args()
+    output = args.directory.resolve(strict=True)
+    if args.watchdog:
+        watchdog(output)
+        return
+    if args.preflight:
+        print(json.dumps(preflight(panel.read(output / "job.json"))))
+        return
+    with file_lock(output / "campaign.lock", blocking=False):
+        if args.cleanup_only:
+            watchdog(output, cleanup_only=True)
+            return
+        if args.seal:
+            if (output / "job.json").exists() or (output / "ownership.json").exists():
+                raise ValueError("job_already_sealed")
+            cfg = panel.read(output / "request.json")
+            if cfg.get("plan_receipt"):
+                receipt = _plan_from_receipt(cfg)
+                cfg.update(
+                    plan_id=receipt["plan_id"], plan_sha256=receipt["plan_sha256"]
+                )
+            for name in _inputs(cfg):
+                cfg[name + "_sha256"] = sha256(Path(cfg[name]))
+            validate(cfg)
+            if "prepared_host" in cfg:
+                check_prepared(VastTextRental.from_settings(), cfg)
+            atomic_json(output / "job.json", cfg)
+            return
+        run(panel.read(output / "job.json"), output, False)
+
+
+if __name__ == "__main__":
+    main()

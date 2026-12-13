@@ -1,0 +1,12 @@
+[Unit]
+Description=Independent Academy Vast lease deadline for %i
+
+[Timer]
+OnActiveSec=1s
+OnCalendar=*-*-* *:*:00,15,30,45
+Persistent=true
+AccuracySec=1s
+Unit=venom-gemma-vast-guard@%i.service
+
+[Install]
+WantedBy=timers.target

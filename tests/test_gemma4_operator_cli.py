@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from scripts.academy import gemma_campaign_decision as decision
 from scripts.academy import gemma_conversation_compare as conversations
+from scripts.academy import gemma_remote_review as remote_review
+from scripts.academy import gemma_review_qualification as qualification
 from venom_core.services.gemma4_operator import cli
 
 PROFILE = Path(__file__).resolve().parents[1] / "config/gemma4_operator_profile.json"
@@ -891,3 +894,382 @@ def test_conversation_compare_validates_review_and_reports_retention(
         conversations.main(args)
     assert exc.value.code == 2 and "Review answers differ" in capsys.readouterr().err
     assert conversations.read(output) == saved
+
+
+def _campaign_mark(bits="11", *, critical=(), unresolved=False):
+    return {
+        "pass": bits,
+        "critical": list(critical),
+        "reason": "Dowód",
+        "unresolved": unresolved,
+    }
+
+
+def _campaign_arm(cases):
+    passed = sorted(name for name, row in cases.items() if "0" not in row["pass"])
+    return {
+        "cases": cases,
+        "passed": passed,
+        "full": len(passed),
+        "turns": sum(row["pass"].count("1") for row in cases.values()),
+        "first": sum(row["pass"][0] == "1" for row in cases.values()),
+        "final": sum(row["pass"][-1] == "1" for row in cases.values()),
+        "critical": {
+            name: row["critical"] for name, row in cases.items() if row["critical"]
+        },
+    }
+
+
+def _campaign_receipts(tmp_path, rubric, family_cases, bundle, families):
+    directory = tmp_path / bundle
+    directory.mkdir()
+    packet = {
+        "bundle_id": bundle,
+        "cases": [
+            {
+                "id": case,
+                "family_id": families[case],
+                "turns": [f"{case}: pierwsza", f"{case}: druga"],
+                "answers": [
+                    [
+                        {"text": f"{case}; {arm}; tura {turn}", "truncated": False}
+                        for turn in (1, 2)
+                    ]
+                    for arm in range(len(grades))
+                ],
+            }
+            for case, grades in family_cases.items()
+        ],
+    }
+    jobs = [
+        remote_review.request(case, rubric.read_text(encoding="utf-8"))
+        for case in packet["cases"]
+    ]
+    result = []
+    for case, job in zip(packet["cases"], jobs, strict=True):
+        token = remote_review.digest(job)
+        raw = json.dumps(
+            {
+                "grades": [
+                    {
+                        "marks": row["pass"],
+                        **{
+                            key: row[key]
+                            for key in ("critical", "reason", "unresolved")
+                        },
+                    }
+                    for row in family_cases[case["id"]]
+                ]
+            }
+        )
+        result.append(remote_review.grades(case, raw))
+        conversations.atomic_json(
+            directory / f"{token}.json",
+            {
+                "state": "received",
+                "id": token,
+                "model": remote_review.MODEL,
+                "provider": remote_review.PROVIDER,
+                "finish": "stop",
+                "content": raw,
+                "cost": "0.000001",
+            },
+        )
+    conversations.atomic_json(
+        directory / "manifest.json",
+        {
+            "packet": remote_review.digest(packet),
+            "requests": remote_review.digest(jobs),
+            "budget": "0.02",
+        },
+    )
+    conversations.atomic_json(
+        directory / "progress.json",
+        {
+            "cases": len(jobs),
+            "requests": len(jobs),
+            "usd": {2: "0.000002", 3: "0.000003"}[len(jobs)],
+        },
+    )
+    submission = {"bundle_id": bundle, "grades": result}
+    conversations.atomic_json(directory / "review.json", submission)
+    return packet, directory, submission
+
+
+@pytest.fixture
+def saved_gemma_campaign(tmp_path):
+    rubric = tmp_path / "rubric.md"
+    rubric.write_text("Zatwierdzona rubryka", encoding="utf-8")
+    sha = hashlib.sha256(rubric.read_bytes()).hexdigest()
+    calibration_families = {"P": "independent-positive", "K": "independent-critical"}
+    packet, root, submitted = _campaign_receipts(
+        tmp_path,
+        rubric,
+        {
+            "P": [_campaign_mark(), _campaign_mark("10")],
+            "K": [_campaign_mark("01", critical=(1,)), _campaign_mark()],
+        },
+        "a" * 64,
+        calibration_families,
+    )
+    proof = qualification.bind_review(packet, rubric, root)
+    evidence = {
+        "panel_sha256": "a" * 64,
+        "rubric_sha256": sha,
+        "reviewer_sha256": qualification.reviewer_sha256(),
+        "case_families": calibration_families,
+        "reference": submitted,
+        "review": submitted,
+        "review_proof": proof,
+    }
+    registered = qualification.register(evidence)
+
+    def evaluate(candidate_cases, *, independent=True):
+        parent = {
+            "A": _campaign_mark("01"),
+            "B": _campaign_mark("01"),
+            "C": _campaign_mark(),
+        }
+        assert candidate_cases.keys() == parent.keys()
+        campaign_families = {"A": "new-1", "B": "new-2", "C": "kept"}
+        panel_sha = "f" * 64
+        seals = {"base": "d" * 64, "candidate": "e" * 64}
+        mapping = {
+            "A": ["base", "candidate"],
+            "B": ["candidate", "base"],
+            "C": ["base", "candidate"],
+        }
+        blind_key = {"salt": "b" * 64, "base": "base", "mapping": mapping}
+        expected = {"base": parent, "candidate": candidate_cases}
+        bundle = conversations._bundle_id(
+            conversations._review_intent(panel_sha, sha, seals), blind_key
+        )
+        packet, root, submitted = _campaign_receipts(
+            tmp_path,
+            rubric,
+            {
+                name: [expected[arm][name] for arm in labels]
+                for name, labels in mapping.items()
+            },
+            bundle,
+            campaign_families,
+        )
+        left, right = _campaign_arm(parent), _campaign_arm(candidate_cases)
+        comparison = {
+            "base": "base",
+            "status": "diagnostic_only",
+            "activation_authorized": False,
+            "adapter_bindings": {"candidate": {}},
+            "arms": {"base": left, "candidate": right},
+            "deltas": {"base": {"candidate": conversations._delta(left, right)}},
+            "bundle_id": bundle,
+            "panel_sha256": panel_sha,
+            "generation_seals": seals,
+            "rubric_sha256": sha,
+            "review_sha256": conversations.fingerprint(submitted),
+            "case_families": campaign_families,
+        }
+        check = (
+            {
+                "bundle_id": comparison["bundle_id"],
+                "reviewer_id": "local-independent-operator",
+                "arms": {
+                    "base": {"C": parent["C"]},
+                    "candidate": {"C": candidate_cases["C"]},
+                },
+            }
+            if independent
+            else None
+        )
+        bound = qualification.bind_review(
+            packet, rubric, root, blind_key=blind_key, independent_review=check
+        )
+        return (
+            comparison,
+            {**registered, "campaign_review": bound},
+            (packet, rubric, root),
+        )
+
+    return evaluate, evidence
+
+
+@pytest.mark.parametrize(
+    ("bits", "critical", "expected", "reason"),
+    [
+        (
+            ("11", "11", "11"),
+            (),
+            "confirmation_required",
+            "recovered_independent_families",
+        ),
+        (("01", "11", "01"), (), "regression", "parent_conversations_lost"),
+        (("01", "01", "11"), (1,), "regression", "new_critical_errors"),
+        (("01", "01", "11"), (), "no_improvement", "insufficient_conversation_gain"),
+    ],
+)
+def test_gemma_decision_uses_whole_conversations_and_bound_review_cost(
+    saved_gemma_campaign, bits, critical, expected, reason
+):
+    evaluate, _ = saved_gemma_campaign
+    candidate = {
+        key: _campaign_mark(mark, critical=critical if key == "B" else ())
+        for key, mark in zip("ABC", bits, strict=True)
+    }
+    comparison, evidence, _ = evaluate(candidate)
+    result = decision.decide(comparison, "candidate", evidence)
+    assert result["status"] == expected
+    assert reason in result["reasons"]
+    assert result["review_cost_usd"] == "0.000003"
+    assert result["activation_authorized"] is False
+    assert result["quality"]["conversations"] == 3
+
+
+@pytest.mark.parametrize(
+    ("missing", "error"),
+    [
+        ("qualification", "review_qualification_missing"),
+        ("campaign", "campaign_review_unbound"),
+        ("independent", "independent_review_required"),
+        ("family", "comparison_families_missing"),
+        ("family-relabel", "campaign_review_unbound"),
+        ("overlap", "review_qualification_family_overlap"),
+        ("dispute", "decision_review_disagreement"),
+        ("legacy-binding", "campaign_review_key_missing"),
+        ("changed-seal", "campaign_review_bundle_differs"),
+        ("swapped-arms", "campaign_review_unblinding_differs"),
+        ("changed-blind-grade", "campaign_review_replay_differs"),
+    ],
+)
+def test_gemma_decision_is_fail_closed(saved_gemma_campaign, missing, error):
+    evaluate, _ = saved_gemma_campaign
+    comparison, evidence, (packet, rubric, directory) = evaluate(
+        {name: _campaign_mark() for name in "ABC"}, independent=missing != "independent"
+    )
+    if missing == "qualification":
+        evidence = None
+    elif missing == "campaign":
+        evidence["campaign_review"]["review_sha256"] = "0" * 64
+    elif missing == "family":
+        comparison.pop("case_families")
+    elif missing == "family-relabel":
+        comparison["case_families"]["A"] = "relabeled-family"
+    elif missing == "overlap":
+        comparison["case_families"]["A"] = "independent-critical"
+    elif missing == "dispute":
+        independent = evidence["campaign_review"]["independent_review"]
+        independent["arms"]["candidate"]["C"] = _campaign_mark("10")
+        key = evidence["campaign_review"]["unblinding"]["key"]
+        evidence["campaign_review"] = qualification.bind_review(
+            packet, rubric, directory, blind_key=key, independent_review=independent
+        )
+    elif missing == "legacy-binding":
+        evidence["campaign_review"] = qualification.bind_review(
+            packet, rubric, directory
+        )
+    elif missing == "changed-seal":
+        comparison["generation_seals"]["candidate"] = "0" * 64
+    elif missing == "swapped-arms":
+        base, candidate = comparison["arms"]["base"], comparison["arms"]["candidate"]
+        comparison["arms"] = {"base": candidate, "candidate": base}
+        comparison["deltas"] = {
+            "base": {"candidate": conversations._delta(candidate, base)}
+        }
+    elif missing == "changed-blind-grade":
+        proof = evidence["campaign_review"]
+        sealed = proof["unblinding"]
+        sealed["review"]["grades"][0]["grades"][0]["pass"] = "11"
+        proof["unblinding_sha256"] = conversations.fingerprint(sealed)
+        fields = qualification._PROOF_FIELDS | {"unblinding_sha256"}
+        proof["binding_sha256"] = conversations.fingerprint(
+            {key: proof[key] for key in fields}
+        )
+    result = decision.decide(comparison, "candidate", evidence)
+    assert result["status"] == "unresolved"
+    assert result["reasons"] == [error]
+    assert result["next_step"] == "keep_parent"
+
+
+def test_gemma_qualification_rejects_missed_critical_and_changed_receipt(
+    saved_gemma_campaign,
+):
+    evaluate, evidence = saved_gemma_campaign
+    with pytest.raises(ValueError, match="campaign_review_unbound"):
+        qualification.register(
+            {
+                **evidence,
+                "case_families": {**evidence["case_families"], "P": "changed-family"},
+            }
+        )
+
+    reference = json.loads(json.dumps(evidence["reference"]))
+    reference["grades"][0]["grades"][1]["critical"] = [2]
+    missed = qualification.register({**evidence, "reference": reference})
+    assert missed["assessment"]["qualified"] is False
+    assert missed["assessment"]["reasons"] == ["qualification_critical_disagreement"]
+
+    _, _, (packet, rubric, directory) = evaluate(
+        {name: _campaign_mark() for name in "ABC"}
+    )
+    received = next(
+        name
+        for name in directory.glob("*.json")
+        if name.name not in {"manifest.json", "review.json", "progress.json"}
+    )
+    row = conversations.read(received)
+    row["finish"] = "length"
+    conversations.atomic_json(received, row)
+    with pytest.raises(ValueError, match="review_receipt_unconfirmed"):
+        qualification.bind_review(packet, rubric, directory)
+
+
+def test_sealed_conversation_cutoff_is_a_failed_turn_and_transport_is_unconfirmed(
+    sealed_conversations, tmp_path
+):
+    panel, rubric, _, folders, articles = sealed_conversations
+    base = folders["base"]
+    row = articles["base"][0]
+    row["turns"][0].update(answer="", cutoff=True)
+    row["sha256"] = conversations.fingerprint(row["turns"])
+    conversations.atomic_json(base / "A.json", row)
+    receipt = conversations.read(base / "complete.json")
+    receipt["sha256"] = conversations.fingerprint(articles["base"])
+    conversations.atomic_json(base / "complete.json", receipt)
+    folder = tmp_path / "blind-cutoff"
+    conversations.prepare_blind(panel, base, [folders["adapter"]], rubric, folder)
+    packet = conversations.read(folder / "reviewer.json")
+    mapping = conversations.read(folder / "key.json")["mapping"]
+    review_path = tmp_path / "review-cutoff.json"
+    data = {
+        "bundle_id": packet["bundle_id"],
+        "grades": [
+            {
+                "id": case["id"],
+                "grades": [_campaign_mark() for _ in mapping[case["id"]]],
+            }
+            for case in packet["cases"]
+        ],
+    }
+    conversations.atomic_json(review_path, data)
+    args = (
+        panel,
+        base,
+        [folders["adapter"]],
+        folder / "reviewer.json",
+        folder / "key.json",
+        review_path,
+        rubric,
+    )
+    with pytest.raises(ValueError, match="Invalid or unresolved grade"):
+        conversations.compare(*args)
+    slot = mapping["A"].index("base")
+    data["grades"][0]["grades"][slot] = _campaign_mark("01")
+    conversations.atomic_json(review_path, data)
+    result = conversations.compare(*args)
+    assert result["arms"]["base"]["full"] == 1
+    assert result["deltas"]["base"]["adapter"]["gains"] == ["A"]
+
+    row["turns"][0]["transport_error"] = "response_not_confirmed"
+    row["sha256"] = conversations.fingerprint(row["turns"])
+    conversations.atomic_json(base / "A.json", row)
+    with pytest.raises(ValueError, match="Incomplete or changed generation"):
+        conversations.compare(*args)

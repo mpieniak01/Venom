@@ -1155,6 +1155,20 @@
       "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
+      "path": "tests/test_academy_vast_quote.py",
+      "domain": "academy",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Verify automatic dedicated Vast offer selection, budgets and plan binding without allocating resources."
+    },
+    {
       "path": "tests/test_adapter_audit_service.py",
       "domain": "audit",
       "test_type": "service_contract",
@@ -3372,6 +3386,20 @@
       "rationale": "Single-model runtime evidence and deferred remote Academy training qualification."
     },
     {
+      "path": "tests/test_gemma_program.py",
+      "domain": "academy",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Verify evidence-based Gemma campaign selection, independent splits, training exposure and remote input binding."
+    },
+    {
       "path": "tests/test_generation_params_adapter.py",
       "domain": "misc",
       "test_type": "unit",
@@ -3435,6 +3463,20 @@
       ],
       "legacy_targeted": false,
       "rationale": "Default release-lane regression coverage."
+    },
+    {
+      "path": "tests/test_gemma_vast_recovery.py",
+      "domain": "academy",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Verify recovery of Gemma training and generation artifacts on an assigned VM using an offline transport."
     },
     {
       "path": "tests/test_git_routes_logic.py",
@@ -7856,6 +7898,34 @@
       ],
       "legacy_targeted": false,
       "rationale": "Standalone Studio shared-route schema/security parity, demand-driven owners and native-work lifecycle regression."
+    },
+    {
+      "path": "tests/test_studio_constraints.py",
+      "domain": "academy",
+      "test_type": "route_contract",
+      "intent": "contract",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Check user-only feasibility constraints in Studio prompts across follow-ups, releases and topic changes."
+    },
+    {
+      "path": "tests/test_studio_operand_plan.py",
+      "domain": "academy",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Verify deterministic Studio operand planning from user-provided evidence across revisions and formatting requests."
     },
     {
       "path": "tests/test_studio_variant.py",

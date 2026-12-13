@@ -6,10 +6,12 @@ from dataclasses import dataclass
 
 from venom_core.contracts.chat import HistoryMessage
 from venom_core.services.chat_grounding import (
+    explicit_wikipedia_lookup,
     grounding_follow_up,
     grounding_kind,
     is_rss_read_request,
     rss_editorial_query,
+    wikipedia_follow_up_query,
 )
 from venom_core.services.chat_policy.direct_calculator import (
     plan_studio_calculator_command,
@@ -24,6 +26,7 @@ from venom_core.services.public_source_evidence import (
     MAX_PUBLIC_EXCERPT_CHARS,
     PublicSourceEvidence,
     asks_about_previous_scope,
+    asks_for_paired_reads,
     previous_public_fact_context,
     previous_scope_reply,
     previous_verified_fact_reply,
@@ -45,8 +48,11 @@ _WIKI_ARTICLE = re.compile(
     re.M,
 )
 _WIKI_CITATION = re.compile(r'https://pl\.wikipedia\.org/wiki/[^\s|<>"\]]+')
+_MAX_RETAINED_WIKI_ARTICLES = 4
 _WIKI_CITATION_NUMBER = re.compile(r"\[(\d+)\](?!\s*\()")
 _WIKI_MISSING_FOLLOWUP = re.compile(
+    r"(?:[^.!?]{0,40}\b)?czy (?:jest|masz|mamy) potwierdzenie"
+    r"(?: (?:odczytu|tego tytułu|tego hasła))?[.!?]*(?:\s+nie [^?!.]{1,80}[.!]?)?|"
     r"nie podstawiaj podobnie brzmiącego hasła[.!] potrzebuję wyniku sprawdzenia tej frazy[.!?]?|"
     r"bez podstawiania podobnego tytułu[.!?]?|"
     r"(?:krótko )?powiedz,? (?:czy masz źródło do odpowiedzi|"
@@ -58,10 +64,28 @@ _WIKI_MISSING_FOLLOWUP = re.compile(
 def combine_wikipedia_reads(
     previous: PublicSourceEvidence, current: PublicSourceEvidence
 ) -> PublicSourceEvidence:
-    half = MAX_PUBLIC_EXCERPT_CHARS // 2
-    return PublicSourceEvidence(
-        "wiki", excerpt=f"{previous.excerpt[: half - 1]}\n{current.excerpt[:half]}"
-    )
+    articles: dict[str, str] = {}
+    # Keep the new receipt first, so citations produced for the latest read stay valid.
+    for evidence in (current, previous):
+        matches = list(_WIKI_ARTICLE.finditer(evidence.excerpt))
+        for index, match in enumerate(matches):
+            end = (
+                matches[index + 1].start()
+                if index + 1 < len(matches)
+                else len(evidence.excerpt)
+            )
+            articles.setdefault(
+                match[2], evidence.excerpt[match.start() : end].rstrip()
+            )
+    if not articles:
+        return current
+    retained = list(articles.values())[:_MAX_RETAINED_WIKI_ARTICLES]
+    share = (MAX_PUBLIC_EXCERPT_CHARS - len(retained) + 1) // len(retained)
+    lines = []
+    for index, article in enumerate(retained, 1):
+        numbered = f"[{index}]" + article[article.index("]") + 1 :]
+        lines.append(numbered[:share])
+    return PublicSourceEvidence("wiki", excerpt="\n".join(lines))
 
 
 @dataclass(frozen=True)
@@ -129,6 +153,27 @@ def _previous_wikipedia_link(
     return "Nie mogę wskazać jednego użytego odnośnika."
 
 
+def _paired_read_plan(
+    message: str,
+    latest: PublicSourceEvidence | None,
+    records: list[dict[str, object]],
+) -> StudioSourcePlan:
+    previous = _previous_evidence(records[-4:-2])
+    if latest and previous and latest.scope == previous.scope == "wiki":
+        # One search can yield multiple articles. Only separate, completed
+        # operations with a new primary target may support a paired summary.
+        latest_article = _WIKI_ARTICLE.match(latest.excerpt)
+        earlier = _WIKI_ARTICLE.match(previous.excerpt)
+        if latest_article and earlier and latest_article[2] != earlier[2]:
+            combined = combine_wikipedia_reads(previous, latest)
+            context = previous_public_fact_context(message, combined)
+            if context:
+                return StudioSourcePlan(None, False, None, context, combined)
+    return StudioSourcePlan(
+        None, False, "Nie mam potwierdzenia dwóch odczytów źródeł.", "", None
+    )
+
+
 def plan_studio_source(
     message: str,
     history: list[HistoryMessage],
@@ -158,19 +203,48 @@ def plan_studio_source(
     ):
         reply = _previous_wikipedia_link(prior_evidence, history_records)
         return StudioSourcePlan(None, False, reply, "", prior_evidence)
-    wiki_followup = (
-        _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip())
-        if prior_evidence is not None and prior_evidence.scope == "wiki"
-        else None
-    )
-    if wiki_followup and not provided_information_only:
-        query = f"Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży {wiki_followup['topic']}."
+    if (
+        not use_notes
+        and not explicit_wikipedia_lookup(message)
+        and asks_for_paired_reads(message)
+    ):
+        return _paired_read_plan(message, prior_evidence, history_records)
+    repeated_lookup = None
+    if prior_evidence is not None and prior_evidence.scope in {"wiki", "unavailable"}:
+        repeated_lookup = wikipedia_follow_up_query(message, previous)
+        if explicit_topic := _WIKI_RIVER_FOLLOWUP.fullmatch(message.strip()):
+            repeated_lookup = (
+                f"Korzystając z polskiej Wikipedii, podaj, nad jaką rzeką leży "
+                f"{explicit_topic['topic']}."
+            )
+    if repeated_lookup is not None and not (
+        provided_information_only or lookup_forbidden(message, previous_users)
+    ):
+        if grounding_kind(repeated_lookup, use_notes=use_notes) is None:
+            return StudioSourcePlan(None, False, previous_scope_reply(None), "", None)
+        retained = (
+            prior_evidence
+            if prior_evidence and prior_evidence.scope == "wiki"
+            else None
+        )
+        return StudioSourcePlan(repeated_lookup, False, None, "", retained)
     explicit_rss = (
         local_qualification and query is not None and is_rss_read_request(query)
     )
     scope_reply, prior_context = _previous_source_context(
         message, prior_evidence, local_qualification, explicit_rss
     )
+    if explicit_wikipedia_lookup(message):
+        # A fresh target may never inherit the previous turn's scope.
+        scope_reply, prior_context = None, ""
+    elif (
+        not use_notes
+        and not provided_information_only
+        and prior_evidence is None
+        and asks_about_previous_scope(previous)
+        and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
+    ):
+        scope_reply = previous_scope_reply(None)
     query = _lookup_query(
         message,
         previous_users,
@@ -180,9 +254,17 @@ def plan_studio_source(
         scope_reply,
         prior_context,
     )
+    requested = query
     query = _supported_source_query(
         query, explicit_rss=explicit_rss, use_notes=use_notes
     )
+    if (
+        requested
+        and query is None
+        and not use_notes
+        and explicit_wikipedia_lookup(requested)
+    ):
+        return StudioSourcePlan(None, False, previous_scope_reply(None), "", None)
     return StudioSourcePlan(
         query,
         explicit_rss,
@@ -192,7 +274,7 @@ def plan_studio_source(
             message,
             prior_evidence,
             scope_reply,
-            keep=bool(prior_context or wiki_followup),
+            keep=bool(prior_context),
         ),
     )
 
@@ -220,7 +302,10 @@ def _retained_source_evidence(
         evidence.scope in {"wiki", "wiki_title_missing"}
         or (
             evidence.scope == "unavailable"
-            and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip()) is not None
+            and (
+                _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip()) is not None
+                or re.search(r"\b(?:ten tytuł|to hasło)\b", message, re.I)
+            )
         )
     ):
         return evidence
@@ -236,11 +321,21 @@ def _previous_source_context(
     scope_reply = None
     if (
         prior_evidence is not None
-        and prior_evidence.scope in {"wiki_title_missing", "unavailable"}
+        and prior_evidence.scope in {"wiki", "wiki_title_missing", "unavailable"}
         and _WIKI_MISSING_FOLLOWUP.fullmatch(message.strip())
     ):
         scope_reply = previous_scope_reply(prior_evidence)
     if asks_about_previous_scope(message) and not explicit_rss:
+        scope_reply = previous_scope_reply(prior_evidence)
+    if (
+        scope_reply is None
+        and not explicit_rss
+        and re.search(r"\b(?:według|na podstawie) (?:tego )?źródła\b", message, re.I)
+        and (
+            prior_evidence is None
+            or prior_evidence.scope in {"wiki_title_missing", "unavailable"}
+        )
+    ):
         scope_reply = previous_scope_reply(prior_evidence)
     if local_qualification and not explicit_rss and scope_reply is None:
         scope_reply = previous_verified_fact_reply(message, prior_evidence)

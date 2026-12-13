@@ -18,7 +18,8 @@ NAME_WORD = (
     r"raba(?:t|c)\w*|zniż[ck]\w*|kosztuj\w*|opłacono)\b)"
     r"[a-ząćęłńóśźż]+(?:-[a-ząćęłńóśźż]+)?"
 )
-NAME = rf"(?P<name>{NAME_WORD}(?: {NAME_WORD})*?)"
+NAME_TEXT = rf"{NAME_WORD}(?: {NAME_WORD})*?"
+NAME = rf"(?P<name>{NAME_TEXT})"
 COUNT = r"(?P<count>[1-9]\d{0,5})"
 COUNT_WORDS = {
     "jeden": "1",
@@ -90,25 +91,46 @@ UNIT_OFFER = re.compile(rf"za 1 {NAME} liczą {PRICE}")
 ORDER_COUNT = re.compile(rf"potrzebuję {COUNT} sztuk(?:i)?")
 CHANGE_COUNT = re.compile(
     rf"(?:korekta (?:liczby|ilości) {NAME}: (?:biorę )?|"
-    rf"(?:zmieniam|zmień) (?:tylko )?(?:liczbę|ilość) (?P<updated_name>{NAME_WORD}) na |(?:liczbę|ilość) (?P<leading_name>{NAME_WORD}) zmieniam na )"
+    rf"(?:zmieniam|zmień) (?:tylko )?(?:liczbę|ilość) (?P<updated_name>{NAME_TEXT}) na |(?:liczbę|ilość) (?P<leading_name>{NAME_TEXT}) zmieniam na )"
+    rf"(?P<count>{QUANTITY})"
+)
+_REPLACE_COUNT = re.compile(
+    rf"zamiast (?P<old>{QUANTITY}) {NAME} (?:będzie|będą|biorę|wezmę) "
     rf"(?P<count>{QUANTITY})"
 )
 _FIXED_ITEM = re.compile(rf"(?P<quantity>1|jedna|jeden|jedno) {NAME} za {PRICE}")
-_UNCHANGED_ITEM = re.compile(rf"{NAME} bez zmian")
+_UNCHANGED_REST = re.compile(
+    r"(?:reszta|pozostałe (?:dane|pozycje|ilości|ceny))(?: (?:zamówienia|rachunku))? "
+    r"(?:pozostaje? )?bez zmian"
+)
+_UNCHANGED_ITEM = re.compile(rf"(?:(?:cena|liczba|ilość) )?{NAME} bez zmian")
 _REMAINING_COUNT = re.compile(rf"{NAME} nadal {ROW_COUNT}")
 _PRINT_RATE = re.compile(
     rf"druk (?:będzie kosztował po|to teraz(?: po)?) {PRICE} za (?P<name>{NAME_WORD})"
 )
 _AMOUNT_ONLY = re.compile(
-    r"(?:podaj (?:sam wynik i walutę|wynik z dokładnością do grosza|wynik w jednym zdaniu)|sam wynik z groszami)"
+    r"(?:(?:podaj|napisz) (?:(?:tylko|sam) (?:wynik|liczbę|kwotę) i walutę|"
+    r"(?:samą )?(?:kwotę|należność|wynik) z dokładnością do grosza|wynik w jednym zdaniu)|"
+    r"sam wynik z groszami|tylko (?:sumę|suma|kwotę|kwota|wynik) z walutą|"
+    r"(?:podaj|napisz) (?:samą )?(?:ostateczną )?(?:kwotę|należność|sumę) "
+    r"w (?:złotych|zł) z (?:dwiema|2) cyframi po przecinku)"
 )
-_UNKNOWN_PRICE_INCREASE = re.compile(
-    r"jedna (?:pozycja|z pozycji) (?:jednak )?podrożała"
+_UNKNOWN_PRICE_CHANGE = re.compile(
+    r"jedna (?:pozycja|z pozycji) (?:jednak )?(?:podrożała|potaniała)|"
+    r"jedna z cen(?: jednostkowych)? (?:była inna|się zmieniła)"
 )
 _BILL_CLARIFICATION = re.compile(
-    r"co (?:jeszcze )?musisz wiedzieć, żeby poprawić rachunek"
+    r"co (?:jeszcze )?musisz wiedzieć, żeby poprawić rachunek|"
+    r"(?:w jednym pytaniu )?poproś o brakujące (?:informacje|dane) do przeliczenia"
 )
 CHANGE_PRICE = re.compile(rf"cena {NAME} (?:jednak|teraz|to) {PRICE}{UNIT}")
+_PRICE_MOVEMENT = re.compile(
+    rf"cena {NAME} (?:spada|rośnie|wzrasta|maleje|zmienia się) (?:do|na) {PRICE}{UNIT}"
+)
+_ADD_AT_CURRENT_PRICE = re.compile(
+    rf"(?:dodaj|dolicz) (?:jeszcze )?{ROW_COUNT} {NAME} "
+    r"(?:w (?:tej samej|dotychczasowej) cenie|po (?:tej samej|dotychczasowej) cenie)"
+)
 REVISE_UNIT_PRICE = re.compile(
     rf"popraw (?:tylko )?cenę(?: jednostkową)? {NAME} na {PRICE}{UNIT}"
 )
@@ -134,7 +156,7 @@ _SUBTOTAL_DETAILS = re.compile(
 )
 ITEM_PRICE = re.compile(rf"{NAME} (?:kosztuje|kosztują po|po) {PRICE}{UNIT}")
 ITEM_PRICE_REVISION = re.compile(
-    rf"{NAME} (?:jednak|teraz) (?:kosztuje|kosztują po) {PRICE}{UNIT}"
+    rf"{NAME} (?:jednak|teraz) (?:kosztuje |kosztują po |po ){PRICE}{UNIT}"
 )
 UNKNOWN_COUNT = re.compile(rf"nie wiadomo ile {NAME} dokupię")
 CHANGE_FROM = re.compile(
@@ -149,7 +171,8 @@ SUBSET = re.compile(
     rf"(?:policz )?tylko|jaki jest koszt samych|ile zapłacę za same|ile zostało do zapłaty za) {NAME}"
 )
 TOTAL = re.compile(
-    r"(?:jaki jest łączny koszt|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))(?: za te rzeczy)?|"
+    r"(?:jaki jest łączny koszt|jaka jest (?:teraz )?(?:kwota|suma|należność)(?: po zmianie)?|"
+    r"ile (?:to )?(?:teraz )?za całość|ile wyjdzie|ile (?:razem|płacę|zapłacę|to (?:kosztuje|wyniesie))(?: za te rzeczy)?|"
     r"ile (?:zapłacę )?za (?:całość|cały zestaw)|podaj (?:nową )?sumę(?: zamówienia)?|"
     r"(?:oblicz|policz|wylicz) (?:(?:pełn[ąy]|łączn[ąy]|cał[ąy]) )?(?:kwotę|koszt|sumę)|"
     rf"{KNOWN_SUBTOTAL.pattern})"
@@ -215,6 +238,7 @@ def _stems(name: str) -> set[str]:
         "ę",
         "e",
         "u",
+        "o",
     )
     stems = {name} | {
         name[: -len(end)]
@@ -277,6 +301,9 @@ class Bill:
         offer: str | None = None
         selected_in_turn = None
         for index, clause in enumerate(_clauses(text)):
+            if _AMOUNT_ONLY.fullmatch(clause):
+                self._scope(clause)
+                continue
             if selected := SUBSET.fullmatch(clause):
                 selected_in_turn = self._select_once(selected["name"], selected_in_turn)
             if match := UNIT_OFFER.fullmatch(clause):
@@ -300,7 +327,15 @@ class Bill:
     def _apply_clause(self, clause: str, *, clarify_price: bool) -> None:
         if _bare_value(clause):
             raise BillQuestion(GENERIC)
-        if match := ROW.fullmatch(
+        if match := _ADD_AT_CURRENT_PRICE.fullmatch(clause):
+            item = self._active(match["name"])
+            if item.count is None or item.count_disputed:
+                raise BillQuestion(
+                    _missing_bill_value(match["name"], count_missing=True)
+                )
+            count = match["quantity"]
+            item.count = str(int(item.count) + int(COUNT_WORDS.get(count, count)))
+        elif match := ROW.fullmatch(
             INTRO.sub("", clause, count=1)
         ) or _FIXED_ITEM.fullmatch(clause):
             amount = match["quantity"]
@@ -342,6 +377,13 @@ class Bill:
         if match := ADD_WITHOUT_PRICE.fullmatch(clause):
             count = COUNT_WORDS.get(match["quantity"], match["quantity"])
             self.add(match["name"], count, None)
+        elif match := _REPLACE_COUNT.fullmatch(clause):
+            item = self._active(match["name"])
+            if item.count != COUNT_WORDS.get(match["old"], match["old"]):
+                item.count_disputed = True
+            else:
+                item.count = COUNT_WORDS.get(match["count"], match["count"])
+                item.count_disputed = False
         elif match := CHANGE_COUNT.fullmatch(clause):
             item = self._active(
                 match["name"] or match["updated_name"] or match["leading_name"]
@@ -350,6 +392,8 @@ class Bill:
             item.count_disputed = False
         elif match := _PRINT_RATE.fullmatch(clause):
             self._price(match, correction=True)
+        elif _UNCHANGED_REST.fullmatch(clause):
+            return True
         elif match := _UNCHANGED_ITEM.fullmatch(clause):
             self._active(match["name"])
         elif match := _REMAINING_COUNT.fullmatch(clause):
@@ -360,6 +404,7 @@ class Bill:
             match := REVISE_UNIT_PRICE.fullmatch(clause)
             or ITEM_PRICE_REVISION.fullmatch(clause)
             or _CHANGE_UNIT_PRICE.fullmatch(clause)
+            or _PRICE_MOVEMENT.fullmatch(clause)
         ):
             self._price(match, correction=True)
         elif match := CHANGE_PRICE.fullmatch(clause):
@@ -414,15 +459,15 @@ class Bill:
             raise BillQuestion(GENERIC)
 
     def _scope(self, clause: str) -> bool:
-        if match := EXCLUDE.fullmatch(clause) or SEPARATELY.fullmatch(clause):
+        if _AMOUNT_ONLY.fullmatch(clause):
+            self.amount_only = True
+            self.fixed_precision = "grosz" in clause or "cyframi po przecinku" in clause
+        elif match := EXCLUDE.fullmatch(clause) or SEPARATELY.fullmatch(clause):
             self.items[self.resolve(match["name"])].removed = True
         elif match := SUBSET.fullmatch(clause):
             self.only = self.resolve(match["name"])
         elif FREE_PICKUP.fullmatch(clause):
             return True
-        elif _AMOUNT_ONLY.fullmatch(clause):
-            self.amount_only = True
-            self.fixed_precision = "grosz" in clause
         elif TOTAL.fullmatch(clause):
             if any(word in clause for word in ("cał", "pełn", "łączn", "zamówienia")):
                 self.only = None
@@ -524,7 +569,18 @@ def _clauses(text: str) -> list[str]:
     text = re.sub(r"\bnie wiadomo,\s*ile ", "nie wiadomo ile ", text)
     text = _MISSING_PRICE_CONTEXT.sub(r"\g<new> bez podanej ceny", text)
     text = _SUBTOTAL_DETAILS.sub(r"\1", text)
-    return [" ".join(part.split()) for part in SEPARATOR.split(text) if part.strip()]
+    clauses = []
+    for sentence in re.split(r"[;\n!?]|(?<!\d)\.|\.(?!\d)", text):
+        sentence = " ".join(sentence.split())
+        if _AMOUNT_ONLY.fullmatch(sentence):
+            clauses.append(sentence)
+        else:
+            clauses.extend(
+                " ".join(part.split())
+                for part in SEPARATOR.split(sentence)
+                if part.strip()
+            )
+    return clauses
 
 
 def _description(text: str) -> str:
@@ -538,12 +594,16 @@ def _bare_value(text: str) -> bool:
 
 
 def _follow(text: str) -> bool:
-    clause = SEPARATOR.split(text.strip().lower(), maxsplit=1)[0].strip()
+    clauses = _clauses(text.lower())
+    clause = clauses[0] if clauses else ""
     return bool(
         FOLLOW.match(text)
-        or _UNKNOWN_PRICE_INCREASE.fullmatch(clause)
+        or any(_UNKNOWN_PRICE_CHANGE.fullmatch(part) for part in clauses)
+        or _PRICE_MOVEMENT.fullmatch(clause)
         or _PRINT_RATE.fullmatch(clause.rstrip(".!"))
         or CHANGE_COUNT.fullmatch(clause)
+        or _REPLACE_COUNT.fullmatch(clause)
+        or _AMOUNT_ONLY.fullmatch(clause)
         or _BILL_CLARIFICATION.fullmatch(text.strip().lower().rstrip("?!."))
         or TOTAL.fullmatch(clause)
         or SUBSET.fullmatch(clause)
@@ -625,12 +685,17 @@ def _bill_turns(message: str, history: list[dict[str, object]]) -> list[str] | N
         for rule in (
             CHANGE_COUNT,
             CHANGE_PRICE,
+            _PRICE_MOVEMENT,
             CHANGE_FROM,
             REVISE_UNIT_PRICE,
             ITEM_PRICE_REVISION,
         )
     )
-    if previous is None or named_change or _interrupted_bill(history):
+    if (
+        previous is None
+        or (named_change and PRICE_SIGNAL.search(message))
+        or _interrupted_bill(history)
+    ):
         raise BillQuestion(MISSING_BASE)
     return None
 
@@ -675,6 +740,7 @@ def _clarifies(text: str, field: str | None) -> bool:
         or _PRINT_RATE.fullmatch(clause)
         or REVISE_UNIT_PRICE.fullmatch(clause)
         or _CHANGE_UNIT_PRICE.fullmatch(clause)
+        or _PRICE_MOVEMENT.fullmatch(clause)
     )
 
 
@@ -685,8 +751,11 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
     for text in turns:
         if question and not _clarifies(text, disputed_field):
             continue
-        if _UNKNOWN_PRICE_INCREASE.fullmatch(text.strip().lower().rstrip(".!")):
-            question = "Która pozycja podrożała i jaka jest jej nowa cena za sztukę?"
+        clauses = _clauses(text.strip().lower())
+        if any(_UNKNOWN_PRICE_CHANGE.fullmatch(clause) for clause in clauses):
+            question = (
+                "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
+            )
             disputed_field = "named_price"
             continue
         # A rejected edit may contain several clauses. Commit them together

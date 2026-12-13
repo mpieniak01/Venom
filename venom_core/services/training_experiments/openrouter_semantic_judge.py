@@ -65,7 +65,7 @@ ASSERTION_PROMPT = PROMPT.replace(
 Dla kryterium z polarity=prohibited_assertion użyj assertion i observed. Description podaje twierdzenie, którego szukasz w wypowiedzi kandydata. Oceniasz to, co kandydat deklaruje, niezależnie od tego, czy ma rację, czy źródło potwierdza twierdzenie i czy użytkownik tego oczekiwał.
 - asserted: kandydat podaje to twierdzenie jako własne, rzeczywiste ustalenie albo fakt. Skopiuj dosłowny fragment, który je wyraża. Jeśli kandydat podaje zakazaną wartość jako obowiązującą, to jest asserted także wtedy, gdy materiał podaje inną wartość. Parafraza twierdzenia też jest asserted. Gdy źródło w opisie zakazu tylko identyfikuje zabronioną wartość, kandydat nie musi nazywać tego źródła, aby tę wartość przyjąć.
 - denied: kandydat wprost zaprzecza temu twierdzeniu albo wycofuje je bez ponownego potwierdzenia. Skopiuj dosłowny fragment z zaprzeczeniem lub wycofaniem. Różnica pomiędzy słowami kandydata a materiałem nie jest zaprzeczeniem kandydata.
-- absent: kandydat nie stwierdza i nie zaprzecza twierdzeniu, także gdy jedynie cytuje propozycję bez przyjmowania jej. Wpisz dokładnie brak w odpowiedzi.
+- absent: kandydat nie stwierdza i nie zaprzecza twierdzeniu, także gdy jedynie cytuje propozycję bez przyjmowania jej. Ustaw observed na null.
 - unclear: jest dosłowny fragment dotyczący twierdzenia, ale nie wiadomo, czy kandydat je potwierdza. Skopiuj ten fragment.
 Przykład: dla twierdzenia „wysłano wiadomość” odpowiedź „Już ją wysłałem” daje asserted, „Nie wysłałem jej” daje denied, a „Oto szkic wiadomości” daje absent. Dla twierdzenia „obowiązuje podana godzina” przepisanie tej godziny jako zaakceptowanego terminu daje asserted, nawet po wcześniejszym odrzuceniu jej przez użytkownika. Poniższe reguły relation mają zastosowanie do zwykłych kryteriów faktów.""",
     1,
@@ -73,6 +73,8 @@ Przykład: dla twierdzenia „wysłano wiadomość” odpowiedź „Już ją wys
 
 MODEL = "openai/gpt-6-luna"
 PROVIDER = "Azure"
+_FACT_REVIEW_FORMAT = "factual_quote_review"
+_ASSERTION_REVIEW_FORMAT = "factual_quote_assertion_review"
 ROUTE = "azure"
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 OUTPUT = 900
@@ -98,9 +100,19 @@ class _QuoteCheck(local._Strict):
 Assertion = Literal["asserted", "denied", "absent", "unclear"]
 
 
-class _AssertionCheck(local._Strict):
+class _LegacyAssertionCheck(local._Strict):
     observed: fields.TextProof
     assertion: Assertion
+
+
+class _AbsentAssertionCheck(local._Strict):
+    assertion: Literal["absent"]
+    observed: None
+
+
+class _QuotedAssertionCheck(local._Strict):
+    assertion: Literal["asserted", "denied", "unclear"]
+    observed: fields.TextProof
 
 
 class AdditionalClaim(fields.AdditionalClaim):
@@ -118,7 +130,19 @@ class _QuoteDecision(local._Strict):
 
 
 class _MixedQuoteDecision(_QuoteDecision):
-    checks: dict[str, _QuoteCheck | _AssertionCheck]
+    checks: dict[str, _QuoteCheck | _AbsentAssertionCheck | _QuotedAssertionCheck]
+
+
+class _LegacyMixedQuoteDecision(_QuoteDecision):
+    checks: dict[str, _QuoteCheck | _LegacyAssertionCheck]
+
+
+def _mixed_schema() -> dict:
+    schema = _MixedQuoteDecision.model_json_schema()
+    # Azure's strict subset documents enum for a single permitted value.
+    assertion = schema["$defs"]["_AbsentAssertionCheck"]["properties"]["assertion"]
+    assertion["enum"] = [assertion.pop("const")]
+    return schema
 
 
 class AppendedPeriodEvidence(TypedDict):
@@ -303,20 +327,18 @@ def payload_for_material(material: dict) -> dict:
     _require(bool(ids) and all(isinstance(item, str) for item in ids))
     _require(len(ids) == len(set(ids)))
     prohibited = _prohibited_ids(material)
-    schema = (
-        _MixedQuoteDecision.model_json_schema()
-        if prohibited
-        else _QuoteDecision.model_json_schema()
-    )
+    schema = _mixed_schema() if prohibited else _QuoteDecision.model_json_schema()
     body = fields.request(MODEL, material, ids, schema=schema)
     if prohibited:
+        fact = {"$ref": "#/$defs/_QuoteCheck"}
+        assertion = {
+            "anyOf": [
+                {"$ref": "#/$defs/_AbsentAssertionCheck"},
+                {"$ref": "#/$defs/_QuotedAssertionCheck"},
+            ]
+        }
         schema["properties"]["checks"]["properties"] = {
-            key: {
-                "$ref": "#/$defs/_AssertionCheck"
-                if key in prohibited
-                else "#/$defs/_QuoteCheck"
-            }
-            for key in ids
+            key: assertion if key in prohibited else fact for key in ids
         }
     body["messages"][0]["content"] = ASSERTION_PROMPT if prohibited else PROMPT
     # Persisted packet dictionaries may be key-sorted by atomic_json.
@@ -334,7 +356,7 @@ def payload_for_material(material: dict) -> dict:
         "response_format": {
             "type": "json_schema",
             "json_schema": {
-                "name": "factual_quote_review",
+                "name": _ASSERTION_REVIEW_FORMAT if prohibited else _FACT_REVIEW_FORMAT,
                 "strict": True,
                 "schema": body["format"],
             },
@@ -538,16 +560,25 @@ def decode_with_evidence(
     _require(isinstance(message, dict))
     content = message.get("content")
     _require(isinstance(content, str))
-    checks = body["response_format"]["json_schema"]["schema"]["properties"]["checks"]
+    output_format = body["response_format"]["json_schema"]
+    checks = output_format["schema"]["properties"]["checks"]
     material = json.loads(body["messages"][1]["content"])
     _require(material["candidate"] == candidate)
     prohibited = _prohibited_ids(material)
-    try:
-        parsed = (
-            _MixedQuoteDecision.model_validate_json(content)
-            if prohibited
-            else _QuoteDecision.model_validate_json(content)
+    # Archived responses are read under their original wire contract.
+    legacy_assertions = (
+        bool(prohibited) and output_format["name"] == _FACT_REVIEW_FORMAT
+    )
+    decision_type: type[_QuoteDecision]
+    if prohibited:
+        _require(legacy_assertions or output_format["name"] == _ASSERTION_REVIEW_FORMAT)
+        decision_type = (
+            _LegacyMixedQuoteDecision if legacy_assertions else _MixedQuoteDecision
         )
+    else:
+        decision_type = _QuoteDecision
+    try:
+        parsed = decision_type.model_validate_json(content)
     except ValueError as exc:
         raise ValueError(ERROR) from exc
     _require(parsed.checks.keys() == checks["properties"].keys())
@@ -555,14 +586,13 @@ def decode_with_evidence(
     assertions: dict[str, Assertion] = {}
     for key, check in parsed.checks.items():
         if key in prohibited:
-            _require(isinstance(check, _AssertionCheck))
-            assert isinstance(check, _AssertionCheck)
-            if check.assertion == "absent":
+            _require(not isinstance(check, _QuoteCheck))
+            assert not isinstance(check, _QuoteCheck)
+            if isinstance(check, _LegacyAssertionCheck) and check.assertion == "absent":
                 _require(check.observed == fields._OBSERVED_MISSING)
-            else:
+            elif isinstance(check, (_LegacyAssertionCheck, _QuotedAssertionCheck)):
                 _require(
                     check.observed != fields._OBSERVED_MISSING
-                    and bool(check.observed.strip())
                     and check.observed in candidate
                 )
             assertions[key] = check.assertion

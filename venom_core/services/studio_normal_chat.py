@@ -37,10 +37,7 @@ from venom_core.services.chat_policy.qualified_chat_rss import (
     RSS_NOT_READ,
     requests_first_rss_headline,
 )
-from venom_core.services.chat_policy.studio_bill import plan_studio_bill
-from venom_core.services.chat_policy.studio_counted_calculations import (
-    plan_counted_calculation,
-)
+from venom_core.services.chat_policy.studio_operand_plan import plan_studio_request
 from venom_core.services.chat_policy.studio_sources import (
     StudioSourcePlan,
     asks_for_used_wikipedia_link,
@@ -429,13 +426,18 @@ def _source_context_state(
     setup: _NormalChatSetup,
 ) -> tuple[str, tuple[Any, ...], str | None, PublicSourceEvidence | None]:
     scope_reply = plan.scope_reply
+    receipt = (
+        source_context.evidence
+        if isinstance(source_context, PublicSourceContext)
+        else None
+    )
     if not setup.local_qualification and requests_first_rss_headline(request.content):
         first = (
             source_context.headlines[:1]
             if isinstance(source_context, PublicSourceContext)
             else ()
         )
-        return source_context, first, scope_reply, None
+        return source_context, first, scope_reply, receipt
     headlines = (
         source_context.headlines
         if plan.explicit_rss and isinstance(source_context, PublicSourceContext)
@@ -446,7 +448,7 @@ def _source_context_state(
     if not source_context or (
         not setup.local_qualification and not _is_wikipedia_result(source_context)
     ):
-        return source_context, headlines, scope_reply, None
+        return source_context, headlines, scope_reply, receipt
     source_context, scope_reply, evidence = _normalize_source_context(
         request,
         source_context,
@@ -526,6 +528,8 @@ def _retain_source_evidence(
         and plan.query is not None
     ):
         return combine_wikipedia_reads(previous, evidence)
+    if plan.query is not None:
+        return evidence
     if (plan.prior_context and len(plan.prior_context) <= remaining) or (
         scope_reply
         and (
@@ -546,9 +550,7 @@ async def prepare_studio_normal(
     setup = await _normal_chat_setup(request, store, get_vector_store)
     bill = None
     if not request.use_notes and plain_text_request(request):
-        bill = plan_counted_calculation(
-            request.content, setup.history
-        ) or plan_studio_bill(request.content, setup.history_records)
+        bill = plan_studio_request(request.content, setup.history_records)
     if bill is not None and is_host_ollama(get_active_llm_runtime()):
         prepared = request.model_copy(
             update={"history": setup.history, "max_tokens": setup.output_tokens}
@@ -584,6 +586,15 @@ async def prepare_studio_normal(
     evidence = _retain_source_evidence(
         plan, evidence, scope_reply, setup.remaining, request.content
     )
+    if (
+        not scope_reply
+        and evidence is None
+        and (
+            (plan.query and re.search(r"\bwikipedi\w*\b", plan.query, re.I))
+            or plan.prior_context
+        )
+    ):
+        scope_reply = "Nie mogę potwierdzić odczytu źródła dla tej odpowiedzi."
     if scope_reply and not setup.local_qualification:
         system_context += (
             "\n\nPodaj zakres poprzedniego odczytu na podstawie tego zapisu aplikacji: "

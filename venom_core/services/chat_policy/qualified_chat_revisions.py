@@ -23,6 +23,11 @@ _PUBLIC_CHECK = re.compile(
 _NO_LOOKUP = re.compile(
     r"\b(?:bez (?:\w+ )?(?:wyszukiwania|szukania|sprawdzania|korzystania z internetu)|"
     r"nie (?:szukaj|wyszukuj)(?: ponownie)?\b|"
+    r"nie (?:sprawdzaj|weryfikuj) ponownie\b|"
+    r"nie (?:ponawiaj|powtarzaj|wykonuj|inicjuj|uruchamiaj) "
+    r"(?:(?:nowego|kolejnego|ponownego|zewnętrznego|żadnego) )?"
+    r"(?:odczytu|wyszukiwania|zapytania do źródła)\b|"
+    r"bez (?:(?:nowego|kolejnego|ponownego|zewnętrznego) )?(?:odczytu|zapytania do źródła)\b|"
     r"nie (?:sprawdzaj|weryfikuj) (?:ponownie )?"
     r"(?:internetu|w internecie|w sieci|online|na stronie)|nie korzystaj z internetu)\b",
     re.I,

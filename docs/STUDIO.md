@@ -210,6 +210,8 @@ restart. When asked for only the source used, Studio returns the verified
 address if it can identify a single link from the saved evidence. An absent
 article, an unavailable lookup and an ambiguous link produce distinct replies.
 
+In Studio Normal, verified calculator results and source links are attached to the completed reply. Source links open in a separate tab. The Gemma Studio flags `ACADEMY_GEMMA_STUDIO_PROVENANCE_ENABLED` and `ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED` default to disabled. Enable them individually for a recorded comparison. Semantic review can require an additional model call.
+
 ## Verified stop
 
 Use the owning variant's stop command and environment. `stop-venom`/`stop-studio`

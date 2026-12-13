@@ -55,6 +55,83 @@ async def consume(response):
     return "".join([chunk async for chunk in response.body_iterator])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "receipt", "blocked"),
+    [
+        ("Potwierdziłem, że hasło nie istnieje.", None, True),
+        ("Odczytano stronę w Wikipedii.", {"scope": "unavailable"}, True),
+        ("Nie udało się odczytać polskiej Wikipedii.", {"scope": "unavailable"}, False),
+        (
+            "Według Wikipedii jest to przyrząd pomiarowy [1].",
+            {
+                "scope": "wiki",
+                "excerpt": "[1] Mikrometr | https://pl.wikipedia.org/wiki/Mikrometr | Przyrząd.",
+            },
+            False,
+        ),
+        ("Kosz ma uchwyt, a pokrywa jest ruchoma.", None, False),
+    ],
+)
+async def test_studio_source_claims_checked_before_stream_and_history(
+    tmp_path, answer, receipt, blocked
+):
+    store = SessionStore(str(tmp_path / "session.json"))
+    request = SimpleChatRequest(
+        content="Podaj wynik.", session_id="studio", studio_normal=True
+    )
+    split = len(answer) // 3
+    wire = (
+        event("start", {})
+        + event("content", {"text": answer[:split]})
+        + event("content", {"text": answer[split:]})
+        + event("done", {"usage": {"completion_tokens": 23}})
+    ).encode()
+
+    async def upstream():
+        for offset in range(0, len(wire), 7):
+            yield wire[offset : offset + 7]
+
+    response = persist_direct_response(
+        StreamingResponse(upstream()), request, store, public_source_evidence=receipt
+    )
+    visible = await consume(response)
+    persisted = store.get_history("studio")[-1]
+    chunks = [
+        json.loads(packet.split("data: ", 1)[1])["text"]
+        for packet in visible.split("\n\n")
+        if packet.startswith("event: content")
+    ]
+    text = "".join(chunks)
+    assert ("Nie mogę potwierdzić odczytu" in text) == blocked
+    if blocked:
+        assert answer not in text
+    else:
+        assert text == answer
+    assert text == persisted["content"]
+    assert persisted.get("public_source_evidence") == receipt
+    assert persisted["status"] == "COMPLETED"
+    assert '"completion_tokens": 23' in visible
+
+
+@pytest.mark.asyncio
+async def test_studio_source_guard_keeps_ordinary_text_streaming_without_session():
+    async def upstream():
+        yield event("content", {"text": "Odłóż klucze "})
+        yield event("content", {"text": "na "})
+        yield event("content", {"text": "stole "})
+        yield event("done", {})
+
+    request = SimpleChatRequest(content="Gdzie?", studio_normal=True)
+    response = persist_direct_response(StreamingResponse(upstream()), request, None)
+    packets = [packet async for packet in response.body_iterator]
+    assert packets[:2] == [
+        event("content", {"text": "Odłóż klucze "}),
+        event("content", {"text": "na stole "}),
+    ]
+    assert packets[2] == event("done", {})
+
+
 def test_clear_waits_for_direct_index_and_rejects_late_replay(
     fake_vector_store, monkeypatch, tmp_path
 ):

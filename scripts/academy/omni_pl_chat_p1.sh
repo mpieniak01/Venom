@@ -151,6 +151,10 @@ case "$mode" in
         ;;
     merge) worker=(scripts.academy.omni_pl_chat_export) ;;
     evaluate|evaluate-resumable)
+        rubric_directory="$scratch/job/venom_core/services/training_experiments"
+        mkdir -p "$rubric_directory"
+        file_ro "$job/../../venom_core/services/training_experiments/rubric_criteria.py" \
+            "$rubric_directory/rubric_criteria.py"
         mkdir "$scratch/inputs/adapters"
         worker=(scripts.academy.omni_pl_chat_evaluate)
         for variant in "$@"; do

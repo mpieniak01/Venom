@@ -326,3 +326,23 @@
 .studio-operation-panel label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .studio-operation-panel input[type=number]{width:8ch;color:var(--s-ink);background:var(--s-bg);border:1px solid var(--s-line);border-radius:6px;padding:4px}
 .studio-operation-panel .studio-voice-controls{margin-top:0}
+
+.studio-message .prose a[target="_blank"] {
+  color: var(--s-accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  overflow-wrap: anywhere;
+  border-radius: 0.2em;
+}
+.studio-message .prose a[target="_blank"]::before {
+  content: "🌐" / "";
+  display: inline-block;
+  margin-inline-end: 0.25em;
+  font-size: 0.85em;
+}
+.studio-message .prose a[target="_blank"]:hover {
+  color: var(--s-ink);
+  text-decoration-thickness: 2px;
+}

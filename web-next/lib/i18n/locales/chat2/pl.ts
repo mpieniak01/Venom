@@ -1,4 +1,6 @@
 export const chat2 = {
+  calculatorSucceeded: "Kalkulator · obliczono",
+  sourcesRead: "Odczytane źródła",
   sections: { chat: "Czat", pilot: "Pilot" },
   mobile: { options: "Opcje", messageActions: "Akcje wiadomości", advanced: "Zaawansowane" },
   operationSimulator: {

@@ -42,6 +42,11 @@ _AMOUNT_UNITS = re.compile(
     r"zdani(?:e|a|u|om|ach|ami)|zdań|akapit(?:u|y|em|ów|om|ach|ami)?|pytań|pytani(?:e|a|u|om|ach|ami))",
     re.I,
 )
+_LANGUAGE_OBJECT = re.compile(
+    r"(?:rym|synonim|antonim|homonim|frazeologizm)(?:u|em|ie|y|ów|ami|ach)?"
+    r"|(?:definicj|parafraz)(?:a|ę|i|y|ą)|(?:zdrobnieni|tłumaczeni)(?:e|a|u|em)",
+    re.I,
+)
 _PHRASE_END = frozenset(
     ("bez", "dla", "do", "i", "lub", "albo", "o", "od", "na", "w", "we", "z", "ze")
 )
@@ -98,6 +103,8 @@ def _proposal_phrase(tail: str, verb: str, number: int) -> bool:
         if word in _PHRASE_END:
             break
         label.append(word)
+    if number == 1 and any(_LANGUAGE_OBJECT.fullmatch(word) for word in label):
+        return False
     return bool(label) and not any(_AMOUNT_UNITS.fullmatch(word) for word in label)
 
 

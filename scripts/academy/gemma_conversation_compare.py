@@ -73,6 +73,12 @@ def read_panel(path: Path) -> tuple[list[dict], str]:
             or not all(isinstance(t, str) and t.strip() for t in turns)
         ):
             raise ValueError(f"Invalid panel inputs for {name}")
+        if "family_id" in case and (
+            not isinstance(case["family_id"], str)
+            or not case["family_id"].strip()
+            or len(case["family_id"]) > 160
+        ):
+            raise ValueError(f"Invalid panel family for {name}")
         ids.add(name)
     return cases, hashlib.sha256(raw).hexdigest()
 
@@ -162,6 +168,20 @@ def _adapter_binding(identity: dict) -> dict:
     }
 
 
+def _completed_turn(turn: object) -> bool:
+    if not isinstance(turn, dict):
+        return False
+    answer, cutoff = turn.get("answer"), turn.get("cutoff")
+    return (
+        isinstance(answer, str)
+        and type(cutoff) is bool
+        and (bool(answer.strip()) or cutoff)
+        and turn.get("status", "completed") in {"completed", "COMPLETED"}
+        and turn.get("error") is None
+        and turn.get("transport_error") is None
+    )
+
+
 def inspect_arm(folder: Path, cases: list[dict], panel_hash: str, *, base: bool):
     identity = read(folder / "identity.json")
     configuration = _profile(identity, panel_hash)
@@ -185,10 +205,9 @@ def inspect_arm(folder: Path, cases: list[dict], panel_hash: str, *, base: bool)
             row["id"] != name
             or row["identity"] != seal
             or row["sha256"] != fingerprint(turns)
-            or [t["user"] for t in turns] != case["turns"]
-            or any(
-                t.get("cutoff") is not False or not t["answer"].strip() for t in turns
-            )
+            or not isinstance(turns, list)
+            or not all(_completed_turn(t) for t in turns)
+            or [t.get("user") for t in turns] != case["turns"]
         ):
             raise ValueError(f"Incomplete or changed generation for {name}")
         rows[name] = row
@@ -284,7 +303,11 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
             not isinstance(marks, str)
             or len(marks) != len(outputs)
             or set(marks) - {"0", "1"}
-            or grade.get("unresolved")
+            or type(grade.get("unresolved", False)) is not bool
+            or any(
+                turn["truncated"] and mark != "0"
+                for turn, mark in zip(outputs, marks, strict=True)
+            )
             or not isinstance(reason, str)
             or not reason.strip()
             or not isinstance(critical, list)
@@ -375,12 +398,15 @@ def prepare_blind(
             random = SystemRandom()
             key_data = {
                 "salt": token_hex(32),
+                "base": base.name,
                 "mapping": {
                     c["id"]: random.sample(list(rows), len(rows)) for c in cases
                 },
             }
             atomic_json(key_path, key_data)
         mapping = key_data["mapping"]
+        if key_data.get("base", base.name) != base.name:
+            raise ValueError("Blind key identifies a different base arm")
         if set(mapping) != {c["id"] for c in cases} or any(
             len(labels) != len(rows) or set(labels) != rows.keys()
             for labels in mapping.values()
@@ -421,6 +447,8 @@ def compare(
         cases, panel_hash, base, adapters
     )
     key_data, packet, submission = read(key), read(blind), read(review)
+    if key_data.get("base", base.name) != base.name:
+        raise ValueError("Blind key identifies a different base arm")
     bundle_id = _bundle_id(_review_intent(panel_hash, rubric_hash, seals), key_data)
     if packet["bundle_id"] != bundle_id or submission["bundle_id"] != bundle_id:
         raise ValueError("Review bundle differs from the packet and key")
@@ -473,6 +501,11 @@ def compare(
         "generation_profile_sha256": fingerprint(configuration),
         "bundle_id": bundle_id,
         "review_sha256": fingerprint(submission),
+        **(
+            {"case_families": {case["id"]: case["family_id"] for case in cases}}
+            if all("family_id" in case for case in cases)
+            else {}
+        ),
         "activation_authorized": False,
     }
 

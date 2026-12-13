@@ -767,6 +767,21 @@ def test_conversation_reuse_rejects_changed_evidence(
     assert not (tmp_path / "unsafe").exists()
 
 
+def test_conversation_reuse_rejects_non_object_weights_files(
+    sealed_conversations, tmp_path
+):
+    panel, _, _, folders, _ = sealed_conversations
+    identity_path = folders["adapter"] / "identity.json"
+    identity = conversations.read(identity_path)
+    identity["profile"]["weights"]["files"] = []
+    conversations.atomic_json(identity_path, identity)
+
+    with pytest.raises(ValueError, match="invalid Gemma snapshot evidence"):
+        conversations.reuse_base(
+            panel, folders["base"], identity_path, tmp_path / "out"
+        )
+
+
 def test_conversation_compare_validates_review_and_reports_retention(
     sealed_conversations,
     tmp_path,
@@ -778,6 +793,7 @@ def test_conversation_compare_validates_review_and_reports_retention(
     key = packet_dir / "key.json"
     review = tmp_path / "review.json"
     output = tmp_path / "comparison.json"
+    rubric.write_text("Zaktualizowana rubryka", encoding="utf-8")
     blind_args = [
         "blind",
         "--panel",
@@ -792,9 +808,11 @@ def test_conversation_compare_validates_review_and_reports_retention(
         str(packet_dir),
     ]
     assert conversations.main(blind_args) == 0
-    mapping = conversations.read(key)
+    key_data = conversations.read(key)
+    packet = conversations.read(blind)
     assert conversations.main(blind_args) == 0
-    assert conversations.read(key) == mapping
+    assert conversations.read(key) == key_data
+    assert conversations.read(blind) == packet
     grades = []
     for case, (first, second) in zip(cases, [("11", "10"), ("01", "11")], strict=True):
         marks = {"adapter": first, "base": second}
@@ -803,11 +821,12 @@ def test_conversation_compare_validates_review_and_reports_retention(
                 "id": case["id"],
                 "grades": [
                     {"pass": marks[label], "critical": [], "reason": "Kryterium"}
-                    for label in mapping[case["id"]]
+                    for label in key_data["mapping"][case["id"]]
                 ],
             }
         )
-    conversations.atomic_json(review, grades)
+    submission = {"bundle_id": packet["bundle_id"], "grades": grades}
+    conversations.atomic_json(review, submission)
     args = [
         "compare",
         "--panel",
@@ -839,8 +858,29 @@ def test_conversation_compare_validates_review_and_reports_retention(
         "losses": ["B"],
     }
     assert saved["activation_authorized"] is False
-    packet = conversations.read(blind)
-    packet[0]["answers"][0][0]["text"] = "unreviewed text"
+    assert saved["bundle_id"] == packet["bundle_id"]
+
+    second_packet = tmp_path / "second-packet"
+    assert conversations.main([*blind_args[:-1], str(second_packet)]) == 0
+    other_args = args.copy()
+    other_args[other_args.index("--blind") + 1] = str(second_packet / "reviewer.json")
+    other_args[other_args.index("--key") + 1] = str(second_packet / "key.json")
+    with pytest.raises(SystemExit) as exc:
+        conversations.main(other_args)
+    assert exc.value.code == 2 and "Review bundle differs" in capsys.readouterr().err
+
+    original = grades[0]["grades"][0]["pass"]
+    grades[0]["grades"][0]["pass"] = {"0": 0, "1": 1}
+    conversations.atomic_json(review, submission)
+    with pytest.raises(SystemExit) as exc:
+        conversations.main(args)
+    assert (
+        exc.value.code == 2 and "Invalid or unresolved grade" in capsys.readouterr().err
+    )
+    grades[0]["grades"][0]["pass"] = original
+    conversations.atomic_json(review, submission)
+
+    packet["cases"][0]["answers"][0][0]["text"] = "unreviewed text"
     conversations.atomic_json(blind, packet)
     with pytest.raises(SystemExit) as exc:
         conversations.main(args)

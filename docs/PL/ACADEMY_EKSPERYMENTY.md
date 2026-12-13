@@ -474,3 +474,27 @@ zwraca diagnostyczny `STOP`. Pozostałe wyniki wymagają oceny treści i mają
 status `REVIEW`. Polecenie zapisuje wynik na standardowym wyjściu.
 
 Recenzent otrzymuje `reviewer.json` i `judgments-template.json`. Operator zachowuje prywatną mapę aliasów. Scorer wymaga kompletu ocen i odrzuca zaliczenie odpowiedzi uciętej przez limit długości. Wynik `diagnostic_only` jest wypisywany jako osobny dowód i nie tworzy potwierdzenia dla kampanii. Kampania kwalifikuje checkpoint własną ścieżką wiązania i rejestracji.
+
+## Porównanie rozmów Gemma NF4
+
+[gemma_conversation_compare.py](../../scripts/academy/gemma_conversation_compare.py) sprawdza istniejące odpowiedzi modelu `google/gemma-4-12B-it` i adapterów. Katalogi wariantów dostarcza osobny eksperymentalny ewaluator NF4 spoza repozytorium. Wbudowany [conversation_generate.py](../../scripts/academy/conversation_generate.py) zapisuje format 0A z `generation-acceptance.json`, którego ten skrypt nie obsługuje.
+
+Panel to niepusta tablica JSON. Każdy obiekt ma unikalne `id` i niepustą listę `turns` z tekstami użytkownika. W każdym katalogu wariantu obowiązują trzy rodzaje plików.
+
+- `identity.json` zawiera `arm` i `profile`. Baza ma `arm="base"`. Adapter wymaga też `archive` (SHA-256 archiwum), `train` (model, rewizja, skróty danych, kodowania i kodu, limit aktualizacji) i `adapter` (krok, odcisk i skróty plików). Profil wiąże `panel` (SHA-256 bajtów pliku), `system`, `context`, `max_new_tokens`, `seed`, `do_sample=false`, skróty `evaluator` i `worker`, `weights` (model, rewizja i skróty plików), `runtime`, `python` i `gpu`.
+- `<id>.json` zawiera `id`, `identity` (odcisk obiektu z `identity.json`), `turns` i `sha256` (odcisk `turns`). Każda tura ma pole `user` zgodne z panelem, niepuste `answer` i `cutoff=false`.
+- `complete.json` zawiera ten sam `identity`, liczniki `conversations` i `turns`, `diagnostic_only=true` i `sha256` tablicy obiektów z plików przypadków w kolejności panelu. Odcisk obiektu JSON to SHA-256 z `json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")`.
+
+```bash
+python -m scripts.academy.gemma_conversation_compare reuse-base \
+  --panel panel.json --source stara-baza --expected plan/identity.json --target baza
+python -m scripts.academy.gemma_conversation_compare blind \
+  --panel panel.json --base baza --adapter kandydat --rubric rubric.md --output pakiet
+python -m scripts.academy.gemma_conversation_compare compare \
+  --panel panel.json --base baza --adapter kandydat --rubric rubric.md \
+  --blind pakiet/reviewer.json --key pakiet/key.json --review oceny.json --output raport.json
+```
+
+1. `reuse-base` porównuje profil źródła z polem `profile` pliku `--expected`. Może skopiować częściową bazę. Brakujące rozmowy z `pending_generation` i końcową pieczęć uzupełnia zewnętrzny ewaluator. Zachowaj źródłowy `identity.json`, w tym historyczny skrót rubryki.
+2. `blind` wymaga kompletnych wariantów o różnych nazwach katalogów i zgodnych profilach. Przy kilku adapterach powtórz `--adapter` w obu poleceniach. Bieżąca rubryka wiąże pakiet oceny. Zmiana rubryki wymaga osobnego pakietu. Recenzent otrzymuje rubrykę i `reviewer.json` w formacie `{"bundle_id":"…","cases":[...]}`. W każdym przypadku `answers` zawiera warianty w losowej kolejności, a każdy wariant listę tur z `text` i `truncated`. Operator zachowuje `manifest.json` i prywatny `key.json` o strukturze `{"salt":"…","mapping":{...}}`. Pole `bundle_id` wylicza `blind` jako odcisk manifestu (skróty panelu, rubryki i pieczęcie wariantów) oraz całego klucza z losową solą.
+3. `compare` sprawdza te same warianty, panel, rubrykę, pakiet, klucz i `oceny.json`. W `oceny.json` użyj struktury `{"bundle_id":"…","grades":[{"id":"…","grades":[...]}]}`. Skopiuj `bundle_id` z `reviewer.json`. Zachowaj kolejność `cases` i kolejność `answers` w każdym przypadku. Wpis `{"pass":"10","critical":[2],"reason":"Pomyłka wykonawcy w drugiej turze."}` pokazuje jeden bit na turę i numery błędów krytycznych od 1. Rozstrzygnij sporne oceny przed porównaniem. Raport `diagnostic_only` nie upoważnia do aktywacji adaptera.

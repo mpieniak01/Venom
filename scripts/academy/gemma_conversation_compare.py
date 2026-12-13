@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 from random import SystemRandom
+from secrets import token_hex
 
 from venom_core.services.remote_training.lifecycle import atomic_json, file_lock
 from venom_core.services.remote_training.paths import operator_path
@@ -86,11 +87,14 @@ def _profile(identity: dict, panel_hash: str) -> dict:
         if not _HASH.fullmatch(profile[field]):
             raise ValueError(f"Invalid {field} fingerprint")
     weights = profile["weights"]
+    files = weights["files"]
     if (
         weights["model"] != "google/gemma-4-12B-it"
         or not re.fullmatch(r"[a-f0-9]{40}", weights["revision"])
+        or not isinstance(files, dict)
         or not all(
-            _HASH.fullmatch(weights["files"].get(name, {}).get("sha256", ""))
+            isinstance(files.get(name), dict)
+            and _HASH.fullmatch(files[name].get("sha256", ""))
             for name in _WEIGHTS
         )
     ):
@@ -277,7 +281,8 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
         grade = grades[i]
         marks, critical = grade["pass"], grade["critical"]
         if (
-            len(marks) != len(outputs)
+            not isinstance(marks, str)
+            or len(marks) != len(outputs)
             or set(marks) - {"0", "1"}
             or grade.get("unresolved")
             or not grade["reason"].strip()
@@ -303,7 +308,7 @@ def _delta(reference: dict, result: dict) -> dict:
     }
 
 
-def _matched_arms(cases, panel_hash, rubric_hash, base, adapters):
+def _matched_arms(cases, panel_hash, base, adapters):
     rows, seals, bindings = {}, {}, {}
     configuration = None
     for folder, is_base in [(base, True), *((path, False) for path in adapters)]:
@@ -314,14 +319,8 @@ def _matched_arms(cases, panel_hash, rubric_hash, base, adapters):
             configuration = profile
         else:
             _match(configuration, profile)
-        if (
-            pending
-            or receipt is None
-            or identity["profile"].get("rubric") != rubric_hash
-        ):
-            raise ValueError(
-                "Comparison requires complete sealed evidence for this rubric"
-            )
+        if pending or receipt is None:
+            raise ValueError("Comparison requires complete sealed generation evidence")
         if folder.name in rows:
             raise ValueError("Duplicate arm label")
         rows[folder.name], seals[folder.name] = records, receipt["sha256"]
@@ -334,19 +333,29 @@ def _visible(row: dict) -> list:
     return [{"text": t["answer"], "truncated": t["cutoff"]} for t in row["turns"]]
 
 
+def _review_intent(panel_hash: str, rubric_hash: str, seals: dict) -> dict:
+    return {
+        "panel_sha256": panel_hash,
+        "rubric_sha256": rubric_hash,
+        "generation_seals": seals,
+    }
+
+
+def _bundle_id(intent: dict, key: dict) -> str:
+    if not _HASH.fullmatch(key["salt"]):
+        raise ValueError("Invalid blind key salt")
+    return fingerprint({"intent": intent, "key": key})
+
+
 def prepare_blind(
     panel: Path, base: Path, adapters: list[Path], rubric: Path, target: Path
 ) -> None:
     cases, panel_hash = read_panel(panel)
     rubric_hash = hashlib.sha256(operator_path(rubric).read_bytes()).hexdigest()
-    rows, seals, _, _ = _matched_arms(cases, panel_hash, rubric_hash, base, adapters)
+    rows, seals, _, _ = _matched_arms(cases, panel_hash, base, adapters)
     target = operator_path(target)
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    intent = {
-        "panel_sha256": panel_hash,
-        "rubric_sha256": rubric_hash,
-        "generation_seals": seals,
-    }
+    intent = _review_intent(panel_hash, rubric_hash, seals)
     with file_lock(target / ".review.lock"):
         manifest_path = operator_path(target / "manifest.json")
         key_path = operator_path(target / "key.json")
@@ -359,25 +368,35 @@ def prepare_blind(
                 raise ValueError("Existing review lacks a manifest")
             atomic_json(manifest_path, intent)
         if key_path.exists():
-            mapping = read(key_path)
+            key_data = read(key_path)
         else:
             random = SystemRandom()
-            mapping = {c["id"]: random.sample(list(rows), len(rows)) for c in cases}
-            atomic_json(key_path, mapping)
+            key_data = {
+                "salt": token_hex(32),
+                "mapping": {
+                    c["id"]: random.sample(list(rows), len(rows)) for c in cases
+                },
+            }
+            atomic_json(key_path, key_data)
+        mapping = key_data["mapping"]
         if set(mapping) != {c["id"] for c in cases} or any(
             len(labels) != len(rows) or set(labels) != rows.keys()
             for labels in mapping.values()
         ):
             raise ValueError("Invalid existing blind key")
-        packet = [
-            {
-                **case,
-                "answers": [
-                    _visible(rows[label][case["id"]]) for label in mapping[case["id"]]
-                ],
-            }
-            for case in cases
-        ]
+        packet = {
+            "bundle_id": _bundle_id(intent, key_data),
+            "cases": [
+                {
+                    **case,
+                    "answers": [
+                        _visible(rows[label][case["id"]])
+                        for label in mapping[case["id"]]
+                    ],
+                }
+                for case in cases
+            ],
+        }
         if reviewer_path.exists():
             if read(reviewer_path) != packet:
                 raise ValueError("Existing reviewer packet differs")
@@ -397,10 +416,14 @@ def compare(
     cases, panel_hash = read_panel(panel)
     rubric_hash = hashlib.sha256(operator_path(rubric).read_bytes()).hexdigest()
     rows, seals, bindings, configuration = _matched_arms(
-        cases, panel_hash, rubric_hash, base, adapters
+        cases, panel_hash, base, adapters
     )
+    key_data, packet, submission = read(key), read(blind), read(review)
+    bundle_id = _bundle_id(_review_intent(panel_hash, rubric_hash, seals), key_data)
+    if packet["bundle_id"] != bundle_id or submission["bundle_id"] != bundle_id:
+        raise ValueError("Review bundle differs from the packet and key")
+    keys, blinded, reviewed = key_data["mapping"], packet["cases"], submission["grades"]
     marks = {arm: {} for arm in rows}
-    keys, blinded, reviewed = read(key), read(blind), read(review)
     if (
         set(keys) != {case["id"] for case in cases}
         or len(blinded) != len(cases)
@@ -446,7 +469,8 @@ def compare(
         "generation_seals": seals,
         "adapter_bindings": bindings,
         "generation_profile_sha256": fingerprint(configuration),
-        "review_sha256": fingerprint(reviewed),
+        "bundle_id": bundle_id,
+        "review_sha256": fingerprint(submission),
         "activation_authorized": False,
     }
 

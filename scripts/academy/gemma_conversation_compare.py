@@ -279,13 +279,15 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
         if outputs != hidden["answers"][i]:
             raise ValueError(f"Review answers differ for {name}")
         grade = grades[i]
-        marks, critical = grade["pass"], grade["critical"]
+        marks, critical, reason = grade["pass"], grade["critical"], grade["reason"]
         if (
             not isinstance(marks, str)
             or len(marks) != len(outputs)
             or set(marks) - {"0", "1"}
             or grade.get("unresolved")
-            or not grade["reason"].strip()
+            or not isinstance(reason, str)
+            or not reason.strip()
+            or not isinstance(critical, list)
             or len(set(critical)) != len(critical)
             or any(
                 type(t) is not int or not 1 <= t <= len(marks) or marks[t - 1] != "0"

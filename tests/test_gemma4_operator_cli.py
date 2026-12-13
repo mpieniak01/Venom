@@ -869,15 +869,20 @@ def test_conversation_compare_validates_review_and_reports_retention(
         conversations.main(other_args)
     assert exc.value.code == 2 and "Review bundle differs" in capsys.readouterr().err
 
-    original = grades[0]["grades"][0]["pass"]
-    grades[0]["grades"][0]["pass"] = {"0": 0, "1": 1}
-    conversations.atomic_json(review, submission)
-    with pytest.raises(SystemExit) as exc:
-        conversations.main(args)
-    assert (
-        exc.value.code == 2 and "Invalid or unresolved grade" in capsys.readouterr().err
-    )
-    grades[0]["grades"][0]["pass"] = original
+    grade = grades[0]["grades"][0]
+    for field, malformed in (
+        ("pass", {"0": 0, "1": 1}),
+        ("reason", 42),
+        ("critical", ""),
+    ):
+        original = grade[field]
+        grade[field] = malformed
+        conversations.atomic_json(review, submission)
+        with pytest.raises(SystemExit) as exc:
+            conversations.main(args)
+        assert exc.value.code == 2
+        assert "Invalid or unresolved grade" in capsys.readouterr().err
+        grade[field] = original
     conversations.atomic_json(review, submission)
 
     packet["cases"][0]["answers"][0][0]["text"] = "unreviewed text"

@@ -39,6 +39,24 @@ from .profiles import (
 )
 from .quality_native import evaluation_identity
 
+
+def conversation_review_matches(controller_plan: dict, remote: dict) -> bool:
+    requested = (
+        controller_plan["request"].get("campaign", {}).get("conversation_review")
+    )
+    plan = remote.get("plan")
+    actual = plan.get("conversation_review") if isinstance(plan, dict) else None
+    if requested is None:
+        return actual is None
+    if not isinstance(actual, dict):
+        return False
+    if requested.get("automatic") is not None:
+        return actual == controller_plan.get("conversation_review")
+    # Older controller plans serialized the optional field as null; the
+    # Academy plan omits it when automatic review is disabled.
+    return {"automatic": None, **requested} == {"automatic": None, **actual}
+
+
 _HASHES_FILENAME = "hashes.json"
 _MANIFEST_FILENAME = "manifest.json"
 _RESULT_SEAL_FILENAME = "result-seal.json"

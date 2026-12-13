@@ -397,12 +397,33 @@ def test_remote_conversation_review_requires_final_pins_without_rental(setup):
     host.plan.assert_not_called()
 
 
-def test_remote_conversation_review_survives_restart_and_waits_for_host_verdict(setup):
+@pytest.mark.parametrize("automatic", [False, True])
+def test_remote_conversation_review_survives_restart_and_waits_for_host_verdict(
+    setup, automatic
+):
     service, spec, clock, rental, host = setup
     spec = _review_spec(spec)
+    if automatic:
+        payload = spec.model_dump()
+        payload["campaign"]["conversation_review"]["automatic"] = {
+            "dev_panel": "dev-panel.json",
+            "parent_generation": "parent-dev",
+            "parent_judgments": "parent-dev/judgments.json",
+        }
+        spec = RemoteTextSpec.model_validate(payload)
+    review = spec.campaign.conversation_review.model_dump(exclude_none=True)
+    if automatic:
+        review["automatic"]["parent_judgments_sha256"] = PROFILE
+        service.local.validate.return_value["conversation_review"] = review
+
+    def host_state(status):
+        state = _review_remote(spec, status)
+        state["plan"]["conversation_review"] = review
+        return state
+
     queued = _launch(service, spec)
     pending = {
-        **_review_remote(spec, "awaiting_review"),
+        **host_state("awaiting_review"),
         "pending_conversation_reviews": [{"review_id": "qa-night"}],
     }
     host.start.return_value = pending
@@ -414,8 +435,8 @@ def test_remote_conversation_review_survives_restart_and_waits_for_host_verdict(
     host.status.side_effect = [
         TransportError("remote_ssh_timeout", retryable=True),
         pending,
-        _review_remote(spec, "succeeded"),
-        _review_remote(spec, "succeeded"),
+        host_state("succeeded"),
+        host_state("succeeded"),
     ]
     unavailable = restored.tick("night")
     assert unavailable["status"] == "running"
@@ -429,7 +450,19 @@ def test_remote_conversation_review_survives_restart_and_waits_for_host_verdict(
     assert waiting["deadline_at"] == queued["deadline_at"]
     assert waiting["recovery_attempts"] == 0
     assert waiting["result"]["best_qualified"] is None
-    assert host.plan.call_args.args[0]["conversation_review"]["final_mode"] == "remote"
+    sent_review = host.plan.call_args.args[0]["conversation_review"]
+    assert sent_review["final_mode"] == "remote"
+    if automatic:
+        assert waiting["plan"]["conversation_review"] == review
+        assert "parent_judgments_sha256" not in sent_review["automatic"]
+        changed_review = {
+            **review,
+            "automatic": {**review["automatic"], "parent_judgments_sha256": PLAN},
+        }
+        changed = host_state("succeeded")
+        changed["plan"]["conversation_review"] = changed_review
+        with pytest.raises(ValueError, match="campaign_remote_host_identity_mismatch"):
+            restored._observe(waiting, changed)
     assert waiting["plan"]["request"]["final_test_sha256"] == PLAN
     host.start.assert_called_once()
     host.resume.assert_not_called()

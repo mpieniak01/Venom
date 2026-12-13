@@ -2380,3 +2380,55 @@ def test_remote_campaign_resumes_from_prepared_host_through_final_review(
     qualified = controller().status(CAMPAIGN)
     assert qualified["result"]["outcome"] == "QUALIFIED"
     assert qualified["result"]["best_qualified"] is not None
+
+
+def test_automatic_remote_final_queue_runs_without_a_manual_receipt(
+    tmp_path, monkeypatch
+):
+    module = remote_text_qualification
+    queue = tmp_path / "remote-text-final-inputs"
+    queue.mkdir(mode=0o700)
+    directory = tmp_path / "remote-text" / CAMPAIGN
+    directory.mkdir(parents=True)
+    spec = module.QualificationInputs(
+        train=tmp_path / "train.jsonl",
+        dev=tmp_path / "dev.jsonl",
+        final_test=tmp_path / "final.jsonl",
+        calibration=tmp_path / "final.calibration.json",
+        snapshot=tmp_path,
+        training_venv=tmp_path,
+        max_seconds=120,
+        conversation_review_required=True,
+        conversation_review_id="run-final",
+    )
+    atomic_json(queue / f"{CAMPAIGN}.json", spec.model_dump(mode="json"))
+    state = {
+        "remote": {
+            "plan": {
+                "conversation_review": {
+                    "final_mode": "remote",
+                    "automatic": {"dev_panel": "dev-panel.json"},
+                }
+            }
+        },
+        "plan": {
+            "request": {
+                "final_test_sha256": PLAN,
+                "final_calibration_sha256": PROFILE,
+            }
+        },
+        "evidence": {},
+    }
+    read = Mock(side_effect=[None, {"status": "passed"}])
+    dispatch = Mock(return_value={"status": "passed"})
+    evaluator = Mock()
+    monkeypatch.setattr(module, "_controller_state", lambda *_: (directory, state))
+    monkeypatch.setattr(module, "read_qualification", read)
+    monkeypatch.setattr(module, "_dispatch", dispatch)
+
+    assert qualify_pending(tmp_path, evaluator=evaluator) == {
+        "status": "passed",
+        "campaign_id": CAMPAIGN,
+    }
+    assert qualify_pending(tmp_path, evaluator=evaluator) == {"status": "idle"}
+    dispatch.assert_called_once_with(tmp_path, directory, state, spec, evaluator)

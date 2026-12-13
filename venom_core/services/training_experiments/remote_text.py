@@ -18,7 +18,12 @@ from venom_core.services.remote_training.transport import TransportError
 
 from .campaign import CampaignService
 from .campaign_schema import CampaignId, CampaignSpec, Digest
-from .remote_text_evidence import artifact_path, summarize, sync_run
+from .remote_text_evidence import (
+    artifact_path,
+    conversation_review_matches,
+    summarize,
+    sync_run,
+)
 from .remote_text_qualification import read_qualification
 from .retention import fingerprint, read_object
 
@@ -114,14 +119,6 @@ def _remote_spec(spec: RemoteTextSpec) -> CampaignSpec:
     return campaign
 
 
-def _same_conversation_review(request: dict, remote: dict) -> bool:
-    expected = request["campaign"].get("conversation_review")
-    plan = remote.get("plan")
-    return expected is None or (
-        isinstance(plan, dict) and plan.get("conversation_review") == expected
-    )
-
-
 class RemoteTextService:
     """The controller owns billing lifetime; the remote Academy owns training."""
 
@@ -157,7 +154,7 @@ class RemoteTextService:
         if not final_test or state["remote"] is None:
             return
         try:
-            if not _same_conversation_review(request, state["remote"]):
+            if not conversation_review_matches(state["plan"], state["remote"]):
                 raise ValueError("campaign_remote_host_identity_mismatch")
             decision = read_qualification(
                 directory / "evidence",
@@ -219,6 +216,9 @@ class RemoteTextService:
             "remote_plan_sha256": local_plan["plan_sha256"],
             "profile_identity": local_plan["profile_identity"],
         }
+        review = campaign.conversation_review
+        if review is not None and review.automatic is not None:
+            expected["conversation_review"] = local_plan["conversation_review"]
         plan_hash = fingerprint(expected)
         quote = self._quote(spec, campaign.budget.max_seconds)
         reserve = quote["cleanup_reserve_seconds"]
@@ -373,7 +373,7 @@ class RemoteTextService:
             or remote.get("plan", {}).get("plan_sha256")
             != state["plan"]["remote_plan_sha256"]
             or remote.get("cutoff_at") != state["search_cutoff_at"]
-            or not _same_conversation_review(state["plan"]["request"], remote)
+            or not conversation_review_matches(state["plan"], remote)
             or not isinstance(remote.get("status"), str)
             or not isinstance(remote.get("trials"), list)
         ):

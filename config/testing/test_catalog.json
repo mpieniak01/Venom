@@ -52,20 +52,6 @@
   ],
   "tests": [
     {
-      "path": "tests/api/test_academy_openapi_contract.py",
-      "domain": "api",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/api/test_memory_api_pruning.py",
       "domain": "api",
       "test_type": "route_contract",

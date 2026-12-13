@@ -1,7 +1,6 @@
 # AUTO-GENERATED from config/testing/test_catalog.json
 # Do not edit manually. Run: make test-groups-sync
 
-tests/api/test_academy_openapi_contract.py
 tests/api/test_system_api.py
 tests/api/test_system_api_dynamic.py
 tests/ollama_bench/test_common_and_scoreboard.py

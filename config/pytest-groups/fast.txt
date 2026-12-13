@@ -5,7 +5,6 @@ tests/test_core_nervous_system.py
 tests/test_compose_skill.py
 tests/test_stack_manager.py
 tests/test_traffic_control_http_client.py
-tests/api/test_academy_openapi_contract.py
 tests/api/test_memory_api_pruning.py
 tests/api/test_memory_openapi_contract.py
 tests/api/test_system_api.py

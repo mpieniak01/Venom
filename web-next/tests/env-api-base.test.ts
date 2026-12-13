@@ -181,43 +181,38 @@ describe("env api base policy", () => {
     assert.deepEqual(calls, ["http://127.0.0.1:8800/api/v1/llm/simple/stream"]);
   });
 
-  it("routes guarded Academy, configuration and model resource calls from the local panel", async context => {
+  it("routes guarded configuration and model resource calls from the local panel", async context => {
     process.env.NEXT_PUBLIC_TRANSPORT_PROFILE = "trusted_lan";
     process.env.NEXT_PUBLIC_LOCAL_ADMIN_API_ORIGIN = "http://127.0.0.1:8800";
     setWindowLocation("http://127.0.0.1:3300");
     const calls: string[] = [];
-    context.mock.method(globalThis, "fetch", async (input: string) => {
+    let activationPayload: unknown;
+    context.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
       calls.push(input);
-      return Response.json({status: "success", profiles: []});
+      if (input.endsWith("/adapters/activate") && typeof init?.body === "string") {
+        activationPayload = JSON.parse(init.body);
+      }
+      return Response.json({ status: "success" });
     });
-    const { listExperimentProfiles } = await import("../lib/academy-experiments-api");
-    const { listCampaigns, campaignReportUrl } = await import("../lib/academy-campaign-api");
-    const { datasetConversionDownloadUrl, uploadDatasetConversionFiles } = await import("../lib/academy-api");
     const { writeRuntimeConfig } = await import("../lib/runtime-config-write");
     const { releaseAllModelResources } = await import("../hooks/use-api");
     const { activateAdapter, deactivateAdapter } = await import("../lib/models-api");
-    await listExperimentProfiles();
-    await listCampaigns();
-    await uploadDatasetConversionFiles({files: [new File(["test"], "sample.txt")]});
     await writeRuntimeConfig({ UI_THEME_DEFAULT: "venom-dark" });
     await releaseAllModelResources("llm");
-    await activateAdapter({ adapter_id: "existing", adapter_path: "/models/existing" });
+    const adapter = { adapter_id: "existing", adapter_path: "/models/existing", require_chat_signature: true };
+    await activateAdapter(adapter);
     await deactivateAdapter({ deploy_to_chat_runtime: false });
     const origin = "http://127.0.0.1:8800";
     assert.deepEqual(calls, [
-      `${origin}/api/v1/academy/experiments/profiles`,
-      `${origin}/api/v1/academy/experiments/campaigns`,
-      `${origin}/api/v1/academy/dataset/conversion/upload`,
       `${origin}/api/v1/config/runtime`,
       `${origin}/api/v1/system/models/recover-llm`,
       `${origin}/api/v1/models/adapters/activate`,
       `${origin}/api/v1/models/adapters/deactivate?deploy_to_chat_runtime=false`,
     ]);
-    assert.equal(campaignReportUrl("current"), `${origin}/api/v1/academy/experiments/campaigns/current/report`);
-    assert.equal(datasetConversionDownloadUrl("example"), `${origin}/api/v1/academy/dataset/conversion/files/example/download`);
+    assert.deepEqual(activationPayload, adapter);
     setWindowLocation("http://192.168.1.10:3300");
-    await listExperimentProfiles();
-    assert.equal(calls.at(-1), "/api/v1/academy/experiments/profiles");
+    await activateAdapter(adapter);
+    assert.equal(calls.at(-1), "/api/v1/models/adapters/activate");
   });
 
 });

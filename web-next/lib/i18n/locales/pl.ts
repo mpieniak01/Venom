@@ -8,7 +8,6 @@ import { mobileNav } from "./mobile-nav/pl";
 import { commandPalette } from "./command-palette/pl";
 import { commandCenter } from "./command-center/pl";
 import { quickActions } from "./quick-actions/pl";
-import { academy } from "./academy/pl";
 import { models } from "./models-locale/pl";
 import { serviceStatusLocale } from "./service-status-card/pl";
 import { queueCardLocale } from "./queue-card/pl";
@@ -68,7 +67,6 @@ export const pl = {
   commandPalette,
   commandCenter,
   quickActions,
-  academy,
   alertCenter: {
     title: "Centrum alertów",
     description: "Potok WebSocket `/ws/events` z filtrowaniem poziomów logów i szybkim kopiowaniem.",

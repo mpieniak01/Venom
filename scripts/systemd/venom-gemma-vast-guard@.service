@@ -13,5 +13,5 @@ Environment=ENV_FILE=%h/venom/.env.dev
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
 NoNewPrivileges=true
-ExecStart=%h/venom/.venv/bin/python -m scripts.academy.gemma_vast_campaign data/training/gemma-remote/%i --watchdog
+ExecStart=%h/venom/.venv/bin/python -m venom_module_academy.training.scripts.academy.gemma_vast_campaign data/training/gemma-remote/%i --watchdog
 TimeoutStartSec=160

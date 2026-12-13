@@ -34,13 +34,13 @@ export const coreNavItems: NavItem[] = [
     { href: "/inspector/model-introspection", label: "Introspekcja modelu", labelKey: "sidebar.nav.modelIntrospection", icon: Radar },
     { href: "/brain", label: "Graf wiedzy", labelKey: "sidebar.nav.brain", icon: Brain },
     { href: "/models", label: "Przeglad modeli", labelKey: "sidebar.nav.models", icon: Layers },
-    { href: "/academy", label: "Academy", labelKey: "sidebar.nav.academy", icon: GraduationCap },
     { href: "/workflow-control", label: "Workflow", labelKey: "sidebar.nav.workflowControl", icon: Workflow },
     { href: "/benchmark", label: "Benchmark", labelKey: "sidebar.nav.benchmark", icon: Gauge },
     { href: "/config", label: "Konfiguracja", labelKey: "sidebar.nav.config", icon: Settings },
 ];
 
 const optionalIcons: Record<string, LucideIcon> = {
+    "/academy": GraduationCap,
     "/cooperation-lab": FlaskConical,
     "/rider": Bot,
     "/smart-life": HousePlug,

@@ -30,7 +30,7 @@ const REQUEST_TIMEOUT_MS = Number.parseInt(
 );
 const CLEAN_NEXT = process.env.TURBO_SMOKE_CLEAN_NEXT === "1";
 
-const REQUIRED_ROUTES = ["/", "/academy", "/benchmark"];
+const REQUIRED_ROUTES = ["/", "/benchmark"];
 const RECENT_LOG_LINES = 120;
 const MAX_LOG_BUFFER_LINES = RECENT_LOG_LINES * 4;
 const FAILURE_HINTS = [

@@ -279,15 +279,14 @@ test("podobne odpowiedzi zdrowych lokalnych usług nie dowodzą połączenia pan
 });
 
 test("pełny profil z pominiętą latencją jest PARTIAL, nigdy PASS", () => {
-  const expected = ["smoke", "academy", "latency", "functional"];
+  const expected = ["smoke", "latency", "functional"];
   const records = [
     { profile: "smoke", status: "passed" },
-    { profile: "academy", status: "passed" },
     { profile: "latency", status: "skipped" },
     { profile: "functional", status: "passed" },
   ];
   assert.equal(summarizeProfiles(expected, records), "partial");
-  assert.equal(summarizeProfiles(expected, records.slice(0, 3)), "failed");
+  assert.equal(summarizeProfiles(expected, records.slice(0, 2)), "failed");
   assert.equal(summarizeProfiles(["latency"], [{ profile: "latency", status: "skipped" }]), "skipped");
   assert.equal(playwrightReportStatus({ suites: [{ specs: [{ tests: [
     { results: [{ status: "passed" }] }, { results: [{ status: "skipped" }] },
@@ -303,7 +302,6 @@ test("pełny profil w CI z pominiętą latencją zapisuje PARTIAL i nie kończy 
     writeFileSync(npm, `#!/bin/sh
 case "$2" in
  test:e2e:smoke) name=smoke; status=passed;;
- test:e2e:smoke:academy) name=academy; status=passed;;
  test:e2e:latency) name=latency; status=skipped;;
  test:e2e:functional) name=functional; status=passed;;
  *) exit 11;;
@@ -319,7 +317,7 @@ printf '{"profile":"%s","status":"%s"}\\n' "$name" "$status" >> "$E2E_PROFILE_RE
     assert.match(result.stdout, /E2E full: PARTIAL/);
     const report = JSON.parse(readFileSync(summary, "utf8"));
     assert.equal(report.status, "partial");
-    assert.equal(report.records.length, 4);
+    assert.equal(report.records.length, 3);
     assert.equal(report.records.find((record: { profile: string }) => record.profile === "latency").status, "skipped");
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -426,7 +424,6 @@ test("pełny lokalny profil z pominiętą latencją zwraca PARTIAL i kod 2", () 
 case "$2" in
  test:e2e:preflight) exit 0;;
  test:e2e:smoke) name=smoke; status=passed;;
- test:e2e:smoke:academy) name=academy; status=passed;;
  test:e2e:latency) name=latency; status=skipped;;
  test:e2e:functional) name=functional; status=passed;;
  *) exit 11;;
@@ -441,7 +438,7 @@ printf '{"profile":"%s","status":"%s"}\\n' "$name" "$status" >> "$E2E_PROFILE_RE
     assert.equal(result.status, 2, result.stderr);
     const payload = JSON.parse(readFileSync(summary, "utf8"));
     assert.equal(payload.status, "partial");
-    assert.equal(payload.records.length, 4);
+    assert.equal(payload.records.length, 3);
   } finally { rmSync(work, { recursive: true, force: true }); }
 });
 

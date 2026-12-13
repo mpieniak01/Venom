@@ -1,11 +1,16 @@
+import json
 import sys
+from contextlib import asynccontextmanager
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import APIRouter, FastAPI
+from httpx import ASGITransport, AsyncClient
 
 import venom_core.main as main_module
 from venom_core.api import dependencies as api_dependencies
+from venom_core.services import module_registry, runtime_admission
 
 
 @pytest.fixture(autouse=True)
@@ -96,34 +101,6 @@ def test_setup_router_dependencies_wires_globals(
     assert calls["models"]["kwargs"]["model_registry"] is main_module.model_registry
 
 
-def _install_academy_dummy_modules(monkeypatch):
-    professor_mod = ModuleType("venom_core.agents.professor")
-    dataset_mod = ModuleType("venom_core.learning.dataset_curator")
-    habitat_mod = ModuleType("venom_core.infrastructure.gpu_habitat")
-
-    class DummyProfessor:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-    class DummyDatasetCurator:
-        def __init__(self, lessons_store):
-            self.lessons_store = lessons_store
-
-    class DummyGPUHabitat:
-        def __init__(self, enable_gpu):
-            self.enable_gpu = enable_gpu
-
-    professor_mod.Professor = DummyProfessor
-    dataset_mod.DatasetCurator = DummyDatasetCurator
-    habitat_mod.GPUHabitat = DummyGPUHabitat
-
-    monkeypatch.setitem(sys.modules, "venom_core.agents.professor", professor_mod)
-    monkeypatch.setitem(sys.modules, "venom_core.learning.dataset_curator", dataset_mod)
-    monkeypatch.setitem(
-        sys.modules, "venom_core.infrastructure.gpu_habitat", habitat_mod
-    )
-
-
 @pytest.mark.parametrize("academy_enabled", [False, True])
 def test_initialize_model_services_restores_adapter(monkeypatch, academy_enabled):
     monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", academy_enabled)
@@ -151,11 +128,6 @@ def test_initialize_model_services_keeps_manager_when_restore_fails(monkeypatch)
 
     assert main_module.model_manager is model_manager
     model_manager.restore_active_adapter.assert_called_once_with()
-
-
-def test_initialize_academy_disabled_returns_early(monkeypatch):
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", False, raising=False)
-    main_module._initialize_academy()
 
 
 def test_get_orchestrator_kernel_prefers_task_dispatcher_kernel(monkeypatch):
@@ -508,166 +480,6 @@ async def test_build_voice_runtime_snapshot_ollama_stale_fallback(monkeypatch):
     assert snapshot["stale_reason"] == "probe down"
 
 
-def _patch_setup_routes(monkeypatch):
-    def make_dummy():
-        return SimpleNamespace(
-            set_dependencies=lambda *args, **kwargs: None, router=None
-        )
-
-    monkeypatch.setattr(main_module, "tasks_routes", make_dummy())
-    monkeypatch.setattr(main_module, "feedback_routes", make_dummy())
-    monkeypatch.setattr(main_module, "queue_routes", make_dummy())
-    monkeypatch.setattr(main_module, "metrics_routes", make_dummy())
-    monkeypatch.setattr(main_module, "memory_routes", make_dummy())
-    monkeypatch.setattr(main_module, "memory_projection_routes", make_dummy())
-    monkeypatch.setattr(main_module, "git_routes", make_dummy())
-    monkeypatch.setattr(main_module, "knowledge_routes", make_dummy())
-    monkeypatch.setattr(main_module, "agents_routes", make_dummy())
-    monkeypatch.setattr(main_module, "academy_routes", make_dummy())
-    monkeypatch.setattr(main_module, "system_deps", make_dummy())
-    monkeypatch.setattr(main_module, "nodes_routes", make_dummy())
-    monkeypatch.setattr(main_module, "strategy_routes", make_dummy())
-    monkeypatch.setattr(main_module, "models_routes", make_dummy())
-    monkeypatch.setattr(main_module, "flow_routes", make_dummy())
-    monkeypatch.setattr(main_module, "benchmark_routes", make_dummy())
-    monkeypatch.setattr(main_module, "calendar_routes", make_dummy())
-
-
-def _patch_setup_runtime_globals(monkeypatch):
-    monkeypatch.setattr(main_module, "state_manager", object())
-    monkeypatch.setattr(main_module, "request_tracer", object())
-    monkeypatch.setattr(main_module, "vector_store", object())
-    monkeypatch.setattr(main_module, "graph_store", object())
-    monkeypatch.setattr(main_module, "lessons_store", object())
-    monkeypatch.setattr(main_module, "session_store", object())
-    monkeypatch.setattr(main_module, "git_skill", object())
-    monkeypatch.setattr(main_module, "gardener_agent", object())
-    monkeypatch.setattr(main_module, "shadow_agent", object())
-    monkeypatch.setattr(main_module, "file_watcher", object())
-    monkeypatch.setattr(main_module, "documenter_agent", object())
-    monkeypatch.setattr(main_module, "background_scheduler", object())
-    monkeypatch.setattr(
-        main_module,
-        "service_monitor",
-        SimpleNamespace(set_orchestrator=lambda *_: None),
-    )
-    monkeypatch.setattr(main_module, "llm_controller", object())
-    monkeypatch.setattr(main_module, "model_manager", object())
-    monkeypatch.setattr(main_module, "node_manager", object())
-    monkeypatch.setattr(main_module, "benchmark_service", object())
-    monkeypatch.setattr(main_module, "google_calendar_skill", object())
-    monkeypatch.setattr(main_module, "model_registry", object())
-    monkeypatch.setattr(main_module, "hardware_bridge", object())
-    monkeypatch.setattr(main_module, "token_economist", None)
-
-
-def test_setup_router_dependencies_retries_professor_init_success(monkeypatch):
-    _patch_setup_routes(monkeypatch)
-    _patch_setup_runtime_globals(monkeypatch)
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", True, raising=False)
-    monkeypatch.setattr(main_module, "professor", None)
-    monkeypatch.setattr(main_module, "dataset_curator", object())
-    monkeypatch.setattr(main_module, "gpu_habitat", object())
-    monkeypatch.setattr(
-        main_module,
-        "orchestrator",
-        SimpleNamespace(task_dispatcher=SimpleNamespace(kernel=object())),
-    )
-
-    professor_mod = ModuleType("venom_core.agents.professor")
-
-    class DummyProfessor:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-    professor_mod.Professor = DummyProfessor
-    monkeypatch.setitem(sys.modules, "venom_core.agents.professor", professor_mod)
-
-    main_module.setup_router_dependencies()
-
-    assert isinstance(main_module.professor, DummyProfessor)
-    assert (
-        main_module.professor.kwargs["dataset_curator"] is main_module.dataset_curator
-    )
-
-
-def test_setup_router_dependencies_retries_professor_init_handles_exception(
-    monkeypatch,
-):
-    _patch_setup_routes(monkeypatch)
-    _patch_setup_runtime_globals(monkeypatch)
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", True, raising=False)
-    monkeypatch.setattr(main_module, "professor", None)
-    monkeypatch.setattr(main_module, "dataset_curator", object())
-    monkeypatch.setattr(main_module, "gpu_habitat", object())
-    monkeypatch.setattr(
-        main_module,
-        "orchestrator",
-        SimpleNamespace(task_dispatcher=SimpleNamespace(kernel=object())),
-    )
-
-    professor_mod = ModuleType("venom_core.agents.professor")
-
-    class FailingProfessor:
-        def __init__(self, **_kwargs):
-            raise RuntimeError("boom")
-
-    professor_mod.Professor = FailingProfessor
-    monkeypatch.setitem(sys.modules, "venom_core.agents.professor", professor_mod)
-
-    main_module.setup_router_dependencies()
-
-    assert main_module.professor is None
-
-
-def test_initialize_academy_self_learning_init_error_sets_none(monkeypatch):
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", True, raising=False)
-    monkeypatch.setattr(main_module, "vector_store", object())
-    monkeypatch.setattr(main_module, "model_manager", object())
-    monkeypatch.setattr(main_module, "lessons_store", object())
-    monkeypatch.setattr(
-        main_module,
-        "initialize_academy",
-        lambda **_kwargs: (object(), object(), object()),
-    )
-
-    failing_module = ModuleType("venom_core.services.academy.self_learning_service")
-
-    class FailingSelfLearningService:
-        def __init__(self, **_kwargs):
-            raise RuntimeError("init failed")
-
-    failing_module.SelfLearningService = FailingSelfLearningService
-    monkeypatch.setitem(
-        sys.modules,
-        "venom_core.services.academy.self_learning_service",
-        failing_module,
-    )
-
-    main_module._initialize_academy()
-    assert main_module.self_learning_service is None
-
-
-def test_setup_router_dependencies_ignores_self_learning_refresh_error(monkeypatch):
-    _patch_setup_routes(monkeypatch)
-    _patch_setup_runtime_globals(monkeypatch)
-    monkeypatch.setattr(main_module.SETTINGS, "ENABLE_ACADEMY", False, raising=False)
-    monkeypatch.setattr(main_module, "professor", None)
-    monkeypatch.setattr(main_module, "dataset_curator", None)
-    monkeypatch.setattr(main_module, "gpu_habitat", None)
-    monkeypatch.setattr(main_module, "lessons_store", None)
-    monkeypatch.setattr(main_module, "orchestrator", None)
-    monkeypatch.setattr(
-        main_module,
-        "self_learning_service",
-        SimpleNamespace(
-            set_runtime_dependencies=MagicMock(side_effect=RuntimeError("boom"))
-        ),
-    )
-
-    main_module.setup_router_dependencies()
-
-
 def test_initialize_ghost_agent_if_enabled_returns_when_feature_disabled(monkeypatch):
     monkeypatch.setattr(
         main_module.SETTINGS, "ENABLE_GHOST_AGENT", False, raising=False
@@ -732,8 +544,13 @@ def test_initialize_ghost_agent_if_enabled_handles_init_exception(monkeypatch):
     assert main_module.ghost_agent is None
 
 
-@pytest.mark.asyncio
-async def test_lifespan_invokes_ghost_init_step(monkeypatch):
+@pytest.fixture
+def isolated_main_lifespan(monkeypatch):
+    monkeypatch.setattr(
+        runtime_admission,
+        "get_runtime_admission",
+        lambda: SimpleNamespace(claim_host=MagicMock()),
+    )
     monkeypatch.setattr(main_module, "validate_environment_policy", lambda: None)
     monkeypatch.setattr(main_module, "_initialize_observability", AsyncMock())
     monkeypatch.setattr(main_module, "_initialize_model_services", lambda: None)
@@ -742,7 +559,6 @@ async def test_lifespan_invokes_ghost_init_step(monkeypatch):
     monkeypatch.setattr(main_module, "_initialize_orchestrator", lambda: None)
     monkeypatch.setattr(main_module, "_ensure_storage_dirs", lambda: "/tmp/venom-tests")
     monkeypatch.setattr(main_module, "_initialize_memory_stores", lambda: None)
-    monkeypatch.setattr(main_module, "_initialize_academy", lambda: None)
     monkeypatch.setattr(main_module, "_initialize_token_economist", lambda: None)
     monkeypatch.setattr(main_module, "_initialize_gardener_and_git", AsyncMock())
     monkeypatch.setattr(main_module, "_initialize_background_scheduler", AsyncMock())
@@ -757,7 +573,12 @@ async def test_lifespan_invokes_ghost_init_step(monkeypatch):
     shutdown_runtime = AsyncMock()
     monkeypatch.setattr(main_module, "_shutdown_runtime_components", shutdown_runtime)
     monkeypatch.setattr(main_module, "audio_engine", None)
+    return ghost_init, setup_routes, shutdown_runtime
 
+
+@pytest.mark.asyncio
+async def test_lifespan_invokes_ghost_init_step(isolated_main_lifespan):
+    ghost_init, setup_routes, shutdown_runtime = isolated_main_lifespan
     app = SimpleNamespace(state=SimpleNamespace())
     async with main_module.lifespan(app):
         if hasattr(app.state, "startup_llm_task"):
@@ -925,3 +746,127 @@ def test_shutdown_runtime_components_stops_all_components_when_set(monkeypatch):
         assert main_module.startup_runtime_retention_task is None
 
     asyncio.run(_runner())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scenario", "academy_status", "reasons"),
+    [
+        ("absent", 404, []),
+        ("disabled", 404, ["feature_disabled"]),
+        ("missing_package", 404, ["router_import_failed"]),
+        ("unavailable", 503, ["module_initialization_failed"]),
+        ("active", 200, ["router_loaded"]),
+        ("duplicate", 200, ["router_loaded", "duplicate_module"]),
+    ],
+)
+async def test_academy_starts_only_through_manifest(
+    monkeypatch, tmp_path, isolated_main_lifespan, scenario, academy_status, reasons
+):
+    kernel = object()
+    lessons = object()
+    vector_store = object()
+    model_manager = object()
+    monkeypatch.setattr(
+        main_module,
+        "orchestrator",
+        SimpleNamespace(task_dispatcher=SimpleNamespace(kernel=kernel)),
+    )
+    monkeypatch.setattr(main_module, "lessons_store", lessons)
+    monkeypatch.setattr(main_module, "vector_store", vector_store)
+    monkeypatch.setattr(main_module, "model_manager", model_manager)
+    starts = []
+    stops = []
+
+    @asynccontextmanager
+    async def module_lifespan(app):
+        context = app.state.academy_host_context
+        assert context.settings is main_module.SETTINGS
+        assert context.lessons_store is lessons
+        assert context.vector_store is vector_store
+        assert context.model_manager is model_manager
+        assert context.get_kernel() is kernel
+        assert app.state.operator_task_providers == {}
+        starts.append(context)
+        if scenario == "unavailable":
+            raise RuntimeError("unavailable test module")
+        app.state.operator_task_providers["academy"] = object()
+        try:
+            yield
+        finally:
+            app.state.operator_task_providers.pop("academy")
+            stops.append(context)
+
+    router = APIRouter(lifespan=module_lifespan)
+
+    @router.get("/api/v1/academy/status")
+    async def academy():
+        return {"ok": True}
+
+    @router.get("/api/v1/academy-self-learning/status")
+    async def self_learning():
+        return {"ok": True}
+
+    module = ModuleType("test_optional_academy")
+    module.router = router
+    if scenario != "missing_package":
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    manifest_payload = {
+        "module_id": "academy",
+        "backend": {
+            "router_import": f"{module.__name__}:router",
+            "feature_flag": "ENABLE_ACADEMY",
+            "module_api_version": "1.0.0",
+            "min_core_version": "1.11.0",
+            "data_policy": {
+                "storage_mode": "core_prefixed",
+                "mutation_guard": "core_environment_policy",
+                "state_files": [],
+            },
+        },
+    }
+    manifests = []
+    if scenario != "absent":
+        manifest = tmp_path / "module.json"
+        manifest.write_text(json.dumps(manifest_payload))
+        manifests.append(f"manifest:{manifest}")
+    if scenario == "duplicate":
+        duplicate = tmp_path / "duplicate.json"
+        duplicate.write_text(json.dumps(manifest_payload))
+        manifests.append(f"manifest:{duplicate}")
+    settings = SimpleNamespace(
+        API_OPTIONAL_MODULES=",".join(manifests),
+        ENABLE_ACADEMY=scenario != "disabled",
+        CORE_RUNTIME_VERSION=main_module.APP_VERSION,
+    )
+    app = FastAPI(lifespan=main_module.lifespan)
+
+    @app.get("/api/v1/models/adapters")
+    async def adapters():
+        return {"adapters": ["ready-before-academy"]}
+
+    load_router = MagicMock(wraps=module_registry._load_router)
+    monkeypatch.setattr(module_registry, "_load_router", load_router)
+    module_registry.include_optional_api_routers(app, settings)
+    assert load_router.call_count == (0 if scenario in {"absent", "disabled"} else 1)
+
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get("/api/v1/models/adapters")
+            assert response.json() == {"adapters": ["ready-before-academy"]}
+            response = await client.get("/api/v1/academy/status")
+            assert response.status_code == academy_status
+            response = await client.get("/api/v1/academy-self-learning/status")
+            assert response.status_code == academy_status
+        assert ("academy" in app.state.operator_task_providers) == (
+            academy_status == 200
+        )
+        assert [
+            row["reason_code"] for row in app.state.optional_module_diagnostics
+        ] == reasons
+
+    assert len(starts) == int(scenario in {"active", "duplicate", "unavailable"})
+    assert len(stops) == int(scenario in {"active", "duplicate"})
+    assert app.state.operator_task_providers == {}

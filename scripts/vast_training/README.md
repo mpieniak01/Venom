@@ -16,7 +16,7 @@ Wymagane NVIDIA, sterownik >=580 oraz BF16/Ampere lub nowsza architektura.
 Przy Blackwell/MoE potrzebny jest oddzielny obraz/kwalifikacja kerneli; ten zestaw
 nie deklaruje obsługi wszystkich nowych GPU ani wszystkich architektur modeli.
 
-Nie kopiuj requirements-academy.txt do tego obrazu: lokalny Academy ma inny pin
+Nie kopiuj wymagań z repozytorium Academy do tego obrazu: lokalny Academy ma inny pin
 TRL/Torch i nie jest kwalifikacją środowiska chmurowego. Adaptery importuj dopiero
 po sprawdzeniu zgodności modelu bazowego, jego SHA, tokenizera i runtime docelowego.
 

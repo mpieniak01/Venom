@@ -117,7 +117,7 @@ Minimal Academy contract after 196:
 - backend: `tests/test_academy_self_learning_routes.py` keeps structured `reason_code` error mapping for self-learning routes,
 - frontend: `web-next/tests/academy-training-picker.test.ts` and `web-next/tests/self-learning-ui.component.test.tsx` keep explicit `server + model + base_model` selection semantics,
 - frontend: `web-next/tests/self-learning-panel-error.test.tsx` and `web-next/tests/academy-api.test.ts` keep structured error presentation in UI,
-- frontend/browser: `web-next/tests/academy-smoke.spec.ts` keeps the canonical flow `repo_readmes -> adapter canonical metadata -> activate -> chat`.
+- frontend/browser: [Academy Playwright smoke](https://github.com/mpieniak01/venom-module-academy/blob/codex/academy-extraction-pr2/web-next/tests/academy-smoke.spec.ts) keeps the canonical flow `repo_readmes -> adapter canonical metadata -> activate -> chat`.
 
 Rules:
 

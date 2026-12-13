@@ -308,11 +308,6 @@
       "status": "deferred",
       "manifest": "requirements-profile-vllm.txt",
       "reason": "vLLM component migration and its locks are outside this release."
-    },
-    "academy": {
-      "status": "deferred",
-      "manifest": "requirements-academy.txt",
-      "reason": "Academy migration and its locks are outside this release."
     }
   },
   "python_target": "3.14.8",

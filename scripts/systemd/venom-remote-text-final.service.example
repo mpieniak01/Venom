@@ -7,6 +7,6 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=/srv/venom
 Environment=ENV_FILE=/srv/venom/.env.dev
-ExecStart=/srv/venom/.venv/bin/python -m venom_core.services.training_experiments.remote_text_qualification /srv/venom-data/training/experiments --pending
+ExecStart=/srv/venom/.venv/bin/python -m venom_module_academy.services.training_experiments.remote_text_qualification /srv/venom-data/training/experiments --pending
 UMask=0077
 NoNewPrivileges=true

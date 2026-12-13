@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/srv/venom
 Environment=ENV_FILE=/srv/venom/.env.dev
-ExecStart=/srv/venom/.venv/bin/python -m venom_core.services.training_experiments.remote_text_supervisor
+ExecStart=/srv/venom/.venv/bin/python -m venom_module_academy.services.training_experiments.remote_text_supervisor
 Restart=on-failure
 RestartSec=5
 UMask=0077

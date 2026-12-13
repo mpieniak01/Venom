@@ -437,18 +437,11 @@ scheduler.add_interval_job(
 
 ## API Reference (v2.0 - FastAPI)
 
-The Academy is now fully integrated with the FastAPI backend and web UI.
+The optional Academy module provides the training API and Web panel.
 
 ### Installation
 
-```bash
-# Install Academy dependencies
-pip install -r requirements-academy.txt
-
-# Enable in .env
-ENABLE_ACADEMY=true
-ACADEMY_ENABLE_GPU=true
-```
+Follow the [Academy module installation guide](https://github.com/mpieniak01/venom-module-academy). Add its manifest to the existing `API_OPTIONAL_MODULES` list, set `ENABLE_ACADEMY=true` to enable the API, and set `NEXT_PUBLIC_FEATURE_ACADEMY=true` before building Web to expose the panel. Keep existing storage paths and use the training requirements from the same module release.
 
 ### REST API Endpoints
 

@@ -1,10 +1,12 @@
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,13 +48,6 @@ from venom_core.api.middleware.http_audit import (
 from venom_core.api.middleware.traffic_control import TrafficControlMiddleware
 
 # Import routers
-from venom_core.api.routes import academy as academy_routes
-from venom_core.api.routes import (
-    academy_experiment_campaigns as academy_experiment_campaign_routes,
-)
-from venom_core.api.routes import academy_experiments as academy_experiments_routes
-from venom_core.api.routes import academy_models as academy_models_routes
-from venom_core.api.routes import academy_self_learning as academy_self_learning_routes
 from venom_core.api.routes import agents as agents_routes
 from venom_core.api.routes import audit_stream as audit_stream_routes
 from venom_core.api.routes import benchmark as benchmark_routes
@@ -103,7 +98,7 @@ from venom_core.api.transport_access import (
     is_localhost_request,
     local_panel_origins,
 )
-from venom_core.bootstrap.agents import initialize_academy, initialize_calendar_skill
+from venom_core.bootstrap.agents import initialize_calendar_skill
 from venom_core.bootstrap.model_services import initialize_model_services
 from venom_core.bootstrap.observability import initialize_observability
 from venom_core.bootstrap.router_wiring import (
@@ -179,6 +174,10 @@ from venom_core.utils.llm_runtime import probe_runtime_status, warmup_local_runt
 from venom_core.utils.logger import get_logger, set_event_broadcaster
 from venom_core.utils.runtime_names import is_multi_runtime
 from venom_core.version import APP_VERSION
+
+if TYPE_CHECKING:
+    from venom_core.config import Settings
+    from venom_core.core.model_manager import ModelManager
 
 logger = get_logger(__name__)
 TESTING_MODE = bool(os.getenv("PYTEST_CURRENT_TEST"))
@@ -1002,12 +1001,6 @@ model_registry = None
 # Inicjalizacja Google Calendar Skill (THE_CALENDAR)
 google_calendar_skill = None
 
-# Inicjalizacja THE_ACADEMY (Knowledge Distillation & Fine-tuning)
-professor = None
-dataset_curator = None
-gpu_habitat = None
-self_learning_service = None
-
 # Inicjalizacja TokenEconomist (Token Usage & Cost Tracking)
 token_economist = None
 
@@ -1339,39 +1332,6 @@ def _initialize_calendar_skill() -> None:
         google_calendar_skill = calendar_skill
 
 
-def _initialize_academy() -> None:
-    """Inicjalizacja komponentów THE_ACADEMY (trenowanie modeli)."""
-    global professor, dataset_curator, gpu_habitat, self_learning_service
-
-    professor, dataset_curator, gpu_habitat = initialize_academy(
-        settings=SETTINGS,
-        logger=logger,
-        lessons_store=lessons_store,
-        get_orchestrator_kernel=_get_orchestrator_kernel,
-    )
-    if not SETTINGS.ENABLE_ACADEMY:
-        self_learning_service = None
-        return
-    try:
-        from venom_core.services.academy.self_learning_service import (
-            SelfLearningService,
-        )
-
-        storage_dir = str(Path(SETTINGS.STORAGE_PREFIX) / "data/academy/self_learning")
-        self_learning_service = SelfLearningService(
-            storage_dir=storage_dir,
-            vector_store=vector_store,
-            gpu_habitat=gpu_habitat,
-            model_manager=model_manager,
-            trainable_models_loader=academy_models_routes.list_trainable_models,
-            is_model_trainable_fn=academy_models_routes.is_model_trainable,
-        )
-        logger.info("SelfLearningService zainicjalizowany")
-    except Exception as exc:
-        logger.warning("Nie udało się zainicjalizować SelfLearningService: %s", exc)
-        self_learning_service = None
-
-
 def _initialize_token_economist() -> None:
     """Inicjalizacja TokenEconomist dla śledzenia użycia tokenów i kosztów."""
     global token_economist
@@ -1681,6 +1641,17 @@ async def _shutdown_runtime_components() -> None:
     logger.info("Aplikacja zamknięta")
 
 
+@dataclass(frozen=True)
+class AcademyHostContext:
+    """Runtime dependencies supplied to the Academy module by its host."""
+
+    settings: "Settings"
+    lessons_store: LessonsStore | None
+    vector_store: VectorStore | None
+    model_manager: "ModelManager | None"
+    get_kernel: Callable[[], Any]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Zarządzanie cyklem życia aplikacji."""
@@ -1696,16 +1667,6 @@ async def lifespan(app: FastAPI):
     _initialize_orchestrator()
     workspace_path = _ensure_storage_dirs()
     _initialize_memory_stores()
-    _initialize_academy()  # Inicjalizacja THE_ACADEMY
-    app.state.operator_task_providers = {}
-    if SETTINGS.ENABLE_ACADEMY:
-        from venom_core.services.training_experiments.operator import (
-            create_campaign_operator_provider,
-        )
-
-        app.state.operator_task_providers["academy"] = (
-            create_campaign_operator_provider()
-        )
     _initialize_token_economist()  # Inicjalizacja TokenEconomist
     await _initialize_gardener_and_git(workspace_path)
     await _initialize_background_scheduler()
@@ -1719,6 +1680,14 @@ async def lifespan(app: FastAPI):
     await _initialize_shadow_stack()
     _initialize_ghost_agent_if_enabled()
     setup_router_dependencies()
+    app.state.operator_task_providers = {}
+    app.state.academy_host_context = AcademyHostContext(
+        settings=SETTINGS,
+        lessons_store=lessons_store,
+        vector_store=vector_store,
+        model_manager=model_manager,
+        get_kernel=_get_orchestrator_kernel,
+    )
     logger.info("Aplikacja uruchomiona - zależności routerów ustawione")
     startup_llm_task = asyncio.create_task(_ensure_local_llm_ready())
     app.state.startup_llm_task = startup_llm_task
@@ -1764,39 +1733,9 @@ async def audit_http_requests(request: Request, call_next):
 # Funkcja do ustawienia zależności routerów - wywoływana po inicjalizacji w lifespan
 def setup_router_dependencies():
     """Konfiguracja zależności routerów po inicjalizacji."""
-    global professor, self_learning_service
-
     logger.info(
         f"Setting system dependencies. Orchestrator: {orchestrator is not None}"
     )
-
-    # Academy: druga próba inicjalizacji Professor po pełnym starcie orchestratora.
-    retry_kernel = _get_orchestrator_kernel()
-    if (
-        SETTINGS.ENABLE_ACADEMY
-        and professor is None
-        and dataset_curator is not None
-        and gpu_habitat is not None
-        and lessons_store is not None
-        and retry_kernel is not None
-    ):
-        try:
-            from venom_core.agents.professor import Professor
-
-            professor = Professor(
-                kernel=retry_kernel,
-                dataset_curator=dataset_curator,
-                gpu_habitat=gpu_habitat,
-                lessons_store=lessons_store,
-            )
-            logger.info(
-                "✅ Professor zainicjalizowany (retry po starcie orchestratora)"
-            )
-        except Exception as exc:
-            logger.warning(
-                "Nie udało się zainicjalizować Professor w setup_router_dependencies: %s",
-                exc,
-            )
 
     apply_router_dependencies(
         api_deps=api_deps,
@@ -1814,8 +1753,6 @@ def setup_router_dependencies():
             benchmark_coding_routes=benchmark_coding_routes,
             calendar_routes=calendar_routes,
             memory_projection_routes=memory_projection_routes,
-            academy_routes=academy_routes,
-            academy_self_learning_routes=academy_self_learning_routes,
         ),
         runtime=RuntimeDependencies(
             orchestrator=orchestrator,
@@ -1842,26 +1779,9 @@ def setup_router_dependencies():
             coding_benchmark_service=coding_benchmark_service,
             runtime_exclusive_guard=runtime_exclusive_guard,
             google_calendar_skill=google_calendar_skill,
-            professor=professor,
-            dataset_curator=dataset_curator,
-            gpu_habitat=gpu_habitat,
-            self_learning_service=self_learning_service,
             ghost_agent=ghost_agent,
         ),
     )
-    if self_learning_service is not None:
-        try:
-            self_learning_service.set_runtime_dependencies(
-                vector_store=vector_store,
-                gpu_habitat=gpu_habitat,
-                model_manager=model_manager,
-                trainable_models_loader=academy_models_routes.list_trainable_models,
-                is_model_trainable_fn=academy_models_routes.is_model_trainable,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Nie udało się odświeżyć zależności SelfLearningService: %s", exc
-            )
 
 
 # W trybie testowym (np. httpx ASGITransport bez lifespan) preinicjalizujemy
@@ -1903,10 +1823,6 @@ app.include_router(memory_projection_routes.router)
 app.include_router(git_routes.router)
 app.include_router(feedback_routes.router)
 app.include_router(learning_routes.router)
-app.include_router(academy_routes.router)
-app.include_router(academy_experiments_routes.router)
-app.include_router(academy_experiment_campaign_routes.router)
-app.include_router(academy_self_learning_routes.router)
 app.include_router(llm_simple_routes.router)
 app.include_router(studio_operation_simulation_routes.router)
 app.include_router(chat_audio_routes.router)

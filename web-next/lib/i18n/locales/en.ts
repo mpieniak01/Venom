@@ -8,7 +8,6 @@ import { mobileNav } from "./mobile-nav/en";
 import { commandPalette } from "./command-palette/en";
 import { commandCenter } from "./command-center/en";
 import { quickActions } from "./quick-actions/en";
-import { academy } from "./academy/en";
 import { models } from "./models-locale/en";
 import { serviceStatusLocale } from "./service-status-card/en";
 import { queueCardLocale } from "./queue-card/en";
@@ -248,7 +247,6 @@ export const en = {
       unknown: "Unknown",
     },
   },
-  academy,
   logs: logsLocale,
   tasks: tasksLocale,
   brain: brainLocale,

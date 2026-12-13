@@ -18,8 +18,6 @@ class RouterModules:
     benchmark_coding_routes: Any
     calendar_routes: Any
     memory_projection_routes: Any
-    academy_routes: Any
-    academy_self_learning_routes: Any
 
 
 @dataclass(frozen=True)
@@ -48,10 +46,6 @@ class RuntimeDependencies:
     coding_benchmark_service: Any
     runtime_exclusive_guard: Any
     google_calendar_skill: Any
-    professor: Any
-    dataset_curator: Any
-    gpu_habitat: Any
-    self_learning_service: Any
     ghost_agent: Any = None
 
 
@@ -133,13 +127,3 @@ def apply_router_dependencies(
     )
     routes.calendar_routes.set_dependencies(runtime.google_calendar_skill)
     routes.memory_projection_routes.set_dependencies(runtime.vector_store)
-    routes.academy_routes.set_dependencies(
-        professor=runtime.professor,
-        dataset_curator=runtime.dataset_curator,
-        gpu_habitat=runtime.gpu_habitat,
-        lessons_store=runtime.lessons_store,
-        model_manager=runtime.model_manager,
-    )
-    routes.academy_self_learning_routes.set_dependencies(
-        self_learning_service=runtime.self_learning_service,
-    )

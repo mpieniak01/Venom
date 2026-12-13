@@ -1135,9 +1135,37 @@ def _utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _length_cutoff(answer: dict) -> bool:
+    return (
+        answer.get("finish") == "length"
+        and "error" in answer
+        and answer["error"] is None
+        and isinstance(answer.get("text"), str)
+    )
+
+
+def _cutoff_grade(spec: dict, case: dict, answer: dict) -> dict:
+    # A sealed truncated generation fails every criterion without a model call.
+    grade = local._grade(None, claim_rubric(spec), case, answer, judge=JUDGE)
+    return {
+        **grade,
+        "record_id": case["record_id"],
+        "reason": "generation_length_cutoff",
+        "model_review_call": None,
+    }
+
+
 def verify_review_receipt(
     pin: QualificationRemote, spec: dict, case: dict, answer: dict, grade: dict
 ) -> None:
+    if _length_cutoff(answer):
+        observed = {
+            k: v for k, v in grade.items() if k not in {"label", "review_reused_from"}
+        }
+        _require(
+            stable_hash(observed) == stable_hash(_cutoff_grade(spec, case, answer))
+        )
+        return
     body = request_payload(spec, case, answer)
     raw = grade.get("model_review_call")
     if not isinstance(raw, dict):
@@ -1434,7 +1462,9 @@ def review_bundle(
         bool(plan) and len({(ident, label) for ident, label, _ in plan}) == len(plan)
     )
     payloads = [
-        request_payload(calibration["cases"][ident], cases[ident], answer)
+        None
+        if _length_cutoff(answer)
+        else request_payload(calibration["cases"][ident], cases[ident], answer)
         for ident, _, answer in plan
     ]
     plan_sha = stable_hash(
@@ -1470,6 +1500,12 @@ def review_bundle(
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("experiment_judge_time_limit")
+                if body is None:
+                    grade = _cutoff_grade(
+                        calibration["cases"][ident], cases[ident], answer
+                    )
+                    observations.append({**grade, "label": label})
+                    continue
                 reservation = reserve(body)
                 if (
                     reservation > per_request

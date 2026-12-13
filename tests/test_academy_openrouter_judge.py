@@ -466,6 +466,50 @@ def review_env(tmp_path, monkeypatch, packet):
     return calibration, bundle, pin, state, tmp_path / "reviews"
 
 
+def test_length_cutoff_is_a_verified_failure_without_a_remote_call(review_env, packet):
+    calibration, bundle, pin, state, root = review_env
+    spec, case, complete = packet
+    cutoff = {**complete, "finish": "length"}
+    bundle["answers"][0]["answers"] = {"A": cutoff, "B": complete}
+    grades = judge.review_bundle(calibration, bundle, "mixed", 10)
+    grade, normal = grades
+    assert grade == {
+        "record_id": case["record_id"],
+        "label": "A",
+        "criteria": {"place": False},
+        "polish_ok": False,
+        "natural_ok": False,
+        "critical_error": False,
+        "reason": "generation_length_cutoff",
+        "review": None,
+        "model_review_call": None,
+    }
+    assert normal["criteria"] == {"place": True}
+    judge.verify_review_receipt(pin, spec, case, cutoff, grade)
+    assert judge.review_bundle(calibration, bundle, "mixed", 10) == grades
+    assert len(state["calls"]) == len(list((root / "receipts").glob("*.json"))) == 1
+    for damaged in (
+        {**grade, "criteria": {"place": True}},
+        {**grade, "model_review_call": normal["model_review_call"]},
+        {**grade, "reason": "grounded_claims_unverifiable"},
+        {**grade, "critical_error": 0},
+        {**grade, "pass": True},
+    ):
+        with pytest.raises(ValueError, match=judge.ERROR):
+            judge.verify_review_receipt(pin, spec, case, cutoff, damaged)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.verify_review_receipt(pin, spec, case, complete, grade)
+
+
+@pytest.mark.parametrize("change", [{"error": "failed"}, {"text": None}])
+def test_length_with_invalid_generation_still_blocks_review(review_env, change):
+    calibration, bundle, _, state, _ = review_env
+    bundle["answers"][0]["answers"]["A"].update(finish="length", **change)
+    with pytest.raises(ValueError, match=judge.ERROR):
+        judge.review_bundle(calibration, bundle, "broken", 10)
+    assert not state["calls"]
+
+
 def test_review_replay_and_exact_completed_reuse(review_env, packet):
     calibration, bundle, pin, state, root = review_env
     grades = judge.review_bundle(calibration, bundle, "run-1", 10)

@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -2215,10 +2215,15 @@ def _with_studio_truncation_retry(
             and not replace(reply, restrictions=frozenset()).requires_complete_draft
         )
     ):
-        return replace(
-            reply,
-            hint=" ".join(filter(None, (reply.hint, _STUDIO_ORDINARY_DRAFT_POLICY))),
-            retry_truncated=True,
+        return cast(
+            QualifiedReply,
+            replace(
+                reply,
+                hint=" ".join(
+                    filter(None, (reply.hint, _STUDIO_ORDINARY_DRAFT_POLICY))
+                ),
+                retry_truncated=True,
+            ),
         )
     return reply
 

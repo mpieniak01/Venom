@@ -6,7 +6,7 @@ import asyncio
 import codecs
 import json
 import re
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -351,17 +351,19 @@ def _studio_content_packet(text: str) -> str:
     return "event: content\ndata: " + json.dumps({"text": text}) + "\n\n"
 
 
-def _guarded_studio_frames(guard: _StudioReadStream, frame: str) -> tuple[str, ...]:
+def _guarded_studio_frames(guard: _StudioReadStream, frame: str) -> Iterator[str]:
     packet = _parse_packet(frame.rstrip("\r\n").replace("\r\n", "\n"))
     if packet is None:
-        return (frame,)
+        yield frame
+        return
     kind, data = packet
     if kind == "content" and isinstance(text := data.get("text"), str):
-        ready = guard.push(text)
-        return (_studio_content_packet(ready),) if ready else ()
+        if ready := guard.push(text):
+            yield _studio_content_packet(ready)
+        return
     if kind == "done" and (final := guard.finish()):
-        return _studio_content_packet(final), frame
-    return (frame,)
+        yield _studio_content_packet(final)
+    yield frame
 
 
 async def _guard_studio_reads(

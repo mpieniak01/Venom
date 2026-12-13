@@ -1859,7 +1859,8 @@ async def test_studio_source_followups_survive_paired_reuse_and_scope(monkeypatc
             AsyncMock(),
         )
         receipt = prepared._studio_public_source_evidence
-        assert receipt and receipt["scope"] == "wiki"
+        assert receipt is not None
+        assert receipt["scope"] == "wiki"
         if index in {3, 4}:
             assert all(
                 f"/wiki/{item}" in receipt["excerpt"]

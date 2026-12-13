@@ -31,6 +31,7 @@ from venom_core.utils.runtime_state import runtime_state_root
 _SANDBOX_UNQUALIFIED_ERROR = "vast.text_sandbox_unqualified"
 
 _CLEANUP_RESERVE_SECONDS = 180
+_CAMPAIGN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 _RECEIPT_SUFFIX = ".academy-text.json"
 _AUTHORIZATION_SUFFIX = ".academy-text-release.json"
 _CLEANUP_SUFFIX = ".academy-text-cleanup.json"
@@ -205,7 +206,7 @@ class VastTextRental:
 
     def _qualification_path(self, plan: EnvironmentPlan, campaign_id: str) -> Path:
         if plan.finish_policy == "stop":
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", campaign_id):
+            if not _CAMPAIGN_ID.fullmatch(campaign_id):
                 raise VastError("vast.text_campaign_invalid")
             return self.journal.path(plan.plan_id, f".{campaign_id}{_RECEIPT_SUFFIX}")
         return self.journal.path(plan.plan_id, _RECEIPT_SUFFIX)
@@ -277,16 +278,16 @@ class VastTextRental:
                 or plan.checksum != plan_sha256
                 or type(instance_id) is not int
                 or instance_id != record.instance_id
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", campaign_id)
+                or not _CAMPAIGN_ID.fullmatch(campaign_id)
                 or not re.fullmatch(r"[a-f0-9]{40}", commit)
             ):
                 raise VastError(_MISMATCH)
-            pin = dict(
-                campaign_id=campaign_id,
-                plan_sha256=plan_sha256,
-                instance_id=instance_id,
-                commit=commit,
-            )
+            pin = {
+                "campaign_id": campaign_id,
+                "plan_sha256": plan_sha256,
+                "instance_id": instance_id,
+                "commit": commit,
+            }
             prior = self._release_pin(plan, campaign_id)
             path = self._qualification_path(plan, campaign_id)
             if path.exists() or path.is_symlink():
@@ -317,7 +318,7 @@ class VastTextRental:
     ) -> dict:
         """Operator entry point after bootstrap and pinning the SSH host key."""
         ensure_data_mutation_allowed("academy_text_vast_qualify")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", campaign_id):
+        if not _CAMPAIGN_ID.fullmatch(campaign_id):
             raise VastError("vast.text_campaign_invalid")
         host = _host_values(
             repo=repo,

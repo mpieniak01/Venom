@@ -361,6 +361,9 @@ class _Ledger:
             self.durations[name] = _time(value)
             self.limit = ""
             return "time", name
+        return self._revise_item(part, value)
+
+    def _revise_item(self, part: str, value: _Quantity) -> tuple[str, str]:
         if value.unit == "zł":
             part = _EACH.sub("", part)
         change = (
@@ -509,16 +512,21 @@ class _Ledger:
         if has_duration and re.search(
             r"\b(?:zostanie|pozostanie|pozostaje|zostaje)\b", body
         ):
-            if self.previous_is_remaining:
-                raise BillQuestion(_REMAINING_BUDGET_REQUIRED)
-            self.limit = _time_budget(body, values)
-            if not values:
-                idx = user.lower().index("godzinę")
-                self.sources.append(
-                    OperandSource(offset, idx, idx + 7, user[idx : idx + 7])
-                )
-            return self.plan()
+            return self._remaining_budget(user, offset, body, values)
         return self._apply_clauses(body, values, initial=False)
+
+    def _remaining_budget(
+        self, user: str, offset: int, body: str, values: list[_Quantity]
+    ) -> StudioCalculation:
+        if self.previous_is_remaining:
+            raise BillQuestion(_REMAINING_BUDGET_REQUIRED)
+        self.limit = _time_budget(body, values)
+        if not values:
+            idx = user.lower().index("godzinę")
+            self.sources.append(
+                OperandSource(offset, idx, idx + 7, user[idx : idx + 7])
+            )
+        return self.plan()
 
     def _edit_result(self, action: str, value: _Quantity) -> StudioCalculation:
         plan = self.plan()

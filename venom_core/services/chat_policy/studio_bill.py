@@ -308,10 +308,17 @@ class Bill:
         ):
             self._fill_missing(match)
             return
-        offer: str | None = None
-        selected_in_turn = None
         clauses = list(_clauses(text))
         unchanged = self._unchanged_values(clauses)
+        self._apply_clauses(clauses, clarify_price=clarify_price)
+        if unchanged != self._unchanged_values(clauses):
+            raise _ConflictingRevision(
+                "Które ceny lub ilości mają się zmienić? Podaj aktualne wartości."
+            )
+
+    def _apply_clauses(self, clauses: list[str], *, clarify_price: bool) -> None:
+        offer: str | None = None
+        selected_in_turn = None
         for index, clause in enumerate(clauses):
             if _AMOUNT_ONLY.fullmatch(clause):
                 self._scope(clause)
@@ -327,10 +334,6 @@ class Bill:
             else:
                 self._apply_clause(clause, clarify_price=clarify_price and index == 0)
             offer = None
-        if unchanged != self._unchanged_values(clauses):
-            raise _ConflictingRevision(
-                "Które ceny lub ilości mają się zmienić? Podaj aktualne wartości."
-            )
 
     def _unchanged_values(self, clauses: list[str]) -> list[tuple]:
         values = []
@@ -782,6 +785,20 @@ def _clarifies(text: str, field: str | None) -> bool:
     )
 
 
+def _propose_turn(
+    bill: Bill, text: str, *, pending_count: str | None, clarify_price: bool
+) -> Bill:
+    # A rejected edit may contain several clauses. Commit them together
+    # only after every clause has been accounted for.
+    proposed = deepcopy(bill)
+    count = BARE_COUNT.fullmatch(text.strip().rstrip(".!").rstrip())
+    if pending_count and count:
+        proposed._fill_missing(count, name=pending_count)
+    else:
+        proposed.apply(text, clarify_price=clarify_price)
+    return proposed
+
+
 def _replay(turns: list[str]) -> str | StudioCalculation:
     bill = Bill()
     question = ""
@@ -797,21 +814,15 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
             )
             disputed_field, pending_count = "named_price", None
             continue
-        # A rejected edit may contain several clauses. Commit them together
-        # only after every clause has been accounted for.
-        proposed = deepcopy(bill)
         try:
-            count = BARE_COUNT.fullmatch(text.strip().rstrip(".!").rstrip())
-            if pending_count and count:
-                proposed._fill_missing(count, name=pending_count)
-            else:
-                proposed.apply(
-                    text,
-                    clarify_price=bool(
-                        question
-                        and disputed_field in {"named_price", "named_adjustment"}
-                    ),
-                )
+            proposed = _propose_turn(
+                bill,
+                text,
+                pending_count=pending_count,
+                clarify_price=bool(
+                    question and disputed_field in {"named_price", "named_adjustment"}
+                ),
+            )
         except _ConflictingRevision as exc:
             question, disputed_field, pending_count = str(exc), "named_adjustment", None
         except _FinalCountQuestion as exc:

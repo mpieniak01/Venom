@@ -5,11 +5,12 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-from venom_core.api.schemas.academy import AdapterInfo
+from venom_core.services import adapter_catalog
 from venom_core.services.academy import adapter_metadata_service as _metadata_service
 from venom_core.services.academy import adapter_runtime_service as _runtime_service
+from venom_core.services.adapter_catalog import list_adapters as list_adapters
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -31,31 +32,6 @@ class RuntimeDeployDependencies:
     deploy_adapter_to_vllm_runtime_fn: Any
 
 
-def _is_canonical_adapter_metadata(metadata: dict[str, Any]) -> bool:
-    metadata_version = metadata.get("metadata_version")
-    required_fields = (
-        metadata.get("effective_base_model") or metadata.get("base_model") or "",
-        metadata.get("created_at") or "",
-        metadata.get("source_flow") or "",
-    )
-    return bool(
-        metadata_version == _metadata_service.CANONICAL_ADAPTER_METADATA_VERSION
-        and all(str(field).strip() for field in required_fields)
-    )
-
-
-def _build_incomplete_metadata_display_info() -> dict[str, Any]:
-    return {
-        "base_model": "unknown",
-        "created_at": "unknown",
-        "training_params": {},
-        "target_runtime": "",
-        "source_flow": "",
-        "metadata_status": "metadata_incomplete",
-        "metadata_reason_code": _metadata_service.ADAPTER_METADATA_INCOMPLETE,
-    }
-
-
 def _purge_legacy_result(*, apply: bool) -> dict[str, Any]:
     return {
         "mode": "apply" if apply else "dry-run",
@@ -71,7 +47,7 @@ def _is_legacy_adapter_training_dir(training_dir: Path) -> bool:
     adapter_path = training_dir / "adapter"
     if not adapter_path.exists():
         return False
-    return not _is_canonical_adapter_metadata_complete(training_dir)
+    return not adapter_catalog.is_canonical_adapter_metadata_complete(training_dir)
 
 
 def _try_remove_legacy_training_dir(*, training_dir: Path, adapter_id: str) -> bool:
@@ -81,47 +57,6 @@ def _try_remove_legacy_training_dir(*, training_dir: Path, adapter_id: str) -> b
     except Exception as exc:
         logger.warning("Failed to remove legacy adapter '%s': %s", adapter_id, exc)
         return False
-
-
-def _coerce_metadata_status(value: Any) -> Literal["canonical", "metadata_incomplete"]:
-    normalized = str(value or "").strip().lower()
-    if normalized == "canonical":
-        return "canonical"
-    return "metadata_incomplete"
-
-
-def _resolve_adapter_display_info(
-    *,
-    training_dir: Path,
-) -> dict[str, Any]:
-    metadata = _metadata_service._load_adapter_metadata(training_dir)
-    if not _is_canonical_adapter_metadata(metadata):
-        return _build_incomplete_metadata_display_info()
-
-    target_runtime = (
-        str(metadata.get("effective_runtime_id") or "").strip()
-        or str(metadata.get("requested_runtime_id") or "").strip()
-    )
-    return {
-        "base_model": str(
-            metadata.get("effective_base_model") or metadata.get("base_model") or ""
-        ).strip(),
-        "created_at": str(metadata.get("created_at") or "").strip() or "unknown",
-        "training_params": (
-            dict(metadata.get("parameters") or {})
-            if isinstance(metadata.get("parameters"), dict)
-            else {}
-        ),
-        "target_runtime": target_runtime,
-        "source_flow": str(metadata.get("source_flow") or "").strip() or None,
-        "metadata_status": "canonical",
-        "metadata_reason_code": None,
-    }
-
-
-def _is_canonical_adapter_metadata_complete(training_dir: Path) -> bool:
-    metadata = _metadata_service._load_adapter_metadata(training_dir)
-    return _is_canonical_adapter_metadata(metadata)
 
 
 def purge_legacy_adapters(
@@ -136,7 +71,7 @@ def purge_legacy_adapters(
     if not models_dir.exists():
         return _purge_legacy_result(apply=apply)
 
-    active_adapter_id = _resolve_active_adapter_id(mgr)
+    active_adapter_id = adapter_catalog.resolve_active_adapter_id(mgr)
     removed: list[str] = []
     candidates: list[str] = []
     skipped_active: list[str] = []
@@ -161,67 +96,6 @@ def purge_legacy_adapters(
         "candidates": sorted(candidates),
         "skipped_active": sorted(skipped_active),
     }
-
-
-def list_adapters(
-    *,
-    mgr: Any,
-    settings_obj: Any,
-) -> list[AdapterInfo]:
-    """List available adapters with display metadata resolved from stable sources."""
-    adapters: list[AdapterInfo] = []
-    models_dir = _runtime_service._resolve_academy_models_dir(settings_obj=settings_obj)
-    if not models_dir.exists():
-        return []
-
-    active_adapter_id = _resolve_active_adapter_id(mgr)
-
-    for training_dir in models_dir.iterdir():
-        if not training_dir.is_dir():
-            continue
-        adapter_path = training_dir / "adapter"
-        if not adapter_path.exists():
-            continue
-        adapters.append(
-            _build_adapter_info(
-                training_dir=training_dir,
-                adapter_path=adapter_path,
-                active_adapter_id=active_adapter_id,
-            )
-        )
-
-    return adapters
-
-
-def _resolve_active_adapter_id(mgr: Any) -> str | None:
-    if not mgr:
-        return None
-    active_info = mgr.get_active_adapter_info()
-    if not active_info:
-        return None
-    return active_info.get("adapter_id")
-
-
-def _build_adapter_info(
-    *,
-    training_dir: Path,
-    adapter_path: Path,
-    active_adapter_id: str | None,
-) -> AdapterInfo:
-    display_info = _resolve_adapter_display_info(training_dir=training_dir)
-    return AdapterInfo(
-        adapter_id=training_dir.name,
-        adapter_path=str(adapter_path),
-        base_model=str(display_info.get("base_model") or ""),
-        created_at=str(display_info.get("created_at") or "unknown"),
-        training_params=dict(display_info.get("training_params") or {}),
-        target_runtime=str(display_info.get("target_runtime") or "") or None,
-        source_flow=str(display_info.get("source_flow") or "") or None,
-        metadata_status=_coerce_metadata_status(display_info.get("metadata_status")),
-        metadata_reason_code=str(display_info.get("metadata_reason_code") or "")
-        or None,
-        is_active=(training_dir.name == active_adapter_id),
-    )
 
 
 def activate_adapter(

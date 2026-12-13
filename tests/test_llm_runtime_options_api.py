@@ -324,6 +324,41 @@ def test_build_model_catalog_inference_artifacts_come_from_explicit_flag() -> No
     ]
 
 
+def test_chat_adapter_catalog_uses_shared_files_with_academy_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from venom_core.api.routes import academy_models
+
+    models_dir = tmp_path / "existing-models"
+    adapter_dir = models_dir / "existing-adapter" / "adapter"
+    adapter_dir.mkdir(parents=True)
+    weights = adapter_dir / "adapter_model.safetensors"
+    weights.write_bytes(b"existing adapter weights")
+    (adapter_dir.parent / "metadata.json").write_text(
+        '{"metadata_version":2,"base_model":"gemma4:12b",'
+        '"created_at":"2026-12-13","source_flow":"self_learning"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(system_llm.SETTINGS, "REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr(system_llm.SETTINGS, "ACADEMY_MODELS_DIR", models_dir.name)
+    monkeypatch.setattr(system_llm.SETTINGS, "ENABLE_ACADEMY", False)
+    academy_listing = Mock(side_effect=AssertionError("Academy catalog used by chat"))
+    monkeypatch.setattr(academy_models, "list_adapters", academy_listing)
+
+    catalog = system_llm._build_adapter_catalog(  # noqa: SLF001
+        model_manager=None, trainable_models=[], runtime_targets=[]
+    )
+
+    academy_listing.assert_not_called()
+    assert len(catalog["all_adapters"]) == 1
+    adapter = catalog["all_adapters"][0]
+    assert adapter["adapter_id"] == "existing-adapter"
+    assert adapter["adapter_path"] == str(adapter_dir)
+    assert adapter["base_model"] == "gemma4:12b"
+    assert adapter["is_active"] is False
+    assert weights.read_bytes() == b"existing adapter weights"
+
+
 @pytest.fixture
 def academy_ready(monkeypatch):
     monkeypatch.setattr(system_llm.SETTINGS, "ENABLE_ACADEMY", True)

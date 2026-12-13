@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping
 
+from venom_core.services import adapter_catalog
 from venom_core.services.config_manager import config_manager
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.system_llm_service import previous_model_key_for_server
@@ -423,22 +424,15 @@ def _is_runtime_model_dir(path: Path) -> bool:
 
 
 def _resolve_repo_root(*, settings_obj: Any | None = None) -> Path:
-    settings = settings_obj or _get_settings()
-    fallback_root = Path(__file__).resolve().parents[3]
-    configured = Path(str(getattr(settings, "REPO_ROOT", "") or "")).expanduser()
-    if not str(configured).strip():
-        return fallback_root
-    if configured.is_absolute():
-        return configured.resolve()
-    return (fallback_root / configured).resolve()
+    return adapter_catalog.resolve_repo_root(
+        settings_obj=settings_obj or _get_settings()
+    )
 
 
 def _resolve_academy_models_dir(*, settings_obj: Any | None = None) -> Path:
-    settings = settings_obj or _get_settings()
-    configured = Path(str(getattr(settings, "ACADEMY_MODELS_DIR", "data/models")))
-    if configured.is_absolute():
-        return configured.resolve()
-    return (_resolve_repo_root(settings_obj=settings_obj) / configured).resolve()
+    return adapter_catalog.resolve_models_dir(
+        settings_obj=settings_obj or _get_settings()
+    )
 
 
 def _resolve_local_runtime_model_path_by_name(

@@ -31,6 +31,7 @@ from venom_core.api.schemas.system_llm import (
 )
 from venom_core.config import SETTINGS
 from venom_core.services import (
+    adapter_catalog,
     openrouter_runtime,
     remote_models_service,
     system_llm_service,
@@ -1213,10 +1214,10 @@ def _build_adapter_catalog(
     trainable_models: list[dict[str, Any]],
     runtime_targets: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    from venom_core.api.routes import academy_models
-
     try:
-        adapters_raw = academy_models.list_adapters(model_manager)
+        adapters_raw = adapter_catalog.list_adapters(
+            mgr=model_manager, settings_obj=SETTINGS
+        )
     except Exception as exc:
         logger.warning("Failed to load adapter catalog for runtime options: {}", exc)
         return {

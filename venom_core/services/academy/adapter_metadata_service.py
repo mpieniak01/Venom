@@ -8,6 +8,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Set
 
+from venom_core.services.adapter_catalog import (
+    ADAPTER_METADATA_INCOMPLETE as ADAPTER_METADATA_INCOMPLETE,
+)
+from venom_core.services.adapter_catalog import (
+    CANONICAL_ADAPTER_METADATA_VERSION as CANONICAL_ADAPTER_METADATA_VERSION,
+)
+from venom_core.services.adapter_catalog import (
+    load_adapter_metadata as _load_adapter_metadata,
+)
 from venom_core.utils.logger import get_logger
 
 from .trainable_catalog_service import _canonical_runtime_model_id
@@ -16,11 +25,9 @@ logger = get_logger(__name__)
 
 ADAPTER_BASE_MODEL_MISMATCH = "ADAPTER_BASE_MODEL_MISMATCH"
 ADAPTER_BASE_MODEL_UNKNOWN = "ADAPTER_BASE_MODEL_UNKNOWN"
-ADAPTER_METADATA_INCOMPLETE = "ADAPTER_METADATA_INCOMPLETE"
 ADAPTER_METADATA_INCONSISTENT = "ADAPTER_METADATA_INCONSISTENT"
 ADAPTER_RUNTIME_MODEL_MISSING = "ADAPTER_RUNTIME_MODEL_MISSING"
 ADAPTER_NOT_FOUND_DETAIL = "Adapter not found"
-CANONICAL_ADAPTER_METADATA_VERSION = 2
 
 _BASE_MODEL_CONFIDENT_SOURCES: Set[str] = {
     "metadata.effective_base_model",
@@ -38,19 +45,6 @@ class AdapterMetadataContext:
     dataset_path: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
-
-
-def _load_adapter_metadata(adapter_dir: Path) -> Dict[str, Any]:
-    metadata_file = adapter_dir / "metadata.json"
-    if not metadata_file.exists():
-        return {}
-    try:
-        payload = json.loads(metadata_file.read_text(encoding="utf-8"))
-        if isinstance(payload, dict):
-            return payload
-    except Exception as exc:
-        logger.warning("Failed to read adapter metadata for %s: %s", adapter_dir, exc)
-    return {}
 
 
 def build_canonical_adapter_metadata(

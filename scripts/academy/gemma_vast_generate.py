@@ -193,10 +193,19 @@ def _snapshot(parts, digest, data):
     atomic_json(parts / f"{arm}-{index:04d}.json", _envelope(digest, row))
 
 
+def _part_index(path):
+    try:
+        return int(path.stem.partition("-")[2])
+    except ValueError:
+        raise ValueError("generation_evidence_mismatch") from None
+
+
 def _recover_parts(parts, digest):
     data = _saved(parts / "metadata.json", digest)["data"]
     for arm in _ARMS:
-        for index, path in enumerate(sorted(parts.glob(f"{arm}-*.json"))):
+        for index, path in enumerate(
+            sorted(parts.glob(f"{arm}-*.json"), key=_part_index)
+        ):
             row = _saved(path, digest)["data"]
             if (
                 row["arm"] != arm
@@ -228,12 +237,12 @@ def _resume_or_generate(job, host, path, run):
     with file_lock(target.with_suffix(".lock"), blocking=False):
         if target.exists() or parts.exists():
             raise ValueError("generation_already_started")
-        parts.mkdir(mode=0o700)
         ledger = RuntimeAdmission.for_training_worker(Path(host["admission_db"]))
         lease = ledger.acquire(
             owner="gemma-evaluation", run_id=run, engine="gemma-evaluation", model=MODEL
         )
         try:
+            parts.mkdir(mode=0o700)
             os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
             with contextlib.redirect_stdout(sys.stderr):
                 output = generate(job, host, path, snapshot)

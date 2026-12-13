@@ -500,3 +500,67 @@ def test_clarify_total_quantity_after_same_price_addition():
     assert "łącznie" in str(question)
     _, data = _verify(initial, addition, "3 sztuki.")
     assert data["tool_result"]["value"] == "30"
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [("Łącznie dla obu sztuk.", "34"), ("Na każdą sztukę.", "28")],
+)
+def test_discount_clarification_is_applied_to_the_original_values(answer, expected):
+    initial = (
+        "Kalkulator: cztery maty po 10 zł, dwie z nich mają rabat w wysokości 6 zł."
+    )
+    _, data = _verify(initial, answer)
+    assert data["tool_result"]["value"] == expected
+    assert not isinstance(
+        plan_studio_request("Może łącznie albo na sztukę.", _records(initial)),
+        StudioCalculation,
+    )
+    excessive = initial.replace("6 zł", "22 zł")
+    assert not isinstance(
+        plan_studio_request(answer, _records(excessive)), StudioCalculation
+    )
+
+
+def test_discount_revision_matches_an_inflected_item_without_crossing_items():
+    initial = "Kalkulator: cztery bilety po 10 zł, dwa z nich mają zniżkę po 2 zł. Jaki koszt razem?"
+    revision = "Zmieniam liczbę biletów z ulgą na trzy. Biletów w sumie nadal cztery."
+    _, data = _verify(initial, revision)
+    assert data["tool_result"]["value"] == "34"
+    wrong_item = revision.replace("biletów", "plakatów").replace("Biletów", "Plakatów")
+    assert not isinstance(
+        plan_studio_request(wrong_item, _records(initial)), StudioCalculation
+    )
+
+
+def test_numeric_money_precision_rounds_a_fraction_of_a_grosz():
+    _, data = _verify("Kalkulator: 1/3 zł", "Podaj kwotę z dokładnością do grosza.")
+    assert data["text"] == "0,33 zł"
+
+
+def test_bill_compares_equivalent_prices_by_value():
+    initial = "Rachunek: 2 maty po 10 zł."
+    _, data = _verify(initial, "Cena mat teraz 10,00 zł. Cena mat bez zmian.")
+    assert data["tool_result"]["value"] == "20"
+
+
+@pytest.mark.parametrize(
+    ("revision", "answer"),
+    [
+        ("Cena koców spada do 4 zł. Dodaj jedną matę w tej samej cenie.", "3 sztuki."),
+        (
+            "Dodaj jedną matę w tej samej cenie. Cena koców spada do 4 zł.",
+            "Zmień liczbę mat na 3.",
+        ),
+    ],
+)
+def test_final_count_confirmation_commits_the_entire_bill_revision(revision, answer):
+    initial = "Rachunek: maty kosztują po 10 zł. 2 koce po 5 zł."
+    question = plan_studio_request(revision, _records(initial))
+    assert "łącznie" in str(question)
+    _, data = _verify(initial, revision, answer)
+    assert data["tool_result"]["value"] == "38"
+    assert not isinstance(
+        plan_studio_request("Zmień liczbę koców na 3.", _records(initial, revision)),
+        StudioCalculation,
+    )

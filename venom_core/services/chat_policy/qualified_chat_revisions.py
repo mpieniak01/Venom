@@ -39,8 +39,8 @@ _LOCAL_LOOKUP_OBJECT = re.compile(
 )
 _ALSO_PUBLIC_LOOKUP_OBJECT = re.compile(
     r"\b(?:ani|i|lub|oraz)\s+(?:(?:odczytu|sprawdzania)\s+)?"
-    r"(?:(?:publiczn\w*|zewnętrzn\w*)\s+)?"
-    r"(?:źródł\w*|internet\w*|wikipedi\w*|rss)\b",
+    r"(?:(?:w\s+)?(?:(?:publiczn\w*|zewnętrzn\w*)\s+)?"
+    r"(?:źródł\w*|internet\w*|internecie|sieci|wikipedi\w*|rss)|na\s+stron\w*|online)\b",
     re.I,
 )
 _LOCAL_REVISION = re.compile(

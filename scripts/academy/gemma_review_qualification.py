@@ -69,6 +69,7 @@ def bind_review(
     *,
     blind_key: dict | None = None,
     blind_intent: dict | None = None,
+    panel_path: Path | None = None,
     independent_review: dict | None = None,
 ) -> dict:
     """Rebuild the blinded review and, when available, bind the private arm key."""
@@ -82,6 +83,14 @@ def bind_review(
     cases = packet.get("cases")
     if not is_sha(bundle) or not isinstance(cases, list) or not cases:
         raise ValueError("review_packet_invalid")
+    families = {
+        case["id"]: case["family_id"] for case in cases if case.get("family_id")
+    }
+    panel_families = None
+    if blind_intent is not None or panel_path is not None:
+        panel_families = _calibration_panel_families(
+            panel_path, blind_intent, families, len(cases)
+        )
     jobs = [reviewer.request(case, rubric) for case in cases]
     manifest = read(review_dir / "manifest.json")
     if manifest.get("packet") != reviewer.digest(packet) or manifest.get(
@@ -155,9 +164,7 @@ def bind_review(
         "reviewer_sha256": reviewer_sha256(),
         "manifest_sha256": fingerprint(manifest),
         "receipts_sha256": fingerprint(receipts),
-        "family_map_sha256": fingerprint(
-            {case["id"]: case["family_id"] for case in cases if case.get("family_id")}
-        ),
+        "family_map_sha256": fingerprint(families),
         "independent_review_sha256": fingerprint(independent_review),
         "cost_usd": str(cost),
     }
@@ -170,6 +177,7 @@ def bind_review(
             raise ValueError("campaign_review_key_missing")
         _verify_review_intent(blind_intent, blind_key, saved, rubric_sha)
         unblinding["intent"] = blind_intent
+        unblinding["panel_families"] = panel_families
     if unblinding is not None:
         proof["unblinding_sha256"] = fingerprint(unblinding)
     receipt = {**proof, "binding_sha256": fingerprint(proof)}
@@ -178,6 +186,22 @@ def bind_review(
     if independent_review is not None:
         receipt["independent_review"] = independent_review
     return receipt
+
+
+def _calibration_panel_families(panel_path, intent, packet_families, case_count):
+    if panel_path is None or not isinstance(intent, dict):
+        raise ValueError("qualification_panel_source_missing")
+    cases, panel_hash = compare.read_panel(panel_path)
+    if panel_hash != intent.get("panel_sha256"):
+        raise ValueError("qualification_panel_source_differs")
+    families = {case["id"]: case.get("family_id") for case in cases}
+    if (
+        len(families) != case_count
+        or not all(compare.is_family_id(family) for family in families.values())
+        or families != packet_families
+    ):
+        raise ValueError("qualification_panel_families_differ")
+    return families
 
 
 def check_review_proof(
@@ -372,6 +396,10 @@ def _calibration(evidence: object) -> dict:
     if panel != evidence["panel_sha256"]:
         raise ValueError("qualification_panel_source_differs")
     families = evidence["case_families"]
+    if "panel_families" not in unblinding:
+        raise ValueError("qualification_panel_source_missing")
+    if families != unblinding["panel_families"]:
+        raise ValueError("qualification_panel_families_differ")
     if (
         anchor != other
         or reference.keys() != observed.keys()

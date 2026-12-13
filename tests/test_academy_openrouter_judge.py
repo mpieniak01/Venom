@@ -2854,3 +2854,101 @@ def test_experiment_service_checks_polarity_for_legacy_calibration(tmp_path, pac
     )
     with pytest.raises(ValueError, match="evidence_polarity_unsupported"):
         service._calibration("test", profile)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_gemma_review_recovers_settlement_after_key_rotation(
+    tmp_path, gemma_metered_review, monkeypatch, legacy
+):
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a")
+    key = ["previous-key"]
+    monkeypatch.setattr(review.runtime, "credential", lambda: key[0])
+    root = tmp_path / "job"
+    real_write = review.atomic_json
+
+    def interrupt_local_copy(path, value):
+        if path.parent == root and value.get("state") == "received":
+            raise OSError("interruption before copying local receipt")
+        real_write(path, value)
+
+    monkeypatch.setattr(review, "atomic_json", interrupt_local_copy)
+    with pytest.raises(OSError, match="interruption"):
+        review.run(packet, "Rubryka", root, "0.02")
+    if legacy:
+        token = review.digest(review.request(packet["cases"][0], "Rubryka"))
+        review._reservation_origin(root, token).unlink()
+        review._ledger_root().chmod(0o755)
+
+    monkeypatch.setattr(review, "atomic_json", real_write)
+    key[0] = "new-key"
+    fake.enabled = False
+    assert review.run(packet, "Rubryka", root, "0.02")["bundle_id"] == "kampania"
+    assert _gemma_cost(root) == Decimal("0.0004")
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+
+
+def test_gemma_review_respects_runtime_root_without_expanding_operator_paths(
+    tmp_path, gemma_metered_review, monkeypatch
+):
+    from venom_core.services.remote_training import paths
+
+    fake = gemma_metered_review
+    review = fake.review
+    workspace, runtime_state = tmp_path / "workspace", tmp_path / "separate-runtime"
+    workspace.mkdir()
+    monkeypatch.setattr(paths, "_data_roots", lambda: (workspace,))
+    monkeypatch.setattr(review.runtime, "_STATE", runtime_state)
+    packet = _gemma_blind_bundle("kampania", "a")
+    review.run(packet, "Rubryka", workspace / "job", "0.02")
+    assert len(list(runtime_state.rglob("receipts/*.json"))) == 1
+    with pytest.raises(ValueError, match="remote_training_operator_path_outside_roots"):
+        review.run(
+            packet,
+            "Rubryka",
+            workspace / "job2",
+            "0.02",
+            cache_root=runtime_state / "user-cache",
+        )
+    assert [r.method for r in fake.http] == ["GET", "POST"]
+
+
+def test_gemma_review_loads_reservation_index_only_once_per_ledger(
+    tmp_path, gemma_metered_review, monkeypatch
+):
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a", "b", "c")
+    for case in packet["cases"]:
+        case["turns"] = [f"Podaj porę próby {case['id']}."]
+    opened = []
+    snapshot = review.ReviewCache.snapshot
+
+    def record_snapshot(ledger):
+        opened.append(ledger.root)
+        return snapshot(ledger)
+
+    monkeypatch.setattr(review.ReviewCache, "snapshot", record_snapshot)
+    review.run(
+        packet, "Rubryka", tmp_path / "job", "0.02", cache_root=tmp_path / "cache"
+    )
+    assert len(opened) == len(set(opened)) == 2
+    assert [r.method for r in fake.http] == ["GET", "POST"] * 3
+
+
+def test_gemma_review_never_reissues_unsettled_request_after_key_rotation(
+    tmp_path, gemma_metered_review, monkeypatch
+):
+    fake = gemma_metered_review
+    review = fake.review
+    packet = _gemma_blind_bundle("kampania", "a")
+    root = tmp_path / "job"
+    fake.timeout = True
+    with pytest.raises(review.httpx.ReadTimeout):
+        review.run(packet, "Rubryka", root, "0.02")
+    fake.timeout = False
+    monkeypatch.setattr(review.runtime, "credential", lambda: "new-key")
+    with pytest.raises(ValueError, match="reconcile_receipt"):
+        review.run(packet, "Rubryka", root, "0.02")
+    assert [r.method for r in fake.http] == ["GET", "POST"]

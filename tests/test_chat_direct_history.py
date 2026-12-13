@@ -169,6 +169,40 @@ async def test_studio_source_guard_localizes_split_markdown_claim(
     assert store.get_history("studio")[-1]["content"] == fallback
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "expected_chunks"),
+    [
+        ("Wynik to 42", ["Wynik to ", "42"]),
+        ("Odczytałem artykuł", ["Nie mogę potwierdzić odczytu tego źródła."]),
+    ],
+)
+async def test_studio_source_guard_flushes_checked_text_before_error(
+    tmp_path, answer, expected_chunks
+):
+    failure = event("error", {"code": "llm_connection_error"})
+
+    async def upstream():
+        yield event("start", {})
+        yield event("content", {"text": answer})
+        yield failure
+
+    store = SessionStore(str(tmp_path / "session.json"))
+    request = SimpleChatRequest(
+        content="Podaj wynik.", session_id="studio", studio_normal=True
+    )
+    response = persist_direct_response(StreamingResponse(upstream()), request, store)
+    packets = [packet async for packet in response.body_iterator]
+    assert packets == [
+        event("start", {}),
+        *(event("content", {"text": text}) for text in expected_chunks),
+        failure,
+    ]
+    persisted = store.get_history("studio")[-1]
+    assert persisted["content"] == "".join(expected_chunks)
+    assert persisted["status"] == "FAILED"
+
+
 def test_clear_waits_for_direct_index_and_rejects_late_replay(
     fake_vector_store, monkeypatch, tmp_path
 ):

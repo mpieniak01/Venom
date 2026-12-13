@@ -200,12 +200,14 @@ def _update_literal_words(words: dict[str, None], message: str) -> None:
 
 def _update_stated_actions(stems: set[str], visible: str) -> None:
     for sentence in re.findall(r"[^.!?;]+[.!?;]?", visible.casefold()):
-        if sentence.endswith("?") or re.search(
-            r"\b(?:czy|jeżeli|gdyby|jeśli|podobno|może|rzekomo)\b", sentence
-        ):
+        if sentence.endswith("?"):
             continue
-        negated = bool(re.search(r"\bnie\b", sentence))
-        for action in _STATED_ACTION.finditer(sentence):
+        # The main clause may assert a check without asserting what it asked about.
+        asserted = re.split(r"\bczy\b", sentence, maxsplit=1)[0]
+        if re.search(r"\b(?:jeżeli|gdyby|jeśli|podobno|może|rzekomo)\b", asserted):
+            continue
+        negated = bool(re.search(r"\bnie\b", asserted))
+        for action in _STATED_ACTION.finditer(asserted):
             if action["negated"]:
                 stems.discard(action["stem"])
             elif not negated:

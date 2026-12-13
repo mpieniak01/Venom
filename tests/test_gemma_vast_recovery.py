@@ -668,12 +668,16 @@ def test_refresh_only_after_confirmed_cleanup(initial, tmp_path, monkeypatch):
     rental.cleanup.assert_not_called()
     rental.cost.assert_not_called()
     campaign.release(rental, binding, tmp_path)
-    rental.cost.return_value = {"billing_status": "provisional", "billed_microusd": 41}
+    rental.cost.side_effect = [
+        {"billing_status": "provisional", "billed_microusd": 41},
+        {"billing_status": "provisional", "billed_microusd": 57},
+    ]
     campaign.refresh_billing(tmp_path)
-    campaign.refresh_billing(tmp_path)
-    campaign.watchdog(tmp_path, cleanup_only=True)
     assert campaign.panel.read(tmp_path / "billing.json")["billed_microusd"] == 41
-    assert rental.cost.call_count == 2
+    campaign.watchdog(tmp_path, cleanup_only=True)
+    campaign.refresh_billing(tmp_path)
+    assert campaign.panel.read(tmp_path / "billing.json")["billed_microusd"] == 57
+    assert rental.cost.call_count == 3
     rental.cleanup.assert_called_once_with(**binding)
     rental.acquire.assert_not_called()
 
@@ -820,7 +824,20 @@ def test_adoption_watchdog_rejects_another_plan_without_qualification(
     rental.cleanup.assert_not_called()
 
 
-def test_expired_work_budget_only_allows_read_only_recovery(monkeypatch):
+@pytest.mark.parametrize("existing", [False, True])
+def test_expired_work_budget_only_allows_read_only_recovery(
+    tmp_path, monkeypatch, existing
+):
+    from venom_core.services.remote_training.lifecycle import JobStore
+    from venom_core.services.remote_training.remote import response
+
+    store = JobStore(tmp_path)
+    run = MANIFEST["run_id"]
+    directory = store.directory(run)
+    if existing:
+        state = store.prepare(MANIFEST)
+        state.update(attempt=1, stage="smoke", status="stopped")
+        campaign.atomic_json(directory / "state.json", state)
     host = campaign.Host(
         ["ssh", "vm"],
         {"python": "/venv/python", "repo": "/repo", "root": "/data"},
@@ -828,15 +845,58 @@ def test_expired_work_budget_only_allows_read_only_recovery(monkeypatch):
         40,
     )
     monkeypatch.setattr(campaign.time, "monotonic", lambda: 0)
-    ssh = Mock(return_value=(0, b'{"ok":true,"result":{"attempt":1}}'))
+
+    def dispatch(argv, raw, timeout, _limit):
+        action = argv[-1].split()[-1]
+        assert action == "status"
+        assert timeout < 40
+        return 0, json.dumps(response(store, action, json.loads(raw))).encode()
+
+    ssh = Mock(side_effect=dispatch)
     monkeypatch.setattr(campaign, "execute_ssh", ssh)
-    with pytest.raises(TimeoutError, match="vast_collection_reserve"):
-        host.request("upload", {})
-    ssh.assert_not_called()
     client = campaign.RemoteClient(host)
-    recovered = campaign._observe_rpc(host, client.prepare, MANIFEST)
-    assert recovered["attempt"] == 1
-    assert ssh.call_args.args[2] < 40
-    with pytest.raises(TimeoutError, match="vast_collection_reserve"):
-        host.request("start", {})
-    ssh.assert_called_once()
+    if existing:
+        recovered = campaign._observe_rpc(host, client, run, manifest=MANIFEST)
+        assert recovered["attempt"] == 1
+        assert recovered["status"] == "stopped"
+        with pytest.raises(ValueError, match="run_identity_changed"):
+            campaign._observe_rpc(host, client, run, manifest={**MANIFEST, "other": 1})
+        assert ssh.call_count == 2
+    else:
+        with pytest.raises(TransportError, match="remote_training_operation_failed"):
+            campaign._observe_rpc(host, client, run, manifest=MANIFEST)
+        assert not directory.exists()
+        ssh.assert_called_once()
+    for action in ("upload", "start", "prepare"):
+        with pytest.raises(TimeoutError, match="vast_collection_reserve"):
+            host.request(action, {})
+
+
+def test_refused_gpu_lease_leaves_no_parts(tmp_path, monkeypatch):
+    path = tmp_path / "attempt" / "result" / "checkpoint"
+    path.mkdir(parents=True)
+    ledger = Mock()
+    ledger.acquire.side_effect = RuntimeError("runtime_busy")
+    monkeypatch.setattr(
+        generator.RuntimeAdmission, "for_training_worker", lambda *_: ledger
+    )
+    host = {"admission_db": "unused"}
+    job = {"run_id": "test", "attempt": 2}
+    with pytest.raises(RuntimeError, match="runtime_busy"):
+        generator._resume_or_generate(job, host, path, "test")
+    assert not (path.parents[1] / "gemma-dev.parts").exists()
+    ledger.acquire.side_effect = None
+    monkeypatch.setattr(generator, "generate", Mock(return_value={"base": []}))
+    assert generator._resume_or_generate(job, host, path, "test")["complete"] is True
+    ledger.acquire.return_value.release.assert_called_once()
+
+
+def test_numeric_fragment_order_past_four_digits(tmp_path):
+    parts = [tmp_path / f"base-{index:04d}.json" for index in (10000, 9999, 1001)]
+    assert [p.name for p in sorted(parts, key=generator._part_index)] == [
+        "base-1001.json",
+        "base-9999.json",
+        "base-10000.json",
+    ]
+    with pytest.raises(ValueError, match="evidence_mismatch"):
+        generator._part_index(tmp_path / "base-not-a-number.json")

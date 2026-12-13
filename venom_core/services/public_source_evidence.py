@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal, Self, cast
 
@@ -259,6 +260,7 @@ _READ_DECLARATION = re.compile(
     re.I,
 )
 _READ_MARKUP = re.compile(r"\*\*")
+_READ_OBJECT_END = re.compile(r"[,;:]|\s+(?:że|that|o|about)\b", re.I)
 _WIKI_OBJECT = re.compile(r"\bwikipedi\w*\b", re.I)
 _RSS_OBJECT = re.compile(r"\b(?:rss|nagłów\w*|headlines?)\b", re.I)
 _ARTICLE_OBJECT = re.compile(r"\b(?:artyku\w*|article)\b", re.I)
@@ -302,26 +304,36 @@ def read_claim_start(text: str) -> int | None:
     return start
 
 
-def _clause_claims_read(clause: str) -> bool:
+def _read_source_phrase(clause: str, declaration: re.Match[str]) -> str:
+    matched = declaration.group()
+    if _SOURCE_OBJECT.search(matched):
+        return matched
+    after = _READ_OBJECT_END.split(clause[declaration.end() :], maxsplit=1)[0]
+    if _SOURCE_OBJECT.search(after):
+        return after
+    return _READ_OBJECT_END.split(clause[: declaration.start()])[-1]
+
+
+def _clause_read_sources(clause: str) -> Iterator[str]:
     if clause.endswith("?"):
-        return False
+        return
     source = _SOURCE_OBJECT.search(clause) is not None
-    for match in _READ_DECLARATION.finditer(clause):
-        if _NEGATED.search(clause[: match.start()]):
+    for declaration in _READ_DECLARATION.finditer(clause):
+        if _NEGATED.search(clause[: declaration.start()]):
             continue
-        if source:
-            return True
-        if not _GENERIC_PASSIVE.fullmatch(match.group()) and match.end() == len(
-            clause.rstrip(".,!")
+        if source or (
+            not _GENERIC_PASSIVE.fullmatch(declaration.group())
+            and declaration.end() == len(clause.rstrip(".,!"))
         ):
-            return True
-    return False
+            yield _read_source_phrase(clause, declaration)
 
 
-def _read_clauses(text: str) -> tuple[str, ...]:
+def _read_sources(text: str) -> tuple[str, ...]:
     visible = " ".join(_READ_MARKUP.sub("", without_quotes(text)).split())
     clauses = re.split(r"(?<=[.!?;]) | (?:ale|lecz|but) ", visible)
-    return tuple(clause for clause in clauses if _clause_claims_read(clause))
+    return tuple(
+        source for clause in clauses for source in _clause_read_sources(clause)
+    )
 
 
 def _named_read_scope(clause: str) -> PublicSourceScope | None:
@@ -353,7 +365,7 @@ def _wrong_wiki_reference(text: str, excerpt: str) -> bool:
 
 def unverified_read_claim(text: str, record: object) -> bool:
     """Check affirmative source-read claims against this turn's server evidence."""
-    if read_claim_start(text) is None or not (claims := _read_clauses(text)):
+    if read_claim_start(text) is None or not (sources := _read_sources(text)):
         return False
     evidence = PublicSourceEvidence.from_record(record)
     if evidence is None or evidence.scope in {"unavailable", "wiki_title_missing"}:
@@ -364,8 +376,8 @@ def unverified_read_claim(text: str, record: object) -> bool:
         for match in _WHOLE_ARTICLE.finditer(visible)
     ):
         return True
-    for claim in claims:
-        scope = _named_read_scope(claim)
+    for source in sources:
+        scope = _named_read_scope(source)
         if scope is not None and not (
             scope == evidence.scope
             or (scope == "article_excerpt" and evidence.scope == "wiki")

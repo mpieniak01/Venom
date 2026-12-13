@@ -6332,6 +6332,22 @@ def test_editorial_execution_evidence_tracks_assertion_and_revocation(
     assert (contract.draft_issue("Wysłaliśmy formularz.") is None) is allowed
 
 
+def test_editorial_indirect_question_affirms_the_check_only():
+    contract = editorial_contract(
+        "Dopisz krótkie podziękowanie.",
+        ["Odpowiedz w imieniu koła. Sprawdziliśmy, czy formularz dotarł."],
+    )
+    assert contract is not None
+    assert contract.draft_issue("Sprawdziliśmy, czy formularz dotarł.") is None
+
+    no_dispatch_confirmation = editorial_contract(
+        "Dopisz krótkie podziękowanie.",
+        ["Odpowiedz w imieniu koła. Sprawdziliśmy, czy wysłaliśmy formularz."],
+    )
+    assert no_dispatch_confirmation is not None
+    assert no_dispatch_confirmation.draft_issue("Wysłaliśmy formularz.") is not None
+
+
 @pytest.mark.parametrize(
     ("revision", "limit"),
     [

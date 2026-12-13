@@ -301,9 +301,15 @@ class VastTextRental:
                     self.journal.path(plan_id, _AUTHORIZATION_SUFFIX), pin
                 )
 
-    def release_authority(self, plan: EnvironmentPlan, campaign_id: str) -> dict:
+    def release_authority(
+        self, plan: EnvironmentPlan, campaign_id: str, *, require_pin: bool = False
+    ) -> dict:
         pin = self._release_pin(plan, campaign_id)
-        return pin if pin is not None else self._receipt(plan, campaign_id)
+        if pin is not None:
+            return pin
+        if require_pin:
+            raise VastError(_MISMATCH)
+        return self._receipt(plan, campaign_id)
 
     def qualify_prepared(
         self,
@@ -552,9 +558,8 @@ class VastTextRental:
         if current.instance_id != instance_id:
             raise VastError(_MISMATCH)
         if current.pending_action == "destroy":
-            if current.state == "running":
-                raise VastError("vast.destroy_reconciliation_required")
-            return False
+            # A stopped or transitional VM is still present and may incur costs.
+            raise VastError("vast.destroy_reconciliation_required")
         # Export before deletion, as required by the shared Vast lifecycle.
         service.cleanup(plan.plan_id)
         current = service.reconcile(plan.plan_id)

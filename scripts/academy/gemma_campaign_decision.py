@@ -31,16 +31,9 @@ def _arm(value: dict) -> tuple[dict, dict]:
     if not isinstance(cases, dict) or not cases:
         raise ValueError("comparison_cases_missing")
     marks = {name: review.grade(grade) for name, grade in cases.items()}
-    full = sorted(name for name, (bits, _, _) in marks.items() if "0" not in bits)
-    critical = {name: list(turns) for name, (_, turns, _) in marks.items() if turns}
-    summary = {
-        "full": len(full),
-        "passed": full,
-        "turns": sum(bits.count("1") for bits, _, _ in marks.values()),
-        "first": sum(bits[0] == "1" for bits, _, _ in marks.values()),
-        "final": sum(bits[-1] == "1" for bits, _, _ in marks.values()),
-        "critical": critical,
-    }
+    summary = compare._summary(cases)
+    summary["passed"].sort()
+    critical = summary["critical"]
     raw_critical = value.get("critical")
     if (
         not isinstance(raw_critical, dict)
@@ -55,7 +48,7 @@ def _arm(value: dict) -> tuple[dict, dict]:
             value.get(key) != summary[key]
             for key in ("full", "turns", "first", "final")
         )
-        or sorted(value["passed"]) != full
+        or sorted(value["passed"]) != summary["passed"]
     ):
         raise ValueError("comparison_summary_differs")
     return marks, summary
@@ -76,11 +69,10 @@ def _comparison(comparison: dict, candidate: str) -> tuple[dict, dict]:
     b, right = _arm(comparison["arms"][candidate])
     if a.keys() != b.keys() or any(len(a[key][0]) != len(b[key][0]) for key in a):
         raise ValueError("comparison_panel_differs")
-    delta = {
-        **{key: right[key] - left[key] for key in ("full", "turns", "first", "final")},
-        "gains": sorted(set(right["passed"]) - set(left["passed"])),
-        "losses": sorted(set(left["passed"]) - set(right["passed"])),
-    }
+    delta = compare._delta(
+        {**left, "cases": comparison["arms"][parent]["cases"]},
+        {**right, "cases": comparison["arms"][candidate]["cases"]},
+    )
     if comparison["deltas"][parent][candidate] != delta:
         raise ValueError("comparison_delta_differs")
     families = comparison.get("case_families")
@@ -261,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="original blinded packet manifest for qualification",
     )
+    parser.add_argument("--panel", type=Path, help="original panel for qualification")
     parser.add_argument("--candidate")
     parser.add_argument("--qualification", type=Path)
     parser.add_argument("--campaign-review", type=Path)
@@ -280,6 +273,7 @@ def main(argv: list[str] | None = None) -> int:
                 blind_intent=compare.read(args.blind_manifest)
                 if args.blind_manifest
                 else None,
+                panel_path=args.panel,
                 independent_review=compare.read(args.independent_review)
                 if args.independent_review
                 else None,
@@ -290,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.independent_review
             or args.blind_key
             or args.blind_manifest
+            or args.panel
         ):
             raise ValueError("review_inputs_require_binding")
         elif args.register_qualification:

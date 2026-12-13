@@ -461,8 +461,8 @@ class _Ledger:
             return str
         if current.unit != "zł":
             raise BillQuestion(_CLARIFY)
-        if self.previous is not None:
-            # A repeating decimal cannot be expressed exactly as cents.
+        if words and self.previous is not None:
+            # A repeating decimal has no exact rendering in złoty and grosze.
             value = Decimal(calculate(current.expression))
             if value < 0 or value != value.quantize(Decimal("0.01")):
                 raise BillQuestion(_CLARIFY)

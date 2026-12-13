@@ -5,7 +5,11 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 from venom_core.contracts.chat import HistoryMessage
-from venom_core.services.chat_policy.studio_bill import COUNT_WORDS, QUANTITY
+from venom_core.services.chat_policy.studio_bill import (
+    COUNT_WORDS,
+    QUANTITY,
+    same_bill_item,
+)
 from venom_core.services.chat_policy.studio_calculation_plan import StudioCalculation
 
 _PRICE = r"[0-9]{1,6}(?:[.,][0-9]{1,2})?"
@@ -20,6 +24,12 @@ _DISCOUNT = re.compile(
     rf" (?P<basis>po |o |w wysokości )?(?P<discount>{_PRICE}) zł"
     rf"(?P<group> (?:łącznie|razem))?"
     rf"(?:[.!?] {_TOTAL_COST})?"
+)
+_GROUP_DISCOUNT = re.compile(
+    r"(?:łącznie|razem)(?: dla (?:(?P<both>obu|obydwu)|wszystkich)(?: sztuk)?)?"
+)
+_ITEM_DISCOUNT = re.compile(
+    r"(?:na sztukę|na każdą sztukę|dla każdej sztuki)(?: osobno)?"
 )
 _DISCOUNT_COUNT = re.compile(
     rf"zmieniam (?:tylko )?liczbę (?P<item>{_LABEL}) (?:z ulgą|ze zniżką|z rabatem) na (?P<count>{QUANTITY})"
@@ -86,7 +96,11 @@ def _discount_revision(
     turn: str, item: str, total: int, price: Decimal, discount: Decimal, *, group: bool
 ) -> tuple[int, Decimal] | None:
     update = _DISCOUNT_COUNT.fullmatch(turn) or _DISCOUNT_REAPPLY.fullmatch(turn)
-    if update is None or total != _count(update["total"]) or item != update["item"]:
+    if (
+        update is None
+        or total != _count(update["total"])
+        or not same_bill_item(item, update["item"])
+    ):
         return None
     if "discount" in update.groupdict():
         discount = _price(update["discount"])
@@ -105,16 +119,34 @@ def ambiguous_discount_basis(message: str) -> bool:
     return match is not None and not _explicit_discount_basis(match)
 
 
+def _confirmed_discount_basis(
+    start: re.Match[str], turns: Sequence[str]
+) -> tuple[bool, Sequence[str]] | None:
+    if _explicit_discount_basis(start):
+        return bool(start["group"]), turns
+    if not turns:
+        return None
+    if group := _GROUP_DISCOUNT.fullmatch(turns[0]):
+        if group["both"] and _count(start["count"]) != 2:
+            return None
+        return True, turns[1:]
+    if _ITEM_DISCOUNT.fullmatch(turns[0]):
+        return False, turns[1:]
+    return None
+
+
 def _discount_plan(
     start: re.Match[str], turns: Sequence[str]
 ) -> StudioCalculation | None:
     total = _count(start["total"])
     count = _count(start["count"])
     price, discount = _price(start["price"]), _price(start["discount"])
-    group = bool(start["group"])
+    basis = _confirmed_discount_basis(start, turns)
+    if basis is None:
+        return None
+    group, turns = basis
     if (
-        not _explicit_discount_basis(start)
-        or count > total
+        count > total
         or discount > (price * count if group else price)
         or _UNBOUND.search(start["item"])
     ):

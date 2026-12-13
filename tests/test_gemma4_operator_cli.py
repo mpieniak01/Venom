@@ -863,6 +863,38 @@ def test_conversation_compare_validates_review_and_reports_retention(
     assert saved["activation_authorized"] is False
     assert saved["bundle_id"] == packet["bundle_id"]
 
+    unresolved = []
+    for case, label in zip(cases, ("adapter", "base"), strict=True):
+        index = key_data["mapping"][case["id"]].index(label)
+        unresolved.append(
+            next(row for row in grades if row["id"] == case["id"])["grades"][index]
+        )
+    for mark in unresolved:
+        mark["unresolved"] = True
+    conversations.atomic_json(review, submission)
+    uncertain_output = tmp_path / "uncertain-comparison.json"
+    assert conversations.main([*args[:-1], str(uncertain_output)]) == 0
+    uncertain = conversations.read(uncertain_output)
+    assert uncertain["arms"]["base"]["cases"]["B"]["unresolved"] is True
+    assert uncertain["arms"]["adapter"]["cases"]["A"]["unresolved"] is True
+    assert (
+        uncertain["arms"]["base"]["full"] == uncertain["arms"]["adapter"]["full"] == 0
+    )
+    assert uncertain["deltas"]["base"]["adapter"] == {
+        "first": 0,
+        "final": 0,
+        "full": 0,
+        "turns": 0,
+        "gains": [],
+        "losses": [],
+    }
+    assert decision.decide(uncertain, "adapter")["reasons"] == [
+        "conversation_review_unresolved"
+    ]
+    for mark in unresolved:
+        mark.pop("unresolved")
+    conversations.atomic_json(review, submission)
+
     second_packet = tmp_path / "second-packet"
     assert conversations.main([*blind_args[:-1], str(second_packet)]) == 0
     other_args = args.copy()
@@ -1007,8 +1039,21 @@ def saved_gemma_campaign(tmp_path):
         "base": "base",
         "mapping": {case: ["base", "candidate"] for case in calibration_families},
     }
+    panel = tmp_path / "calibration-panel.json"
+    conversations.atomic_json(
+        panel,
+        [
+            {
+                "id": case,
+                "turns": [f"{case}: pierwsza", f"{case}: druga"],
+                "family_id": family,
+            }
+            for case, family in calibration_families.items()
+        ],
+    )
+    _, panel_sha = conversations.read_panel(panel)
     blind_intent = conversations._review_intent(
-        "a" * 64, sha, {"base": "d" * 64, "candidate": "e" * 64}
+        panel_sha, sha, {"base": "d" * 64, "candidate": "e" * 64}
     )
     packet, root, submitted = _campaign_receipts(
         tmp_path,
@@ -1021,10 +1066,15 @@ def saved_gemma_campaign(tmp_path):
         calibration_families,
     )
     proof = qualification.bind_review(
-        packet, rubric, root, blind_key=blind_key, blind_intent=blind_intent
+        packet,
+        rubric,
+        root,
+        blind_key=blind_key,
+        blind_intent=blind_intent,
+        panel_path=panel,
     )
     evidence = {
-        "panel_sha256": "a" * 64,
+        "panel_sha256": panel_sha,
         "rubric_sha256": sha,
         "reviewer_sha256": qualification.reviewer_sha256(),
         "case_families": calibration_families,
@@ -1385,3 +1435,46 @@ def test_gemma_comparison_rejects_noncanonical_family(tmp_path, value):
     )
     with pytest.raises(ValueError, match="Invalid panel family"):
         conversations.read_panel(path)
+
+
+def test_gemma_qualification_rejects_relabelled_families_in_paid_packet(tmp_path):
+    rubric = tmp_path / "rubric.md"
+    rubric.write_text("Zatwierdzona rubryka", encoding="utf-8")
+    panel = tmp_path / "panel.json"
+    conversations.atomic_json(
+        panel,
+        [
+            {"id": "A", "turns": ["Pierwsze zadanie"], "family_id": "original"},
+            {"id": "B", "turns": ["Drugie zadanie"], "family_id": "independent"},
+        ],
+    )
+    _, panel_sha = conversations.read_panel(panel)
+    key = {
+        "salt": "a" * 64,
+        "base": "base",
+        "mapping": {case: ["base", "candidate"] for case in "AB"},
+    }
+    intent = conversations._review_intent(
+        panel_sha,
+        hashlib.sha256(rubric.read_bytes()).hexdigest(),
+        {"base": "b" * 64, "candidate": "c" * 64},
+    )
+    packet, root, _ = _campaign_receipts(
+        tmp_path,
+        rubric,
+        {case: [_campaign_mark(), _campaign_mark()] for case in "AB"},
+        conversations._bundle_id(intent, key),
+        {"A": "relabeled", "B": "independent"},
+    )
+    assert (
+        qualification.bind_review(packet, rubric, root)["bundle_id"]
+        == packet["bundle_id"]
+    )
+    with pytest.raises(ValueError, match="qualification_panel_families_differ"):
+        qualification.bind_review(
+            packet, rubric, root, blind_key=key, blind_intent=intent, panel_path=panel
+        )
+    with pytest.raises(ValueError, match="qualification_panel_source_missing"):
+        qualification.bind_review(
+            packet, rubric, root, blind_key=key, blind_intent=intent
+        )

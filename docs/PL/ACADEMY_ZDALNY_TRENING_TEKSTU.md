@@ -68,13 +68,13 @@ Przebieg obejmuje zdalną kwalifikację techniczną, trening, weryfikację obu a
 
 Po potwierdzonym zamknięciu VM odśwież spóźnione rozliczenie poleceniem `--refresh-billing`. Zapis zamknięcia pozostaje dostępny niezależnie od wyniku rozliczenia. Gdy cleanup.json zgłasza `vast.destroy_reconciliation_required`, uzgodnij poprzednie usunięcie u dostawcy na podstawie ID VM oraz przypiętego planu. Jeśli dostawca potwierdzi brak wykonania, zamknij wskazaną VM. Polecenie `--cleanup-only` potwierdza wówczas stan zasobów. Kontroler nie ponawia niejednoznacznego żądania usunięcia.
 
-Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Polecenie rejestracji składa kwalifikację z porównania referencji i recenzenta, w tym źródłowego dowodu z oryginalnego manifestu i klucza. Polecenie decyzji wiąże zarejestrowaną kwalifikację z dowodem bieżącej recenzji. Przy dodatnim wyniku decyzja o potwierdzeniu wymaga dołączonej niezależnej próby recenzji.
+Wynik zapisanej kwalifikacji można odtworzyć bez nowych wywołań dostawcy. Polecenie rejestracji składa kwalifikację z porównania referencji i recenzenta, w tym źródłowego dowodu z oryginalnego panelu, manifestu i klucza. Polecenie decyzji wiąże zarejestrowaną kwalifikację z dowodem bieżącej recenzji. Przy dodatnim wyniku decyzja o potwierdzeniu wymaga dołączonej niezależnej próby recenzji.
 
 ```bash
 # Na potrzeby kalibracji zapisz dowód z oryginalnego pakietu i manifestu zaślepienia.
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --bind-review REVIEW_DIR \
   --packet blind/reviewer.json --rubric rubric.md --blind-manifest blind/manifest.json \
-  --blind-key blind/key.json --output review-proof.json
+  --blind-key blind/key.json --panel qualification-panel.json --output review-proof.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --register-qualification calibration.json --output qualification.json
 .venv/bin/python -m scripts.academy.gemma_campaign_decision --comparison comparison.json --candidate candidate \
   --qualification qualification.json --campaign-review campaign-review.json

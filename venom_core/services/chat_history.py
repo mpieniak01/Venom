@@ -361,7 +361,7 @@ def _guarded_studio_frames(guard: _StudioReadStream, frame: str) -> Iterator[str
         if ready := guard.push(text):
             yield _studio_content_packet(ready)
         return
-    if kind == "done" and (final := guard.finish()):
+    if kind in {"done", "error"} and (final := guard.finish()):
         yield _studio_content_packet(final)
     yield frame
 

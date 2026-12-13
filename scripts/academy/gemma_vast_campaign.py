@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
@@ -79,12 +80,12 @@ class Host:
         if action not in ACTIONS:
             raise ValueError("rpc_action")
         timeout = 90
-        work = action in {"start", "upload"} or (
-            action in {"status", "prepare"} and not self.collecting
+        work = action in {"start", "upload", "prepare"} or (
+            action == "status" and not self.collecting
         )
         if action == "start":
             payload = {**payload, "timeout_seconds": self.work_remaining()}
-        elif not work and action in {"stop", "status", "prepare"}:
+        elif not work and action in {"stop", "status"}:
             # Leave room for a terminal status and the archive transfer.
             timeout = min(timeout, max(1, self.remaining() // 3))
         return decode_reply(
@@ -166,24 +167,31 @@ def _pin(path, data):
     atomic_json(path, data)
 
 
-def _observe_rpc(host, read, argument):
-    try:
-        return read(argument)
-    except (TimeoutError, TransportError):
-        if host.remaining() > host.collection_reserve or getattr(
-            host, "collecting", False
-        ):
-            raise
-        # The last work poll exhausted its own deadline. From here on only
-        # identify the running attempt, stop it if active, and collect it.
-        host.collecting = True
-        return read(argument)
+def _observe_rpc(host, client, run, *, manifest=None):
+    if not getattr(host, "collecting", False):
+        try:
+            if manifest is None:
+                return client.status(run)
+            host.work_remaining()
+            return client.prepare(manifest)
+        except (TimeoutError, TransportError):
+            if host.remaining() > host.collection_reserve:
+                raise
+            host.collecting = True
+    # In the collection window prepare could create a previously absent run.
+    # Check the full JobStore.prepare digest, including the bundle's own seal.
+    state = client.status(run)
+    if manifest is not None:
+        raw = json.dumps(manifest, sort_keys=True, allow_nan=False).encode()
+        if state.get("manifest_sha256") != hashlib.sha256(raw).hexdigest():
+            raise ValueError("remote_training_run_identity_changed")
+    return state
 
 
 def _observe(host, client, run, stage, attempt, output):
     stopping = False
     while True:
-        status = _observe_rpc(host, client.status, run)
+        status = _observe_rpc(host, client, run)
         _assert_stage(status, run, stage, attempt)
         atomic_json(output / (stage + "-status.json"), status)
         if status["status"] in TERMINAL:
@@ -206,7 +214,7 @@ def train(host, manifest, bundle, output):
     transfer = RemoteClient(host, attempts=3, chunk_bytes=1024**2)
     run = manifest["run_id"]
     # prepare is idempotent and verifies the entire remote manifest hash.
-    current = _observe_rpc(host, transfer.prepare, manifest)
+    current = _observe_rpc(host, transfer, run, manifest=manifest)
     if current["run_id"] != run or current["attempt"] not in (0, 1, 2):
         raise RuntimeError("run_id_already_used")
     if not current["attempt"]:
@@ -232,7 +240,7 @@ def train(host, manifest, bundle, output):
                 initial = client.start(run, stage=stage)
             except TransportError:
                 # The SSH reply may have been lost after the supervisor started.
-                initial = _observe_rpc(host, transfer.status, run)
+                initial = _observe_rpc(host, transfer, run)
             _assert_stage(initial, run, stage, attempt)
             atomic_json(output / (stage + "-start.json"), initial)
             current = initial
@@ -402,21 +410,21 @@ def _needs_billing(output):
     }
 
 
-def _refresh_cost(rental, binding, output):
+def _refresh_cost(rental, binding, output, *, force=False):
     if not _closed(output) or panel.read(output / "release-intent.json") != binding:
         raise ValueError("confirmed_cleanup_required")
-    if _needs_billing(output):
+    if force or _needs_billing(output):
         atomic_json(output / "billing.json", rental.cost(**binding))
 
 
-def refresh_billing(output):
+def refresh_billing(output, *, force=True):
     """Read charges only. This entry point can never request a provider mutation."""
     with file_lock(output / "release.lock"):
         owner = _release_owner(output)
         if not owner:
             raise ValueError("confirmed_cleanup_required")
         binding = owner["binding"]
-        _refresh_cost(VastTextRental.from_settings(), binding, output)
+        _refresh_cost(VastTextRental.from_settings(), binding, output, force=force)
 
 
 def release(rental, binding, output):
@@ -640,19 +648,14 @@ def _collect_remote(host, manifest, cfg, output):
 
 
 def _adopt(rental, cfg, binding, output, deadline):
-    check_prepared(rental, cfg)
+    # Publish the timer's lookup data before the journal grants permission.
+    # This marker alone never authorizes a provider operation.
     admission = output / "adoption.json"
     if admission.exists():
         prior = panel.read(admission)
         if prior["job_sha256"] != panel.fingerprint(cfg) or prior["binding"] != binding:
             raise ValueError("job_changed")
         deadline = prior["deadline_unix"]
-    rental.authorize_prepared_cleanup(
-        **binding,
-        plan_sha256=cfg["plan_sha256"],
-        instance_id=cfg["prepared_host"]["instance_id"],
-        commit=cfg["commit"],
-    )
     _pin(
         admission,
         {
@@ -666,6 +669,14 @@ def _adopt(rental, cfg, binding, output, deadline):
                 "cleanup_reserve_seconds": _CLEANUP_RESERVE_SECONDS,
             },
         },
+    )
+    # The rental checks the dedicated plan and exact running assignment
+    # under the journal lock. SSH trust is checked later by qualify().
+    rental.authorize_prepared_cleanup(
+        **binding,
+        plan_sha256=cfg["plan_sha256"],
+        instance_id=cfg["prepared_host"]["instance_id"],
+        commit=cfg["commit"],
     )
     remaining = deadline - time.time()
     if (
@@ -703,6 +714,8 @@ def _ownership(rental, cfg, binding, output):
                 cfg, quote["cleanup_reserve_seconds"]
             ),
         }
+        if "prepared_host" in cfg:
+            owner["plan_sha256"] = cfg["plan_sha256"]
         atomic_json(marker, owner)
         return owner
     except Exception:
@@ -766,7 +779,7 @@ def run(cfg, output, cleanup_only):
     owner = _ownership(rental, cfg, binding, output)
     if _closed(output):
         if _needs_billing(output):
-            refresh_billing(output)
+            refresh_billing(output, force=False)
     else:
         try:
             _collect_owned(rental, cfg, owner, output)
@@ -805,7 +818,9 @@ def _verify_release_owner(rental, owner, binding):
     if "plan_sha256" in owner:
         if plan.checksum != owner["plan_sha256"]:
             raise ValueError("watchdog_binding_changed")
-        receipt = rental.release_authority(plan, binding["campaign_id"])
+        receipt = rental.release_authority(
+            plan, binding["campaign_id"], require_pin=True
+        )
     else:
         receipt = rental._receipt(plan, binding["campaign_id"])
     if (
@@ -845,7 +860,7 @@ def main():
     mode.add_argument(
         "--refresh-billing",
         action="store_true",
-        help="Refresh pending charges after confirmed VM closure",
+        help="Recheck provider charges after confirmed VM closure",
     )
     mode.add_argument(
         "--watchdog",

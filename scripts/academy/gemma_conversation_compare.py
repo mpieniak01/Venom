@@ -322,7 +322,45 @@ def _grades(case: dict, hidden: dict, grades: list, labels: list, rows: dict) ->
     return result
 
 
+def _summary(cases: dict) -> dict:
+    resolved = {
+        name: grade["pass"]
+        for name, grade in cases.items()
+        if not grade.get("unresolved")
+    }
+    full = [name for name, marks in resolved.items() if "0" not in marks]
+    return {
+        "full": len(full),
+        "passed": full,
+        "turns": sum(bits.count("1") for bits in resolved.values()),
+        "first": sum(bits[0] == "1" for bits in resolved.values()),
+        "final": sum(bits[-1] == "1" for bits in resolved.values()),
+        "critical": {
+            name: sorted(grade["critical"])
+            for name, grade in cases.items()
+            if grade["critical"]
+        },
+    }
+
+
 def _delta(reference: dict, result: dict) -> dict:
+    uncertain = {
+        case
+        for arm in (reference, result)
+        for case, grade in arm["cases"].items()
+        if grade.get("unresolved")
+    }
+    if uncertain:
+        reference, result = (
+            _summary(
+                {
+                    case: grade
+                    for case, grade in arm["cases"].items()
+                    if case not in uncertain
+                }
+            )
+            for arm in (reference, result)
+        )
     return {
         **{
             name: result[name] - reference[name]
@@ -468,20 +506,9 @@ def compare(
             case, hidden, grade["grades"], keys[name], rows
         ).items():
             marks[arm][name] = result
-    summary = {}
-    for arm, results in marks.items():
-        full = [name for name, g in results.items() if "0" not in g["pass"]]
-        summary[arm] = {
-            "full": len(full),
-            "passed": full,
-            "turns": sum(g["pass"].count("1") for g in results.values()),
-            "first": sum(g["pass"][0] == "1" for g in results.values()),
-            "final": sum(g["pass"][-1] == "1" for g in results.values()),
-            "critical": {
-                name: g["critical"] for name, g in results.items() if g["critical"]
-            },
-            "cases": results,
-        }
+    summary = {
+        arm: {**_summary(results), "cases": results} for arm, results in marks.items()
+    }
     deltas = {}
     for reference_arm, reference in summary.items():
         deltas[reference_arm] = {

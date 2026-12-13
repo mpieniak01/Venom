@@ -251,14 +251,32 @@ def _stems(name: str) -> set[str]:
     return stems
 
 
+def same_bill_item(name: str, reference: str) -> bool:
+    words, terms = name.split(), reference.split()
+    return len(words) == len(terms) and all(
+        _stems(word) & _stems(term) for word, term in zip(words, terms, strict=True)
+    )
+
+
 class _ConflictingRevision(BillQuestion):
     """The user must state the current value for the disputed item."""
 
 
 class _FinalCountQuestion(BillQuestion):
-    def __init__(self, item: str) -> None:
+    def __init__(self, item: str, clause_index: int) -> None:
         super().__init__(f"Ile sztuk pozycji „{item}” ma być łącznie po dodaniu?")
         self.item = item
+        self.clause_index = clause_index
+
+    def confirmed_count(self, answer: str) -> str:
+        value = answer.strip().lower().rstrip(".!").rstrip()
+        if bare := BARE_COUNT.fullmatch(value):
+            return bare["count"]
+        if named := CHANGE_COUNT.fullmatch(value):
+            name = named["name"] or named["updated_name"] or named["leading_name"]
+            if same_bill_item(name, self.item):
+                return COUNT_WORDS.get(named["count"], named["count"])
+        raise BillQuestion(str(self))
 
 
 @dataclass
@@ -269,15 +287,7 @@ class Bill:
     fixed_precision: bool = False
 
     def candidates(self, name: str) -> list[str]:
-        terms = [_stems(word) for word in name.split()]
-        return [
-            key
-            for key in self.items
-            if len(words := key.split()) == len(terms)
-            and all(
-                _stems(word) & term for word, term in zip(words, terms, strict=True)
-            )
-        ]
+        return [key for key in self.items if same_bill_item(key, name)]
 
     def resolve(self, name: str) -> str:
         if name in self.items:
@@ -296,7 +306,13 @@ class Bill:
             )
         self.items[name] = Item(count, price)
 
-    def apply(self, text: str, *, clarify_price: bool = False) -> None:
+    def apply(
+        self,
+        text: str,
+        *,
+        clarify_price: bool = False,
+        confirmed_counts: dict[int, str] | None = None,
+    ) -> None:
         text = _checked_text(text)
         self.amount_only = self.fixed_precision = False
         short_answer = text.rstrip(".!").rstrip()
@@ -310,13 +326,23 @@ class Bill:
             return
         clauses = list(_clauses(text))
         unchanged = self._unchanged_values(clauses)
-        self._apply_clauses(clauses, clarify_price=clarify_price)
+        self._apply_clauses(
+            clauses,
+            clarify_price=clarify_price,
+            confirmed_counts=confirmed_counts or {},
+        )
         if unchanged != self._unchanged_values(clauses):
             raise _ConflictingRevision(
                 "Które ceny lub ilości mają się zmienić? Podaj aktualne wartości."
             )
 
-    def _apply_clauses(self, clauses: list[str], *, clarify_price: bool) -> None:
+    def _apply_clauses(
+        self,
+        clauses: list[str],
+        *,
+        clarify_price: bool,
+        confirmed_counts: dict[int, str],
+    ) -> None:
         offer: str | None = None
         selected_in_turn = None
         for index, clause in enumerate(clauses):
@@ -332,7 +358,12 @@ class Bill:
             if offer and (match := ORDER_COUNT.fullmatch(clause)):
                 self.items[offer].count = match["count"]
             else:
-                self._apply_clause(clause, clarify_price=clarify_price and index == 0)
+                self._apply_clause(
+                    clause,
+                    clause_index=index,
+                    final_count=confirmed_counts.get(index),
+                    clarify_price=clarify_price and index == 0,
+                )
             offer = None
 
     def _unchanged_values(self, clauses: list[str]) -> list[tuple]:
@@ -340,12 +371,19 @@ class Bill:
         for clause in clauses:
             if _UNCHANGED_REST.fullmatch(clause) or clause == FILLER:
                 continue
-            if match := _UNCHANGED_ITEM.fullmatch(clause):
-                item = self._active(match["name"])
-                if match["field"] != "cena":
-                    values.append((item.count, item.count_disputed))
-                if match["field"] in (None, "cena"):
-                    values.append((item.price, item.price_disputed))
+            match = _UNCHANGED_ITEM.fullmatch(clause)
+            if match is None:
+                continue
+            item = self._active(match["name"])
+            if match["field"] != "cena":
+                values.append((item.count, item.count_disputed))
+            if match["field"] in (None, "cena"):
+                price = (
+                    Decimal(item.price.replace(",", "."))
+                    if item.price is not None
+                    else None
+                )
+                values.append((price, item.price_disputed))
         return values
 
     def _select_once(self, name: str, previous: str | None) -> str:
@@ -356,15 +394,25 @@ class Bill:
             )
         return selected
 
-    def _apply_clause(self, clause: str, *, clarify_price: bool) -> None:
+    def _apply_clause(
+        self,
+        clause: str,
+        *,
+        clause_index: int,
+        final_count: str | None,
+        clarify_price: bool,
+    ) -> None:
         if _bare_value(clause):
             raise BillQuestion(GENERIC)
         if match := _ADD_AT_CURRENT_PRICE.fullmatch(clause):
             item = self._active(match["name"])
-            if item.count is None or item.count_disputed:
-                raise _FinalCountQuestion(self.resolve(match["name"]))
-            count = match["quantity"]
-            item.count = str(int(item.count) + int(COUNT_WORDS.get(count, count)))
+            if final_count is not None:
+                item.count, item.count_disputed = final_count, False
+            elif item.count is None or item.count_disputed:
+                raise _FinalCountQuestion(self.resolve(match["name"]), clause_index)
+            else:
+                count = match["quantity"]
+                item.count = str(int(item.count) + int(COUNT_WORDS.get(count, count)))
         elif match := ROW.fullmatch(
             INTRO.sub("", clause, count=1)
         ) or _FIXED_ITEM.fullmatch(clause):
@@ -377,12 +425,12 @@ class Bill:
         ):
             raise BillQuestion(GENERIC)
 
-    def _fill_missing(self, match: re.Match[str], *, name: str | None = None) -> None:
+    def _fill_missing(self, match: re.Match[str]) -> None:
         price = "price" in match.groupdict()
         active = (
             item
             for key, item in self.items.items()
-            if not item.removed and (key == name if name else self.only in (None, key))
+            if not item.removed and self.only in (None, key)
         )
         missing = [item for item in active if item.needs_value(price)]
         if len(missing) != 1:
@@ -785,25 +833,34 @@ def _clarifies(text: str, field: str | None) -> bool:
     )
 
 
-def _propose_turn(
-    bill: Bill, text: str, *, pending_count: str | None, clarify_price: bool
-) -> Bill:
-    # A rejected edit may contain several clauses. Commit them together
-    # only after every clause has been accounted for.
-    proposed = deepcopy(bill)
-    count = BARE_COUNT.fullmatch(text.strip().rstrip(".!").rstrip())
-    if pending_count and count:
-        proposed._fill_missing(count, name=pending_count)
-    else:
-        proposed.apply(text, clarify_price=clarify_price)
-    return proposed
+@dataclass
+class _BillEdit:
+    text: str
+    clarify_price: bool
+    confirmed_counts: dict[int, str] = field(default_factory=dict)
+    pending_count: _FinalCountQuestion | None = None
+
+    def propose(self, bill: Bill, answer: str) -> Bill:
+        if pending := self.pending_count:
+            self.confirmed_counts[pending.clause_index] = pending.confirmed_count(
+                answer
+            )
+        # Reapply the whole edit to the committed bill. A confirmed count is
+        # the final count at that clause, so the addition is not applied twice.
+        proposed = deepcopy(bill)
+        proposed.apply(
+            self.text,
+            clarify_price=self.clarify_price,
+            confirmed_counts=self.confirmed_counts,
+        )
+        return proposed
 
 
 def _replay(turns: list[str]) -> str | StudioCalculation:
     bill = Bill()
     question = ""
     disputed_field = None
-    pending_count = None
+    pending_edit = None
     for text in turns:
         if question and not _clarifies(text, disputed_field):
             continue
@@ -812,27 +869,22 @@ def _replay(turns: list[str]) -> str | StudioCalculation:
             question = (
                 "Której pozycji dotyczy zmiana i jaka jest jej aktualna cena za sztukę?"
             )
-            disputed_field, pending_count = "named_price", None
+            disputed_field, pending_edit = "named_price", None
             continue
+        edit = pending_edit or _BillEdit(
+            text, clarify_price=disputed_field in {"named_price", "named_adjustment"}
+        )
         try:
-            proposed = _propose_turn(
-                bill,
-                text,
-                pending_count=pending_count,
-                clarify_price=bool(
-                    question and disputed_field in {"named_price", "named_adjustment"}
-                ),
-            )
+            bill = edit.propose(bill, text)
+            question, disputed_field, pending_edit = "", None, None
         except _ConflictingRevision as exc:
-            question, disputed_field, pending_count = str(exc), "named_adjustment", None
+            question, disputed_field, pending_edit = str(exc), "named_adjustment", None
         except _FinalCountQuestion as exc:
-            question, disputed_field, pending_count = str(exc), "count", exc.item
+            edit.pending_count = exc
+            question, disputed_field, pending_edit = str(exc), "count", edit
         except BillQuestion as exc:
             question = str(exc)
             disputed_field = disputed_field or _short_field(text)
-        else:
-            bill, question = proposed, ""
-            disputed_field, pending_count = None, None
     return question or bill.result(
         include_subtotal=any(
             KNOWN_SUBTOTAL.fullmatch(clause) for clause in _clauses(turns[-1].lower())

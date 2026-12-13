@@ -1785,20 +1785,23 @@ async def test_studio_repeats_wikipedia_lookup_for_changed_topic(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("scope", "forbidden"),
+    ("prohibition", "forbidden"),
     [
-        ("pliku lokalnego", False),
-        ("źródła w internecie", True),
-        ("pliku lokalnego ani publicznego źródła", True),
+        ("Nie wykonuj odczytu pliku lokalnego.", False),
+        ("Nie wykonuj odczytu źródła w internecie.", True),
+        ("Nie wykonuj odczytu pliku lokalnego ani publicznego źródła.", True),
+        ("Nie szukaj pliku.", False),
+        ("Nie szukaj pliku ani w internecie.", True),
+        ("Nie szukaj pliku ani w sieci.", True),
     ],
 )
 async def test_local_file_prohibition_does_not_cancel_public_scope(
-    monkeypatch, scope, forbidden
+    monkeypatch, prohibition, forbidden
 ):
     search = AsyncMock(return_value=[])
     monkeypatch.setattr(chat_grounding, "search_polish_wikipedia", search)
     await chat_grounding.current_chat_context(
-        f"Sprawdź w internecie, co Wikipedia podaje o chronometrze. Nie wykonuj odczytu {scope}."
+        f"Sprawdź w internecie, co Wikipedia podaje o chronometrze. {prohibition}"
     )
     if forbidden:
         search.assert_not_awaited()
@@ -1910,7 +1913,19 @@ def test_combining_wikipedia_reads_preserves_complete_headers():
         ("Odczytałem nagłówki RSS.", "wiki", True),
         ("Odczytałem nagłówki RSS.", "rss_headlines", False),
         ("Sprawdziłem prognozę pogody.", "rss_headlines", True),
+        ("Sprawdziłem prognozę pogody.", "wiki", True),
+        ("Prognozę pogody sprawdziłem rano.", "wiki", True),
         ("Sprawdziłem prognozę pogody.", "weather", False),
+        (
+            "Według źródła prognoza pogody to przewidywanie stanu atmosfery.",
+            "wiki",
+            False,
+        ),
+        (
+            "Odczytałem fragment artykułu o prognozie pogody.",
+            "wiki",
+            False,
+        ),
     ],
 )
 def test_studio_source_receipts_match_named_scope(text, scope, blocked):

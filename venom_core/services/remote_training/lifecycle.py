@@ -38,22 +38,28 @@ def atomic_json(path: Path, value: Any) -> None:
     from .paths import data_directory, operator_path
 
     path = operator_path(path)
-    raw = json.dumps(value, sort_keys=True, allow_nan=False, indent=2) + "\n"
-    name = path.name
-    temporary = name + ".tmp"
     with data_directory(path.parent) as directory_fd:
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
-            0o600,
-            dir_fd=directory_fd,
-        )
-        with os.fdopen(descriptor, "w") as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
-        os.fsync(directory_fd)
+        write_json_at(directory_fd, path.name, value)
+
+
+def write_json_at(directory_fd: int, name: str, value: Any) -> None:
+    """Atomically write a private record inside an already opened directory."""
+    if not name or Path(name).name != name or name in {".", ".."}:
+        raise ValueError("invalid_state_record_name")
+    raw = json.dumps(value, sort_keys=True, allow_nan=False, indent=2) + "\n"
+    temporary = name + ".tmp"
+    descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=directory_fd,
+    )
+    with os.fdopen(descriptor, "w") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+    os.fsync(directory_fd)
 
 
 @contextlib.contextmanager

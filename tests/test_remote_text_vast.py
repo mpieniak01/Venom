@@ -374,7 +374,8 @@ def test_qualification_uses_pinned_interpreter_and_validates_both_modes(monkeypa
         rental._qualify_over_ssh(["ssh", "host"], HOST)
 
 
-def test_adopted_vm_cleanup_survives_sandbox_failure(prepared, tmp_path, monkeypatch):
+@pytest.fixture
+def adoption_case(prepared, monkeypatch):
     from scripts.academy import gemma_vast_campaign as campaign
     from scripts.academy import gemma_vast_lease as lease
 
@@ -386,6 +387,7 @@ def test_adopted_vm_cleanup_survives_sandbox_failure(prepared, tmp_path, monkeyp
         "plan_sha256": checksum,
         "commit": HOST["commit"],
         "seconds": 900,
+        "max_cost_microusd": 1_000_000,
         "prepared_host": {
             **{k: v for k, v in HOST.items() if k != "commit"},
             "instance_id": 42,
@@ -396,6 +398,17 @@ def test_adopted_vm_cleanup_survives_sandbox_failure(prepared, tmp_path, monkeyp
     monkeypatch.setattr(campaign, "validate", lambda *_: {"run_id": "test"})
     monkeypatch.setattr(lease, "_check_trust", Mock())
     monkeypatch.setattr(lease, "_check_code", Mock())
+    return backend, provider, cfg
+
+
+def test_adopted_vm_cleanup_survives_sandbox_failure(
+    adoption_case, tmp_path, monkeypatch
+):
+    from scripts.academy import gemma_vast_campaign as campaign
+
+    backend, provider, cfg = adoption_case
+    binding = {"plan_id": PLAN, "campaign_id": CAMPAIGN}
+    checksum = cfg["plan_sha256"]
     monkeypatch.setattr(
         rental,
         "_qualify_over_ssh",
@@ -441,8 +454,9 @@ def test_release_only_pin_refuses_drift_and_foreign_claims(prepared):
     assert not provider.requests
 
 
+@pytest.mark.parametrize("state", ["running", "stopped", "exited", "loading"])
 def test_controller_requires_operator_if_delete_not_applied(
-    prepared, tmp_path, monkeypatch
+    prepared, tmp_path, monkeypatch, state
 ):
     from scripts.academy import gemma_vast_campaign as campaign
 
@@ -451,6 +465,7 @@ def test_controller_requires_operator_if_delete_not_applied(
     provider.destroy_result = "timeout"
     monkeypatch.setattr(campaign.time, "sleep", lambda _s: None)
     binding = {"plan_id": PLAN, "campaign_id": CAMPAIGN}
+    provider.value["actual_status"] = state
     for _ in range(2):
         with pytest.raises(RuntimeError, match="intervention_required:42"):
             campaign.release(backend, binding, tmp_path)
@@ -465,3 +480,72 @@ def test_controller_requires_operator_if_delete_not_applied(
     campaign.release(backend, binding, tmp_path)
     assert campaign.panel.read(tmp_path / "cleanup.json")["state"] == "destroyed"
     assert provider.requests.count(("destroy", 42)) == 1
+
+
+def test_changed_host_key_after_preflight_closes_only_bound_vm(
+    adoption_case, tmp_path, monkeypatch
+):
+    from scripts.academy import gemma_vast_campaign as campaign
+    from scripts.academy import gemma_vast_lease as lease
+
+    _, provider, cfg = adoption_case
+    assert campaign.preflight(cfg)["state"] == "sandbox_qualification_required"
+    denied = Mock(side_effect=ValueError("prepared_host_key_mismatch"))
+    monkeypatch.setattr(lease, "_check_trust", denied)
+    ssh = Mock()
+    monkeypatch.setattr(rental, "_qualify_over_ssh", ssh)
+    with pytest.raises(ValueError, match="prepared_host_key_mismatch"):
+        campaign.run(cfg, tmp_path, False)
+    denied.assert_called_once()
+    ssh.assert_not_called()
+    assert provider.requests.count(("destroy", 42)) == 1
+    assert not (tmp_path / "ownership.json").exists()
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_adoption_interrupt_requires_a_durable_pin(
+    adoption_case, tmp_path, monkeypatch, granted
+):
+    from scripts.academy import gemma_vast_campaign as campaign
+
+    backend, provider, cfg = adoption_case
+    authorize = backend.authorize_prepared_cleanup
+
+    def interrupt(**args):
+        if granted:
+            authorize(**args)
+        raise SystemExit
+
+    monkeypatch.setattr(backend, "authorize_prepared_cleanup", interrupt)
+    with pytest.raises(SystemExit):
+        campaign.run(cfg, tmp_path, False)
+    marker = campaign.panel.read(tmp_path / "adoption.json")
+    assert marker["plan_sha256"] == cfg["plan_sha256"]
+    assert not (tmp_path / "ownership.json").exists()
+    monkeypatch.setattr(campaign.time, "time", lambda: marker["deadline_unix"])
+    if granted:
+        campaign.watchdog(tmp_path)
+        campaign.watchdog(tmp_path, cleanup_only=True)
+        assert provider.requests.count(("destroy", 42)) == 1
+    else:
+        with pytest.raises(VastError, match="instance_mismatch"):
+            campaign.watchdog(tmp_path)
+        assert not provider.requests
+
+
+def test_owned_watchdog_keeps_pin_when_qualification_disappears(
+    adoption_case, tmp_path
+):
+    from scripts.academy import gemma_vast_campaign as campaign
+
+    backend, provider, cfg = adoption_case
+    owner = campaign._ownership(
+        backend, cfg, {"plan_id": PLAN, "campaign_id": CAMPAIGN}, tmp_path
+    )
+    assert owner["plan_sha256"] == cfg["plan_sha256"]
+    backend._qualification_path(backend._plan(PLAN), CAMPAIGN).unlink()
+    with pytest.raises(VastError, match="qualification_required"):
+        backend.acquire(PLAN, campaign_id=CAMPAIGN)
+    campaign.watchdog(tmp_path, cleanup_only=True)
+    assert provider.requests.count(("destroy", 42)) == 1
+    assert campaign.panel.read(tmp_path / "cleanup.json")["state"] == "destroyed"

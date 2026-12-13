@@ -84,6 +84,9 @@ from venom_core.services.chat_policy.qualified_chat_rss import (
     first_rss_headline_reply,
     requests_first_rss_headline,
 )
+from venom_core.services.chat_policy.qualified_chat_schedule import (
+    interval_revision_hint,
+)
 from venom_core.services.chat_policy.qualified_chat_writing import (
     CaptionContract,
     caption_contract,
@@ -2065,6 +2068,10 @@ def _prepare_qualified_studio_draft(request: SimpleChatRequest) -> QualifiedRepl
             retry_truncated=True,
         )
     if ordinary_repair:
+        if hint := interval_revision_hint(request.content, users):
+            original = replace(
+                original, hint=" ".join(filter(None, (original.hint, hint)))
+            )
         original = _with_studio_ordinary_contract(
             original, request, exact_sentences, users, caption
         )

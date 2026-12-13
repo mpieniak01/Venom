@@ -191,6 +191,8 @@ ponowne użycie ocen M0 i ocenę finału. Tożsamość oceny uwzględnia zdalny
 protokół oraz kwalifikację. Ocena z lokalnego sędziego lub poprzedniej wersji
 protokołu nie staje się oceną Luny przez zmianę identyfikatora.
 
+Zdalne zlecenie Vast może użyć tych ocen do automatycznego werdyktu DEV i FINAL dla pełnych rozmów. Ustawienia i podział między VM a hostem oceny opisuje [runbook kampanii](ACADEMY_ZDALNY_TRENING_TEKSTU.md#automatyczne-dev-i-final).
+
 Reuse wymaga zgodności całego pakietu, odpowiedzi i własnej historii modelu.
 Receipt jest odtwarzany przed użyciem zapisanej oceny. Sama identyczna treść
 odpowiedzi nie wystarcza.

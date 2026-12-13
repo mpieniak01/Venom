@@ -1873,6 +1873,57 @@ def test_short_drafting_hint_constraints_and_no_variant_override(studio_chat):
     assert not writing_hint("Napisz wiadomość do znajomych.")
 
 
+@pytest.mark.parametrize(
+    ("history", "content", "expect_hint"),
+    [
+        (
+            [turn("Napisz ogłoszenie o zamknięciu od 7:00 do 9:00.")],
+            "Malowanie potrwa do 10:30. Zaktualizuj całe ogłoszenie.",
+            True,
+        ),
+        (
+            [turn("Otwarcie między 10:00 a 18:00.")],
+            "Pomiń godzinę otwarcia. Podaj tylko informację o zamknięciu.",
+            True,
+        ),
+        (
+            [turn("Hala dostępna 10:00–18:00.")],
+            "Dodaj numer wejścia 2 i podaj całość.",
+            True,
+        ),
+        (
+            [turn("Hala dostępna 10:00–18:00.", "assistant")],
+            "Zaktualizuj całe ogłoszenie.",
+            False,
+        ),
+        (
+            [turn("Hala dostępna 10:00–18:00.")],
+            "Napisz podziękowanie dla Kasi za książkę.",
+            False,
+        ),
+    ],
+)
+def test_studio_guides_interval_revision_from_user_history(
+    studio_chat, monkeypatch, history, content, expect_hint
+):
+    monkeypatch.setattr(
+        llm_simple_service.SETTINGS,
+        "ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED",
+        True,
+    )
+    chat, sent, replies = studio_chat
+    answer = "Dziękuję za książkę."
+    replies.append(streamed(answer))
+    if history[0]["role"] == "user":
+        history = [*history, turn("Pierwszy tekst.", "assistant")]
+    assert chat(content, history, verify_history=True) == answer
+    messages = sent[-1]["payload"]["messages"]
+    system = messages[0]["content"]
+    assert ("podaj obie aktualne granice" in system) is expect_hint, messages
+    if expect_hint:
+        assert "prosi o pominięcie jednej granicy" in system
+
+
 def test_message_drafting_uses_the_facts_in_the_request(studio_chat, monkeypatch):
     from venom_core.services import studio_normal_chat
 

@@ -10,6 +10,56 @@ polskich użytkowników. Badanie źródeł i liczb pozostaje prywatne.
 Następnego adaptera nie wolno wybierać na podstawie samego ubytku ucięć;
 potrzebna jest ocena jakości naturalnych dialogów i zachowania historii.
 
+## Wizja i wybór modeli
+
+Celem jest szybki polski asystent, który prowadzi rozmowę, pamięta aktualne
+ustalenia i wykonuje właściwe działania z widocznym pokwitowaniem. Academy
+przyjmuje jedno zlecenie z kompetencją, danymi, modelem odniesienia, budżetem i
+terminem. Samodzielnie prowadzi trening, ocenę i odbiór wyniku oraz zamyka
+zasoby. OpenRouter może oceniać przez istniejący protokół, Optuna dobiera
+konfiguracje, a Vast zapewnia zdalny GPU w ramach zlecenia.
+
+| Rola | Model | Zakres |
+| --- | --- | --- |
+| Szybka decyzja narzędziowa | FunctionGemma 270M, z A64 jako historycznym odniesieniem | Wybiera funkcję i argumenty, dopytuje albo pozostawia sprawę w czacie. Venom potwierdza zakres i wykonuje akcję. |
+| Szybki polski czat | LFM3 Omni 2B | Krótkie odpowiedzi, zwykła rozmowa i korekty ustaleń. Pierwszy wybór do ograniczonej automatycznej kampanii. |
+| Trudniejsze rozmowy | Gemma 4 12B IT | Złożone szkice, synteza źródeł i wieloturowe zadania. Bazowe IT jest punktem odniesienia. |
+
+E4B pozostaje porównaniem szybkości i jakości. Budżet pierwszej kampanii
+przeznaczamy na Omni i zachowanie aktualnych ustaleń po korekcie. Dla małego
+modelu narzędziowego porównujemy pokwitowania rzeczywistych działań ze
+sprawdzonymi regułami w tych samych przypadkach. Jasne komendy z gotową
+ścieżką wykonawcy obsługują istniejące reguły. Interfejs wiąże nazwę funkcji,
+argumenty i efekt z zapisem wykonawcy, także gdy akcja kończy się błędem.
+
+### Wyniki wyboru
+
+- W małym porównaniu Direct na RTX 3060, po rozgrzaniu, Omni pokazało
+  pierwszą treść po medianie 82 ms i zakończyło odpowiedź po 228 ms.
+  Gemma 12B miała 334 ms i 606 ms. Oba warianty zaliczyły 5/8 przypadków,
+  E4B 6/8. Panel nie zawierał narzędzi.
+- Archiwalna A64 miała 174 ms do decyzji rozgrzanego workera GPU i 14/16
+  poprawnych decyzji. Reguły w tej próbie miały 16/16. Pełny SFT i LoRA
+  FunctionGemmy są wykonalne. W jednym wariancie wzrosła też liczba
+  zbędnych propozycji akcji. Wagi A64 nie zostały potwierdzone w badanym
+  lokalnym magazynie.
+- Dla Omni sprawdzono BF16 LoRA, wznowienie i zakończenie kampanii.
+  W krótkim DEV baza, rodzic i checkpoint zaliczyły po 1/4 pełnych rozmów.
+  Dla 12B zweryfikowano trening NF4 i checkpointy. W powtórce Studio
+  natywny strumień bazowego 12B uzyskał 44/48 rozmów i medianę startu
+  367 ms. Był to pomiar przygotowanego profilu API.
+- Wczesne wspólne błędy E4B i 12B obejmowały routing kalkulatora i odczyt
+  źródła. Po naprawie wykonawcy liczba poprawnych pokwitowań F01–F04
+  wzrosła z 0/24 do 24/24. Takie przypadki są zadaniami dla aplikacji.
+  Do treningu trafiają przypadki, w których model dostał poprawne dane,
+  historię i dowody.
+
+[Automatyzacja kampanii](ACADEMY_ZDALNY_TRENING_TEKSTU.md) ·
+[Trening lokalny i zdalny](TRENING_LOKALNY_I_ZDALNY.md) ·
+[FunctionGemma](https://gemma.ai/models/functiongemma/) ·
+[LFM3 Omni 2B](https://huggingface.co/LiquidAI/LFM3-Omni-2B) ·
+[Dostrajanie Gemmy 4](https://gemma.ai/tuning/)
+
 ## Strumień A: dane i trening LoRA
 
 1. Zamrozić zestaw przypadków oceny przed doborem przykładów treningowych.

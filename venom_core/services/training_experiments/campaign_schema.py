@@ -245,11 +245,6 @@ class CampaignSpec(BaseModel):
         ):
             raise ValueError("campaign_conversation_review_invalid")
         if (
-            self.conversation_review.automatic is not None
-            and self.conversation_review.final_mode != "local"
-        ):
-            raise ValueError("campaign_automatic_conversation_review_requires_local")
-        if (
             self.final_qualification is not None
             and not self.final_qualification.conversation_review_required
         ):

@@ -1575,8 +1575,9 @@ def _automatic_grades(directory):
     [("automatic-cutoff", True), ("numeric", False), ("operator", True)],
     indirect=["input_data"],
 )
+@pytest.mark.parametrize("source", ["local", "remote"])
 def test_automatic_dev_preserves_contradictions_and_operator_requirements(
-    input_data, natural_ok, tmp_path, monkeypatch, request
+    input_data, natural_ok, tmp_path, monkeypatch, request, source
 ):
     from shutil import copytree
     from types import SimpleNamespace
@@ -1612,7 +1613,12 @@ def test_automatic_dev_preserves_contradictions_and_operator_requirements(
     _write(tmp_path / "dev-panel.json", panel)
     (tmp_path / "profiles").mkdir()
     calibration = tmp_path / "profiles/fixture.calibration.json"
-    _write(calibration, {"judge": "semantic-local-v6"})
+    judge = (
+        next(iter(automatic.semantic_judge_dispatch.remote.JUDGES))
+        if source == "remote"
+        else "semantic-local-v6"
+    )
+    _write(calibration, {"judge": judge})
     profile = SimpleNamespace(
         dev=str(dataset),
         dev_sha256=digest(dataset),
@@ -1802,8 +1808,9 @@ def test_automatic_final_binds_full_paired_holdout(input_data, tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("unresolved", [False, True])
+@pytest.mark.parametrize("source", ["local", "remote"])
 def test_automatic_final_resumes_after_receipt_without_new_inference(
-    input_data, tmp_path, monkeypatch, unresolved
+    input_data, tmp_path, monkeypatch, unresolved, source
 ):
     from venom_core.services.training_experiments import (
         remote_text_qualification as final,
@@ -1825,7 +1832,7 @@ def test_automatic_final_resumes_after_receipt_without_new_inference(
         "step": ids["step"],
         "checkpoint_sha256": candidate["weights_sha256"],
         "final_calibration_sha256": "d" * 64,
-        "source": "local",
+        "source": source,
         "parent": {"entry": ids["p13_identity"]},
     }
     parent_tag = final._parent_tag(binding["step"])
@@ -1851,7 +1858,11 @@ def test_automatic_final_resumes_after_receipt_without_new_inference(
     def stage_holdout(_spec, _binding, _manifest, data):
         data.write_text("".join(json.dumps(case) + "\n" for case in cases))
         return {
-            "judge": "semantic-local-v5",
+            "judge": (
+                next(iter(final.semantic_judge_dispatch.remote.JUDGES))
+                if source == "remote"
+                else "semantic-local-v5"
+            ),
             "schema_version": 1,
             "judge_qualification": {
                 "protocol_sha256": "a" * 64,
@@ -1901,6 +1912,12 @@ def test_automatic_final_resumes_after_receipt_without_new_inference(
     monkeypatch.setattr(final.semantic_judge_dispatch, "qualification", lambda *_: None)
     monkeypatch.setattr(final.semantic_judge_dispatch, "preflight", lambda *_: None)
     monkeypatch.setattr(final.semantic_judge_dispatch, "review_bundle", judge)
+    if source == "remote":
+        monkeypatch.setattr(
+            final.semantic_judge_dispatch.remote,
+            "scorer_protocol",
+            lambda calibration: calibration["judge"] + ":fixture",
+        )
 
     def finish(workspace):
         workspace.mkdir()

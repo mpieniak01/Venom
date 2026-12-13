@@ -117,6 +117,37 @@ _DRAFT_REMINDER = re.compile(
     re.I,
 )
 _CLOCK_IN_TEXT = re.compile(rf"(?<!\d){_CLOCK}(?!\d)")
+_CLOCK_RANGE = re.compile(
+    rf"(?:\bod\s+{_CLOCK}\s+do\s+{_CLOCK}\b|"
+    rf"\bmiędzy\s+{_CLOCK}\s+(?:a|i)\s+{_CLOCK}\b|"
+    rf"\b{_CLOCK}\s*[-–—]\s*{_CLOCK}\b)",
+    re.I,
+)
+_INTERVAL_REVISION = re.compile(
+    r"\b(?:zaktualizuj|przeredaguj|zmień|popraw\w*|przesuń|"
+    r"dopisz|dodaj|pomiń|usuń|zastąp|aktualn\w*)\b",
+    re.I,
+)
+_INTERVAL_REVISION_HINT = (
+    "W pełnej wersji po korekcie przedziału godzin podaj obie aktualne granice. "
+    "Zmiana końca nie zmienia początku, a zmiana początku nie zmienia końca. "
+    "Odtwórz niezmienioną godzinę z wypowiedzi użytkownika, nawet jeśli zniknęła "
+    "z poprzedniego szkicu. Jeśli użytkownik prosi o pominięcie jednej granicy "
+    "lub o samą zmienioną wartość, uwzględnij to.\n\n"
+    "W aktualnym przedziale zastąp odwołaną godzinę nową. Gdy przesunięcie "
+    "ponownego otwarcia wydłuża zamknięcie, nowa godzina otwarcia jest końcem zamknięcia."
+)
+
+
+def interval_revision_hint(content: str, user_history: Sequence[str]) -> str:
+    """Remind the drafting model to preserve the unchanged end of a time range."""
+    if _INTERVAL_REVISION.search(without_quotes(content)) and any(
+        _CLOCK_RANGE.search(turn) for turn in user_history[-4:]
+    ):
+        return _INTERVAL_REVISION_HINT
+    return ""
+
+
 _LATER = {"później", "dalej", "do przodu"}
 _EARLIER = {"wcześniej", "wstecz"}
 

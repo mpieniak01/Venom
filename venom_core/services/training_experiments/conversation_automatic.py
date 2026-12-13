@@ -1,4 +1,4 @@
-"""Publish 0A receipts from complete, calibrated local evaluation evidence."""
+"""Publish 0A receipts from complete, calibrated semantic evaluation evidence."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -23,9 +23,9 @@ _UNBLIND = "unblind.json"
 _IDENTITY_FIELDS = ("model", "weights_sha256", "config_sha256", "snapshot_sha256")
 
 
-def require_local_calibration(calibration: dict) -> None:
-    if not str(calibration.get("judge", "")).startswith("semantic-local-"):
-        raise ValueError("conversation_review_local_calibration_required")
+def require_semantic_calibration(calibration: dict) -> None:
+    if not semantic_judge_dispatch.is_semantic(calibration):
+        raise ValueError("conversation_review_semantic_calibration_required")
     semantic_judge_dispatch.qualification(calibration)
 
 
@@ -65,7 +65,7 @@ def freeze_development(experiments, plan: dict) -> None:
 
 
 def validate_final_data(data: Path, calibration: dict) -> None:
-    require_local_calibration(calibration)
+    require_semantic_calibration(calibration)
     cases = read_jsonl(data)
     panel = final_panel(cases)
     _validate_panel("final", panel)
@@ -80,7 +80,7 @@ def _qualified_profile(root: Path, plan: dict):
     calibration_file = root / "profiles" / f"{plan['profile_id']}.calibration.json"
     if digest(calibration_file) != profile.calibration_sha256:
         raise ValueError("campaign_profile_changed")
-    require_local_calibration(read_json(calibration_file))
+    require_semantic_calibration(read_json(calibration_file))
     return profile
 
 
@@ -151,8 +151,10 @@ def _write_receipt(
     candidate: dict,
     evidence: dict,
     *,
+    judge: str | None,
     check: Callable[[], float] | None = None,
 ) -> dict:
+    remote = bool(judge and judge.startswith("semantic-openrouter-"))
     return register_review(
         root,
         review_id,
@@ -163,8 +165,14 @@ def _write_receipt(
         binding=binding,
         p13_identity=binding["p13_identity"],
         candidate_identity=binding["candidate_identity"],
-        reviewer_id="academy-local-semantic",
-        reviewer_note="Complete local calibrated judgments for paired native generations.",
+        reviewer_id="academy-openrouter-semantic"
+        if remote
+        else "academy-local-semantic",
+        reviewer_note=(
+            "Complete OpenRouter calibrated judgments for paired native generations."
+            if remote
+            else "Complete local calibrated judgments for paired native generations."
+        ),
         blind_review_sha256=stable_hash(evidence),
         check=check,
     )
@@ -235,6 +243,7 @@ def publish_dev(service, state: dict, pending: dict) -> dict:
             "parent": stable_hash(parent_decisions),
             "candidate": report["judgment_sha256"],
         },
+        judge=calibration["judge"],
     )
 
 
@@ -264,6 +273,7 @@ def publish_final(
     grades: list,
     parent_tag: str,
     *,
+    judge: str | None = None,
     check: Callable[[], float] | None = None,
 ) -> dict:
     panel = final_panel(bundle["cases"])
@@ -286,5 +296,6 @@ def publish_final(
             "generation": digest(generation / "generation-seal.json"),
             "judgments": stable_hash(grades),
         },
+        judge=judge,
         check=check,
     )

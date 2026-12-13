@@ -15,6 +15,10 @@ import pytest
 
 from venom_core.services.remote_training.bundles import create_bundle
 from venom_core.services.remote_training.client import RemoteClient
+from venom_core.services.remote_training.local_transport import (
+    LocalConfig,
+    LocalTransport,
+)
 from venom_core.services.remote_training.transport import (
     MAX_RPC_BYTES,
     SSHConfig,
@@ -481,6 +485,40 @@ def test_collect_resumes_partial_transfer_and_keeps_completed_result(tmp_path):
     assert not partial.exists()
     client.collect("run_1", destination)
     assert destination.read_bytes() == bundle.read_bytes()
+
+
+def test_local_collect_resumes_with_larger_default_without_changing_upload(tmp_path):
+    bundle, _ = archive(tmp_path, kind="result")
+    host = FakeHost(bundle.read_bytes(), interrupt=True)
+
+    def execute(argv, raw, *_):
+        reply = host.request(argv[-1], json.loads(raw))
+        return 0, json.dumps({"ok": True, "result": reply}).encode()
+
+    transport = LocalTransport(
+        LocalConfig(tmp_path, Path(sys.executable)), executor=execute
+    )
+    destination = tmp_path / "download.zip"
+    small = RemoteClient(transport, chunk_bytes=128, attempts=1)
+    with pytest.raises(TransportError, match="local_training_rpc_failed"):
+        small.collect("run_1", destination)
+    assert not destination.exists()
+    assert host.actions[0][1]["max_bytes"] == 128
+
+    host.interrupt = False
+    host.actions.clear()
+    local = RemoteClient(transport)
+    local.collect("run_1", destination)
+    assert local.chunk_bytes == 256 * 1024
+    assert [(p["offset"], p["max_bytes"]) for _, p in host.actions] == [
+        (0, 1024 * 1024),
+        (128, 1024 * 1024),
+    ]
+    assert destination.read_bytes() == bundle.read_bytes()
+
+    host.actions.clear()
+    RemoteClient(host).collect("run_1", destination)
+    assert host.actions[0][1]["max_bytes"] == 256 * 1024
 
 
 def test_collect_detects_corrupt_bytes_before_publication(tmp_path):

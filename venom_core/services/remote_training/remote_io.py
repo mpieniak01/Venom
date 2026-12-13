@@ -14,10 +14,9 @@ from .artifacts import create_result_bundle
 from .bundles import MAX_BYTES, canonical, extract_bundle, sha256, verify_bundle
 from .client import validate_run_id
 from .lifecycle import TERMINAL, JobStore, atomic_json, file_lock, log_base
+from .transport import MAX_CHUNK_BYTES
 
 _MANIFEST_FILENAME = "manifest.json"
-
-MAX_CHUNK_BYTES = 1024 * 1024
 
 
 def _plain(path: Path) -> None:

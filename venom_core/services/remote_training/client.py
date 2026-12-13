@@ -12,10 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from .bundles import verify_bundle
+from .local_transport import LocalTransport
 from .paths import operator_path
-from .transport import Transport, TransportError
+from .transport import MAX_CHUNK_BYTES, Transport, TransportError
 
 MAX_BUNDLE_BYTES = 100 * 1024**3
+_DEFAULT_CHUNK_BYTES = 256 * 1024
 
 
 def validate_run_id(value: object) -> str:
@@ -40,11 +42,16 @@ class RemoteClient:
         self,
         transport: Transport,
         *,
-        chunk_bytes: int = 256 * 1024,
+        chunk_bytes: int | None = None,
         attempts: int = 3,
         max_bytes: int = MAX_BUNDLE_BYTES,
     ):
-        if type(chunk_bytes) is not int or not 1 <= chunk_bytes <= 1024 * 1024:
+        # Each local collection RPC starts a Python process. Use the full
+        # protocol allowance for downloads unless the caller set a limit.
+        local_default = chunk_bytes is None and isinstance(transport, LocalTransport)
+        if chunk_bytes is None:
+            chunk_bytes = _DEFAULT_CHUNK_BYTES
+        if type(chunk_bytes) is not int or not 1 <= chunk_bytes <= MAX_CHUNK_BYTES:
             raise ValueError("remote_chunk_size_invalid")
         if type(attempts) is not int or not 1 <= attempts <= 5:
             raise ValueError("remote_attempts_invalid")
@@ -52,6 +59,7 @@ class RemoteClient:
             raise ValueError("remote_bundle_limit_invalid")
         self.transport = transport
         self.chunk_bytes = chunk_bytes
+        self._download_bytes = MAX_CHUNK_BYTES if local_default else chunk_bytes
         self.attempts = attempts
         self.max_bytes = max_bytes
 
@@ -192,7 +200,7 @@ class RemoteClient:
             {
                 "run_id": run_id,
                 "offset": offset,
-                "max_bytes": self.chunk_bytes,
+                "max_bytes": self._download_bytes,
                 "include_checkpoint": include_checkpoint,
                 **({"attempt": attempt} if attempt is not None else {}),
             },
@@ -213,7 +221,7 @@ class RemoteClient:
         except ValueError:
             raise TransportError("remote_collect_chunk_invalid") from None
         if (
-            len(data) > self.chunk_bytes
+            len(data) > self._download_bytes
             or offset + len(data) > total
             or result["eof"] != (offset + len(data) == total)
             or (not data and not result["eof"])

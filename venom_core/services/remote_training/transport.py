@@ -29,6 +29,7 @@ ACTIONS = frozenset(
     }
 )
 MAX_RPC_BYTES = 2 * 1024 * 1024
+MAX_CHUNK_BYTES = 1024 * 1024
 
 
 class TransportError(RuntimeError):

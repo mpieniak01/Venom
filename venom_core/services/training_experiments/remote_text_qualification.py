@@ -70,6 +70,7 @@ from .remote_text_evidence import (
     _metrics,
     _receipt_matches,
     _sha,
+    conversation_review_matches,
     read_run,
     reverify_run,
     stage_candidate,
@@ -684,6 +685,8 @@ def _publish_measured_final(
     judgments: list[dict],
     parent_tag: str | None,
     check: Callable[[], float] | None,
+    *,
+    judge: str,
 ) -> dict:
     from .conversation_automatic import publish_final
 
@@ -699,6 +702,7 @@ def _publish_measured_final(
         review,
         judgments,
         parent_tag,
+        judge=judge,
         check=check,
     )
 
@@ -1004,6 +1008,10 @@ def read_qualification(
     return result
 
 
+def _automatic_conversation_review(plan: dict) -> bool:
+    return bool((plan.get("conversation_review") or {}).get("automatic"))
+
+
 def _validate_final_review_requirement(
     remote: dict, spec: QualificationInputs, source: str
 ) -> None:
@@ -1093,8 +1101,7 @@ def _verify_completed_qualification(
     if not spec.conversation_review_required:
         return result
     if (
-        binding.get("source") == "local"
-        and result.get("conversation_review_status") == "unresolved"
+        result.get("conversation_review_status") == "unresolved"
         and result.get("status") == "incomplete_calibration"
         and result.get("qualification_reason") == UNCERTAIN
         and result["qualified"] is None
@@ -1150,9 +1157,8 @@ def _execute_qualification(
         )
         adapter = _adapter_identity(checkpoint, binding, manifest)
         automatic = (
-            binding.get("source") == "local"
-            and spec.conversation_review_required
-            and bool((remote["plan"].get("conversation_review") or {}).get("automatic"))
+            spec.conversation_review_required
+            and _automatic_conversation_review(remote["plan"])
         )
         review_receipt = (
             None
@@ -1346,6 +1352,7 @@ def _finish_automatic_final(
         read_json(generation / _JUDGMENTS),
         parent_tag,
         remaining,
+        judge=result["calibration_protocol"]["judge"],
     )
     result.update(
         conversation_review_id=receipt["review_id"],
@@ -1410,9 +1417,9 @@ def _run_final(
     data = workspace / _HOLDOUT
     calibration = _stage_data(spec, binding, manifest, data)
     if automatic_review is not None:
-        from .conversation_automatic import require_local_calibration
+        from .conversation_automatic import validate_final_data
 
-        require_local_calibration(calibration)
+        validate_final_data(data, calibration)
     snapshot = operator_path(spec.snapshot)
     venv = operator_path(spec.training_venv)
     if not snapshot.is_dir() or not (venv / "bin/python").is_file():
@@ -1485,8 +1492,7 @@ def _controller_state(academy_root: Path, campaign_id: str) -> tuple[Path, dict]
         remote["campaign_id"] != campaign_id
         or remote["plan"]["plan_sha256"] != plan["remote_plan_sha256"]
         or remote["plan"]["profile_identity"] != plan["profile_identity"]
-        or remote["plan"].get("conversation_review")
-        != plan["request"].get("campaign", {}).get("conversation_review")
+        or not conversation_review_matches(plan, remote)
     ):
         raise ValueError("remote_text_final_controller_binding_invalid")
     return directory, state
@@ -1577,8 +1583,12 @@ def _qualify_pending_item(
     try:
         inputs = QualificationInputs.model_validate(read_json(item))
         _validate_final_review_requirement(state["remote"], inputs, "remote")
-        if current is None and not _review_published(
-            directory / "evidence", inputs.conversation_review_id
+        if (
+            current is None
+            and not _automatic_conversation_review(state["remote"]["plan"])
+            and not _review_published(
+                directory / "evidence", inputs.conversation_review_id
+            )
         ):
             return None
         atomic_json(retry, {"attempts": attempts})

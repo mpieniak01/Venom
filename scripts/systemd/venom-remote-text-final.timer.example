@@ -1,0 +1,10 @@
+[Unit]
+Description=Process prepared Academy finalist evaluations
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=30s
+Unit=venom-remote-text-final.service
+
+[Install]
+WantedBy=timers.target

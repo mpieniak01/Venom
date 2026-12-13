@@ -810,16 +810,25 @@ print("=" * 60)
             }
 
         try:
-            # Uruchom nvidia-smi w kontenerze
-            result = self.client.containers.run(
-                image=SETTINGS.DOCKER_CUDA_IMAGE,
-                command="nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu --format=csv,noheader,nounits",
-                device_requests=[
-                    docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])
-                ],
-                remove=True,
-                detach=False,
-            )
+            query = [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ]
+            if self.use_local_runtime:
+                result = subprocess.run(
+                    query, check=True, capture_output=True, timeout=5
+                ).stdout
+            else:
+                result = self.client.containers.run(
+                    image=SETTINGS.DOCKER_CUDA_IMAGE,
+                    command=" ".join(query),
+                    device_requests=[
+                        docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])
+                    ],
+                    remove=True,
+                    detach=False,
+                )
 
             # Parse output
             output = result.decode("utf-8").strip()

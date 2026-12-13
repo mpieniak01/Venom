@@ -41,9 +41,34 @@ W limicie czasu, kwoty, aktualizacji, tokenów i miejsca uwzględnij od razu obi
 
 ### Bramki rozmów 0A dla Omni
 
-W zdalnym planie API ustaw `campaign.conversation_review.final_mode` na `remote`, podaj hash zamrożonego panelu DEV i oba hashe FINAL. Profil musi rejestrować checkpointy automatycznie, zachować wszystkie sprawdzane adaptery i wskazywać tego samego rodzica P13 w każdej próbie. Zarejestruj referencję P13 dla identycznego profilu, danych i protokołu generacji.
+W zdalnym planie API ustaw `campaign.conversation_review.final_mode` na `remote`, podaj hash zamrożonego panelu DEV i oba hashe FINAL. Profil rejestruje checkpointy, zachowuje sprawdzane adaptery i wskazuje tego samego rodzica P13 w każdej próbie. Zarejestruj referencję P13 dla identycznego profilu, danych i protokołu generacji.
 
-Host VM przechodzi do `awaiting_review` przed decyzją o dogrywce oraz po zakończeniu prób, jeśli są checkpointy oczekujące na ocenę. Na hoście treningowym odczytaj oczekujące pary run i krok ze stanu kampanii. Polecenie poniżej przygotowuje dla jednej pary zaślepione odpowiedzi i formularz z zapieczętowanych generacji P13 i kandydata.
+#### Automatyczne DEV i FINAL
+
+Użyj istniejącego pola `campaign.conversation_review.automatic` w planie wysyłanym do `POST /api/v1/academy/experiments/campaigns/remote/text/plan`. Poniższy fragment uzupełnia zlecenie ze stałą listą prób i checkpointów, polityką wspólnego rodzica oraz trybem `review_mode: automatic`.
+
+```json
+{
+  "panel_sha256": "<hash zamrożonego panelu DEV>",
+  "receipt_id_prefix": "pl-chat",
+  "final_mode": "remote",
+  "automatic": {
+    "dev_panel": "inputs/pl-chat/dev-panel.json",
+    "parent_generation": "inputs/pl-chat/parent-dev",
+    "parent_judgments": "inputs/pl-chat/parent-dev/judgments.json"
+  }
+}
+```
+
+Zainstaluj te same wejścia DEV na kontrolerze i VM, wraz z dowodami kwalifikacji recenzenta oraz zapisami ocen rodzica, do których odsyła plik werdyktów. Academy przypina hash ocen rodzica w planie i porównuje go przy obserwacji hosta. Profil może użyć istniejącego kwalifikowanego recenzenta lokalnego albo [OpenRoutera](ACADEMY_OPENROUTER_RECENZENT.md). W drugim przypadku skonfiguruj dostęp i budżet dostawcy na hoście oceny DEV oraz na hoście końcowej oceny. Operacyjny limit ocen OpenRouter jest odrębny od limitu najmu Vast. Żądanie API kampanii zawiera ścieżki i hashe, a poświadczenia pozostają w konfiguracji runtime'u dostawcy.
+
+Host sam zapisuje werdykt DEV z zapieczętowanych generacji i ocen. Academy kontynuuje na podstawie istniejących reguł wyboru, budżetu i retencji. Zamrożony manifest FINAL umieść w kolejce hosta końcowej oceny zgodnie z sekcją poniżej, z `conversation_review_required: true` i `conversation_review_id`. Po pobraniu dowodów i zakończeniu zasobów Vast evaluator `--pending` wykonuje FINAL dla wybranego checkpointu i sam publikuje werdykt. Przy wznowieniu używa już zapisanych generacji i ocen. Dane FINAL pozostają na hoście oceny. Przypadki wymagające oceny operatorskiej dalej korzystają z ręcznej ścieżki.
+
+Zdalna strategia Optuna działa przez ten sam kontroler i obsługuje kwalifikowaną kalibrację OpenRouter. Automatyczna recenzja **par pełnych rozmów** pozostaje opcją kampanii ze stałą listą i wskazanymi checkpointami. Granica wynika z istniejącego kontraktu wyboru checkpointów.
+
+#### Ocena ręczna pełnych rozmów
+
+Bez pola `automatic` host VM przechodzi do `awaiting_review` przed decyzją o dogrywce oraz po zakończeniu prób, jeśli są checkpointy oczekujące na ocenę. Na hoście treningowym odczytaj oczekujące pary run i krok ze stanu kampanii. Polecenie poniżej przygotowuje dla jednej pary zaślepione odpowiedzi i formularz z zapieczętowanych generacji P13 i kandydata.
 
 ```bash
 python -m scripts.academy.campaigns --root /workspace/academy/experiments \
@@ -78,7 +103,7 @@ python -m venom_core.services.training_experiments.remote_text_qualification \
 
 Plik wejściowy zawiera ścieżki train, dev, final_test, calibration, snapshot, training_venv oraz max_seconds. Dane train i dev służą do sprawdzenia hashy i rozłączności z holdoutem. Plik final_test używa podziału pilot. Pole dev_sha256 w kalibracji zawiera hash oryginalnego pliku pilot. Holdout i kalibracja pozostają na hoście oceny. Exact-v1 wymaga pokrycia wszystkich odpowiedzi końcowego pomiaru. Brak pokrycia skutkuje niekompletną oceną. Na dedykowanym hoście oceny włącz RUNTIME_ADMISSION_ENABLED i wykonuj zadanie bez działającego API Venoma oraz konkurencyjnych procesów GPU.
 
-Do wykonania automatycznego umieść manifest kwalifikacji pod nazwą CAMPAIGN_ID.json w katalogu remote-text-final-inputs wewnątrz katalogu eksperymentów. Katalog kolejki powinien mieć uprawnienia 0700. Na dedykowanym hoście oceny wywołuj okresowo polecenie poniżej, korzystając z tego samego trwałego magazynu co kontroler. Jedno wywołanie obsługuje co najwyżej jedną przygotowaną kampanię. Proces oceny jest niezależny od czasu życia VM treningowej.
+Do wykonania automatycznego umieść manifest kwalifikacji pod nazwą CAMPAIGN_ID.json w katalogu remote-text-final-inputs wewnątrz katalogu eksperymentów. Katalog kolejki powinien mieć uprawnienia 0700. Na dedykowanym hoście oceny wywołuj okresowo polecenie poniżej, korzystając z tego samego trwałego magazynu co kontroler. Jedno wywołanie obsługuje co najwyżej jedną przygotowaną kampanię. Proces oceny jest niezależny od czasu życia VM treningowej. Na dedykowanym hoście oceny przykład [usługi](../../scripts/systemd/venom-remote-text-final.service.example) i [timera](../../scripts/systemd/venom-remote-text-final.timer.example) uruchamia kolejkę po starcie systemu i po zakończeniu poprzedniego obiegu. Ustaw ścieżki repozytorium i wspólnego magazynu, skopiuj pliki bez końcówki `.example` do katalogu jednostek użytkownika, wczytaj je i włącz `venom-remote-text-final.timer`.
 
 ```bash
 python -m venom_core.services.training_experiments.remote_text_qualification \

@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any, Coroutine
 from uuid import UUID
 
 from venom_core.config import SETTINGS
+from venom_core.contracts.operator_tasks import resolve_authorized_operator_task
 from venom_core.core import routing_integration
 from venom_core.core.models import TaskRequest, TaskResponse, TaskStatus
 from venom_core.services.execution_mode_planner import decide_execution_mode
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
-from venom_core.services.training_experiments.operator import is_campaign_command
 from venom_core.utils.helpers import get_utc_now, get_utc_now_iso
 from venom_core.utils.logger import get_logger
 
@@ -184,19 +184,24 @@ def _spawn_background_task(coro: Coroutine[Any, Any, Any]) -> None:
 
 async def submit_task(orch: "Orchestrator", request: TaskRequest) -> TaskResponse:
     """Create task, apply queue limits, and schedule execution."""
-    from venom_core.services.vast_chat_runtime import preflight
-
-    if is_campaign_command(request.content):
-        if not request._academy_operator:
-            raise PermissionError("campaign_operator_command_required")
+    operator_task = resolve_authorized_operator_task(
+        request.content, request._authorized_operator_task
+    )
+    if operator_task is not None:
+        if not operator_task.provider.available():
+            raise PermissionError(operator_task.reservation.unavailable)
+        runner = (
+            run_task_with_queue
+            if operator_task.provider.requires_queue(operator_task.content)
+            else run_task_fastpath
+        )
         orch.last_activity = get_utc_now()
         task = orch.state_manager.create_task(content=request.content)
         _init_request_trace(orch, task, request, {"status": "skipped"})
-        tokens = request.content.split(maxsplit=2)
-        starts_work = len(tokens) > 1 and tokens[1] in {"start", "resume"}
-        runner = run_task_with_queue if starts_work else run_task_fastpath
         _spawn_background_task(runner(orch, task.id, request))
         return TaskResponse(task_id=task.id, status=task.status)
+
+    from venom_core.services.vast_chat_runtime import preflight
 
     await preflight()
     orch._refresh_kernel_if_needed()
@@ -282,6 +287,7 @@ async def run_task_with_queue(
     orch: "Orchestrator", task_id: UUID, request: TaskRequest
 ) -> None:
     """Queue-aware wrapper around _run_task."""
+    resolve_authorized_operator_task(request.content, request._authorized_operator_task)
     while True:
         if not _task_can_run(orch, task_id):
             return
@@ -318,6 +324,7 @@ async def run_task_fastpath(
     orch: "Orchestrator", task_id: UUID, request: TaskRequest
 ) -> None:
     """Fast-path execution without queue delay."""
+    resolve_authorized_operator_task(request.content, request._authorized_operator_task)
     task = orch.state_manager.get_task(task_id)
     if task is None or task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED}:
         return

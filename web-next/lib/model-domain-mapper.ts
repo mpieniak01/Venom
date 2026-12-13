@@ -14,7 +14,7 @@ import type {
   ModelRole,
   ModelTrainabilityStatus,
 } from "./types";
-import type { TrainableModelInfo } from "./academy-api";
+import type { TrainableModelInfo } from "./models-api";
 
 /**
  * Determines the source type based on provider and runtime information

@@ -31,12 +31,7 @@ from typing import (
 import psutil
 
 from venom_core.config import SETTINGS
-from venom_core.services.academy import adapter_runtime_service as _adapter_runtime
-from venom_core.services.academy.adapter_metadata_service import (
-    AdapterMetadataContext,
-    build_canonical_adapter_metadata,
-    write_canonical_adapter_metadata,
-)
+from venom_core.services import adapter_runtime_service as _adapter_runtime
 from venom_core.services.academy.trainable_catalog_service import (
     _canonical_runtime_model_id,
     assess_runtime_base_model_compatibility,
@@ -46,6 +41,11 @@ from venom_core.services.academy.trainable_catalog_service import (
     resolve_effective_training_base_model,
     resolve_recommended_runtime,
     resolve_runtime_compatibility,
+)
+from venom_core.services.adapter_metadata_service import (
+    AdapterMetadataContext,
+    build_canonical_adapter_metadata,
+    write_canonical_adapter_metadata,
 )
 from venom_core.utils.logger import get_logger
 

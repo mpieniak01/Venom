@@ -106,7 +106,7 @@ def check_direct_adapter_deploy_to_onnx_contract(checks: List[Dict[str, Any]]) -
     """Verify direct_adapter_deploy_to_onnx=True (contract-level, mocked build)."""
     print("\n[Gate 2] direct_adapter_deploy_to_onnx (contract)")
     try:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _handle_non_ollama_runtime_deploy,
         )
 
@@ -162,7 +162,7 @@ def check_onnx_rollback_path(checks: List[Dict[str, Any]]) -> None:
     from unittest.mock import MagicMock
 
     try:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _rollback_onnx_adapter_deploy,
         )
 

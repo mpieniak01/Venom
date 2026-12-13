@@ -1698,6 +1698,15 @@ async def lifespan(app: FastAPI):
     workspace_path = _ensure_storage_dirs()
     _initialize_memory_stores()
     _initialize_academy()  # Inicjalizacja THE_ACADEMY
+    app.state.operator_task_providers = {}
+    if SETTINGS.ENABLE_ACADEMY:
+        from venom_core.services.training_experiments.operator import (
+            create_campaign_operator_provider,
+        )
+
+        app.state.operator_task_providers["academy"] = (
+            create_campaign_operator_provider()
+        )
     _initialize_token_economist()  # Inicjalizacja TokenEconomist
     await _initialize_gardener_and_git(workspace_path)
     await _initialize_background_scheduler()

@@ -4,6 +4,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from venom_core.api.schemas.adapters import (
+    ActivateAdapterRequest as ActivateAdapterRequest,
+)
 from venom_core.api.schemas.adapters import AdapterInfo as AdapterInfo
 
 
@@ -91,17 +94,6 @@ class AcademyJobsListResponse(BaseModel):
 
     count: int
     jobs: list[AcademyJobSummary] = Field(default_factory=list)
-
-
-class ActivateAdapterRequest(BaseModel):
-    """Request do aktywacji adaptera."""
-
-    adapter_id: str
-    adapter_path: str
-    runtime_id: str | None = None
-    model_id: str | None = None
-    deploy_to_chat_runtime: bool = False
-    require_chat_signature: bool = False
 
 
 class AdapterChatSignRequest(BaseModel):

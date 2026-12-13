@@ -85,7 +85,7 @@ describe("academy adapter signing api client", () => {
       });
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0]?.url.includes("/api/v1/academy/adapters/activate"), true);
+      assert.equal(calls[0]?.url.includes("/api/v1/models/adapters/activate"), true);
       assert.equal(calls[0]?.method, "POST");
       assert.equal((calls[0]?.body as Record<string, unknown>).require_chat_signature, true);
     } finally {

@@ -2,7 +2,7 @@
 import { chatModelLabel, isSelectableChatModel } from "@/lib/chat-model-options";
 import { useLanguage } from "@/lib/i18n";
 import { useOpenRouterCatalog, OpenRouterModelStatus } from "@/components/cockpit/openrouter-model-status";
-import type { UnifiedModelCatalogResponse, RuntimeCatalogModelInfo } from "@/lib/academy-api";
+import type { UnifiedModelCatalogResponse, RuntimeCatalogModelInfo } from "@/lib/models-api";
 import type { ConversationInteraction } from "./use-conversation-controller";
 function selectedCatalogEntry(models: RuntimeCatalogModelInfo[], selected: string) {
   const exact = models.find(item => item.name === selected);

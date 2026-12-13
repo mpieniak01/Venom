@@ -259,6 +259,11 @@ export const models = {
     offlineCache: "Offline cache",
     instructions: "Instructions",
   },
+  adapters: {
+    baseModel: "Base model",
+    unavailable: "Adapter catalog is unavailable.",
+    unknownError: "Unknown error",
+  },
   actions: {
     expand: "Expand",
     collapse: "Collapse",

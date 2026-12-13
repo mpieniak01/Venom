@@ -371,7 +371,7 @@ test.describe("Academy smoke", () => {
       await route.fallback();
     });
 
-    await page.route("**/api/v1/academy/adapters", async (route) => {
+    await page.route("**/api/v1/models/adapters", async (route) => {
       const adapters = [
         {
           adapter_id: "training_20260211_120000",
@@ -412,7 +412,7 @@ test.describe("Academy smoke", () => {
       });
     });
 
-    await page.route("**/api/v1/academy/adapters/audit**", async (route) => {
+    await page.route("**/api/v1/models/adapters/audit**", async (route) => {
       const adapters = listAvailableAdapters().map((adapter) => ({
         adapter_id: adapter.adapter_id,
         adapter_path: adapter.adapter_path,
@@ -443,7 +443,7 @@ test.describe("Academy smoke", () => {
       });
     });
 
-    await page.route("**/api/v1/academy/adapters/activate", async (route) => {
+    await page.route("**/api/v1/models/adapters/activate", async (route) => {
       const payload = (await route.request().postDataJSON()) as Record<string, string>;
       activeAdapterId = payload.adapter_id ?? null;
       await route.fulfill({
@@ -481,7 +481,7 @@ test.describe("Academy smoke", () => {
       });
     });
 
-    await page.route("**/api/v1/academy/adapters/deactivate", async (route) => {
+    await page.route("**/api/v1/models/adapters/deactivate", async (route) => {
       activeAdapterId = null;
       await route.fulfill({
         status: 200,

@@ -10,17 +10,13 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from scripts.academy.omni_pl_chat_masks import SNAPSHOT_PIN
 from venom_core.api.routes import llm_simple
 from venom_core.api.schemas.llm_simple import HistoryMessage, SimpleChatRequest
 from venom_core.services import omni_native_text as bridge
 from venom_core.services.chat_policy.direct_correction import correction_context
-from venom_core.services.training_experiments.profiles import (
-    digest,
-    read_json,
-    stable_hash,
-)
+from venom_core.services.omni_adapter_catalog import SNAPSHOT_PIN
 from venom_core.utils.llm_runtime import LLMRuntimeInfo
+from venom_core.utils.operator_files import digest, read_json, stable_hash
 
 
 def write(path, value):
@@ -209,6 +205,33 @@ def test_catalog_rejects_symlink(native, tmp_path):
         bridge._resolve("link")
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"base_model_name_or_path": "incompatible/model"},
+        {"target_modules": r"model\.language_model\..*\.(unsupported)"},
+        {"use_dora": True},
+        {"r": "4"},
+    ],
+)
+def test_incompatible_sealed_adapter_is_rejected(native, change):
+    root, calls = native
+    directory = root / "adapters/p13"
+    config_path = directory / "adapter_config.json"
+    hashes_path = directory / "hashes.json"
+    entry_path = directory / "adapter.json"
+    write(config_path, read_json(config_path) | change)
+    sha = digest(config_path)
+    write(hashes_path, read_json(hashes_path) | {config_path.name: sha})
+    write(entry_path, read_json(entry_path) | {"config_sha256": sha})
+
+    with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+        bridge._resolve("p13")
+
+    assert not calls
+    assert bridge.state()["selection"] is None
+
+
 @pytest.mark.asyncio
 async def test_switch_and_rollback_really_reload_previous(native):
     _, calls = native
@@ -247,8 +270,16 @@ async def test_unsupported_or_stale_request_does_not_generate(native, fields):
     assert len(calls) == 1
 
 
-def test_normal_endpoint_uses_selected_native_adapter(native, monkeypatch):
-    _, calls = native
+@pytest.mark.parametrize("academy_enabled", [False, True])
+def test_normal_endpoint_uses_selected_native_adapter(
+    native, monkeypatch, academy_enabled
+):
+    from venom_core.config import SETTINGS
+
+    monkeypatch.setattr(SETTINGS, "ENABLE_ACADEMY", academy_enabled)
+    root, calls = native
+    weights = root / "adapters/p13/adapter_model.safetensors"
+    original_bytes = weights.read_bytes()
     app = FastAPI()
     app.include_router(llm_simple.router)
     paths = app.openapi()["paths"]
@@ -280,6 +311,8 @@ def test_normal_endpoint_uses_selected_native_adapter(native, monkeypatch):
         assert len(calls[-1]["messages"]) == 23
         assert "Anna, 120" in response.text
         assert "weights_sha256" in response.text
+        assert calls[-1]["identity"]["weights_sha256"] == digest(weights)
+        assert weights.read_bytes() == original_bytes
         rid = selected.json()["selection"]["runtime_id"]
         assert (
             client.post(

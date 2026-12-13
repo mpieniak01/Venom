@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.test_academy_adapter_runtime_service import *  # noqa: F401,F403
-from venom_core.services.academy import adapter_runtime_service as ars
+from venom_core.services import adapter_runtime_service as ars
 
 
 class _BadStr:

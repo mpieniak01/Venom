@@ -1,4 +1,4 @@
-import type { AdapterAuditItem } from "./academy-api";
+import type { AdapterAuditItem } from "./models-api";
 import type { SelectMenuOption } from "@/components/ui/select-menu";
 
 export type CockpitAdapterCatalogEntry = {

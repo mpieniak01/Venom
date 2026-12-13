@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StudioModelPicker } from "../components/chat/studio-model-picker";
 import { LanguageProvider } from "../lib/i18n";
-import type { RuntimeCatalogModelInfo } from "../lib/academy-api";
+import type { RuntimeCatalogModelInfo } from "../lib/models-api";
 import { useLlmServerSelectionData } from "../components/cockpit/cockpit-hooks";
 
 import { formatRuntimeModelOptionLabel } from "../components/cockpit/cockpit-section-props";

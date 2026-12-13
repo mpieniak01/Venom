@@ -7,6 +7,24 @@ System zarządzania modelami w Venom zapewnia centralny, zautomatyzowany sposób
 - **Cloud API**: Modele dostępne przez zewnętrzne API (OpenAI, Google Gemini).
 - **Integrator Catalog**: Modele dostępne do pobrania/instalacji (HuggingFace, Biblioteka Ollama).
 
+## Modele i adaptery używane przez czat
+
+Venom wybiera model z inwentarza runtime i obsługuje aktywację oraz audyt
+adapterów bez uruchamiania Academy. Academy prowadzi trening i ocenę wyników.
+Obie części odczytują opublikowane artefakty w miejscu ich zapisania.
+
+| Właściciel | Interfejs lub stan |
+| --- | --- |
+| Venom | `GET /api/v1/system/llm-runtime/options` zwraca modele runtime i zgodne adaptery. Pola opisujące trening pozostają opcjonalnymi danymi dostawcy. |
+| Venom | `GET /api/v1/models/adapters` i `GET /api/v1/models/adapters/audit` odczytują katalog. `POST /api/v1/models/adapters/activate` i `POST /api/v1/models/adapters/deactivate` zarządzają aktywnym adapterem i wymagają dostępu lokalnego. |
+| Venom | `/api/v1/llm/native-text` obsługuje osobny runtime Omni PEFT używany przez Studio. Wybór jest jawny, działa w bieżącym procesie i sprawdza model bazowy oraz sumy plików. |
+| Wspólny magazyn | Istniejące artefakty pozostają w `ACADEMY_MODELS_DIR` i w skonfigurowanym katalogu `OMNI_NATIVE_TEXT_CATALOG_ROOT`. Academy zachowuje dotychczasowe adresy API adapterów. Sam wpis w katalogu nie zmienia wyboru czatu. |
+| Academy | Dane treningowe, checkpointy i stan eksperymentów pozostają w dotychczasowych ścieżkach, w tym w `ACADEMY_TRAINING_DIR`. Stan samouczenia obejmuje `runs.jsonl`, `index_manifest.json` i `evaluation_baselines.json`. |
+| Academy | Kampanie Gemma/Vast zachowują zapis kontroli, kosztów i dzierżaw oraz bieżące jednostki `venom-gemma-vast@` i `venom-gemma-vast-guard@` do osobnego przełączenia modułu. |
+
+Weryfikacja formatu LoRA przy czacie należy do Venoma. Skrypty uruchomionych
+treningów zachowują dotychczasowe sumy, których wymaga wznowienie z checkpointu.
+
 ## Profile Runtime (Jedna Paczka)
 
 Projekt korzysta obecnie z jednej paczki instalacyjnej i profili wybieranych przez `VENOM_RUNTIME_PROFILE`:

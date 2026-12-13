@@ -169,7 +169,7 @@ function installFetchMock(state: CatalogState) {
       );
     }
 
-    if (url.includes("/api/v1/academy/adapters/audit")) {
+    if (url.includes("/api/v1/models/adapters/audit")) {
       const search = new URL(url, window.location.origin).searchParams;
       const runtimeId = search.get("runtime_id");
       const modelId = search.get("model_id");
@@ -207,7 +207,7 @@ function installFetchMock(state: CatalogState) {
       );
     }
 
-    if (url.includes("/api/v1/academy/adapters/activate")) {
+    if (url.includes("/api/v1/models/adapters/activate")) {
       assert.equal(init?.method, "POST");
       const payload = JSON.parse(String(init?.body || "{}")) as Record<string, string>;
       assert.equal(payload.runtime_id, "ollama");
@@ -224,7 +224,7 @@ function installFetchMock(state: CatalogState) {
       );
     }
 
-    if (url.includes("/api/v1/academy/adapters/deactivate")) {
+    if (url.includes("/api/v1/models/adapters/deactivate")) {
       deactivationCount += 1;
       if (state.rejectDeactivation) {
         return Response.json({ detail: "Adapter is busy" }, { status: 409 });
@@ -294,6 +294,7 @@ describe("ChatComposer adapter flow", () => {
     await flushEffects();
 
     assert.equal(fetchControl.getActivationCount(), 1);
+    assert.ok(screen.getByText("Adapter metadata is consistent"));
     assert.match(
       String(screen.getByTestId("chat-adapter-select").textContent || ""),
       /adapter-gemma/i,

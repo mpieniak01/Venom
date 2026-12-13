@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from venom_core.services.academy import adapter_runtime_service as ars
+from venom_core.services import adapter_runtime_service as ars
 
 
 def _make_adapter_dir(tmp_path: Path, *, metadata: dict | None = None) -> Path:

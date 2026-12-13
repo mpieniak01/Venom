@@ -155,7 +155,7 @@ function installFetchMock(params: {
       );
     }
 
-    if (url.includes("/api/v1/academy/adapters/audit")) {
+    if (url.includes("/api/v1/models/adapters/audit")) {
       return new Response(
         JSON.stringify({
           count: 1,
@@ -201,33 +201,33 @@ afterEach(() => {
 });
 
 describe("ChatComposer adapter status", () => {
-  it("does not request Academy audit when deployment is unavailable", async () => {
+  it("does not request adapter audit when deployment is unavailable", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
     installFetchMock({ auditCategory: "compatible", auditMessage: "unused" });
     const originalMock = globalThis.fetch;
     let auditCalls = 0;
     globalThis.fetch = (async (input, init) => {
-      if (String(input).includes("/academy/adapters/audit")) auditCalls += 1;
+      if (String(input).includes("/models/adapters/audit")) auditCalls += 1;
       return originalMock(input, init);
     }) as typeof fetch;
     const errors = mock.method(console, "error", () => {});
-    renderComposer({ adapterDeploySupported: false, adapterDeployReason: "Academy is disabled." });
+    renderComposer({ adapterDeploySupported: false, adapterDeployReason: "Adapter deployment is unavailable." });
     await flushEffects();
-    assert.ok(screen.getByText("Academy is disabled."));
+    assert.ok(screen.getByText("Adapter deployment is unavailable."));
     assert.equal(auditCalls, 0);
     assert.equal(errors.mock.callCount(), 0);
   });
 
-  it("shows expected Academy 503 as unavailable without a console error", async () => {
+  it("shows expected adapter audit 503 as unavailable without a console error", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
     installFetchMock({ auditCategory: "compatible", auditMessage: "unused" });
     const originalMock = globalThis.fetch;
-    globalThis.fetch = (async (input, init) => String(input).includes("/academy/adapters/audit")
-      ? new Response(JSON.stringify({ detail: "Academy disabled" }), { status: 503 })
+    globalThis.fetch = (async (input, init) => String(input).includes("/models/adapters/audit")
+      ? new Response(JSON.stringify({ detail: "Adapter catalog unavailable" }), { status: 503 })
       : originalMock(input, init)) as typeof fetch;
     const errors = mock.method(console, "error", () => {});
     renderComposer();
-    await waitFor(() => assert.ok(screen.getByText("Academy is unavailable.")), { timeout: 3000 });
+    await waitFor(() => assert.ok(screen.getByText("Adapter catalog is unavailable.")), { timeout: 3000 });
     assert.equal(errors.mock.callCount(), 0);
   });
 
@@ -235,7 +235,7 @@ describe("ChatComposer adapter status", () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
     installFetchMock({ auditCategory: "compatible", auditMessage: "unused" });
     const originalMock = globalThis.fetch;
-    globalThis.fetch = (async (input, init) => String(input).includes("/academy/adapters/audit")
+    globalThis.fetch = (async (input, init) => String(input).includes("/models/adapters/audit")
       ? new Response(JSON.stringify({ detail: "Audit storage failed" }), { status: 500 })
       : originalMock(input, init)) as typeof fetch;
     const errors = mock.method(console, "error", () => {});
@@ -252,7 +252,7 @@ describe("ChatComposer adapter status", () => {
     const pendingAudit = new Promise<void>((resolve) => { releaseAudit = resolve; });
     let auditCalls = 0;
     globalThis.fetch = (async (input, init) => {
-      if (String(input).includes("/academy/adapters/audit")) {
+      if (String(input).includes("/models/adapters/audit")) {
         auditCalls += 1;
         await pendingAudit;
       }
@@ -260,11 +260,11 @@ describe("ChatComposer adapter status", () => {
     }) as typeof fetch;
     const view = renderComposer();
     await waitFor(() => assert.equal(auditCalls, 1));
-    view.rerender(<ComposerHarness adapterDeploySupported={false} adapterDeployReason="Academy is disabled." />);
+    view.rerender(<ComposerHarness adapterDeploySupported={false} adapterDeployReason="Adapter deployment is unavailable." />);
     await act(async () => { releaseAudit?.(); await pendingAudit; });
     await flushEffects();
     assert.equal(screen.queryByText("STALE AUDIT"), null);
-    assert.ok(screen.getByText("Academy is disabled."));
+    assert.ok(screen.getByText("Adapter deployment is unavailable."));
   });
 
   it("does not offer model activation for a disabled runtime", async () => {

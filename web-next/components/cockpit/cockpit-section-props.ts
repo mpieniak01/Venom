@@ -70,8 +70,9 @@ function getAdapterDeployReason(
   t: ReturnType<typeof useTranslation>,
 ) {
   const reason = target?.adapter_deploy_reason;
-  if (reason === "academy_disabled") return t("cockpit.models.academyDisabled");
-  if (reason === "academy_not_ready") return t("cockpit.models.academyUnavailable");
+  if (reason === "academy_disabled" || reason === "academy_not_ready") {
+    return t("models.adapters.unavailable");
+  }
   if (runtimeDisabled) return t("cockpit.models.runtimeUnavailable");
   const runtime = runtimeId || "unknown";
   if (reason === "runtime_offline" || String(target?.status || "").trim().toLowerCase() === "offline") {

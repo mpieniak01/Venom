@@ -38,13 +38,12 @@ from venom_core.services.chat_policy.direct_invitations import (
 )
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import model_operation
-from venom_core.services.remote_training.paths import operator_path
-from venom_core.services.runtime_switch_gate import runtime_request_guard
-from venom_core.services.training_experiments.adapters import (
+from venom_core.services.omni_adapter_catalog import (
     list_adapters,
-    resolve_adapter,
+    resolve_for_inference,
 )
-from venom_core.services.training_experiments.profiles import read_json, stable_hash
+from venom_core.services.runtime_switch_gate import runtime_request_guard
+from venom_core.utils.operator_files import operator_path, stable_hash
 
 RUNTIME = "omni-native-peft-text"
 _LOCK = asyncio.Lock()
@@ -123,26 +122,7 @@ def _configuration() -> tuple[Path, Path, Path]:
 def _resolve(adapter_id: str) -> Selection:
     catalog, snapshot, python_env = _configuration()
     try:
-        # resolve_adapter validates the ID before joining it with the catalog.
-        from venom_core.services.remote_training.lifecycle import validate_run_id
-
-        validate_run_id(adapter_id)
-        config = read_json(
-            operator_path(catalog / "adapters" / adapter_id / "adapter_config.json")
-        )
-        selector = config["target_modules"]
-        # The existing adapter validator verifies this selector and module allowlist.
-        modules = selector.rsplit("(", 1)[-1].removesuffix(")").split("|")
-        directory, entry = resolve_adapter(
-            catalog,
-            adapter_id,
-            {
-                "rank": config["r"],
-                "alpha": config["lora_alpha"],
-                "dropout": config["lora_dropout"],
-                "target_modules": modules,
-            },
-        )
+        directory, entry = resolve_for_inference(catalog, adapter_id)
         return Selection(directory, entry, catalog, snapshot, python_env)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise _error("omni_native_text_adapter_invalid", 422) from exc

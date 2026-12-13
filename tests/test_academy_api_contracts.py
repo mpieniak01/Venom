@@ -779,7 +779,7 @@ def test_self_learning_ollama_gemma3_adapter_flow_reaches_chat(mock_settings, tm
             _fake_stream_simple_chunks,
         ),
         patch(
-            "venom_core.services.academy.adapter_runtime_service._ensure_ollama_adapter_gguf",
+            "venom_core.services.adapter_runtime_service._ensure_ollama_adapter_gguf",
             return_value=(
                 Path(mock_settings.ACADEMY_MODELS_DIR)
                 / self_learning_service.adapter_id

@@ -5,10 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from venom_core.services.academy import adapter_audit_service as svc
-from venom_core.services.academy.adapter_metadata_service import (
-    ADAPTER_METADATA_INCONSISTENT,
-)
+from venom_core.services import adapter_audit_service as svc
+from venom_core.services.adapter_metadata_service import ADAPTER_METADATA_INCONSISTENT
 
 
 def test_adapter_audit_helpers_payload_and_active_resolution() -> None:

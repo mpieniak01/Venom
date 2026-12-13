@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List
 
+from venom_core.services import adapter_catalog
+
 from .adapter_metadata_service import (
     ADAPTER_BASE_MODEL_MISMATCH,
     ADAPTER_BASE_MODEL_UNKNOWN,
@@ -14,14 +16,15 @@ from .adapter_metadata_service import (
     _assess_adapter_base_model,
     _require_trusted_adapter_base_model,
 )
+from .adapter_model_identity import (
+    canonical_adapter_runtime_id as _resolve_local_runtime_id,
+)
+from .adapter_model_identity import (
+    canonical_runtime_model_id as _canonical_runtime_model_id,
+)
 from .adapter_runtime_service import (
     _require_existing_adapter_artifact,
     _resolve_adapter_dir,
-)
-from .trainable_catalog_service import (
-    _canonical_runtime_model_id,
-    _resolve_local_runtime_id,
-    list_trainable_models,
 )
 
 ADAPTER_RUNTIME_INCOMPATIBLE = "ADAPTER_RUNTIME_INCOMPATIBLE"
@@ -134,7 +137,7 @@ async def validate_adapter_runtime_compatibility(
     runtime_id: str,
     model_id: str | None = None,
     settings_obj: Any | None = None,
-    list_trainable_models_fn: Any = list_trainable_models,
+    list_trainable_models_fn: Any = None,
 ) -> None:
     """Validate that adapter base model can run on selected inference runtime."""
     settings = settings_obj or _get_settings()
@@ -147,7 +150,7 @@ async def validate_adapter_runtime_compatibility(
             f"got '{runtime_id}'."
         )
 
-    from venom_core.services.academy import adapter_runtime_service as _runtime_service
+    from venom_core.services import adapter_runtime_service as _runtime_service
 
     models_dir = _runtime_service._resolve_academy_models_dir(settings_obj=settings)
     adapter_dir = _resolve_adapter_dir(models_dir=models_dir, adapter_id=adapter_id)
@@ -156,6 +159,16 @@ async def validate_adapter_runtime_compatibility(
         adapter_dir=adapter_dir,
     ).strip()
     if not base_model:
+        return
+
+    if list_trainable_models_fn is None:
+        await _assert_core_runtime_model_compatible(
+            mgr=mgr,
+            runtime_local_id=runtime_local_id,
+            model_id=model_id,
+            adapter_id=adapter_id,
+            base_model=base_model,
+        )
         return
 
     trainable_models = await list_trainable_models_fn(mgr=mgr)
@@ -191,6 +204,33 @@ async def validate_adapter_runtime_compatibility(
         )
     raise ValueError(
         f"{ADAPTER_RUNTIME_INCOMPATIBLE}: Adapter does not expose compatible local runtimes for activation."
+    )
+
+
+async def _assert_core_runtime_model_compatible(
+    *,
+    mgr: Any,
+    runtime_local_id: str,
+    model_id: str | None,
+    adapter_id: str,
+    base_model: str,
+) -> None:
+    selected = str(model_id or "").strip()
+    if not selected:
+        return
+    deployed_id = f"{_RUNTIME_ADAPTER_MODEL_PREFIX}{adapter_id.lower()}"
+    same_adapter = selected.lower() in {deployed_id, f"{deployed_id}:latest"}
+    if not same_adapter and _canonical_runtime_model_id(
+        selected
+    ) != _canonical_runtime_model_id(base_model):
+        raise ValueError(
+            f"{ADAPTER_BASE_MODEL_MISMATCH}: Adapter base model does not match selected runtime model. "
+            f"Selected model: '{selected}', adapter base model: '{base_model}'."
+        )
+    await _assert_runtime_model_available(
+        mgr=mgr,
+        runtime_id=runtime_local_id,
+        model_id=selected,
     )
 
 
@@ -242,7 +282,7 @@ def audit_adapters(
 ) -> Dict[str, Any]:
     """Preflight audit for historical adapters metadata confidence and compatibility."""
     settings = settings_obj or _get_settings()
-    models_dir = Path(settings.ACADEMY_MODELS_DIR)
+    models_dir = adapter_catalog.resolve_models_dir(settings_obj=settings)
     if not models_dir.exists():
         return _empty_adapters_audit_payload()
 

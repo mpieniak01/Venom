@@ -18,3 +18,14 @@ class AdapterInfo(BaseModel):
     metadata_status: Literal["canonical", "metadata_incomplete"] = "canonical"
     metadata_reason_code: str | None = None
     is_active: bool = False
+
+
+class ActivateAdapterRequest(BaseModel):
+    """Request do aktywacji adaptera."""
+
+    adapter_id: str
+    adapter_path: str
+    runtime_id: str | None = None
+    model_id: str | None = None
+    deploy_to_chat_runtime: bool = False
+    require_chat_signature: bool = False

@@ -4,9 +4,9 @@ import { describe, it } from "node:test";
 import {
   buildCockpitAdapterOptions,
   isBlockedCockpitAdapterAudit,
-} from "../lib/academy-adapter-options";
+} from "../lib/adapter-options";
 
-describe("academy-adapter-options", () => {
+describe("adapter-options", () => {
   it("keeps base option first and treats mismatch as informational", () => {
     const options = buildCockpitAdapterOptions({
       adapters: [

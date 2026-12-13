@@ -5,7 +5,7 @@ import { ApiError, apiFetch } from "@/lib/api-client";
 import {
   getUnifiedModelCatalog,
   type UnifiedModelCatalogResponse,
-} from "@/lib/academy-api";
+} from "@/lib/models-api";
 import { getApiBaseUrl, getLocalAdminApiBaseUrl } from "@/lib/env";
 import { normalizeMetricsRequired } from "@/lib/metrics-adapter";
 import {

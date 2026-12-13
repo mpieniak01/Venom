@@ -29,12 +29,12 @@ import {
   type AdapterAuditItem,
   deactivateAdapter,
   getUnifiedModelCatalog,
-  resolveAcademyApiErrorMessage,
-} from "@/lib/academy-api";
+} from "@/lib/models-api";
+import { resolveApiErrorMessage } from "@/lib/api-error-message";
 import {
   buildCockpitAdapterOptions,
   isBlockedCockpitAdapterAudit,
-} from "@/lib/academy-adapter-options";
+} from "@/lib/adapter-options";
 import { normalizeRuntimeId } from "@/lib/cockpit-runtime-selection";
 import { Settings, ThumbsDown, ThumbsUp } from "lucide-react";
 
@@ -229,6 +229,7 @@ function useChatAdapterSelection({
   const [adapterMutationPending, setAdapterMutationPending] = useState(false);
   const [adapterMutationError, setAdapterMutationError] = useState("");
   const [adapterAuditError, setAdapterAuditError] = useState("");
+  const [adapterAuditRevision, setAdapterAuditRevision] = useState(0);
   const [adapterAuditById, setAdapterAuditById] = useState<Record<string, AdapterAuditItem>>({});
   const [adapters, setAdapters] = useState<
     Array<{
@@ -278,7 +279,7 @@ function useChatAdapterSelection({
       setSelectedAdapter(active?.adapter_id ?? baseModelAdapterValue);
     } catch (error) {
       if (request === adaptersRequest.current) {
-        console.error("Failed to load Academy adapters for chat selector:", error);
+        console.error("Failed to load adapters for chat selector:", error);
       }
     } finally {
       if (request === adaptersRequest.current) setAdapterSelectLoading(false);
@@ -329,10 +330,10 @@ function useChatAdapterSelection({
       } catch (error) {
         if (cancelled) return;
         if (error instanceof ApiError && error.status === 503) {
-          setAdapterAuditError(t("cockpit.models.academyUnavailable"));
+          setAdapterAuditError(t("models.adapters.unavailable"));
         } else {
           console.error("Failed to load adapter audit for chat selector:", error);
-          setAdapterAuditError(resolveAcademyApiErrorMessage(error));
+          setAdapterAuditError(resolveApiErrorMessage(error));
         }
         setAdapterAuditById({});
         setSelectedAdapter(baseModelAdapterValue);
@@ -341,6 +342,7 @@ function useChatAdapterSelection({
     void loadAdapterAudit();
     return () => { cancelled = true; };
   }, [
+    adapterAuditRevision,
     adapterDeploySupported,
     baseModelAdapterValue,
     hasExplicitBaseModelSelection,
@@ -383,15 +385,16 @@ function useChatAdapterSelection({
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
           console.warn("Adapter switch rejected by API contract:", error);
         } else {
-          console.error("Failed to switch Academy adapter from chat selector:", error);
+          console.error("Failed to switch adapter from chat selector:", error);
         }
         const resolved = error instanceof Error && error.message === "BASE_MODEL_ACTIVATION_FAILED"
           ? t("cockpit.engine.switchFailed")
-          : resolveAcademyApiErrorMessage(error);
-        setAdapterMutationError(resolved || t("academy.common.unknownError"));
+          : resolveApiErrorMessage(error);
+        setAdapterMutationError(resolved || t("models.adapters.unknownError"));
         await loadAdapters();
         return false;
       } finally {
+        setAdapterAuditRevision((revision) => revision + 1);
         setAdapterMutationPending(false);
       }
     },
@@ -595,7 +598,7 @@ function ActiveAdapterRuntimeCard({
             {activeAdapterAudit.adapter_id}
           </p>
           <p className="mt-1">
-            {t("academy.adapters.baseModel")}: {activeAdapterAudit.base_model}
+            {t("models.adapters.baseModel")}: {activeAdapterAudit.base_model}
           </p>
           <p className={activeAdapterStateClass}>{activeAdapterStateLabel}</p>
           <p className="mt-1">{activeAdapterAudit.message}</p>

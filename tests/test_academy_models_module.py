@@ -732,7 +732,7 @@ def test_activate_adapter_with_chat_runtime_deploy_ollama(
     with (
         patch.object(academy_models, "SETTINGS", mock_settings),
         patch(
-            "venom_core.services.academy.adapter_runtime_service._ensure_ollama_adapter_gguf",
+            "venom_core.services.adapter_runtime_service._ensure_ollama_adapter_gguf",
             return_value=adapter_dir / "Adapter-F16-LoRA.gguf",
         ),
     ):
@@ -1659,7 +1659,7 @@ def test_activate_adapter_ollama_deploy_does_not_fallback_to_last_model_config(
             return_value=SimpleNamespace(provider="", model_name=""),
         ),
         patch(
-            "venom_core.services.academy.adapter_runtime_service._ensure_ollama_adapter_gguf",
+            "venom_core.services.adapter_runtime_service._ensure_ollama_adapter_gguf",
             return_value=adapter_dir / "Adapter-F16-LoRA.gguf",
         ),
     ):
@@ -1725,7 +1725,7 @@ def test_activate_adapter_ollama_deploy_uses_experimental_for_local_training_bas
             return_value=SimpleNamespace(provider="", model_name=""),
         ),
         patch(
-            "venom_core.services.academy.adapter_runtime_service._ensure_ollama_adapter_gguf",
+            "venom_core.services.adapter_runtime_service._ensure_ollama_adapter_gguf",
             return_value=adapter_dir / "Adapter-F16-LoRA.gguf",
         ),
     ):
@@ -1777,7 +1777,7 @@ def test_activate_adapter_ollama_deploy_prepares_gguf_before_ollama_create(
             return_value=SimpleNamespace(provider="", model_name=""),
         ),
         patch(
-            "venom_core.services.academy.adapter_runtime_service._ensure_ollama_adapter_gguf",
+            "venom_core.services.adapter_runtime_service._ensure_ollama_adapter_gguf",
             return_value=adapter_dir / "Adapter-F16-LoRA.gguf",
         ) as mock_prepare,
     ):

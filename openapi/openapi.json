@@ -9778,6 +9778,194 @@
         }
       }
     },
+    "/api/v1/models/adapters": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "List Model Adapters",
+        "operationId": "list_model_adapters_api_v1_models_adapters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdapterInfo"
+                  },
+                  "type": "array",
+                  "title": "Response List Model Adapters Api V1 Models Adapters Get"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        }
+      }
+    },
+    "/api/v1/models/adapters/audit": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Audit Model Adapters",
+        "operationId": "audit_model_adapters_api_v1_models_adapters_audit_get",
+        "parameters": [
+          {
+            "name": "runtime_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime Id"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Audit Model Adapters Api V1 Models Adapters Audit Get"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/adapters/activate": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Activate Model Adapter",
+        "operationId": "activate_model_adapter_api_v1_models_adapters_activate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateAdapterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Activate Model Adapter Api V1 Models Adapters Activate Post"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error."
+          },
+          "403": {
+            "description": "Access denied for non-localhost administrative operation."
+          },
+          "503": {
+            "description": "The model manager or runtime is unavailable."
+          },
+          "400": {
+            "description": "Invalid request payload or incompatible adapter."
+          },
+          "404": {
+            "description": "Adapter not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/adapters/deactivate": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Deactivate Model Adapter",
+        "operationId": "deactivate_model_adapter_api_v1_models_adapters_deactivate_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Deactivate Model Adapter Api V1 Models Adapters Deactivate Post"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error."
+          },
+          "403": {
+            "description": "Access denied for non-localhost administrative operation."
+          },
+          "503": {
+            "description": "The model manager or runtime is unavailable."
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [

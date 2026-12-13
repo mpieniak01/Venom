@@ -11,6 +11,10 @@ from uuid import UUID
 
 from venom_core.agents.base import reset_llm_stream_callback, set_llm_stream_callback
 from venom_core.config import SETTINGS
+from venom_core.contracts.operator_tasks import (
+    AuthorizedOperatorTask,
+    resolve_authorized_operator_task,
+)
 from venom_core.core import metrics as metrics_module
 from venom_core.core.learning_log import ensure_learning_log_boot_id
 from venom_core.core.models import TaskRequest, TaskStatus
@@ -455,8 +459,11 @@ async def run_task(
     request: TaskRequest,
     fast_path: bool = False,
 ) -> None:
-    if request._academy_operator:
-        await _run_task(orch, task_id, request, fast_path=fast_path)
+    operator_task = resolve_authorized_operator_task(
+        request.content, request._authorized_operator_task
+    )
+    if operator_task is not None:
+        await _run_task(orch, task_id, request, fast_path, operator_task=operator_task)
         return
 
     turn = create_conversation_context(
@@ -483,13 +490,15 @@ async def _run_task(
     task_id: UUID,
     request: TaskRequest,
     fast_path: bool = False,
+    *,
+    operator_task: AuthorizedOperatorTask | None = None,
 ) -> None:
     """Apply admission and execution policy, then persist the task outcome."""
     context = request.content
     tool_required = False
 
     try:
-        if not await _prepare_task_for_routing(orch, task_id, request):
+        if not await _prepare_task_for_routing(orch, task_id, request, operator_task):
             return
         request_content = request.content
 
@@ -574,19 +583,26 @@ async def _run_task(
 
 
 async def _prepare_task_for_routing(
-    orch: "Orchestrator", task_id: UUID, request: TaskRequest
+    orch: "Orchestrator",
+    task_id: UUID,
+    request: TaskRequest,
+    operator_task: AuthorizedOperatorTask | None,
 ) -> bool:
     """Initialize the task and return whether routing should continue."""
     if await _initialize_task_execution(orch, task_id) is None:
         return False
 
     orch._persist_session_context(task_id, request)
-    if request._academy_operator:
-        response = await orch.task_dispatcher.dispatch_academy_campaign(
-            request.content, request.preferred_language
+    if operator_task is not None:
+        response = await orch.task_dispatcher.dispatch_operator_task(
+            operator_task, request.preferred_language
         )
         await _complete_local_conversation(
-            orch, task_id, request, response, operation="academy_campaign"
+            orch,
+            task_id,
+            request,
+            response,
+            operation=operator_task.reservation.operation,
         )
         return False
 

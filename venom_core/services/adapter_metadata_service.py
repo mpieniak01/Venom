@@ -19,7 +19,9 @@ from venom_core.services.adapter_catalog import (
 )
 from venom_core.utils.logger import get_logger
 
-from .trainable_catalog_service import _canonical_runtime_model_id
+from .adapter_model_identity import (
+    canonical_runtime_model_id as _canonical_runtime_model_id,
+)
 
 logger = get_logger(__name__)
 

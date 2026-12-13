@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
-import sys
 import time
 from datetime import datetime
 from functools import partial
@@ -38,6 +37,7 @@ from venom_core.services import (
     traffic_control_service,
     vast_chat_runtime,
 )
+from venom_core.services.adapter_model_identity import canonical_runtime_model_id
 from venom_core.services.config_manager import config_manager
 from venom_core.services.feedback_loop_policy import (
     FEEDBACK_LOOP_REQUESTED_ALIAS,
@@ -53,6 +53,7 @@ from venom_core.services.llm_runtime_selection import (
     detect_runtime_drift,
     get_active_llm_runtime,
 )
+from venom_core.services.model_catalog_projection import get_trainable_model_catalog
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.ollama_model_identity import merge_catalog_model_aliases
 from venom_core.services.ollama_runtime_policy import enforce_single_loaded_ollama_model
@@ -131,28 +132,6 @@ _runtime_options_probe_cache_lock = remote_models_service.Lock()
 _runtime_options_probe_cache: dict[str, dict[str, Any]] = {}
 
 
-class _AcademyAccess:
-    """Read already-wired Full dependencies without importing training routes."""
-
-    @staticmethod
-    def _read(name: str) -> Any:
-        module = sys.modules.get("venom_core.api.routes.academy")
-        getter = getattr(module, name, None)
-        return getter() if getter is not None else None
-
-    def _get_professor(self) -> Any:
-        return self._read("_get_professor")
-
-    def _get_dataset_curator(self) -> Any:
-        return self._read("_get_dataset_curator")
-
-    def _get_gpu_habitat(self) -> Any:
-        return self._read("_get_gpu_habitat")
-
-
-academy = _AcademyAccess()
-
-
 def get_introspection_queue_metrics() -> dict[str, int]:
     from venom_core.api.routes.models_introspection import (
         get_introspection_queue_metrics as get_metrics,
@@ -161,11 +140,6 @@ def get_introspection_queue_metrics() -> dict[str, int]:
     return get_metrics()
 
 
-_MODEL_ALIAS_TO_CANONICAL: dict[str, str] = {
-    "gemma3:latest": "gemma-3-4b-it",
-    "gemma3:4b": "gemma-3-4b-it",
-    "gemma3:1b": "gemma-3-1b-it",
-}
 _CANONICAL_TO_ALIASES: dict[str, set[str]] = {
     "gemma-3-4b-it": {"gemma3:latest", "gemma3:4b"},
     "gemma-3-1b-it": {"gemma3:1b"},
@@ -192,16 +166,6 @@ def _runtime_adapter_deploy_capability(runtime_id: str) -> tuple[bool, str, str 
     mode = modes.get(runtime, "none")
     if mode == "none":
         return False, mode, "runtime_not_supported"
-    if not SETTINGS.ENABLE_ACADEMY:
-        return False, mode, "academy_disabled"
-    if not all(
-        (
-            academy._get_professor(),
-            academy._get_dataset_curator(),
-            academy._get_gpu_habitat(),
-        )
-    ):
-        return False, mode, "academy_not_ready"
     return True, mode, None
 
 
@@ -234,7 +198,8 @@ def _canonical_model_id(model_id: str | None) -> str:
     if not candidate:
         return ""
     normalized = candidate.lower()
-    return _MODEL_ALIAS_TO_CANONICAL.get(normalized, candidate)
+    canonical = canonical_runtime_model_id(candidate)
+    return canonical if canonical != normalized else candidate
 
 
 def _model_aliases(model_id: str | None) -> list[str]:
@@ -1115,10 +1080,11 @@ async def _load_trainable_model_catalog(
     *,
     local_models: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    from venom_core.api.routes import academy_models
-
+    provider = get_trainable_model_catalog()
+    if provider is None:
+        return []
     try:
-        models = await academy_models.list_trainable_models(
+        models = await provider(
             mgr=model_manager,
             local_models=local_models,
         )
@@ -1145,25 +1111,15 @@ def _build_model_catalog(
     runtime_targets: list[dict[str, Any]],
     trainable_models: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    compatibility_by_canonical: dict[str, list[str]] = {}
-    for model in trainable_models:
-        canonical = _canonical_model_id(
-            str(model.get("canonical_model_id") or model.get("model_id") or "").strip()
-        ).lower()
-        if not canonical:
-            continue
-        compatibility = model.get("runtime_compatibility")
-        if not isinstance(compatibility, dict):
-            continue
-        compatibility_by_canonical[canonical] = sorted(
-            runtime_id for runtime_id, allowed in compatibility.items() if bool(allowed)
-        )
-
     all_models = _flatten_runtime_models(runtime_targets)
+    runtime_index = _runtime_model_index(runtime_targets)
     for model in all_models:
-        canonical = _canonical_model_id(str(model.get("name") or "").strip()).lower()
-        if canonical and canonical in compatibility_by_canonical:
-            model["compatible_runtimes"] = compatibility_by_canonical[canonical]
+        compatible_runtimes = _matching_runtime_models(
+            runtime_index,
+            canonical_runtime_model_id(str(model.get("name") or "")),
+        )
+        if compatible_runtimes:
+            model["compatible_runtimes"] = compatible_runtimes
 
     chat_models = [
         model for model in all_models if bool(model.get("chat_compatible", True))
@@ -1199,9 +1155,7 @@ def _runtime_model_index(
             model_name = str(model.get("name") or "").strip()
             if not model_name:
                 continue
-            canonical = (
-                _canonical_model_id(model_name).strip().lower() or model_name.lower()
-            )
+            canonical = canonical_runtime_model_id(model_name)
             names = runtime_entry.setdefault(canonical, [])
             if model_name not in names:
                 names.append(model_name)
@@ -1211,7 +1165,6 @@ def _runtime_model_index(
 def _build_adapter_catalog(
     *,
     model_manager: Any,
-    trainable_models: list[dict[str, Any]],
     runtime_targets: list[dict[str, Any]],
 ) -> dict[str, Any]:
     try:
@@ -1226,10 +1179,6 @@ def _build_adapter_catalog(
             "by_runtime_model": {},
         }
 
-    compatibility_by_canonical = _trainable_runtime_compatibility_by_canonical(
-        trainable_models
-    )
-
     runtime_index = _runtime_model_index(runtime_targets)
     all_adapters: list[dict[str, Any]] = []
     by_runtime: dict[str, list[dict[str, Any]]] = {}
@@ -1238,7 +1187,7 @@ def _build_adapter_catalog(
     for adapter in adapters_raw:
         entry = _adapter_catalog_entry(
             adapter=adapter,
-            compatibility_by_canonical=compatibility_by_canonical,
+            runtime_index=runtime_index,
         )
         if entry is None:
             continue
@@ -1257,40 +1206,32 @@ def _build_adapter_catalog(
     }
 
 
-def _trainable_runtime_compatibility_by_canonical(
-    trainable_models: list[dict[str, Any]],
-) -> dict[str, dict[str, bool]]:
-    by_canonical: dict[str, dict[str, bool]] = {}
-    for model in trainable_models:
-        canonical = _canonical_model_id(
-            str(model.get("canonical_model_id") or model.get("model_id") or "").strip()
-        ).lower()
-        if not canonical:
-            continue
-        compatibility = model.get("runtime_compatibility")
-        by_canonical[canonical] = (
-            dict(compatibility) if isinstance(compatibility, dict) else {}
-        )
-    return by_canonical
+def _matching_runtime_models(
+    runtime_index: dict[str, dict[str, list[str]]], canonical_model: str
+) -> list[str]:
+    return sorted(
+        runtime_id
+        for runtime_id, models in runtime_index.items()
+        if canonical_model in models
+    )
 
 
 def _adapter_catalog_entry(
     *,
     adapter: Any,
-    compatibility_by_canonical: dict[str, dict[str, bool]],
+    runtime_index: dict[str, dict[str, list[str]]],
 ) -> dict[str, Any] | None:
     payload = adapter.model_dump() if hasattr(adapter, "model_dump") else dict(adapter)
     adapter_id = str(payload.get("adapter_id") or "").strip()
     base_model = str(payload.get("base_model") or "").strip()
     if not adapter_id or not base_model:
         return None
-    canonical_base = (
-        _canonical_model_id(base_model).strip().lower() or base_model.lower()
-    )
-    runtime_compatibility = compatibility_by_canonical.get(canonical_base, {})
-    compatible_runtimes = sorted(
-        runtime for runtime, allowed in runtime_compatibility.items() if bool(allowed)
-    )
+    canonical_base = canonical_runtime_model_id(base_model)
+    compatible_runtimes = [
+        runtime_id
+        for runtime_id in _matching_runtime_models(runtime_index, canonical_base)
+        if _runtime_adapter_deploy_capability(runtime_id)[0]
+    ]
     return {
         "adapter_id": adapter_id,
         "adapter_path": str(payload.get("adapter_path") or ""),
@@ -2015,7 +1956,6 @@ async def _resolve_runtime_options_payload() -> dict[str, Any]:
     )
     adapter_catalog = _build_adapter_catalog(
         model_manager=model_manager,
-        trainable_models=trainable_models,
         runtime_targets=runtime_targets,
     )
 

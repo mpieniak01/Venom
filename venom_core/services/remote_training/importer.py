@@ -113,7 +113,7 @@ def _academy_register(
     validate_run_id(manifest.get("run_id"))
     root = operator_path(root)
     models = operator_path(models)
-    from venom_core.services.academy.adapter_metadata_service import (
+    from venom_core.services.adapter_metadata_service import (
         AdapterMetadataContext,
         build_canonical_adapter_metadata,
         write_canonical_adapter_metadata,

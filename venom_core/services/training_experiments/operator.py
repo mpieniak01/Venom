@@ -10,9 +10,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from venom_core.config import SETTINGS
+from venom_core.contracts.operator_tasks import (
+    OperatorTaskProvider,
+    reserved_operator_task,
+)
 from venom_core.services.training_experiments.campaign_schema import CampaignSpec
 
 if TYPE_CHECKING:
+    from venom_core.execution.skill_manager import SkillManager
     from venom_core.services.training_experiments.campaign import CampaignService
 
 _ACTIONS = (
@@ -27,9 +32,9 @@ _ACTIONS = (
 )
 _TUNING_KEYS = {"rank", "alpha", "learning_rate", "dropout"}
 _MAX_COMMAND_SIZE = 32_768
+_OPERATOR_SKILL = "AcademyCampaignOperatorSkill"
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
-_PREFIX = re.compile(r"^[ \t]*/academy(?:\s|$)")
 
 
 @dataclass(frozen=True)
@@ -43,7 +48,8 @@ class CampaignCommand:
 
 
 def is_campaign_command(text: str) -> bool:
-    return _PREFIX.match(text) is not None
+    reservation = reserved_operator_task(text)
+    return reservation is not None and reservation.command == "academy"
 
 
 def _plan_command(action: str, argument: str) -> CampaignCommand:
@@ -137,6 +143,44 @@ class AcademyCampaignAdapter:
             state = service.report(command.campaign_id)
             return {"state": state, "evaluations": service.evaluations(state)}
         return {"state": service.status(command.campaign_id)}
+
+
+def _action_token(content: str) -> str | None:
+    tokens = content.split(maxsplit=2)
+    return tokens[1] if len(tokens) > 1 else None
+
+
+def _required_skill(content: str) -> str | None:
+    return _OPERATOR_SKILL if _action_token(content) in _ACTIONS else None
+
+
+def create_campaign_operator_provider() -> OperatorTaskProvider:
+    adapter = AcademyCampaignAdapter()
+
+    async def run(
+        skill_manager: SkillManager, content: str, language: str | None
+    ) -> str:
+        try:
+            command = parse_campaign_command(content)
+            if command.action == "help":
+                return campaign_help(language)
+            if skill_manager.mcp_adapters.get("academy") is not adapter:
+                skill_manager.register_mcp_adapter(
+                    "academy", adapter, skill_name=_OPERATOR_SKILL
+                )
+            result = await skill_manager.invoke_mcp_tool(
+                "academy", command.action, {"command": command}
+            )
+            return render_campaign_result(command.action, result, language)
+        except (ValueError, OSError) as exc:
+            return campaign_error(language, exc)
+
+    return OperatorTaskProvider(
+        available=lambda: SETTINGS.ENABLE_ACADEMY,
+        requires_queue=lambda content: _action_token(content) in {"start", "resume"},
+        required_skill=_required_skill,
+        run=run,
+    )
 
 
 _TEXT = {

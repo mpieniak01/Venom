@@ -46,6 +46,7 @@ from venom_core.api.schemas.academy import (
 )
 from venom_core.api.transport_access import is_localhost_request
 from venom_core.services.academy import file_resolution as academy_file_resolution
+from venom_core.services.model_catalog_projection import set_trainable_model_catalog
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -117,6 +118,14 @@ def set_dependencies(
     _gpu_habitat = gpu_habitat
     _lessons_store = lessons_store
     _model_manager = model_manager
+    set_trainable_model_catalog(
+        academy_models.list_trainable_models
+        if all(
+            component is not None
+            for component in (professor, dataset_curator, gpu_habitat)
+        )
+        else None
+    )
     logger.info(
         "Academy dependencies set: professor=%s, curator=%s, habitat=%s, lessons=%s, model_mgr=%s",
         _professor is not None,

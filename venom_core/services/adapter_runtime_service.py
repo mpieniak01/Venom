@@ -1,4 +1,4 @@
-"""Adapter runtime deploy/rollback service for Academy."""
+"""Deploy and roll back adapter models in local inference runtimes."""
 
 from __future__ import annotations
 
@@ -28,9 +28,11 @@ from .adapter_metadata_service import (
     _load_adapter_metadata,
     _require_trusted_adapter_base_model,
 )
-from .trainable_catalog_service import (
-    _canonical_runtime_model_id,
-    _resolve_local_runtime_id,
+from .adapter_model_identity import (
+    canonical_adapter_runtime_id as _resolve_local_runtime_id,
+)
+from .adapter_model_identity import (
+    canonical_runtime_model_id as _canonical_runtime_model_id,
 )
 
 logger = get_logger(__name__)

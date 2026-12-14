@@ -1318,7 +1318,6 @@ def test_release_profiles_keep_actual_consumers_and_defer_separate_engines():
         "full",
         "full-ci",
         "multi-runtime-cuda",
-        "granite-operator-training",
         "build",
     }
     assert set(policy["aliases"].values()) == {"light"}
@@ -2347,8 +2346,8 @@ def test_deferred_metadata_cannot_hide_active_or_generated_inputs(tmp_path, muta
         profiles.load_policy(tmp_path)
 
 
-def test_granite_cpu_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
-    content = (profiles.ROOT / "requirements-granite-operator-tests.txt").read_text()
+def test_model_runtime_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
+    content = (profiles.ROOT / "requirements-model-runtime-tests.txt").read_text()
     assert "-r requirements/locks/ci-linux-py314.txt" in content
     entries = [
         line.strip()
@@ -2374,10 +2373,6 @@ def test_granite_cpu_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
     assert "cp314-cp314" in torch
     assert "nvidia-" not in content
     assert "triton==" not in content
-    assert (
-        profiles.load_policy()["profiles"]["granite-operator-training"]["kind"]
-        == "component"
-    )
 
 
 @pytest.mark.parametrize("profile", ["full", "full-ci"])

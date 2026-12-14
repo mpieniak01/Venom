@@ -11,9 +11,9 @@ Nie ma automatycznego treningu, wynajmu ani aktywacji po starcie aplikacji/CI.
 
 ## Prosta ścieżka operatora
 
-Stan kodu: pętla REMOTE-TRAINING-01 scalona w PR #578. Przygotowanie natywnego
-hosta i bieżący podgląd są w `scripts/remote_training_host/prepare.py` oraz
-`remote_training.py watch`. Gotowość kodu nie oznacza kwalifikacji realnego GPU.
+Host przygotowuje [Academy](https://github.com/mpieniak01/venom-module-academy/blob/main/docs/remote-training-host.md). Bieżące postępy
+odczytasz przez `venom-academy-remote-training watch`. Kwalifikacja GPU jest
+osobnym etapem.
 
 1. Dla treningu i oceny na tej samej maszynie wybierz ofertę **VM** i oficjalny
    polecany szablon Ubuntu VM Vast, z dyskiem **100 GB**. Najpierw filtruj
@@ -21,24 +21,22 @@ hosta i bieżący podgląd są w `scripts/remote_training_host/prepare.py` oraz
    wymaganej izolacji Docker. Zarejestruj używany klucz publiczny przed
    utworzeniem VM, zweryfikuj fingerprint i ustaw alias SSH `gpu-training`.
    [Lista kontroli startu i odzyskiwania](VAST_START_I_ODZYSKIWANIE.md).
-2. Na hoście przygotuj czysty checkout tego samego, zrecenzowanego commita co
-   lokalnie w `/workspace/venom`. Potrzebny jest istniejący Python 3.14.8 albo
-   operatorowo zainstalowany `uv`; skrypt nie pobiera instalatorów przez curl.
-3. Na hoście uruchom plan (bez instalacji i pobierania modelu):
+2. Na hoście przygotuj osobne czyste checkouty Academy i Venoma, przypięte
+   pełnymi SHA. Użyj istniejącego Pythona 3.14.8 albo zaufanego `uv`.
+3. Na hoście uruchom plan dla istniejącego, zweryfikowanego snapshotu.
 
 ```bash
-python3 /workspace/venom/scripts/remote_training_host/prepare.py \
-  --code-root /workspace/venom --commit <PEŁNY_SHA_COMMITA> --uv /usr/local/bin/uv
+cd /workspace/academy
+python3 -m venom_module_academy.training.scripts.remote_training_host.prepare \
+  --commit "$ACADEMY_SHA" --core-root /workspace/venom --core-commit "$VENOM_SHA" \
+  --uv /usr/local/bin/uv --snapshot /workspace/models/"$MODEL_REVISION"
 ```
 
-Po sprawdzeniu planu uruchom tę samą komendę z `--apply`. Wariant `--python
-/ścieżka/bin/python3.14` zastępuje `--uv`, gdy interpreter 3.14.8 już istnieje.
-Skrypt tworzy osobny `/workspace/training-venv`, instaluje oba locki z hashami,
-sprawdza środowisko, pobiera przypiętą rewizję modelu i wykonuje `host-init`.
-Nie zmienia venv aplikacji i nie rozpoczyna treningu. `--offline-model` ponownie
-wykorzystuje snapshot z potwierdzonym pochodzeniem i hashami przygotowany przez
-skrypt; samo przemianowanie katalogu na SHA nie wystarcza. Ewentualne uprawnienia
-Hugging Face pozostają w istniejącym środowisku operatora, poza manifestem zadania.
+Po sprawdzeniu planu dodaj `--apply`. Użyj `--python /ścieżka/bin/python3.14`,
+jeżeli interpreter 3.14.8 jest już dostępny. Skrypt tworzy środowisko
+`/workspace/training-venv`, instaluje pliki blokad Academy, sprawdza istniejący
+snapshot i inicjuje hosta. Wznowienie bieżącego zadania korzysta z checkoutu,
+SHA i wrappera RPC zapisanych przy jego uruchomieniu.
 
 Skrypt zwraca `remote_python`: domyślnie
 `/workspace/data/remote-training/rpc-python`. Ten wrapper ustawia właściwy kod
@@ -111,7 +109,8 @@ Granite używa natywnego encodera i workera G01 oraz locka Linux amd64/Python
 3.14.8. Ogólny obraz Axolotl/Python 3.12 z scripts/vast_training nie jest tym
 samym środowiskiem. Kontroler SSH może mieć inny interpreter; model uruchamiany
 jest jawnie skonfigurowanym Pythonem komponentu. Instaluj wspólnie hash-lock
-treningu i requirements-remote-training-control.txt w osobnym venv hosta.
+treningu i zależności kontrolera RPC z katalogu `venom_module_academy/training/locks`
+w osobnym venv hosta.
 Preflight sprawdza rzeczywiste wersje/importy/pip check, źródła i natywne tokeny.
 Dysk pozostaje 100 GB; niedobór miejsca kończy preflight błędem.
 
@@ -201,7 +200,7 @@ receipt.json obok własnego żądania i odrzuca podmienioną ścieżkę wyniku.
 ## Ocena oczekiwanej zmiany zachowania
 
 Po zweryfikowanym odbiorze można osobno uruchomić
-`scripts.granite_operator.remote_comparison`: zdalne GPU wykonuje inferencję,
+`venom_module_academy.training.scripts.granite_operator.remote_comparison`: zdalne GPU wykonuje inferencję,
 a lokalny Docker izoluje narzędzia i ocenia rzeczywisty wynik. Parametry,
 postęp i ograniczenia interpretacji zachowaj w prywatnym raporcie próby.
 

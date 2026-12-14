@@ -7,9 +7,9 @@ Wybierz tę opcję, gdy chcesz użyć GPU Vast. Na własnym GPU możesz uruchomi
 
 ## Gemma 4 12B NF4 na przygotowanej VM Vast
 
-[Kampania](../../scripts/academy/gemma_vast_campaign.py) wykorzystuje zdalny protokół Academy. [Generator](../../scripts/academy/gemma_vast_generate.py) pracuje na tej samej VM. [Recenzent](../../scripts/academy/gemma_remote_review.py) korzysta z istniejącego klucza OpenRouter na kontrolerze. Zewnętrzna ocena diagnostyczna nie kwalifikuje adaptera do publikacji. Poniższe polecenia wykonuj z katalogu repozytorium.
+[Kampania](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/gemma_vast_campaign.py) wykorzystuje zdalny protokół Academy. [Generator](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/gemma_vast_generate.py) pracuje na tej samej VM. [Recenzent](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/gemma_remote_review.py) korzysta z istniejącego klucza OpenRouter na kontrolerze. Zewnętrzna ocena diagnostyczna nie kwalifikuje adaptera do publikacji. Poniższe polecenia wykonuj z katalogu repozytorium.
 
-Wycena odczytuje konto, zasoby i rynek. Opcja ta nie rezerwuje GPU. [Profil](../../scripts/academy/gemma_vast_profile.json) zakłada godzinę, 120 GB dysku, pobranie 40 GB i wysłanie 5 GB. Do planu najmu użyj aktualnej oferty i rzeczywistych limitów zlecenia.
+Wycena odczytuje konto, zasoby i rynek. Opcja ta nie rezerwuje GPU. [Profil](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/gemma_vast_profile.json) zakłada godzinę, 120 GB dysku, pobranie 40 GB i wysłanie 5 GB. Do planu najmu użyj aktualnej oferty i rzeczywistych limitów zlecenia.
 
 ```bash
 .venv/bin/python -m venom_module_academy.training.scripts.academy.vast_quote modules/venom-module-academy/venom_module_academy/training/scripts/academy/gemma_vast_profile.json offers.json
@@ -47,12 +47,13 @@ W katalogu data/training/gemma-remote/ID przygotuj request.json. Ścieżki są w
 | review_cache_root, qualification | Opcjonalne ścieżki do wspólnego rejestru OpenRouter i kwalifikacji recenzenta |
 | collection_reserve_seconds | Opcjonalna rezerwa na odebranie dowodów, odrębna od rezerwy na zwolnienie VM |
 
-[Usługa systemd](../../scripts/systemd/venom-gemma-vast@.service) zakłada repozytorium w ~/venom. Zainstaluj szablon kampanii, timer nadzoru i usługę nadzoru. Następnie przeładuj systemd użytkownika.
+Szablony systemd są dostarczane w repozytorium Academy. [Usługa kampanii](https://github.com/mpieniak01/venom-module-academy/blob/main/scripts/systemd/venom-gemma-vast@.service) korzysta z interpretera i konfiguracji Venoma w `~/venom`. Podepnij szablon kampanii, timer nadzoru i usługę nadzoru z przypiętego checkoutu Academy. Następnie przeładuj systemd użytkownika.
 
 ```bash
-systemctl --user link "$PWD/scripts/systemd/venom-gemma-vast@.service" \
-  "$PWD/scripts/systemd/venom-gemma-vast-guard@.timer" \
-  "$PWD/scripts/systemd/venom-gemma-vast-guard@.service"
+academy_checkout=/workspace/academy
+systemctl --user link "$academy_checkout/scripts/systemd/venom-gemma-vast@.service" \
+  "$academy_checkout/scripts/systemd/venom-gemma-vast-guard@.timer" \
+  "$academy_checkout/scripts/systemd/venom-gemma-vast-guard@.service"
 systemctl --user daemon-reload
 ```
 
@@ -64,7 +65,7 @@ Pieczętowanie oblicza skróty wejść oraz wskazanej kwalifikacji. Start usług
 systemctl --user start venom-gemma-vast@ID.service
 ```
 
-Przebieg obejmuje zdalną kwalifikację techniczną, trening, weryfikację obu archiwów, generacje bazy i kandydata z własnymi historiami, zamknięcie VM, pobranie rozliczenia i recenzję. Pliki cleanup.json i billing.json rozdzielają potwierdzenie zamknięcia od naliczonego kosztu. Plik comparison.json porównuje modele, a decision.json zapisuje decyzję z identyfikatorem kampanii, skrótem zlecenia i identyfikatorem próby. Bez zakwalifikowanych dowodów decyzja pozostaje nierozstrzygnięta. Ponowne uruchomienie w tym samym katalogu w trakcie ważnej dzierżawy uzgadnia zapisane próby i może odebrać wyniki już wykonanej pracy. Potwierdzone zwolnienie VM kończy wykonywanie zdalne. Zapisany pakiet może nadal posłużyć do wznowienia recenzji. ExecStopPost zachowuje pierwszeństwo sprzątania po zakończeniu nadzorowanej usługi. [Osobny timer systemd](../../scripts/systemd/venom-gemma-vast-guard@.timer) pilnuje końca zakwalifikowanej dzierżawy również podczas awarii procesu kampanii. Timer wymaga działającego hosta kontrolera.
+Przebieg obejmuje zdalną kwalifikację techniczną, trening, weryfikację obu archiwów, generacje bazy i kandydata z własnymi historiami, zamknięcie VM, pobranie rozliczenia i recenzję. Pliki cleanup.json i billing.json rozdzielają potwierdzenie zamknięcia od naliczonego kosztu. Plik comparison.json porównuje modele, a decision.json zapisuje decyzję z identyfikatorem kampanii, skrótem zlecenia i identyfikatorem próby. Bez zakwalifikowanych dowodów decyzja pozostaje nierozstrzygnięta. Ponowne uruchomienie w tym samym katalogu w trakcie ważnej dzierżawy uzgadnia zapisane próby i może odebrać wyniki już wykonanej pracy. Potwierdzone zwolnienie VM kończy wykonywanie zdalne. Zapisany pakiet może nadal posłużyć do wznowienia recenzji. ExecStopPost zachowuje pierwszeństwo sprzątania po zakończeniu nadzorowanej usługi. [Osobny timer systemd](https://github.com/mpieniak01/venom-module-academy/blob/main/scripts/systemd/venom-gemma-vast-guard@.timer) pilnuje końca zakwalifikowanej dzierżawy również podczas awarii procesu kampanii. Timer wymaga działającego hosta kontrolera.
 
 Po potwierdzonym zamknięciu VM odśwież spóźnione rozliczenie poleceniem `--refresh-billing`. Zapis zamknięcia pozostaje dostępny niezależnie od wyniku rozliczenia. Gdy cleanup.json zgłasza `vast.destroy_reconciliation_required`, uzgodnij poprzednie usunięcie u dostawcy na podstawie ID VM oraz przypiętego planu. Jeśli dostawca potwierdzi brak wykonania, zamknij wskazaną VM. Polecenie `--cleanup-only` potwierdza wówczas stan zasobów. Kontroler nie ponawia niejednoznacznego żądania usunięcia.
 
@@ -99,22 +100,35 @@ Zlecenie pary wskazuje profil Gemmy przez pole profile, focus, dev, confirmation
 
 ## Kontroler i przygotowanie
 
-Zainstaluj to samo przypięte wydanie pakietu Academy w interpreterze API i kontrolera. Uruchom oba procesy na stale działającym hoście Linux poza wynajętą VM. Oba procesy potrzebują tej samej konfiguracji i trwałych katalogów Academy oraz Vast. Kontroler wymaga dostępu SSH i klucza dostawcy przechowywanego w lokalnej konfiguracji. Przykład usługi użytkownika znajdziesz w [katalogu systemd](../../scripts/systemd/venom-remote-text.service.example). Ustaw WorkingDirectory, ENV_FILE i ExecStart dla tego wdrożenia. Pojedynczy kontroler można też uruchomić w konsoli w przygotowanym środowisku.
+Zainstaluj to samo przypięte wydanie pakietu Academy w interpreterze API i kontrolera. Uruchom oba procesy na stale działającym hoście Linux poza wynajętą VM. Oba procesy potrzebują tej samej konfiguracji i trwałych katalogów Academy oraz Vast. Kontroler wymaga dostępu SSH i klucza dostawcy przechowywanego w lokalnej konfiguracji. Przykład usługi użytkownika znajdziesz w [katalogu systemd](https://github.com/mpieniak01/venom-module-academy/blob/main/scripts/systemd/venom-remote-text.service.example). Ustaw WorkingDirectory, ENV_FILE i ExecStart dla tego wdrożenia. Dla wspólnego katalogu stanu działa jeden kontroler. Polecenia konsolowego użyj, gdy jednostka użytkownika jest wyłączona.
 
 ```bash
 source .venv/bin/activate
 python -m venom_module_academy.services.training_experiments.remote_text_supervisor
 ```
 
-Przygotuj dedykowaną VM według [procedury Vast](VAST_START_I_ODZYSKIWANIE.md). Złóż plan w trybie inspect z polityką `destroy` dla jednorazowego przebiegu lub `stop` dla kolejnych kampanii na tej samej instancji. Przygotuj na VM przypięty checkout Venoma, interpreter RPC, snapshot, środowisko treningowe, izolację i katalog eksperymentów. Na kontrolerze i VM zainstaluj ten sam plik profilu z automatyczną kalibracją dev oraz zidentyfikowanymi danymi. Ścieżki względne w profilu mogą wskazywać analogiczne wejścia pod różnymi katalogami bazowymi. Dla strategii optuna zainstaluj przypięte requirements/optuna.txt w .venv-optuna wewnątrz checkoutu VM. Ustaw VENOM_OPTUNA_PYTHON na odpowiedni przypięty interpreter kontrolera według [instrukcji Academy](ACADEMY_EKSPERYMENTY.md). Zdalne RPC włącza dopuszczenie GPU, a kontroler sprawdza zgodność całego planu.
+Przygotuj dedykowaną VM według [procedury Vast](VAST_START_I_ODZYSKIWANIE.md)
+i [instrukcji przygotowania hosta Academy](https://github.com/mpieniak01/venom-module-academy/blob/main/docs/remote-training-host.md). Złóż plan w trybie
+`inspect` z polityką `destroy` dla jednorazowego przebiegu albo `stop` dla
+kolejnych kampanii na tej samej instancji. Przypnij osobne checkouty Venoma i
+Academy. Wskaż interpreter RPC, zastany snapshot, istniejące środowisko
+treningowe, izolację i katalog eksperymentów operatora. Kontroler i VM używają
+zgodnego profilu, kalibracji dev i tożsamości danych. Ścieżki względne w profilu
+mogą wskazywać te same wejścia pod różnymi katalogami bazowymi. Dla Optuny użyj
+`venom_module_academy/training/locks/requirements-optuna.txt` i `.venv-optuna`
+w checkoutcie Academy na VM. Ustaw `VENOM_OPTUNA_PYTHON` na przypięty
+interpreter kontrolera według [instrukcji Academy](ACADEMY_EKSPERYMENTY.md).
+Zdalne RPC włącza dopuszczenie GPU, a kontroler weryfikuje cały plan.
 
 Po przygotowaniu potwierdź klucz hosta w pliku known_hosts powiązanym z planem. Poniższe polecenie stosuje istniejącą kontrolę sandboxu i przypisuje VM do identyfikatora kampanii. Wybierz flagę odpowiadającą polityce w planie Vast.
 
+Ustaw `REMOTE_EXPERIMENT_ROOT` na ścieżkę istniejącego katalogu eksperymentów na hoście treningowym. Użyj jej również do przygotowania i zatwierdzenia recenzji.
+
 ```bash
 python -m venom_module_academy.services.training_experiments.remote_text_vast PLAN_ID \
-  --campaign-id CAMPAIGN_ID --repo /workspace/venom \
+  --campaign-id CAMPAIGN_ID --repo /workspace/academy \
   --python /workspace/data/remote-training/rpc-python \
-  --root /workspace/academy/experiments --commit COMMIT_SHA \
+  --root "$REMOTE_EXPERIMENT_ROOT" --commit "$ACADEMY_SHA" \
   --sandbox-manifest /workspace/benchmarks/dialogue/manifest.json --authorize-destroy
 ```
 
@@ -178,14 +192,14 @@ Zdalna strategia Optuna działa przez ten sam kontroler i obsługuje kwalifikowa
 Bez pola `automatic` host VM przechodzi do `awaiting_review` przed decyzją o dogrywce oraz po zakończeniu prób, jeśli są checkpointy oczekujące na ocenę. Na hoście treningowym odczytaj oczekujące pary run i krok ze stanu kampanii. Polecenie poniżej przygotowuje dla jednej pary zaślepione odpowiedzi i formularz z zapieczętowanych generacji P13 i kandydata.
 
 ```bash
-python -m venom_module_academy.training.scripts.academy.campaigns --root /workspace/academy/experiments \
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$REMOTE_EXPERIMENT_ROOT" \
   prepare-remote-review CAMPAIGN_ID RUN_ID STEP PANEL_JSON P13_GENERATION_DIR
 ```
 
 Przekaż oceniającemu wskazane przez polecenie `reviewer.json` i `judgments-template.json`. Mapowanie ramion pozostaje na hoście treningowym. Wczytaj kompletny werdykt przed terminem prób pod ten sam identyfikator i krok.
 
 ```bash
-python -m venom_module_academy.training.scripts.academy.campaigns --root /workspace/academy/experiments \
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$REMOTE_EXPERIMENT_ROOT" \
   submit-remote-review CAMPAIGN_ID RUN_ID STEP JUDGMENTS_JSON
 ```
 
@@ -210,7 +224,7 @@ python -m venom_module_academy.services.training_experiments.remote_text_qualifi
 
 Plik wejściowy zawiera ścieżki train, dev, final_test, calibration, snapshot, training_venv oraz max_seconds. Dane train i dev służą do sprawdzenia hashy i rozłączności z holdoutem. Plik final_test używa podziału pilot. Pole dev_sha256 w kalibracji zawiera hash oryginalnego pliku pilot. Holdout i kalibracja pozostają na hoście oceny. Exact-v1 wymaga pokrycia wszystkich odpowiedzi końcowego pomiaru. Brak pokrycia skutkuje niekompletną oceną. Na dedykowanym hoście oceny włącz RUNTIME_ADMISSION_ENABLED i wykonuj zadanie bez działającego API Venoma oraz konkurencyjnych procesów GPU.
 
-Do wykonania automatycznego umieść manifest kwalifikacji pod nazwą CAMPAIGN_ID.json w katalogu remote-text-final-inputs wewnątrz katalogu eksperymentów. Katalog kolejki powinien mieć uprawnienia 0700. Na dedykowanym hoście oceny wywołuj okresowo polecenie poniżej, korzystając z tego samego trwałego magazynu co kontroler. Jedno wywołanie obsługuje co najwyżej jedną przygotowaną kampanię. Proces oceny jest niezależny od czasu życia VM treningowej. Na dedykowanym hoście oceny przykład [usługi](../../scripts/systemd/venom-remote-text-final.service.example) i [timera](../../scripts/systemd/venom-remote-text-final.timer.example) uruchamia kolejkę po starcie systemu i po zakończeniu poprzedniego obiegu. Ustaw ścieżki repozytorium i wspólnego magazynu, skopiuj pliki bez końcówki `.example` do katalogu jednostek użytkownika, wczytaj je i włącz `venom-remote-text-final.timer`.
+Do wykonania automatycznego umieść manifest kwalifikacji pod nazwą CAMPAIGN_ID.json w katalogu remote-text-final-inputs wewnątrz katalogu eksperymentów. Katalog kolejki powinien mieć uprawnienia 0700. Na dedykowanym hoście oceny wywołuj okresowo polecenie poniżej, korzystając z tego samego trwałego magazynu co kontroler. Jedno wywołanie obsługuje co najwyżej jedną przygotowaną kampanię. Proces oceny jest niezależny od czasu życia VM treningowej. Na dedykowanym hoście oceny przykład [usługi](https://github.com/mpieniak01/venom-module-academy/blob/main/scripts/systemd/venom-remote-text-final.service.example) i [timera](https://github.com/mpieniak01/venom-module-academy/blob/main/scripts/systemd/venom-remote-text-final.timer.example) uruchamia kolejkę po starcie systemu i po zakończeniu poprzedniego obiegu. Ustaw ścieżki repozytorium i wspólnego magazynu, skopiuj pliki bez końcówki `.example` do katalogu jednostek użytkownika, wczytaj je i włącz `venom-remote-text-final.timer`.
 
 ```bash
 python -m venom_module_academy.services.training_experiments.remote_text_qualification \

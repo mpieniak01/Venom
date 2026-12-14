@@ -223,7 +223,7 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Install CPU-only tensor contract test dependencies
-        run: .venv/bin/python -m pip install --require-hashes -r requirements-granite-operator-tests.txt
+        run: .venv/bin/python -m pip install --require-hashes -r requirements-model-runtime-tests.txt
 
       - name: Ensure ripgrep is available
         run: bash scripts/ci/install_ripgrep.sh

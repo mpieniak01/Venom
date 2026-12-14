@@ -499,20 +499,6 @@
       "rationale": "Real Make/Python/Node build-start bridge on a fake npm; Python stack lane owns dotenv."
     },
     {
-      "path": "tests/test_academy_202c_signing_coverage.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": true,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_academy_202d_lora_onnx_deploy.py",
       "domain": "academy",
       "test_type": "service_contract",
@@ -541,90 +527,6 @@
       "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
-      "path": "tests/test_academy_api.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_api_contracts.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "ci-lite",
-      "allowed_lanes": [
-        "ci-lite",
-        "new-code",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Fast deterministic regression check used by mandatory CI-lite lane."
-    },
-    {
-      "path": "tests/test_academy_api_dataset_edge_cases.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_api_dataset_routes.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_api_edges_contract.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "ci-lite",
-      "allowed_lanes": [
-        "ci-lite",
-        "new-code",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Fast deterministic regression check used by mandatory CI-lite lane."
-    },
-    {
-      "path": "tests/test_academy_campaign_capabilities.py",
-      "domain": "academy",
-      "test_type": "unit",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Academy campaign capabilities preserve fixed campaigns when the optional optimizer is unavailable."
-    },
-    {
       "path": "tests/test_academy_conversation_blind.py",
       "domain": "academy",
       "test_type": "unit",
@@ -651,76 +553,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Verify full-conversation 0A scoring receipts and checkpoint promotion gates."
-    },
-    {
-      "path": "tests/test_academy_conversion_contracts.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "ci-lite",
-      "allowed_lanes": [
-        "ci-lite",
-        "new-code",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Fast deterministic regression check used by mandatory CI-lite lane."
-    },
-    {
-      "path": "tests/test_academy_conversion_light_coverage.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "ci-lite",
-      "allowed_lanes": [
-        "ci-lite",
-        "new-code",
-        "release"
-      ],
-      "legacy_targeted": true,
-      "rationale": "Fast deterministic regression check used by mandatory CI-lite lane."
-    },
-    {
-      "path": "tests/test_academy_dataset_conversion.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_experiments.py",
-      "domain": "runtime",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Academy run lifecycle, sealed blind scoring, restart and transport boundaries."
-    },
-    {
-      "path": "tests/test_academy_file_resolution_service.py",
-      "domain": "academy",
-      "test_type": "service_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
       "path": "tests/test_academy_gemma_duration_scope.py",
@@ -821,20 +653,6 @@
       "rationale": "Keep unit, ordered price scope and comparison criteria tied to explicit user data."
     },
     {
-      "path": "tests/test_academy_history_module.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_academy_judge_controls.py",
       "domain": "academy",
       "test_type": "unit",
@@ -861,20 +679,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Route qualified local and OpenRouter reviewers through calibration, checkpoint, final and cache contracts."
-    },
-    {
-      "path": "tests/test_academy_models_module.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
       "path": "tests/test_academy_openrouter_audit.py",
@@ -917,34 +721,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Verify sealed offline replay, immutable receipts and a persistent set of regression cases without provider calls."
-    },
-    {
-      "path": "tests/test_academy_optuna_backend.py",
-      "domain": "academy",
-      "test_type": "unit",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Durable Optuna trial assignment, outcome reconciliation, and reproducible sampler replay."
-    },
-    {
-      "path": "tests/test_academy_parent_selection.py",
-      "domain": "academy",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Prevent narrow S/K gains from discarding sealed wider retention and critical regressions."
     },
     {
       "path": "tests/test_academy_qualified_chat.py",
@@ -1029,62 +805,6 @@
       "rationale": "Verify remote Academy evidence identity, transfer fault recovery, and honest development ranking."
     },
     {
-      "path": "tests/test_academy_route_handlers_extra.py",
-      "domain": "academy",
-      "test_type": "service_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_route_helpers_modules.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_self_learning_routes.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_academy_self_learning_service.py",
-      "domain": "academy",
-      "test_type": "service_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_academy_semantic_fact_evidence.py",
       "domain": "academy",
       "test_type": "unit",
@@ -1127,20 +847,6 @@
       "rationale": "Check exact Markdown table evidence, field and unit attribution, ambiguity and reordered values."
     },
     {
-      "path": "tests/test_academy_training_service.py",
-      "domain": "academy",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_academy_vast_quote.py",
       "domain": "academy",
       "test_type": "unit",
@@ -1166,6 +872,20 @@
         "release"
       ],
       "legacy_targeted": false,
+      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
+    },
+    {
+      "path": "tests/test_adapter_chat_signing.py",
+      "domain": "models",
+      "test_type": "route_contract",
+      "intent": "contract",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": true,
       "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
@@ -3386,6 +3106,20 @@
       "rationale": "Verify evidence-based Gemma campaign selection, independent splits, training exposure and remote input binding."
     },
     {
+      "path": "tests/test_gemma_vast_recovery.py",
+      "domain": "academy",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Verify recovery of Gemma training and generation artifacts on an assigned VM using an offline transport."
+    },
+    {
       "path": "tests/test_generation_params_adapter.py",
       "domain": "misc",
       "test_type": "unit",
@@ -3449,20 +3183,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Default release-lane regression coverage."
-    },
-    {
-      "path": "tests/test_gemma_vast_recovery.py",
-      "domain": "academy",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Verify recovery of Gemma training and generation artifacts on an assigned VM using an offline transport."
     },
     {
       "path": "tests/test_git_routes_logic.py",
@@ -8074,6 +7794,20 @@
       "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
+      "path": "tests/test_task_preferences.py",
+      "domain": "memory",
+      "test_type": "unit",
+      "intent": "regression",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Operator task preference scope, typed retrieval, and unavailable embedding coverage."
+    },
+    {
       "path": "tests/test_task_validator.py",
       "domain": "tasks",
       "test_type": "unit",
@@ -8098,20 +7832,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Provider-independent Normal/Complex submission and task SSE; mandatory changed-scope gate coverage."
-    },
-    {
-      "path": "tests/test_task_preferences.py",
-      "domain": "memory",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Operator task preference scope, typed retrieval, and unavailable embedding coverage."
     },
     {
       "path": "tests/test_tasks_stream_service.py",

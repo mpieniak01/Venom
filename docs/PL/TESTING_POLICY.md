@@ -101,19 +101,19 @@ Minimalny kontrakt testów dla runtime selection (Chat + Models):
 - frontend: `web-next/tests/use-runtime.test.ts` (mapowanie opcji runtime/model po stronie panelu Models),
 - frontend: `web-next/tests/chat-send-helpers.test.ts` (regresja przepływu wysyłki i przełączenia runtime).
 
-Minimalny kontrakt testów dla Academy trainable models (PR 186):
+Repozytorium Academy zawiera testy katalogu modeli treningowych i własnego UI. Wspólny kontrakt opcji runtime nadal sprawdza Venom.
 
-- backend: `tests/test_academy_models_module.py` (klasyfikacja `source_type/cost_tier`, sortowanie `priority_bucket`, dynamiczna `runtime_compatibility`),
+- backend: `tests/academy_rest/test_academy_models_module.py` (klasyfikacja `source_type/cost_tier`, sortowanie `priority_bucket`, dynamiczna `runtime_compatibility`),
 - backend: `tests/test_llm_runtime_options_api.py` (kontrakt `model_catalog.trainable_models` w `/api/v1/system/llm-runtime/options`),
-- backend: `tests/test_academy_api_contracts.py` (guard aktywacji adaptera przy niekompatybilnym runtime),
+- backend: `tests/academy_rest/test_academy_api_contracts.py` (guard aktywacji adaptera przy niekompatybilnym runtime),
 - frontend: `web-next/tests/academy-training-picker.test.ts` (sekcje i kolejnosc pseudo-selecta: local -> cloud free -> cloud other),
 - frontend: `web-next/tests/cockpit-i18n-and-inspector-utils.test.ts` + testy chat selectora (regresja komunikatow i blokad adapter/runtime).
 
-Minimalny kontrakt Academy po 196:
+Pełny kontrakt routerów oraz widoków uruchamia CI modułu Academy.
 
-- backend: `tests/test_academy_models_module.py` utrzymuje klasyfikację `model_catalog.trainable_models`, gating rodzin runtime i zasady kanonicznych metadanych adaptera,
-- backend: `tests/test_academy_api_contracts.py` utrzymuje kontrakty end-to-end Academy (`training`, `self-learning`, aktywacja/dezaktywacja adaptera, structured errors),
-- backend: `tests/test_academy_self_learning_routes.py` utrzymuje mapowanie błędów self-learning do `reason_code`,
+- backend: `tests/academy_rest/test_academy_models_module.py` utrzymuje klasyfikację `model_catalog.trainable_models`, gating rodzin runtime i zasady kanonicznych metadanych adaptera,
+- backend: `tests/academy_rest/test_academy_api_contracts.py` utrzymuje kontrakty end-to-end Academy (`training`, `self-learning`, aktywacja/dezaktywacja adaptera, structured errors),
+- backend: `tests/academy_rest/test_academy_self_learning_routes.py` utrzymuje mapowanie błędów self-learning do `reason_code`,
 - frontend: `web-next/tests/academy-training-picker.test.ts` i `web-next/tests/self-learning-ui.component.test.tsx` utrzymują jawną semantykę wyboru `server + model + base_model`,
 - frontend: `web-next/tests/self-learning-panel-error.test.tsx` i `web-next/tests/academy-api.test.ts` utrzymują structured błędy w UI,
 - frontend/browser: [Academy Playwright smoke](https://github.com/mpieniak01/venom-module-academy/blob/codex/academy-extraction-pr2/web-next/tests/academy-smoke.spec.ts) utrzymuje kanoniczny flow `repo_readmes -> canonical adapter metadata -> activate -> chat`.

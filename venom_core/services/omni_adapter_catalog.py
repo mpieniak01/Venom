@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from venom_core.utils.operator_files import RECORD_ID, digest, operator_path, read_json
 
@@ -95,10 +95,9 @@ class AdapterSource(BaseModel):
     sha256: Digest
 
 
-class AdapterEntry(BaseModel):
+class _AdapterIdentity(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    schema_version: Literal[1]
     adapter_id: RecordId
     label: EvidenceLabel
     model: EvidenceLabel
@@ -109,22 +108,60 @@ class AdapterEntry(BaseModel):
     source: AdapterSource
 
 
+class AdapterEntry(_AdapterIdentity):
+    schema_version: Literal[1]
+
+
+class ReferencedAdapterEntry(_AdapterIdentity):
+    schema_version: Literal[2]
+    artifact_path: str = Field(max_length=1024)
+
+    @field_validator("artifact_path")
+    @classmethod
+    def validate_artifact_path(cls, value: str) -> str:
+        path = Path(value)
+        if (
+            path.as_posix() != value
+            or len(path.parts) < 2
+            or path.parts[0] != "runs"
+            or ".." in path.parts
+            or chr(92) in value
+            or any(ord(char) < 32 for char in value)
+        ):
+            raise ValueError(_INVALID)
+        return value
+
+
+_ENTRY = TypeAdapter(
+    Annotated[
+        AdapterEntry | ReferencedAdapterEntry, Field(discriminator="schema_version")
+    ]
+)
+
+
 def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
     try:
         if not isinstance(adapter_id, str) or not RECORD_ID.fullmatch(adapter_id):
             raise ValueError(_INVALID)
-        directory = operator_path(root / "adapters" / adapter_id)
-        if not directory.exists():
+        root = operator_path(root)
+        record = operator_path(root / "adapters" / adapter_id)
+        if not record.exists():
             raise ValueError(_MISSING)
-        if not directory.is_dir():
+        if not record.is_dir():
             raise ValueError(_INVALID)
+        entry = _ENTRY.validate_python(read_json(record / "adapter.json"))
+        directory = (
+            operator_path(root / entry.artifact_path, roots=(root,))
+            if isinstance(entry, ReferencedAdapterEntry)
+            else record
+        )
+        hashes = operator_path(record / "hashes.json")
         paths = {
             name: operator_path(directory / name)
-            for name in ("adapter.json", "hashes.json", ADAPTER_CONFIG, ADAPTER_WEIGHTS)
+            for name in (ADAPTER_CONFIG, ADAPTER_WEIGHTS)
         }
-        if not all(path.is_file() for path in paths.values()):
+        if not hashes.is_file() or not all(path.is_file() for path in paths.values()):
             raise ValueError(_INVALID)
-        entry = AdapterEntry.model_validate(read_json(paths["adapter.json"]))
     except ValueError as exc:
         if str(exc) == _MISSING:
             raise
@@ -136,7 +173,7 @@ def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
         ADAPTER_WEIGHTS: entry.weights_sha256,
     }
     try:
-        unchanged = read_json(paths["hashes.json"]) == expected and all(
+        unchanged = read_json(hashes) == expected and all(
             digest(paths[name]) == checksum for name, checksum in expected.items()
         )
     except ValueError as exc:
@@ -150,7 +187,10 @@ def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
         or entry.snapshot_sha256 != digest(SNAPSHOT_PIN)
     ):
         raise ValueError(_INCOMPATIBLE)
-    return directory, entry.model_dump(mode="json")
+    # Training receipts and the chat worker use the same identity for both layouts.
+    identity = entry.model_dump(mode="json", exclude={"artifact_path"})
+    identity["schema_version"] = 1
+    return directory, identity
 
 
 def list_adapters(root: Path) -> list[dict]:

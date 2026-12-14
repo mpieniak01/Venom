@@ -198,6 +198,73 @@ def test_catalog_rejects_paths(native, adapter):
         bridge._resolve(adapter)
 
 
+@pytest.fixture
+def referenced_adapter(native):
+    root, _ = native
+    record = root / "adapters" / "referenced"
+    directory = root / "runs" / "run-1" / "training" / "checkpoint-21"
+    original_entry = read_json(root / "adapters/p13/adapter.json")
+    config = read_json(root / "adapters/p13/adapter_config.json")
+    write(directory / "adapter_config.json", config)
+    weights = directory / "adapter_model.safetensors"
+    weights.write_bytes(b"synthetic referenced weights")
+    identity = original_entry | {
+        "adapter_id": "referenced",
+        "weights_sha256": digest(weights),
+    }
+    write(
+        record / "adapter.json",
+        identity
+        | {
+            "schema_version": 2,
+            "artifact_path": directory.relative_to(root).as_posix(),
+        },
+    )
+    write(
+        record / "hashes.json",
+        {
+            "adapter_config.json": identity["config_sha256"],
+            weights.name: identity["weights_sha256"],
+        },
+    )
+    return record, directory, identity
+
+
+@pytest.mark.asyncio
+async def test_chat_uses_original_referenced_weights(native, referenced_adapter):
+    _, calls = native
+    record, directory, identity = referenced_adapter
+
+    assert bridge._resolve("referenced").directory == directory
+    assert identity in bridge.catalog()
+    assert bridge.state()["selection"] is None
+    await bridge.switch("referenced")
+
+    assert calls[-1]["identity"] == identity
+    assert {path.name for path in record.iterdir()} == {"adapter.json", "hashes.json"}
+    (directory / "adapter_model.safetensors").write_bytes(b"changed")
+    with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+        bridge._resolve("referenced")
+
+
+def test_catalog_rejects_referenced_paths_outside_runs(native, referenced_adapter):
+    root, _ = native
+    record, directory, _ = referenced_adapter
+    link = root / "runs" / "symlink"
+    link.symlink_to(directory, target_is_directory=True)
+    entry_path = record / "adapter.json"
+    entry = read_json(entry_path)
+    for artifact_path in (
+        "runs/../adapters/p13",
+        "adapters/p13",
+        str(directory),
+        "runs/symlink",
+    ):
+        write(entry_path, entry | {"artifact_path": artifact_path})
+        with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+            bridge._resolve("referenced")
+
+
 def test_catalog_rejects_symlink(native, tmp_path):
     root, _ = native
     (root / "adapters/link").symlink_to(root / "adapters/p13", target_is_directory=True)

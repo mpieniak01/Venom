@@ -20,7 +20,6 @@ tests/test_a10_docker_profiles.py
 tests/test_a10_provider_state.py
 tests/test_a10_stack_profile.py
 tests/test_a10_web_make.py
-tests/test_academy_202d_lora_onnx_deploy.py
 tests/test_academy_adapter_runtime_service.py
 tests/test_academy_conversation_blind.py
 tests/test_academy_conversation_review.py
@@ -46,6 +45,7 @@ tests/test_academy_semantic_fact_evidence.py
 tests/test_academy_semantic_judge_v4.py
 tests/test_academy_table_evidence.py
 tests/test_academy_vast_quote.py
+tests/test_adapter_202d_lora_onnx_deploy.py
 tests/test_adapter_audit_service.py
 tests/test_adapter_chat_signing.py
 tests/test_adapter_runtime_service.py
@@ -122,7 +122,6 @@ tests/test_council_basic.py
 tests/test_council_maf_runtime.py
 tests/test_creative_director_agent.py
 tests/test_critic_agent.py
-tests/test_dataset_curator.py
 tests/test_dead_code_audit.py
 tests/test_default_question_setup.py
 tests/test_dependency_profiles.py
@@ -184,10 +183,6 @@ tests/test_github_skill_optional_dep.py
 tests/test_google_calendar_skill.py
 tests/test_governance_api.py
 tests/test_governance_contracts.py
-tests/test_gpu_habitat.py
-tests/test_gpu_habitat_contracts.py
-tests/test_gpu_habitat_edges_contract.py
-tests/test_gpu_habitat_runtime.py
 tests/test_granite_comparison_contract.py
 tests/test_granite_material_intake.py
 tests/test_granite_operator_contract.py
@@ -470,7 +465,6 @@ tests/test_training_experiment_campaign.py
 tests/test_training_functiongemma_execution.py
 tests/test_training_local_host.py
 tests/test_training_local_transport.py
-tests/test_training_metrics_parser.py
 tests/test_translation_service.py
 tests/test_transport_access.py
 tests/test_transport_identity.py

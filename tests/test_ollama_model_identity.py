@@ -6,9 +6,6 @@ import pytest
 
 from venom_core.core.model_manager_discovery import ModelManagerDiscoveryMixin
 from venom_core.services import runtime_switch_service
-from venom_core.services.academy.trainable_catalog_service import (
-    get_model_non_trainable_reason,
-)
 from venom_core.services.model_runtime_inventory import annotate_runtime_models
 from venom_core.services.ollama_model_identity import (
     canonical_ollama_entries,
@@ -116,12 +113,6 @@ def test_other_providers_and_names_are_not_canonicalized():
         resolve_ollama_model_name("qwen:latest", [item("qwen:latest")]) == "qwen:latest"
     )
     assert ollama_display_name("gemma4:latest", "Q4_K_M") == "gemma4:latest"
-
-
-@pytest.mark.parametrize("model", ["google/gemma-4-E4B-it", "google/gemma-4-12B-it"])
-def test_both_native_models_require_remote_qualification_in_academy(model):
-    reason = get_model_non_trainable_reason(model, "huggingface")
-    assert "remote host qualification" in reason
 
 
 def test_runtime_catalog_propagates_explicit_display_label():

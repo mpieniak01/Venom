@@ -25,6 +25,18 @@ def test_safe_call_returns_false_when_target_is_not_callable(monkeypatch):
     )
 
 
+def test_safe_call_invokes_a_loaded_hook_with_wait(monkeypatch):
+    calls = []
+    module = types.SimpleNamespace(
+        release_onnx_task_runtime=lambda **kwargs: calls.append(kwargs)
+    )
+    monkeypatch.setitem(sys.modules, "venom_core.api.routes.tasks", module)
+    assert onnx_runtime_cleanup._safe_call(
+        "venom_core.api.routes.tasks", "release_onnx_task_runtime", wait=True
+    )
+    assert calls == [{"wait": True}]
+
+
 def test_safe_call_returns_false_when_loaded_hook_raises(monkeypatch):
     def fail(**_kwargs):
         raise RuntimeError("boom")

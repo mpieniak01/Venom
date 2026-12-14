@@ -644,49 +644,6 @@ class TestRollbackOnnxAdapterDeploy:
 # ---------------------------------------------------------------------------
 
 
-class TestRuntimeCompatibilityOnnx202D:
-    def test_onnx_is_compatible_for_hf_provider(self) -> None:
-        from venom_core.services.academy.trainable_catalog_service import (
-            resolve_runtime_compatibility,
-        )
-
-        compat = resolve_runtime_compatibility(
-            provider="huggingface",
-            available_runtime_ids=["vllm", "ollama", "onnx"],
-            model_id="google/gemma-3-4b-it",
-        )
-        assert compat.get("onnx") is True, (
-            "202D: ONNX must be compatible for HuggingFace models (direct deploy supported)"
-        )
-
-    def test_onnx_is_compatible_for_unsloth_provider(self) -> None:
-        from venom_core.services.academy.trainable_catalog_service import (
-            resolve_runtime_compatibility,
-        )
-
-        compat = resolve_runtime_compatibility(
-            provider="unsloth",
-            available_runtime_ids=["vllm", "ollama", "onnx"],
-            model_id="unsloth/Phi-3-mini-4k-instruct",
-        )
-        assert compat.get("onnx") is True, (
-            "202D: ONNX must be compatible for unsloth provider models"
-        )
-
-    def test_onnx_artifact_stays_incompatible_with_ollama(self) -> None:
-        """ONNX artifacts themselves are still inference-only, not LoRA-trainable."""
-        from venom_core.services.academy.trainable_catalog_service import (
-            resolve_runtime_compatibility,
-        )
-
-        compat = resolve_runtime_compatibility(
-            provider="onnx",  # model IS an ONNX artifact
-            available_runtime_ids=["vllm", "ollama", "onnx"],
-            model_id="phi3.5-mini-instruct-onnx",
-        )
-        assert compat.get("ollama") is False
-
-
 # ---------------------------------------------------------------------------
 # Integration: onnx_runtime_compatibility_flag satisfies 202D P0 criteria
 # ---------------------------------------------------------------------------
@@ -717,18 +674,3 @@ class TestP0CriteriaSatisfied:
             "P0: direct_adapter_deploy_to_onnx must be True"
         )
         assert result.get("runtime_id") == "onnx"
-
-    def test_onnx_runtime_compatibility_flag(self) -> None:
-        """Verify onnx_runtime_compatibility_flag=True for Gemma-3 (P0 gate)."""
-        from venom_core.services.academy.trainable_catalog_service import (
-            assess_runtime_base_model_compatibility,
-        )
-
-        assessment = assess_runtime_base_model_compatibility(
-            base_model="google/gemma-3-4b-it",
-            runtime_id="onnx",
-            available_runtime_ids=["vllm", "ollama", "onnx"],
-        )
-        assert assessment["is_compatible"] is True, (
-            "P0: onnx_runtime_compatibility_flag must be True for gemma-3-4b-it"
-        )

@@ -499,20 +499,6 @@
       "rationale": "Real Make/Python/Node build-start bridge on a fake npm; Python stack lane owns dotenv."
     },
     {
-      "path": "tests/test_academy_202d_lora_onnx_deploy.py",
-      "domain": "academy",
-      "test_type": "service_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_academy_adapter_runtime_service.py",
       "domain": "academy",
       "test_type": "service_contract",
@@ -859,6 +845,20 @@
       ],
       "legacy_targeted": false,
       "rationale": "Verify automatic dedicated Vast offer selection, budgets and plan binding without allocating resources."
+    },
+    {
+      "path": "tests/test_adapter_202d_lora_onnx_deploy.py",
+      "domain": "runtime",
+      "test_type": "service_contract",
+      "intent": "contract",
+      "primary_lane": "new-code",
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "legacy_targeted": false,
+      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
       "path": "tests/test_adapter_audit_service.py",
@@ -2172,20 +2172,6 @@
       "rationale": "Default release-lane regression coverage."
     },
     {
-      "path": "tests/test_dataset_curator.py",
-      "domain": "misc",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
       "path": "tests/test_dead_code_audit.py",
       "domain": "audit",
       "test_type": "unit",
@@ -3317,62 +3303,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Fast deterministic regression check used by mandatory CI-lite lane."
-    },
-    {
-      "path": "tests/test_gpu_habitat.py",
-      "domain": "misc",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_gpu_habitat_contracts.py",
-      "domain": "misc",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_gpu_habitat_edges_contract.py",
-      "domain": "misc",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
-    },
-    {
-      "path": "tests/test_gpu_habitat_runtime.py",
-      "domain": "runtime",
-      "test_type": "route_contract",
-      "intent": "contract",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
       "path": "tests/test_granite_comparison_contract.py",
@@ -6284,18 +6214,6 @@
       "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
-      "path": "tests/test_professor.py",
-      "domain": "agents",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "release",
-      "allowed_lanes": [
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Default release-lane regression coverage."
-    },
-    {
       "path": "tests/test_profile_config.py",
       "domain": "environment",
       "test_type": "service_contract",
@@ -8115,20 +8033,6 @@
       ],
       "legacy_targeted": false,
       "rationale": "Shared local and SSH training lifecycle, native FunctionGemma and host ownership contracts."
-    },
-    {
-      "path": "tests/test_training_metrics_parser.py",
-      "domain": "misc",
-      "test_type": "unit",
-      "intent": "regression",
-      "primary_lane": "new-code",
-      "allowed_lanes": [
-        "new-code",
-        "ci-lite",
-        "release"
-      ],
-      "legacy_targeted": false,
-      "rationale": "Changed-scope coverage reinforcement for Sonar new-code lane."
     },
     {
       "path": "tests/test_translation_service.py",

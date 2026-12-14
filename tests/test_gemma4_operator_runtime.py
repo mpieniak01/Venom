@@ -176,32 +176,6 @@ def test_observation_not_mapping_is_explicit_mismatch():
     ]
 
 
-@pytest.mark.parametrize("model", ["google/gemma-4-12B-it", "gemma-4-12b-it"])
-def test_unqualified_gemma_is_not_local_academy_trainable(model):
-    from venom_core.services.academy.trainable_catalog_service import (
-        get_model_non_trainable_reason,
-    )
-
-    for metadata in (None, {"training_runtime": "huggingface"}):
-        assert (
-            get_model_non_trainable_reason(
-                model, provider="huggingface", model_metadata=metadata
-            )
-            == "Gemma 4 12B training is deferred to remote host qualification"
-        )
-
-
-def test_existing_other_hf_models_keep_trainability_policy():
-    from venom_core.services.academy.trainable_catalog_service import (
-        get_model_non_trainable_reason,
-    )
-
-    assert (
-        get_model_non_trainable_reason("google/gemma-3-4b-it", provider="huggingface")
-        is None
-    )
-
-
 def test_mutated_profile_is_revalidated_before_exposing_registry_or_identity():
     invalid = profile()
     object.__setattr__(invalid, "model", "unrelated/model")

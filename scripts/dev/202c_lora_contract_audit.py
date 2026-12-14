@@ -48,16 +48,12 @@ def _find_trainable_entry(
 
 def _read_source_contract(repo_root: Path) -> dict[str, Any]:
     adapter_runtime_path = repo_root / "venom_core/services/adapter_runtime_service.py"
-    trainable_catalog_path = (
-        repo_root / "venom_core/services/academy/trainable_catalog_service.py"
-    )
     task_validator_path = (
         repo_root / "venom_core/core/orchestrator/task_pipeline/task_validator.py"
     )
 
     contract: dict[str, Any] = {
         "adapter_runtime_service": str(adapter_runtime_path),
-        "trainable_catalog_service": str(trainable_catalog_path),
         "task_validator": str(task_validator_path),
         "signals": {},
     }
@@ -68,11 +64,6 @@ def _read_source_contract(repo_root: Path) -> dict[str, Any]:
         adapter_text = ""
         contract["signals"]["adapter_runtime_read_error"] = str(exc)
     try:
-        catalog_text = trainable_catalog_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        catalog_text = ""
-        contract["signals"]["trainable_catalog_read_error"] = str(exc)
-    try:
         validator_text = task_validator_path.read_text(encoding="utf-8")
     except OSError as exc:
         validator_text = ""
@@ -82,8 +73,6 @@ def _read_source_contract(repo_root: Path) -> dict[str, Any]:
         {
             "onnx_runtime_not_supported_reason_present": "runtime_not_supported:onnx"
             in adapter_text,
-            "onnx_inference_only_reason_present": "ONNX runtime artifacts are inference-only"
-            in catalog_text,
             "onnx_standard_orchestrator_block_present": "Runtime ONNX nie jest jeszcze obs"
             in validator_text,
         }

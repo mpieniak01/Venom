@@ -35,15 +35,15 @@ Nie zamawiamy ani nie usuwamy hosta przy wyborze miejsca treningu.
 ## Przyklad lokalnej sesji
 
 Ponizsze polecenia projektu wykonuje sie w Ubuntu-Venom jako ubuntu.
-`control` oznacza jawny interpreter kontrolera; nie jest komenda do przegladarki.
+`control` wskazuje interpreter kontrolera z zainstalowanym pakietem Academy.
 
 ```bash
 control=/sciezka/do/venv-kontrolera/bin/python
 host_root=/sciezka/do/przygotowanego/hosta
-"$control" scripts/remote_training.py --execution local --local-root "$host_root" host-check
-"$control" scripts/remote_training.py --execution local --local-root "$host_root" --local-python "$control" upload --bundle /sciezka/input.zip
-"$control" scripts/remote_training.py --execution local --local-root "$host_root" --local-python "$control" start --run-id fg-full --stage smoke
-"$control" scripts/remote_training.py --execution local --local-root "$host_root" --local-python "$control" watch --run-id fg-full
+"$control" -m venom_module_academy.services.remote_training.cli --execution local --local-root "$host_root" host-check
+"$control" -m venom_module_academy.services.remote_training.cli --execution local --local-root "$host_root" --local-python "$control" upload --bundle /sciezka/input.zip
+"$control" -m venom_module_academy.services.remote_training.cli --execution local --local-root "$host_root" --local-python "$control" start --run-id fg-full --stage smoke
+"$control" -m venom_module_academy.services.remote_training.cli --execution local --local-root "$host_root" --local-python "$control" watch --run-id fg-full
 ```
 
 Po udanym smoke mozna jawnie wywolac start z `--stage train`.
@@ -58,7 +58,7 @@ Korzystamy z gotowego natywnego encoded.json oraz full-recipe.json/lora-recipe.j
 Pakowanie wspolne dla obu miejsc:
 
 ```bash
-"$control" scripts/remote_training.py pack --source /sciezka/przygotowanych/danych --manifest /sciezka/encoded.json --profile /sciezka/full-recipe.json --snapshot /sciezka/przypietej/rewizji --output /sciezka/input.zip --run-id fg-full --updates 264 --max-seconds 7200
+"$control" -m venom_module_academy.services.remote_training.cli pack --source /sciezka/przygotowanych/danych --manifest /sciezka/encoded.json --profile /sciezka/full-recipe.json --snapshot /sciezka/przypietej/rewizji --output /sciezka/input.zip --run-id fg-full --updates 264 --max-seconds 7200
 ```
 
 Budżet to `epoki × ceil(ceil(rekordy_train / batch) / akumulacja)`.

@@ -46,11 +46,12 @@ i interpreter dla RPC przez SSH. Nie używaj domyślnego `python3` obrazu do mod
 Przy innych usługach GPU przekaż `--admission-db` wskazujący ich wspólną bazę.
 Wymagane są działający sterownik NVIDIA, `nvidia-smi`, `setpriv` i dostęp SSH.
 
-Lokalnie, w repo z aktywnym venv, można skrócić powtarzane opcje:
+W aktywnym środowisku kontrolera z zainstalowaną Academy można skrócić
+powtarzane opcje:
 
 ```bash
 remote_training() {
-  python scripts/remote_training.py --host gpu-training \
+  venom-academy-remote-training --host gpu-training \
     --remote-python /workspace/data/remote-training/rpc-python "$@"
 }
 ```
@@ -127,7 +128,7 @@ chatów, Git i historycznych logów.
 
 Pełne polecenia host-init, pack, upload, start, status, logs, stop, resume, collect,
 inspect-result i import-result: [instrukcja wykonawcza](../REMOTE_TRAINING.md).
-CLI: python scripts/remote_training.py --help. Ścieżki sesji przechowuj w
+CLI: venom-academy-remote-training --help. Ścieżki sesji przechowuj w
 ignorowanym data/training/. Przygotowanie paczki nie wysyła danych.
 
 Poświadczenia i weryfikacja klucza hosta pozostają w istniejącym SSH config.
@@ -183,7 +184,7 @@ katalogu. Lokalny reload sprawdza hash manifestu danych i skonfigurowany interpr
 workera przed zajęciem GPU.
 
 Po błędzie przed powstaniem checkpointu użyj jawnego retry, np.
-`python scripts/remote_training.py --host gpu-training retry --run-id granite-remote-01 --from-attempt 1`.
+`venom-academy-remote-training --host gpu-training retry --run-id granite-remote-01 --from-attempt 1`.
 Numer pochodzi z statusu nieudanej próby. Powtórzenie tego samego żądania jest
 idempotentne; historia prób i zużyty budżet pozostają zachowane.
 Offset logów jest logiczny i rośnie mimo obcinania bufora. Odpowiedź zawiera

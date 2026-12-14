@@ -31,11 +31,12 @@ pinned model snapshot and initializes the host. It never rents or starts trainin
 It requires NVIDIA driver/nvidia-smi, setpriv, SSH, and sufficient free space.
 `--offline-model` reuses a previously prepared, provenance/hash-verified snapshot.
 No curl installer or application venv modification is involved.
+Install the Venom Academy package in the controller environment to use its CLI.
 The returned `remote_python` wrapper supplies the reviewed PYTHONPATH and model
 interpreter; pass it to **every** SSH operation:
 
 ```bash
-python scripts/remote_training.py --host gpu-training \
+venom-academy-remote-training --host gpu-training \
   --remote-python /workspace/data/remote-training/rpc-python \
   watch --run-id granite-remote-01 --interval 5 --max-seconds 3600
 ```
@@ -126,7 +127,7 @@ Use the qualified tokenizer component. Paths below are operator-provided local
 paths; session data belongs under ignored `data/training/`, never the code folder.
 
 ```bash
-python scripts/remote_training.py pack --run-id granite-remote-01 \
+venom-academy-remote-training pack --run-id granite-remote-01 \
   --source /data/granite/pilot --manifest /data/granite/pilot/pilot-manifest.json \
   --profile config/granite_operator_profile.json \
   --snapshot /models/4e9c275e232f10211ec88644d106a1f6a1b60e06 \
@@ -145,14 +146,14 @@ host/GPU/boot/runtime qualification is separate. All source files are hash-verif
 Use the same connection options for all commands:
 
 ```bash
-python scripts/remote_training.py --host gpu-training --ssh-config ~/.ssh/config upload --bundle data/training/remote-01/input.zip
-python scripts/remote_training.py --host gpu-training start --run-id granite-remote-01 --stage smoke
-python scripts/remote_training.py --host gpu-training status --run-id granite-remote-01
-python scripts/remote_training.py --host gpu-training logs --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training --ssh-config ~/.ssh/config upload --bundle data/training/remote-01/input.zip
+venom-academy-remote-training --host gpu-training start --run-id granite-remote-01 --stage smoke
+venom-academy-remote-training --host gpu-training status --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training logs --run-id granite-remote-01
 # Only after the matching native smoke PASS and explicit operator decision:
-python scripts/remote_training.py --host gpu-training start --run-id granite-remote-01 --stage train
-python scripts/remote_training.py --host gpu-training stop --run-id granite-remote-01
-python scripts/remote_training.py --host gpu-training resume --run-id granite-remote-01 \
+venom-academy-remote-training --host gpu-training start --run-id granite-remote-01 --stage train
+venom-academy-remote-training --host gpu-training stop --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training resume --run-id granite-remote-01 \
   --checkpoint attempts/0002/result/stages/train-first/checkpoint
 ```
 
@@ -173,11 +174,11 @@ not part of CI. The code checks the same G01 contract rather than forging a PASS
 ## Collect and locally verify
 
 ```bash
-python scripts/remote_training.py --host gpu-training collect --run-id granite-remote-01 \
+venom-academy-remote-training --host gpu-training collect --run-id granite-remote-01 \
   --output data/training/remote-01/result.zip --include-checkpoint
-python scripts/remote_training.py inspect-result --input-bundle data/training/remote-01/input.zip \
+venom-academy-remote-training inspect-result --input-bundle data/training/remote-01/input.zip \
   --bundle data/training/remote-01/result.zip
-python scripts/remote_training.py import-result --input-bundle data/training/remote-01/input.zip \
+venom-academy-remote-training import-result --input-bundle data/training/remote-01/input.zip \
   --bundle data/training/remote-01/result.zip --quarantine data/training/quarantine \
   --registry data/training/imported
 ```
@@ -225,7 +226,7 @@ If an attempt fails before producing a checkpoint (for example GPU busy or
 preflight rejection), retry explicitly with:
 
 ```bash
-python scripts/remote_training.py --host gpu-training retry --run-id granite-remote-01 --from-attempt 1
+venom-academy-remote-training --host gpu-training retry --run-id granite-remote-01 --from-attempt 1
 ```
 
 Use the failed attempt number returned by status. The same retry token is
@@ -375,7 +376,7 @@ outputs separate for each precision; changed comparison identities reject resume
 
 ### One selected adapter and two prepared experiments
 
-Use `scripts/granite_experiments.py select` with an explicit expected archive SHA
+Use `venom-academy-granite-experiments select` with an explicit expected archive SHA
 and checkpoint step to record a single selection in the ignored
 `data/training/selected-adapter.json`. Selection verifies the archive, extracted
 bytes and checkpoint metrics on CPU. It does not assert a local GPU reload,

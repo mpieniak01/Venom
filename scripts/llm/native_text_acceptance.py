@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from venom_core.services.remote_training.lifecycle import atomic_json
+from venom_core.utils.operator_files import write_operator_json as atomic_json
 
 _STEPS = (
     "preflight",

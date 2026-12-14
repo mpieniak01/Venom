@@ -15,7 +15,7 @@ Kwalifikacja v15 przypina schemat z relacją i dosłownym cytatem observed dla k
 
 ## Kontrole i znaczenie ocen
 
-Kontrole przygotowuje `scripts/academy/prepare_judge_controls.py`. Nowy pakiet
+Kontrole przygotowuje `venom_module_academy/training/scripts/academy/prepare_judge_controls.py`. Nowy pakiet
 zachowuje historyczne pliki źródłowe i zapisuje własny manifest oraz pochodzenie
 napraw. Przygotowanie pierwszej fazy nie odczytuje treści testu odłożonego.
 
@@ -100,7 +100,7 @@ Kryteria i komplet pól expected muszą odpowiadać zapieczętowanemu żądaniu.
 Manifest zapisany jako replay-manifest.json odtwarza się bez dostawcy:
 
 ```bash
-python -m scripts.academy.replay_openrouter_regressions \
+python -m venom_module_academy.training.scripts.academy.replay_openrouter_regressions \
   --manifest replay-manifest.json \
   --manifest-sha256 "$(sha256sum replay-manifest.json | cut -d ' ' -f 1)" \
   --output replay-report.json
@@ -118,7 +118,7 @@ obowiązują nadal.
 ## Audyt operatora
 
 Publiczna ścieżka przygotowania i ręcznego wykonania audytu znajduje się
-w `scripts/academy/qualify_openrouter_judge.py`. Pomoc polecenia nie wykonuje
+w `venom_module_academy/training/scripts/academy/qualify_openrouter_judge.py`. Pomoc polecenia nie wykonuje
 wywołań dostawcy. Przygotowanie przypina dane kontrolne, odbiór danych, prompt, schemat żądania,
 implementację, limity i politykę tempa. Raportuje rezerwę fazy 1, holdoutu
 i obsługi HTTP 429 lub jawnej niedostępności dostawcy. Przed pierwszym POST runner sprawdza łączną rezerwę
@@ -128,8 +128,8 @@ jest osobną, jawną czynnością operatora.
 Opis argumentów jest dostępny bez połączenia z dostawcą:
 
 ```bash
-python -m scripts.academy.qualify_openrouter_judge prepare --help
-python -m scripts.academy.qualify_openrouter_judge run --help
+python -m venom_module_academy.training.scripts.academy.qualify_openrouter_judge prepare --help
+python -m venom_module_academy.training.scripts.academy.qualify_openrouter_judge run --help
 ```
 
 `prepare` wymaga katalogu kontroli, pliku odbioru danych oraz niezależnie
@@ -244,7 +244,7 @@ Panel celowany przechodzi przez ten sam limit czasu, tempo i rejestr prób.
 Przed startem limit musi pomieścić wszystkie obowiązkowe odstępy panelu.
 Polecenie przygotowania sprawdza hash wejściowego panelu oraz zgodność
 wszystkich pakietów z aktualnym kontraktem recenzenta. Użyj podpolecenia
-prepare-targeted w scripts.academy.qualify_openrouter_judge, a następnie
+prepare-targeted w venom_module_academy.training.scripts.academy.qualify_openrouter_judge, a następnie
 podpolecenia run z katalogiem audytu i flagą --execute.
 
 Wynik `published_durability_unconfirmed` oznacza, że katalog został
@@ -253,7 +253,7 @@ Przed ponownym przygotowaniem sprawdź zapieczętowany panel offline. Wstaw
 ścieżkę zwróconą w polu `audit_root`.
 
 ```bash
-python -m scripts.academy.qualify_openrouter_judge verify-targeted --audit-root '<audit_root>'
+python -m venom_module_academy.training.scripts.academy.qualify_openrouter_judge verify-targeted --audit-root '<audit_root>'
 ```
 
 Wynik `verified_targeted` potwierdza spójność odczytanego katalogu.

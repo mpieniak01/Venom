@@ -47,7 +47,7 @@ zmieści się na danym hoście. Każda nowa konfiguracja wymaga świeżej kwalif
 4. Ustal budżet i ocenę względem **własnej bazy** modelu. Sam spadek straty nie
    dowodzi lepszych rozmów; użyj wspólnego dev i niezależnej rezerwy.
 
-Źródła parametrów: [Omni](../../scripts/academy/omni_pl_chat_recipe.py),
-[profile Academy](../../venom_core/services/training_experiments/profiles.py),
-[Gemma recipe](../../venom_core/services/gemma4_operator/training.py),
-[Gemma profile](../../venom_core/services/gemma4_operator/profile.py).
+Źródła parametrów: [Omni](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/omni_pl_chat_recipe.py),
+[profile Academy](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/training_experiments/profiles.py),
+[Gemma recipe](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/gemma4_operator/training.py),
+[Gemma profile](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/gemma4_operator/profile.py).

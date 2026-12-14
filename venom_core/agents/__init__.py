@@ -17,7 +17,6 @@ __all__ = [
     "GuardianAgent",
     "IntegratorAgent",
     "LibrarianAgent",
-    "Professor",
     "PublisherAgent",
     "ReleaseManagerAgent",
     "ResearcherAgent",
@@ -45,7 +44,6 @@ AGENT_IMPORTS = {
     "GuardianAgent": ("venom_core.agents.guardian", "GuardianAgent"),
     "IntegratorAgent": ("venom_core.agents.integrator", "IntegratorAgent"),
     "LibrarianAgent": ("venom_core.agents.librarian", "LibrarianAgent"),
-    "Professor": ("venom_core.agents.professor", "Professor"),
     "PublisherAgent": ("venom_core.agents.publisher", "PublisherAgent"),
     "ReleaseManagerAgent": (
         "venom_core.agents.release_manager",

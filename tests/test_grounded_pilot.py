@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from scripts.academy.verify_grounded_tools import FrozenPacket
+from scripts.llm.verify_grounded_tools import FrozenPacket
 from venom_core.services.grounded_dialogue import (
     EvidenceError,
     Requirements,

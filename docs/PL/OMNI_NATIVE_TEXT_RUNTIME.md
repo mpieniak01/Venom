@@ -4,10 +4,10 @@ Jest to jawnie włączana lokalna ścieżka dla tekstowej LoRA Omni 2B. Wybór o
 
 Przed uruchomieniem jednego procesu API operator ustawia:
 
-- `OMNI_NATIVE_TEXT_CATALOG_ROOT`: bezwzględny katalog Academy experiments z podkatalogiem adapters;
+- `OMNI_NATIVE_TEXT_CATALOG_ROOT`: bezwzględny wspólny lokalny katalog metadanych z podkatalogiem `adapters`;
 - `OMNI_NATIVE_TEXT_ARTIFACT_ROOT`: opcjonalny katalog obejmujący oryginalne checkpointy wskazane przez metadane. Domyślna wartość to katalog ustawiony w `OMNI_NATIVE_TEXT_CATALOG_ROOT`. Dotychczasowe wpisy z wagami wewnątrz katalogu `adapters` zachowują swoje położenie;
 - `OMNI_NATIVE_SNAPSHOT`: materializowany snapshot zgodny ze śledzonym omni_native_snapshot.json;
-- `OMNI_NATIVE_TEXT_ENV`: venv z przypiętymi zależnościami treningowymi/PEFT, używający tej samej bazy Pythona co API.
+- `OMNI_NATIVE_TEXT_ENV`: venv inferencji używający tej samej bazy Pythona co API. Zainstaluj profil Core przez `python -m pip install --require-hashes -r requirements-omni-native-text.txt` w tym środowisku.
 
 API wyboru jest pod `/api/v1/llm/native-text`. `GET /catalog` odczytuje poprawne wpisy katalogu, `GET /state` pokazuje bieżący i poprzedni wybór. `PUT /selection` przyjmuje `adapter_id` i `expected_runtime_id` bieżącego wyboru (null przy pierwszym wyborze). Przed publikacją wyboru wykonuje rzeczywiste ładowanie i krótką generację kontrolną. Błąd lub anulowanie zachowuje poprzedni wybór. ID nie jest ścieżką; symlinki, niezgodne konfiguracje i zmienione wagi są odrzucane.
 
@@ -35,6 +35,6 @@ Wybrany adapter działa w Direct. Inne tryby i dołączone materiały blokują w
 
 ## Powtarzalny odbiór i przywracanie
 
-`scripts/academy/native_text_acceptance.py` udostępnia `run_acceptance(output, main_root, steps)`. Sterownik rzeczywistego odbioru dostarcza kanoniczne kroki `preflight`, `stop_main`, `start_test`, `accept`, `stop_test`, `restore_main`, `verify_restore`. Krok startu może uruchomić pełną aplikację na osobnym porcie po zatrzymaniu głównego właściciela. Testowy SessionStore musi być odrębny; MEMORY_ROOT i ledger pozostają wspólne. Helper nie uruchamia usług przy imporcie ani w testach automatycznych.
+`scripts/llm/native_text_acceptance.py` udostępnia `run_acceptance(output, main_root, steps)`. Sterownik rzeczywistego odbioru dostarcza kanoniczne kroki `preflight`, `stop_main`, `start_test`, `accept`, `stop_test`, `restore_main`, `verify_restore`. Krok startu może uruchomić pełną aplikację na osobnym porcie po zatrzymaniu głównego właściciela. Testowy SessionStore musi być odrębny; MEMORY_ROOT i ledger pozostają wspólne. Helper nie uruchamia usług przy imporcie ani w testach automatycznych.
 
 Każda próba wymaga nowego katalogu. Nawet błąd stopu procesu testowego nie pomija przywrócenia głównego stosu i świeżego sprawdzenia. `status=passed` wymaga wszystkich udanych kroków oraz odczytu `verify_restore` wykonanego po rozpoczęciu tej fazy: dziewięć HTTP200, aktualni właściciele API/UI/nadzorcy w kanonicznym katalogu, aktywny nadzorca, zamknięte porty testowe, brak lease i operations, pusty wykaz aktywnych eksperymentów i modeli Ollamy oraz dostępna blokada GPU. Nie wolno podawać wcześniejszego receiptu zamiast nowego pomiaru. `lifecycle.json` i osobne pliki faz zachowują również nieudane przywrócenie; samo zakończenie generacji nie nadaje PASS całemu odbiorowi.

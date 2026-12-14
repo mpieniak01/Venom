@@ -33,7 +33,6 @@ def initialize_academy(
     settings: Any,
     logger: Any,
     lessons_store: Any,
-    model_manager: Any,
     get_orchestrator_kernel: Callable[[], Any],
 ) -> Tuple[Any, Any, Any]:
     """Initialize THE_ACADEMY components and return (professor, dataset_curator, gpu_habitat)."""
@@ -70,19 +69,6 @@ def initialize_academy(
                 "Orchestrator lub kernel niedostępny - Professor zostanie "
                 "zainicjalizowany później"
             )
-
-        if model_manager:
-            try:
-                restored = model_manager.restore_active_adapter()
-                if restored:
-                    logger.info("✅ Odtworzono aktywny adapter Academy po starcie")
-                else:
-                    logger.info("Brak aktywnego adaptera do odtworzenia po starcie")
-            except Exception as exc:
-                logger.warning(
-                    "Nie udało się odtworzyć aktywnego adaptera Academy: %s",
-                    exc,
-                )
 
         logger.info("✅ THE_ACADEMY zainicjalizowane pomyślnie")
         return professor, dataset_curator, gpu_habitat

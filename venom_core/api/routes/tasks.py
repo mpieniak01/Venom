@@ -25,6 +25,11 @@ from venom_core.api.transport_access import (
     is_localhost_request,
     require_operator_request,
 )
+from venom_core.contracts.operator_tasks import (
+    AuthorizedOperatorTask,
+    OperatorTaskReservation,
+    reserved_operator_task,
+)
 from venom_core.services import tasks_service
 from venom_core.services.operator_diagnostics import (
     DIAGNOSTICS_INTENT,
@@ -58,7 +63,6 @@ from venom_core.services.tasks_stream_service import (
 from venom_core.services.tasks_stream_service import (
     should_emit_stream_event as _should_emit_stream_event,
 )
-from venom_core.services.training_experiments.operator import is_campaign_command
 from venom_core.utils.logger import get_logger
 
 TaskStatus = tasks_service.TaskStatus
@@ -259,19 +263,36 @@ async def _task_stream_generator(
             raise
 
 
+def _authorize_reserved_operator_task(
+    content: str, http_request: Request, reservation: OperatorTaskReservation
+) -> AuthorizedOperatorTask:
+    state = http_request.app.state
+    if getattr(state, "studio_runtime", None) is not None:
+        raise HTTPException(409, reservation.full_required)
+    if not is_localhost_request(http_request):
+        raise HTTPException(403, {"code": reservation.local_required})
+    provider = getattr(state, "operator_task_providers", {}).get(reservation.command)
+    if provider is None or not provider.available():
+        raise HTTPException(503, {"code": reservation.unavailable})
+    require_operator_origin(http_request, reservation.origin_denied)
+    required_skill = provider.required_skill(content)
+    if required_skill is not None and not tasks_service.operator_skill_allowed(
+        required_skill
+    ):
+        raise HTTPException(403, {"code": reservation.permission_denied})
+    return AuthorizedOperatorTask(reservation, provider, content)
+
+
 def _authorize_operator_task(
     request: TaskRequest, http_request: Request
 ) -> TaskRequest:
     """Check operator access before resolving the potentially lazy orchestrator."""
     request._conversation_operator_access = allows_operator_conversation(http_request)
-    if is_campaign_command(request.content):
-        from venom_core.api.routes.academy_experiments import require_experiment_access
-
-        if getattr(http_request.app.state, "studio_runtime", None) is not None:
-            raise HTTPException(409, "academy_campaign_requires_full")
-        require_experiment_access(http_request)
-        require_operator_origin(http_request, "academy_campaign_origin_denied")
-        request._academy_operator = True
+    reservation = reserved_operator_task(request.content)
+    if reservation is not None:
+        request._authorized_operator_task = _authorize_reserved_operator_task(
+            request.content, http_request, reservation
+        )
         return request
     diagnostic = parse_diagnostic_task(request.content)
     if (

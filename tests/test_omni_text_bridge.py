@@ -10,17 +10,13 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from scripts.academy.omni_pl_chat_masks import SNAPSHOT_PIN
 from venom_core.api.routes import llm_simple
 from venom_core.api.schemas.llm_simple import HistoryMessage, SimpleChatRequest
 from venom_core.services import omni_native_text as bridge
 from venom_core.services.chat_policy.direct_correction import correction_context
-from venom_core.services.training_experiments.profiles import (
-    digest,
-    read_json,
-    stable_hash,
-)
+from venom_core.services.omni_adapter_catalog import SNAPSHOT_PIN
 from venom_core.utils.llm_runtime import LLMRuntimeInfo
+from venom_core.utils.operator_files import digest, read_json, stable_hash
 
 
 def write(path, value):
@@ -202,11 +198,132 @@ def test_catalog_rejects_paths(native, adapter):
         bridge._resolve(adapter)
 
 
+@pytest.fixture
+def referenced_adapter(native, tmp_path, monkeypatch, request):
+    root, _ = native
+    record = root / "adapters" / "referenced"
+    artifact_root = root
+    runs_root = root / "runs"
+    scope = getattr(request, "param", None)
+    if scope is not None:
+        artifact_root = tmp_path / "training_storage"
+        runs_root = artifact_root / scope / "experiments" / "runs"
+        monkeypatch.setenv("OMNI_NATIVE_TEXT_ARTIFACT_ROOT", str(artifact_root))
+    directory = runs_root / "run-1" / "training" / "checkpoint-21"
+    original_entry = read_json(root / "adapters/p13/adapter.json")
+    config = read_json(root / "adapters/p13/adapter_config.json")
+    write(directory / "adapter_config.json", config)
+    weights = directory / "adapter_model.safetensors"
+    weights.write_bytes(b"synthetic referenced weights")
+    identity = original_entry | {
+        "adapter_id": "referenced",
+        "weights_sha256": digest(weights),
+    }
+    write(
+        record / "adapter.json",
+        identity
+        | {
+            "schema_version": 2,
+            "artifact_path": directory.relative_to(artifact_root).as_posix(),
+        },
+    )
+    write(
+        record / "hashes.json",
+        {
+            "adapter_config.json": identity["config_sha256"],
+            weights.name: identity["weights_sha256"],
+        },
+    )
+    return record, directory, identity
+
+
+@pytest.mark.asyncio
+async def test_chat_uses_original_referenced_weights(native, referenced_adapter):
+    _, calls = native
+    record, directory, identity = referenced_adapter
+
+    assert bridge._resolve("referenced").directory == directory
+    assert identity in bridge.catalog()
+    assert bridge.state()["selection"] is None
+    await bridge.switch("referenced")
+
+    assert calls[-1]["identity"] == identity
+    assert {path.name for path in record.iterdir()} == {"adapter.json", "hashes.json"}
+    (directory / "adapter_model.safetensors").write_bytes(b"changed")
+    with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+        bridge._resolve("referenced")
+
+
+@pytest.mark.parametrize(
+    "referenced_adapter", [".", "historic-campaign"], indirect=True
+)
+def test_one_catalog_reads_legacy_and_separately_rooted_artifacts(
+    native, referenced_adapter
+):
+    root, _ = native
+    _, checkpoint, identity = referenced_adapter
+
+    assert bridge._resolve("p13").directory == root / "adapters" / "p13"
+    assert bridge._resolve("referenced").directory == checkpoint
+    assert {entry["adapter_id"] for entry in bridge.catalog()} == {
+        "p13",
+        "candidate",
+        identity["adapter_id"],
+    }
+
+
+def test_catalog_rejects_referenced_paths_outside_runs(native, referenced_adapter):
+    root, _ = native
+    record, directory, _ = referenced_adapter
+    link = root / "runs" / "symlink"
+    link.symlink_to(directory, target_is_directory=True)
+    entry_path = record / "adapter.json"
+    entry = read_json(entry_path)
+    for artifact_path in (
+        "runs/../adapters/p13",
+        "adapters/p13",
+        "scope/experiments/runs",
+        "scope/experiments/runs/../secrets",
+        str(directory),
+        "runs/symlink",
+    ):
+        write(entry_path, entry | {"artifact_path": artifact_path})
+        with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+            bridge._resolve("referenced")
+
+
 def test_catalog_rejects_symlink(native, tmp_path):
     root, _ = native
     (root / "adapters/link").symlink_to(root / "adapters/p13", target_is_directory=True)
     with pytest.raises(HTTPException):
         bridge._resolve("link")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"base_model_name_or_path": "incompatible/model"},
+        {"target_modules": r"model\.language_model\..*\.(unsupported)"},
+        {"use_dora": True},
+        {"r": "4"},
+    ],
+)
+def test_incompatible_sealed_adapter_is_rejected(native, change):
+    root, calls = native
+    directory = root / "adapters/p13"
+    config_path = directory / "adapter_config.json"
+    hashes_path = directory / "hashes.json"
+    entry_path = directory / "adapter.json"
+    write(config_path, read_json(config_path) | change)
+    sha = digest(config_path)
+    write(hashes_path, read_json(hashes_path) | {config_path.name: sha})
+    write(entry_path, read_json(entry_path) | {"config_sha256": sha})
+
+    with pytest.raises(HTTPException, match="omni_native_text_adapter_invalid"):
+        bridge._resolve("p13")
+
+    assert not calls
+    assert bridge.state()["selection"] is None
 
 
 @pytest.mark.asyncio
@@ -247,8 +364,35 @@ async def test_unsupported_or_stale_request_does_not_generate(native, fields):
     assert len(calls) == 1
 
 
-def test_normal_endpoint_uses_selected_native_adapter(native, monkeypatch):
-    _, calls = native
+def test_native_catalog_works_without_inference_environment(native, monkeypatch):
+    monkeypatch.delenv("OMNI_NATIVE_SNAPSHOT")
+    monkeypatch.delenv("OMNI_NATIVE_TEXT_ENV")
+    app = FastAPI()
+    app.include_router(llm_simple.router)
+
+    with TestClient(app) as client:
+        catalog = client.get("/api/v1/llm/native-text/catalog")
+        assert catalog.status_code == 200
+        assert {entry["adapter_id"] for entry in catalog.json()["adapters"]} == {
+            "p13",
+            "candidate",
+        }
+        selection = client.put(
+            "/api/v1/llm/native-text/selection", json={"adapter_id": "p13"}
+        )
+        assert selection.status_code == 503
+
+
+@pytest.mark.parametrize("academy_enabled", [False, True])
+def test_normal_endpoint_uses_selected_native_adapter(
+    native, monkeypatch, academy_enabled
+):
+    from venom_core.config import SETTINGS
+
+    monkeypatch.setattr(SETTINGS, "ENABLE_ACADEMY", academy_enabled)
+    root, calls = native
+    weights = root / "adapters/p13/adapter_model.safetensors"
+    original_bytes = weights.read_bytes()
     app = FastAPI()
     app.include_router(llm_simple.router)
     paths = app.openapi()["paths"]
@@ -280,6 +424,8 @@ def test_normal_endpoint_uses_selected_native_adapter(native, monkeypatch):
         assert len(calls[-1]["messages"]) == 23
         assert "Anna, 120" in response.text
         assert "weights_sha256" in response.text
+        assert calls[-1]["identity"]["weights_sha256"] == digest(weights)
+        assert weights.read_bytes() == original_bytes
         rid = selected.json()["selection"]["runtime_id"]
         assert (
             client.post(

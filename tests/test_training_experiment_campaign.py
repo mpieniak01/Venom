@@ -964,6 +964,14 @@ def test_fixed_campaign_does_not_need_optuna_and_preserves_old_plan(
 
 
 @pytest.fixture
+def campaign_operator_provider(monkeypatch):
+    from venom_core.services.training_experiments import operator
+
+    monkeypatch.setattr(operator.SETTINGS, "ENABLE_ACADEMY", True)
+    return operator.create_campaign_operator_provider()
+
+
+@pytest.fixture
 def academy_dispatcher(controller, monkeypatch, tmp_path):
     from venom_core.core.dispatcher import TaskDispatcher
     from venom_core.execution.maf_runtime import AgentRuntime
@@ -972,22 +980,37 @@ def academy_dispatcher(controller, monkeypatch, tmp_path):
 
     service, _, _ = controller
     monkeypatch.setattr(operator, "campaign_service", lambda: service)
-    monkeypatch.setattr(operator.SETTINGS, "ENABLE_ACADEMY", True)
     dispatcher = TaskDispatcher.__new__(TaskDispatcher)
     dispatcher.skill_manager = SkillManager(
         AgentRuntime(), custom_skills_dir=str(tmp_path / "custom")
     )
-    dispatcher.skill_manager.register_mcp_adapter(
-        "academy",
-        operator.AcademyCampaignAdapter(),
-        skill_name="AcademyCampaignOperatorSkill",
-    )
     return dispatcher
+
+
+def authorize_campaign(content, provider):
+    from venom_core.contracts.operator_tasks import (
+        AuthorizedOperatorTask,
+        reserved_operator_task,
+    )
+
+    reservation = reserved_operator_task(content)
+    assert reservation is not None
+    return AuthorizedOperatorTask(reservation, provider, content)
+
+
+@pytest.fixture
+def run_campaign(academy_dispatcher, campaign_operator_provider):
+    async def run(content, language):
+        return await academy_dispatcher.dispatch_operator_task(
+            authorize_campaign(content, campaign_operator_provider), language
+        )
+
+    return run
 
 
 @pytest.mark.asyncio
 async def test_operator_commands_share_campaign_and_resume_without_duplicate_launches(
-    controller, academy_dispatcher, monkeypatch
+    controller, run_campaign, monkeypatch
 ):
     service, experiments, _ = controller
     launches = []
@@ -998,7 +1021,7 @@ async def test_operator_commands_share_campaign_and_resume_without_duplicate_lau
         return original_launch(campaign_id)
 
     monkeypatch.setattr(service, "_launch", launch)
-    run = academy_dispatcher.dispatch_academy_campaign
+    run = run_campaign
     assert "/academy validate" in await run("/academy", "de")
     spec = make_spec(count=2).model_dump_json()
     preview = await run(f"/academy validate {spec}", "en")
@@ -1049,7 +1072,7 @@ async def test_operator_commands_share_campaign_and_resume_without_duplicate_lau
 
 @pytest.mark.asyncio
 async def test_report_distinguishes_pruned_weights_and_missing_saved_metrics(
-    controller, academy_dispatcher
+    controller, run_campaign
 ):
     service, experiments, _ = controller
     start(service)
@@ -1061,9 +1084,7 @@ async def test_report_distinguishes_pruned_weights_and_missing_saved_metrics(
     service.advance("series")
     assert first_adapter.exists()
     assert not second_adapter.exists()
-    output = await academy_dispatcher.dispatch_academy_campaign(
-        "/academy report series", "en"
-    )
+    output = await run_campaign("/academy report series", "en")
     assert "Limits" in output
     assert '"max_trials": 3' in output
     assert "regression | unavailable" in output
@@ -1071,22 +1092,18 @@ async def test_report_distinguishes_pruned_weights_and_missing_saved_metrics(
 
     result = experiments.run_dir(first) / "result.json"
     result.write_text(result.read_text() + "\n")
-    stale = await academy_dispatcher.dispatch_academy_campaign(
-        "/academy report series", "en"
-    )
+    stale = await run_campaign("/academy report series", "en")
     assert f"| `{first}` | `succeeded` | unavailable |" in stale
     assert "Recipe to confirm" not in stale
 
 
 @pytest.mark.asyncio
 async def test_operator_optuna_plan_freezes_space_without_launching(
-    controller, academy_dispatcher, sampler
+    controller, run_campaign, sampler
 ):
     service, experiments, _ = controller
     spec = optimization_spec().model_dump_json()
-    text = await academy_dispatcher.dispatch_academy_campaign(
-        f"/academy plan {spec}", "de"
-    )
+    text = await run_campaign(f"/academy plan {spec}", "de")
     assert '"search_space"' in text
     assert '"sampler_seed": 21' in text
     assert '"base_recipe"' in text
@@ -1096,12 +1113,12 @@ async def test_operator_optuna_plan_freezes_space_without_launching(
 
 @pytest.mark.asyncio
 async def test_operator_tools_reject_untrusted_or_incomplete_input(
-    controller, academy_dispatcher, monkeypatch
+    controller, run_campaign, academy_dispatcher, monkeypatch
 ):
     from venom_core.services.training_experiments import operator
 
     service, experiments, _ = controller
-    run = academy_dispatcher.dispatch_academy_campaign
+    run = run_campaign
     for text in [
         "/academy start series",
         "/academy status ../../other",
@@ -1114,6 +1131,7 @@ async def test_operator_tools_reject_untrusted_or_incomplete_input(
         assert "campaign_command_invalid" in await run(text, "en")
     spec = make_spec(variants=[{"max_tokens": 32}]).model_dump_json()
     assert "campaign_parameter_unsupported" in await run(f"/academy plan {spec}", "en")
+    assert "campaign_evidence_missing" in await run("/academy status series", "en")
     with pytest.raises(PermissionError, match="campaign_operator_command_required"):
         await academy_dispatcher.skill_manager.invoke_mcp_tool(
             "academy",
@@ -1125,38 +1143,51 @@ async def test_operator_tools_reject_untrusted_or_incomplete_input(
         await academy_dispatcher.skill_manager.invoke_mcp_tool(
             "academy", "start", {"command": mismatched_command}
         )
-    assert "campaign_evidence_missing" in await run("/academy status series", "en")
     monkeypatch.setattr(operator.SETTINGS, "ENABLE_ACADEMY", False)
-    assert "experiment_academy_disabled" in await run("/academy status series", "en")
+    with pytest.raises(PermissionError, match="experiment_academy_disabled"):
+        await run("/academy status series", "en")
     assert service.list() == []
     assert experiments.calls == []
 
 
 def test_campaign_chat_authorization_is_local_and_cannot_be_provided_in_json(
-    monkeypatch,
+    monkeypatch, campaign_operator_provider
 ):
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
     from uuid import uuid4
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from venom_core.api.routes import tasks
-    from venom_core.api.routes.academy_experiments import SETTINGS
     from venom_core.api.schemas.tasks import TaskRequest, TaskResponse
+    from venom_core.api.transport_access import TransportAccessMiddleware
+    from venom_core.config import SETTINGS
+    from venom_core.core.permission_guard import permission_guard
 
     app = FastAPI()
+    app.add_middleware(TransportAccessMiddleware)
     app.include_router(tasks.router)
     submit = AsyncMock(return_value=TaskResponse(task_id=uuid4(), status="PENDING"))
-    app.dependency_overrides[tasks.get_orchestrator] = lambda: SimpleNamespace(
-        submit_task=submit
-    )
-    monkeypatch.setattr(SETTINGS, "ENABLE_ACADEMY", True)
+    resolve_orchestrator = Mock(return_value=SimpleNamespace(submit_task=submit))
+    app.dependency_overrides[tasks.get_orchestrator] = lambda: resolve_orchestrator()
     remote = TestClient(app)
     local = TestClient(app, client=("127.0.0.1", 12345))
     payload = {"content": "/academy status series"}
+    assert local.post("/api/v1/tasks", json=payload).json() == {
+        "detail": {"code": "experiment_academy_disabled"}
+    }
+    app.state.operator_task_providers = {"academy": campaign_operator_provider}
     assert remote.post("/api/v1/tasks", json=payload).status_code == 403
+    shared = {
+        "x-venom-proxy": "1",
+        "x-venom-client-address": "127.0.0.1",
+        "x-venom-shared-entry": "1",
+    }
+    assert local.post("/api/v1/tasks", json=payload, headers=shared).json() == {
+        "detail": {"code": "experiment_localhost_required"}
+    }
     assert (
         local.post(
             "/api/v1/tasks", json=payload, headers={"origin": "https://example.test"}
@@ -1168,26 +1199,40 @@ def test_campaign_chat_authorization_is_local_and_cannot_be_provided_in_json(
     app.state.studio_runtime = None
     monkeypatch.setattr(SETTINGS, "ENABLE_ACADEMY", False)
     assert local.post("/api/v1/tasks", json=payload).status_code == 503
-    assert submit.await_count == 0
     monkeypatch.setattr(SETTINGS, "ENABLE_ACADEMY", True)
+    with monkeypatch.context() as policy:
+        policy.setattr(permission_guard, "_current_level", 0)
+        policy.setitem(
+            permission_guard._skill_permissions, "AcademyCampaignOperatorSkill", 40
+        )
+        assert local.post("/api/v1/tasks", json=payload).json() == {
+            "detail": {"code": "campaign_operation_denied"}
+        }
+    submit.assert_not_awaited()
+    resolve_orchestrator.assert_not_called()
     assert local.post("/api/v1/tasks", json=payload).status_code == 201
-    assert submit.await_args.args[0]._academy_operator is True
-    assert not TaskRequest.model_validate(
-        {**payload, "_academy_operator": True}
-    )._academy_operator
+    task = submit.await_args.args[0]._authorized_operator_task
+    assert task.provider is campaign_operator_provider
+    assert task.content == payload["content"]
+    assert (
+        TaskRequest.model_validate(
+            {**payload, "_authorized_operator_task": {"content": payload["content"]}}
+        )._authorized_operator_task
+        is None
+    )
     assert (
         local.post(
             "/api/v1/tasks", json={"content": "normal", "forced_tool": "academy"}
         ).status_code
         == 201
     )
-    assert not submit.await_args.args[0]._academy_operator
+    assert submit.await_args.args[0]._authorized_operator_task is None
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "stop"])
 async def test_academy_task_runs_without_llm_and_persists_chat_history(
-    monkeypatch, academy_dispatcher, action
+    monkeypatch, academy_dispatcher, campaign_operator_provider, action
 ):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
@@ -1224,9 +1269,33 @@ async def test_academy_task_runs_without_llm_and_persists_chat_history(
     request = TaskRequest(content=f"/academy {action} series", session_id="chat")
     with pytest.raises(PermissionError, match="campaign_operator_command_required"):
         await orchestrator_submit.submit_task(orch, request)
-    assert orch.state_manager.create_task.call_count == 0
+    for runner in (
+        orchestrator_submit.run_task_with_queue,
+        orchestrator_submit.run_task_fastpath,
+        orchestrator_dispatch.run_task,
+    ):
+        with pytest.raises(PermissionError, match="campaign_operator_command_required"):
+            await runner(orch, task.id, request)
+    assert not orch.state_manager.mock_calls
+    assert not orch.task_manager.mock_calls
+    orch.result_processor.process_error.assert_not_called()
 
-    request._academy_operator = True
+    request._authorized_operator_task = authorize_campaign(
+        request.content, campaign_operator_provider
+    )
+    original_content = request.content
+    for changed_content in ("/academy status unexpected", "normal chat"):
+        request.content = changed_content
+        with pytest.raises(PermissionError, match="campaign_operator_command_required"):
+            await orchestrator_submit.submit_task(orch, request)
+    request.content = original_content
+    with monkeypatch.context() as policy:
+        from venom_core.config import SETTINGS
+
+        policy.setattr(SETTINGS, "ENABLE_ACADEMY", False)
+        with pytest.raises(PermissionError, match="experiment_academy_disabled"):
+            await orchestrator_submit.submit_task(orch, request)
+    orch.state_manager.create_task.assert_not_called()
     response = await orchestrator_submit.submit_task(orch, request)
     assert response.task_id == task.id
     assert response.llm_provider is None
@@ -1247,7 +1316,9 @@ async def test_academy_task_runs_without_llm_and_persists_chat_history(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("command", [f"start series {'a' * 64}", "resume series"])
-async def test_academy_start_and_resume_wait_for_queue_admission(monkeypatch, command):
+async def test_academy_start_and_resume_wait_for_queue_admission(
+    monkeypatch, campaign_operator_provider, command
+):
     import asyncio
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
@@ -1288,7 +1359,9 @@ async def test_academy_start_and_resume_wait_for_queue_admission(monkeypatch, co
     )
 
     request = TaskRequest(content=f"/academy {command}")
-    request._academy_operator = True
+    request._authorized_operator_task = authorize_campaign(
+        request.content, campaign_operator_provider
+    )
     response = await orchestrator_submit.submit_task(orch, request)
     assert response.status == "PENDING"
     await background.pop()

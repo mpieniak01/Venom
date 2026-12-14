@@ -5,21 +5,21 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List
 
-from venom_core.api.schemas.academy import AdapterInfo
+from venom_core.api.schemas.adapters import AdapterInfo
 from venom_core.config import SETTINGS
-from venom_core.services.academy import adapter_audit_service as _audit_service
-from venom_core.services.academy import (
-    adapter_management_service as _management_service,
-)
-from venom_core.services.academy import adapter_metadata_service as _metadata_service
-from venom_core.services.academy import adapter_runtime_service as _runtime_service
+from venom_core.services import adapter_audit_service as _audit_service
+from venom_core.services import adapter_catalog
+from venom_core.services import adapter_management_service as _management_service
+from venom_core.services import adapter_metadata_service as _metadata_service
+from venom_core.services import adapter_runtime_service as _runtime_service
+from venom_core.services.academy import adapter_legacy_cleanup
 from venom_core.services.academy import trainable_catalog_service as _catalog_service
-from venom_core.services.academy.adapter_metadata_service import (
-    _require_trusted_adapter_base_model,
-)
 from venom_core.services.academy.trainable_catalog_service import (
     _canonical_runtime_model_id,
     list_trainable_models,
+)
+from venom_core.services.adapter_metadata_service import (
+    _require_trusted_adapter_base_model,
 )
 from venom_core.utils.logger import get_logger
 
@@ -203,7 +203,7 @@ async def validate_adapter_runtime_compatibility(
 
 def list_adapters(mgr: Any) -> List[AdapterInfo]:
     """List available local adapters and mark active one."""
-    return _management_service.list_adapters(
+    return adapter_catalog.list_adapters(
         mgr=mgr,
         settings_obj=_resolve_settings_for_call(),
     )
@@ -216,7 +216,7 @@ def purge_legacy_adapters(
     include_active: bool = False,
 ) -> Dict[str, Any]:
     """Purge legacy adapters without canonical metadata."""
-    return _management_service.purge_legacy_adapters(
+    return adapter_legacy_cleanup.purge_legacy_adapters(
         mgr=mgr,
         settings_obj=_resolve_settings_for_call(),
         apply=apply,

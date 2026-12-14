@@ -43,7 +43,7 @@ def test_adapter_state_roundtrip(tmp_path):
     assert not state_path.exists()
 
 
-def test_restore_active_adapter_clears_missing_adapter_file(tmp_path):
+def test_restore_active_adapter_preserves_missing_adapter_selection(tmp_path):
     logger = _DummyLogger()
     models_dir = tmp_path / "models"
     manager = ModelManager(models_dir=str(models_dir))
@@ -55,9 +55,9 @@ def test_restore_active_adapter_clears_missing_adapter_file(tmp_path):
         base_model="academy-base",
     )
 
-    restored = adapter_ops.restore_active_adapter(manager=manager, logger=logger)
-    assert restored is False
-    assert not manager.active_adapter_state_path.exists()
+    original = manager.active_adapter_state_path.read_bytes()
+    assert adapter_ops.restore_active_adapter(manager=manager, logger=logger) is False
+    assert manager.active_adapter_state_path.read_bytes() == original
 
 
 def test_activate_adapter_rejects_non_academy_path(tmp_path):
@@ -84,7 +84,7 @@ def test_get_active_adapter_info_no_active_version(tmp_path):
     assert info is None
 
 
-def test_restore_active_adapter_invalid_state_payload_clears_file(tmp_path):
+def test_restore_active_adapter_preserves_invalid_state_for_recovery(tmp_path):
     logger = _DummyLogger()
     manager = ModelManager(models_dir=str(tmp_path / "models"))
     manager.active_adapter_state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,9 +92,9 @@ def test_restore_active_adapter_invalid_state_payload_clears_file(tmp_path):
         '{"adapter_id": "", "adapter_path": ""}', encoding="utf-8"
     )
 
-    restored = adapter_ops.restore_active_adapter(manager=manager, logger=logger)
-    assert restored is False
-    assert not manager.active_adapter_state_path.exists()
+    original = manager.active_adapter_state_path.read_bytes()
+    assert adapter_ops.restore_active_adapter(manager=manager, logger=logger) is False
+    assert manager.active_adapter_state_path.read_bytes() == original
 
 
 def test_activate_adapter_existing_version_saves_state(tmp_path):

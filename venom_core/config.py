@@ -450,8 +450,7 @@ class Settings(BaseSettings):
         True  # Wymagaj potwierdzenia dla komend sprzętowych
     )
 
-    # Konfiguracja THE_ACADEMY (Knowledge Distillation & Fine-tuning)
-    ENABLE_ACADEMY: bool = False  # Training is an explicit opt-in extension.
+    # Core chat policy. Keep the existing environment keys for installed profiles.
     ACADEMY_QUALIFIED_CHAT_ENABLED: bool = False
     ACADEMY_GEMMA_REVIEW_RETRY_ENABLED: bool = False
     ACADEMY_GEMMA_STUDIO_TRUNCATION_RETRY_ENABLED: bool = False
@@ -460,6 +459,8 @@ class Settings(BaseSettings):
     ACADEMY_GEMMA_STUDIO_ORDINARY_REPAIR_ENABLED: bool = False
     ACADEMY_GEMMA_STUDIO_SEMANTIC_REVIEW_ENABLED: bool = False
     ACADEMY_GEMMA_STUDIO_PROVENANCE_ENABLED: bool = False
+    # Konfiguracja THE_ACADEMY (Knowledge Distillation & Fine-tuning)
+    ENABLE_ACADEMY: bool = False  # Training is an explicit opt-in extension.
     VENOM_ACADEMY_JUDGE_V4_AUDIT_ROOT: str = ""
     VENOM_ACADEMY_JUDGE_AUDIT_ROOT: str = (
         ""  # Empty disables qualified automatic review.

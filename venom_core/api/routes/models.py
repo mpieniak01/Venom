@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from venom_core.api.routes.models_adapters import router as adapters_router
 from venom_core.api.routes.models_config import router as config_router
 from venom_core.api.routes.models_dependencies import set_dependencies
 from venom_core.api.routes.models_install import router as install_router
@@ -16,6 +17,7 @@ from venom_core.services.translation_service import translation_service
 
 router = APIRouter()
 
+router.include_router(adapters_router)
 router.include_router(install_router)
 router.include_router(usage_router)
 router.include_router(registry_router)

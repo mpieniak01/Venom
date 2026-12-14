@@ -235,7 +235,7 @@ def test_conflicting_registry_is_not_overwritten(tmp_path, package):
 def test_academy_registration_uses_existing_metadata_contract(tmp_path, package):
     from types import SimpleNamespace
 
-    from venom_core.services.academy.adapter_management_service import list_adapters
+    from venom_core.services.adapter_catalog import list_adapters
 
     archive, identity, _ = package
     academy = tmp_path / "models"

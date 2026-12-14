@@ -70,7 +70,7 @@ class TestResolveOnnxBuilderScript:
     def test_returns_path_from_env(self, tmp_path: Path) -> None:
         script = tmp_path / "builder.py"
         script.write_text("# mock builder")
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _resolve_onnx_builder_script,
         )
 
@@ -79,18 +79,18 @@ class TestResolveOnnxBuilderScript:
         assert result == script.resolve()
 
     def test_raises_when_not_found(self, tmp_path: Path) -> None:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _resolve_onnx_builder_script,
         )
 
         with (
             patch.dict("os.environ", {"ONNX_GENAI_BUILDER_SCRIPT": ""}),
             patch(
-                "venom_core.services.academy.adapter_runtime_service._resolve_repo_root",
+                "venom_core.services.adapter_runtime_service._resolve_repo_root",
                 return_value=tmp_path,
             ),
             patch(
-                "venom_core.services.academy.adapter_runtime_service.importlib.import_module",
+                "venom_core.services.adapter_runtime_service.importlib.import_module",
                 side_effect=ImportError("missing onnxruntime_genai"),
             ),
         ):
@@ -107,7 +107,7 @@ class TestBuildOnnxRuntimeModelFromAdapter:
     def test_returns_existing_onnx_dir_without_rebuilding(self, tmp_path: Path) -> None:
         adapter_dir = _make_adapter_dir(tmp_path)
         onnx_dir = _make_fake_onnx_dir(adapter_dir)
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
@@ -138,7 +138,7 @@ class TestBuildOnnxRuntimeModelFromAdapter:
             result.returncode = 0
             return result
 
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
@@ -147,11 +147,11 @@ class TestBuildOnnxRuntimeModelFromAdapter:
 
         with (
             patch(
-                "venom_core.services.academy.adapter_runtime_service._resolve_onnx_builder_script",
+                "venom_core.services.adapter_runtime_service._resolve_onnx_builder_script",
                 return_value=fake_script,
             ),
             patch(
-                "venom_core.services.academy.adapter_runtime_service._run_subprocess_with_memory_guard",
+                "venom_core.services.adapter_runtime_service._run_subprocess_with_memory_guard",
                 side_effect=_fake_builder_subprocess,
             ),
         ):
@@ -188,7 +188,7 @@ class TestBuildOnnxRuntimeModelFromAdapter:
             result.returncode = 0
             return result
 
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
@@ -197,11 +197,11 @@ class TestBuildOnnxRuntimeModelFromAdapter:
 
         with (
             patch(
-                "venom_core.services.academy.adapter_runtime_service._resolve_onnx_builder_script",
+                "venom_core.services.adapter_runtime_service._resolve_onnx_builder_script",
                 return_value=fake_script,
             ),
             patch(
-                "venom_core.services.academy.adapter_runtime_service._run_subprocess_with_memory_guard",
+                "venom_core.services.adapter_runtime_service._run_subprocess_with_memory_guard",
                 side_effect=_fake_builder_subprocess,
             ),
         ):
@@ -254,7 +254,7 @@ class TestBuildOnnxRuntimeModelFromAdapter:
             result.returncode = 0
             return result
 
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
@@ -263,11 +263,11 @@ class TestBuildOnnxRuntimeModelFromAdapter:
 
         with (
             patch(
-                "venom_core.services.academy.adapter_runtime_service._resolve_onnx_builder_script",
+                "venom_core.services.adapter_runtime_service._resolve_onnx_builder_script",
                 return_value=fake_script,
             ),
             patch(
-                "venom_core.services.academy.adapter_runtime_service._run_subprocess_with_memory_guard",
+                "venom_core.services.adapter_runtime_service._run_subprocess_with_memory_guard",
                 side_effect=_fake_builder_subprocess,
             ),
         ):
@@ -284,7 +284,7 @@ class TestBuildOnnxRuntimeModelFromAdapter:
     def test_raises_on_missing_adapter_path(self, tmp_path: Path) -> None:
         adapter_dir = tmp_path / "no-adapter"
         adapter_dir.mkdir()
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
@@ -307,17 +307,17 @@ class TestBuildOnnxRuntimeModelFromAdapter:
             result.stdout = ""
             return result
 
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _build_onnx_runtime_model_from_adapter,
         )
 
         with (
             patch(
-                "venom_core.services.academy.adapter_runtime_service._resolve_onnx_builder_script",
+                "venom_core.services.adapter_runtime_service._resolve_onnx_builder_script",
                 return_value=fake_script,
             ),
             patch(
-                "venom_core.services.academy.adapter_runtime_service._run_subprocess_with_memory_guard",
+                "venom_core.services.adapter_runtime_service._run_subprocess_with_memory_guard",
                 side_effect=_fail_subprocess,
             ),
         ):
@@ -350,8 +350,8 @@ class TestDeployAdapterToOnnxRuntime:
         active_runtime = MagicMock()
         active_runtime.provider = "ollama"
 
-        import venom_core.services.academy.adapter_runtime_service as _svc
-        from venom_core.services.academy.adapter_runtime_service import (
+        import venom_core.services.adapter_runtime_service as _svc
+        from venom_core.services.adapter_runtime_service import (
             _deploy_adapter_to_onnx_runtime,
         )
 
@@ -397,8 +397,8 @@ class TestDeployAdapterToOnnxRuntime:
         bad_onnx_dir.mkdir()
         # no genai_config.json
 
-        import venom_core.services.academy.adapter_runtime_service as _svc2
-        from venom_core.services.academy.adapter_runtime_service import (
+        import venom_core.services.adapter_runtime_service as _svc2
+        from venom_core.services.adapter_runtime_service import (
             _deploy_adapter_to_onnx_runtime,
         )
 
@@ -435,8 +435,8 @@ class TestDeployAdapterToOnnxRuntime:
 
         shutil.rmtree(adapter_dir / "adapter")
 
-        import venom_core.services.academy.adapter_runtime_service as _svc3
-        from venom_core.services.academy.adapter_runtime_service import (
+        import venom_core.services.adapter_runtime_service as _svc3
+        from venom_core.services.adapter_runtime_service import (
             _deploy_adapter_to_onnx_runtime,
         )
 
@@ -478,8 +478,8 @@ class TestDeployAdapterToOnnxRuntime:
             received_base_model["value"] = str(kwargs.get("base_model") or "")
             return onnx_dir
 
-        import venom_core.services.academy.adapter_runtime_service as _svc4
-        from venom_core.services.academy.adapter_runtime_service import (
+        import venom_core.services.adapter_runtime_service as _svc4
+        from venom_core.services.adapter_runtime_service import (
             _deploy_adapter_to_onnx_runtime,
         )
 
@@ -511,7 +511,7 @@ class TestDeployAdapterToOnnxRuntime:
 
 class TestHandleNonOllamaRuntimeDeployOnnx:
     def test_onnx_dispatches_to_deploy_fn(self) -> None:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _handle_non_ollama_runtime_deploy,
         )
 
@@ -536,7 +536,7 @@ class TestHandleNonOllamaRuntimeDeployOnnx:
         """Regression: old code returned runtime_not_supported:onnx — 202D removes this."""
         _make_fake_onnx_dir(_make_adapter_dir(tmp_path))
 
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _handle_non_ollama_runtime_deploy,
         )
 
@@ -562,7 +562,7 @@ class TestHandleNonOllamaRuntimeDeployOnnx:
 
 class TestRollbackOnnxAdapterDeploy:
     def test_rollback_restores_previous_onnx_path(self) -> None:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _rollback_onnx_adapter_deploy,
         )
 
@@ -593,7 +593,7 @@ class TestRollbackOnnxAdapterDeploy:
         assert update_call["PREVIOUS_MODEL_ONNX"] == ""
 
     def test_rollback_fails_when_previous_path_missing(self) -> None:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _rollback_onnx_adapter_deploy,
         )
 
@@ -618,7 +618,7 @@ class TestRollbackOnnxAdapterDeploy:
         config_mgr.update_config.assert_not_called()
 
     def test_rollback_fails_gracefully_when_no_previous_info(self) -> None:
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _rollback_onnx_adapter_deploy,
         )
 
@@ -695,7 +695,7 @@ class TestRuntimeCompatibilityOnnx202D:
 class TestP0CriteriaSatisfied:
     def test_direct_adapter_deploy_to_onnx_flag(self, tmp_path: Path) -> None:
         """Verify _handle_non_ollama_runtime_deploy returns deployed=True for ONNX (P0 gate)."""
-        from venom_core.services.academy.adapter_runtime_service import (
+        from venom_core.services.adapter_runtime_service import (
             _handle_non_ollama_runtime_deploy,
         )
 

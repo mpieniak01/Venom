@@ -24,14 +24,9 @@ from fastapi import HTTPException
 
 from tests.helpers.academy_wiring import academy_client
 from venom_core.api.routes import academy_history, academy_training
-from venom_core.services.academy import (
-    adapter_management_service,
-    adapter_metadata_service,
-    route_handlers,
-)
-from venom_core.services.academy.adapter_metadata_service import (
-    ADAPTER_NOT_FOUND_DETAIL,
-)
+from venom_core.services import adapter_management_service, adapter_metadata_service
+from venom_core.services.academy import route_handlers
+from venom_core.services.adapter_metadata_service import ADAPTER_NOT_FOUND_DETAIL
 
 # ---------------------------------------------------------------------------
 # Shared test helpers

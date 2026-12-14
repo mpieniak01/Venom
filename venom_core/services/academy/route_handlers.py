@@ -10,6 +10,13 @@ from typing import Any, Dict, List, NoReturn, Optional, cast
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
+from venom_core.api.adapter_errors import (
+    error_detail_with_reason_code as _error_detail_with_reason_code,
+)
+from venom_core.api.adapter_errors import raise_adapter_activation_error
+from venom_core.api.adapter_errors import (
+    value_error_detail_with_reason_code as _value_error_detail_with_reason_code,
+)
 from venom_core.api.schemas.academy import (
     AcademyJobsListResponse,
     AdapterInfo,
@@ -27,87 +34,11 @@ from venom_core.api.schemas.academy import (
     TrainingResponse,
     UploadFileInfo,
 )
-from venom_core.services.academy.adapter_metadata_service import (
-    ADAPTER_NOT_FOUND_DETAIL,
+from venom_core.services.adapter_management_service import (
+    validate_adapter_runtime_deploy_request,
 )
+from venom_core.services.adapter_metadata_service import ADAPTER_NOT_FOUND_DETAIL
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
-
-_RUNTIME_UNAVAILABLE_REASON_CODES = {"ADAPTER_RUNTIME_SERVICE_UNAVAILABLE"}
-
-
-def _value_error_detail_with_reason_code(
-    exc: ValueError,
-    **context: str | None,
-) -> str | dict[str, str]:
-    raw_detail = str(exc).strip()
-    if ":" not in raw_detail:
-        return raw_detail
-    reason_code, message = raw_detail.split(":", 1)
-    normalized_reason = reason_code.strip()
-    normalized_message = message.strip()
-    if not normalized_reason or not normalized_message:
-        return raw_detail
-    if not normalized_reason.replace("_", "").isalnum():
-        return raw_detail
-    detail: dict[str, str] = {
-        "error": normalized_reason,
-        "message": normalized_message,
-        "reason_code": normalized_reason,
-    }
-    for key, value in context.items():
-        normalized_value = str(value or "").strip()
-        if normalized_value:
-            detail[key] = normalized_value
-    return detail
-
-
-def _error_detail_with_reason_code(
-    *,
-    reason_code: str,
-    message: str,
-    **context: str | None,
-) -> dict[str, str]:
-    detail: dict[str, str] = {
-        "error": reason_code,
-        "message": message,
-        "reason_code": reason_code,
-    }
-    for key, value in context.items():
-        normalized_value = str(value or "").strip()
-        if normalized_value:
-            detail[key] = normalized_value
-    return detail
-
-
-def _runtime_error_detail_with_reason_code(
-    exc: RuntimeError,
-    **context: str | None,
-) -> dict[str, str]:
-    raw_detail = str(exc).strip()
-    if ":" not in raw_detail:
-        return _error_detail_with_reason_code(
-            reason_code="ADAPTER_ACTIVATION_FAILED",
-            message=raw_detail,
-            **context,
-        )
-    reason_code, message = raw_detail.split(":", 1)
-    normalized_reason = reason_code.strip()
-    normalized_message = message.strip()
-    if (
-        not normalized_reason
-        or not normalized_message
-        or not normalized_reason.replace("_", "").isalnum()
-    ):
-        return _error_detail_with_reason_code(
-            reason_code="ADAPTER_ACTIVATION_FAILED",
-            message=raw_detail,
-            **context,
-        )
-    return _error_detail_with_reason_code(
-        reason_code=normalized_reason,
-        message=normalized_message,
-        **context,
-    )
 
 
 def _require_adapter_signing_manager(academy: Any) -> Any:
@@ -612,17 +543,11 @@ def _resolve_activation_runtime_id(*, request: Any) -> str:
 
 
 def _validate_activation_request_contract(*, request: Any, runtime_id: str) -> None:
-    if not bool(getattr(request, "deploy_to_chat_runtime", False)):
-        return
-    if not runtime_id:
-        raise ValueError(
-            "ADAPTER_RUNTIME_REQUIRED: Select target runtime before adapter activation."
-        )
-    model_id = str(getattr(request, "model_id", "") or "").strip()
-    if not model_id:
-        raise ValueError(
-            "ADAPTER_RUNTIME_MODEL_REQUIRED: Select runtime model before adapter activation."
-        )
+    validate_adapter_runtime_deploy_request(
+        deploy_to_chat_runtime=bool(getattr(request, "deploy_to_chat_runtime", False)),
+        runtime_id=runtime_id,
+        model_id=getattr(request, "model_id", None),
+    )
 
 
 async def _validate_adapter_compatibility_if_runtime_selected(
@@ -750,44 +675,7 @@ def _raise_adapter_activation_http_exception(
     }
     if isinstance(exc, academy.AcademyRouteError):
         raise academy._to_http_exception(exc) from exc
-    if isinstance(exc, ValueError):
-        raise HTTPException(
-            status_code=400,
-            detail=_value_error_detail_with_reason_code(exc, **context),
-        ) from exc
-    if isinstance(exc, FileNotFoundError):
-        message = str(exc).strip() or ADAPTER_NOT_FOUND_DETAIL
-        if message == ADAPTER_NOT_FOUND_DETAIL:
-            raise HTTPException(
-                status_code=404, detail=ADAPTER_NOT_FOUND_DETAIL
-            ) from None
-        raise HTTPException(
-            status_code=500,
-            detail=_error_detail_with_reason_code(
-                reason_code="ADAPTER_RUNTIME_DEPLOY_ARTIFACT_MISSING",
-                message=message,
-                **context,
-            ),
-        ) from exc
-    if isinstance(exc, RuntimeError):
-        runtime_detail = _runtime_error_detail_with_reason_code(exc, **context)
-        reason_code = str(runtime_detail.get("reason_code") or "").strip()
-        status_code = 503 if reason_code in _RUNTIME_UNAVAILABLE_REASON_CODES else 500
-        raise HTTPException(
-            status_code=status_code,
-            detail=runtime_detail,
-        ) from exc
-    if isinstance(exc, HTTPException):
-        raise exc
-    academy.logger.error(f"Failed to activate adapter: {exc}", exc_info=True)
-    raise HTTPException(
-        status_code=500,
-        detail=_error_detail_with_reason_code(
-            reason_code="ADAPTER_ACTIVATION_FAILED",
-            message=f"Failed to activate adapter: {str(exc)}",
-            **context,
-        ),
-    ) from exc
+    raise_adapter_activation_error(exc, log_error=academy.logger.error, **context)
 
 
 def deactivate_adapter_handler(*, req: Request, academy: Any) -> Dict[str, Any]:

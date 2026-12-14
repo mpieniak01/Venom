@@ -6,52 +6,15 @@ import contextlib
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
-_PRIVATE = {".ssh", ".aws", ".git", ".codex", "secrets", "credentials"}
-
-
-def _data_roots() -> tuple[Path, ...]:
-    candidates = (
-        Path.cwd().absolute(),
-        Path.home().absolute(),
-        Path(tempfile.gettempdir()).absolute(),
-        Path("/srv"),
-        Path("/opt"),
-        Path("/models"),
-        Path("/mnt"),
-        Path("/workspace"),
-    )
-    return tuple(root for root in candidates if len(root.parts) > 1)
-
-
-def _lexical_path(value: str | Path) -> Path:
-    raw = str(value)
-    path = Path(raw).expanduser()
-    if not raw or any(ord(char) < 32 for char in raw) or ".." in path.parts:
-        raise ValueError("remote_training_operator_path_invalid")
-    if any(
-        part.lower() in _PRIVATE or part.lower().startswith(".env")
-        for part in path.parts
-    ):
-        raise ValueError("remote_training_operator_path_sensitive")
-    return path.absolute()
+from venom_core.utils.operator_files import lexical_operator_path as _lexical_path
+from venom_core.utils.operator_files import operator_path as _operator_path
+from venom_core.utils.operator_files import operator_roots as _data_roots
 
 
 def operator_path(value: str | Path, *, allow_symlinks: bool = False) -> Path:
-    """Allow data roots used by local workspaces and provisioned training hosts."""
-    path = _lexical_path(value)
-    roots = _data_roots()
-    if not any(path.is_relative_to(root) for root in roots):
-        raise ValueError("remote_training_operator_path_outside_roots")
-    if not allow_symlinks and any(item.is_symlink() for item in (path, *path.parents)):
-        raise ValueError("remote_training_operator_path_symlink")
-    resolved = path.resolve()
-    _lexical_path(resolved)
-    if not any(resolved.is_relative_to(root.resolve()) for root in roots):
-        raise ValueError("remote_training_operator_path_outside_roots")
-    return resolved
+    return _operator_path(value, allow_symlinks=allow_symlinks, roots=_data_roots())
 
 
 def python_path(value: str | Path) -> Path:

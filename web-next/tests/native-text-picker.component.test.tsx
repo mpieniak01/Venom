@@ -11,6 +11,7 @@ test("picker probes, rolls back, retains selection after failed probe, and refre
  const old=globalThis.fetch;let selection:typeof identity|null=null;let fail=false;const requests:unknown[]=[];
  globalThis.fetch=async(input,init)=>{
   const url=String(input);
+  assert.match(url,/\/api\/v1\/llm\/native-text\/(state|catalog|selection|rollback)$/);
   if(url.endsWith("/catalog"))return Response.json({adapters:[{...identity,label:"P13"}]});
   if(url.endsWith("/selection")){requests.push(JSON.parse(String(init?.body)));if(fail)return Response.json({detail:{reason_code:"omni_native_text_selection_changed"}},{status:409});selection=identity;}
   if(url.endsWith("/rollback")){requests.push(JSON.parse(String(init?.body)));selection=null;}
@@ -44,6 +45,7 @@ test("ordinary action clears the overlay after multiple adapter choices without 
  const requests:Array<{path:string;body:unknown}>=[];
  globalThis.fetch=async(input,init)=>{
   const url=String(input);
+  assert.match(url,/\/api\/v1\/llm\/native-text\/(state|catalog|selection|rollback)$/);
   if(url.endsWith("/catalog"))return Response.json({adapters:[{...identity,label:"P13"},{...second,label:"P25"}]});
   if(url.endsWith("/selection")){
    const body=JSON.parse(String(init?.body));

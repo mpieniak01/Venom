@@ -8,7 +8,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -17,13 +16,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from venom_core.utils.operator_files import RECORD_ID as RUN_ID
+
 _STATE_LOCK_FILENAME = ".state.lock"
 _MANIFEST_FILENAME = "manifest.json"
 _STATE_FILENAME = "state.json"
 
 ACTIVE = frozenset({"starting", "running", "stopping", "orphaned"})
 TERMINAL = frozenset({"succeeded", "failed", "stopped", "timed_out"})
-RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 LOG_LIMIT = 1_048_576
 
 

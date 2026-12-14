@@ -195,11 +195,14 @@ describe("env api base policy", () => {
     const { datasetConversionDownloadUrl, uploadDatasetConversionFiles } = await import("../lib/academy-api");
     const { writeRuntimeConfig } = await import("../lib/runtime-config-write");
     const { releaseAllModelResources } = await import("../hooks/use-api");
+    const { activateAdapter, deactivateAdapter } = await import("../lib/models-api");
     await listExperimentProfiles();
     await listCampaigns();
     await uploadDatasetConversionFiles({files: [new File(["test"], "sample.txt")]});
     await writeRuntimeConfig({ UI_THEME_DEFAULT: "venom-dark" });
     await releaseAllModelResources("llm");
+    await activateAdapter({ adapter_id: "existing", adapter_path: "/models/existing" });
+    await deactivateAdapter({ deploy_to_chat_runtime: false });
     const origin = "http://127.0.0.1:8800";
     assert.deepEqual(calls, [
       `${origin}/api/v1/academy/experiments/profiles`,
@@ -207,6 +210,8 @@ describe("env api base policy", () => {
       `${origin}/api/v1/academy/dataset/conversion/upload`,
       `${origin}/api/v1/config/runtime`,
       `${origin}/api/v1/system/models/recover-llm`,
+      `${origin}/api/v1/models/adapters/activate`,
+      `${origin}/api/v1/models/adapters/deactivate?deploy_to_chat_runtime=false`,
     ]);
     assert.equal(campaignReportUrl("current"), `${origin}/api/v1/academy/experiments/campaigns/current/report`);
     assert.equal(datasetConversionDownloadUrl("example"), `${origin}/api/v1/academy/dataset/conversion/files/example/download`);

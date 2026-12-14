@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from venom_core.core import metrics as metrics_module
 from venom_core.core.models import TaskStatus, VenomTask
 from venom_core.core.orchestrator import Orchestrator
+from venom_core.core.permission_guard import AutonomyViolation, permission_guard
 from venom_core.core.state_manager import StateManager
 from venom_core.core.tracer import RequestTracer, TraceStatus
 
@@ -22,6 +23,13 @@ def trace_status_values() -> list[str]:
     return [status.value for status in TraceStatus]
 
 
+def operator_skill_allowed(skill_name: str) -> bool:
+    try:
+        return permission_guard.check_permission(skill_name)
+    except AutonomyViolation:
+        return False
+
+
 __all__ = [
     "TaskStatus",
     "VenomTask",
@@ -30,5 +38,6 @@ __all__ = [
     "RequestTracer",
     "TraceStatus",
     "get_metrics_collector",
+    "operator_skill_allowed",
     "trace_status_values",
 ]

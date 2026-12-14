@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -12,10 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from venom_core.services.remote_training.lifecycle import validate_run_id
 from venom_core.services.remote_training.paths import operator_path
 from venom_core.services.training_experiments.data_audit_schema import AuditPin
+from venom_core.utils.operator_files import MAX_JSON_BYTES as MAX_JSON_BYTES
+from venom_core.utils.operator_files import digest as digest
+from venom_core.utils.operator_files import read_json as read_json
+from venom_core.utils.operator_files import stable_hash as stable_hash
 
 MODEL = "LiquidAI/LFM3-Omni-2B"
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
-MAX_JSON_BYTES = 8 * 1024 * 1024
 
 
 class Profile(BaseModel):
@@ -39,18 +41,6 @@ class Profile(BaseModel):
     calibration_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
 
-def digest(path: Path) -> str:
-    with operator_path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def read_json(path: Path) -> Any:
-    path = operator_path(path)
-    if path.stat().st_size > MAX_JSON_BYTES:
-        raise ValueError("experiment_input_too_large")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def rows(path: Path) -> list[dict[str, Any]]:
     path = operator_path(path)
     if path.stat().st_size > MAX_JSON_BYTES:
@@ -63,11 +53,6 @@ def parse_rows(text: str) -> list[dict[str, Any]]:
     if not records or not all(isinstance(row, dict) for row in records):
         raise ValueError("experiment_invalid_records")
     return records
-
-
-def stable_hash(value: Any) -> str:
-    data = json.dumps(value, sort_keys=True, allow_nan=False).encode()
-    return hashlib.sha256(data).hexdigest()
 
 
 def recipe_for(profile: Profile, overrides: dict | None) -> dict:

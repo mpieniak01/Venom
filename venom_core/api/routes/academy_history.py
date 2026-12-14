@@ -7,8 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from venom_core.services.academy import adapter_runtime_service as _adapter_runtime
-from venom_core.services.academy.adapter_metadata_service import (
+from venom_core.services import adapter_runtime_service as _adapter_runtime
+from venom_core.services.adapter_metadata_service import (
     AdapterMetadataContext,
     build_canonical_adapter_metadata,
     write_canonical_adapter_metadata,
@@ -125,7 +125,7 @@ def _write_optional_chat_signature(
 ) -> None:
     if not bool(parameters.get("auto_sign_for_chat")):
         return
-    from venom_core.services.academy.adapter_metadata_service import (
+    from venom_core.services.adapter_metadata_service import (
         write_adapter_chat_signature,
     )
 

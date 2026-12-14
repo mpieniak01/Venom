@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import {
   getUnifiedModelCatalog,
   type TrainableModelInfo,
-} from "@/lib/academy-api";
+} from "@/lib/models-api";
 
 const CACHE_KEY = "trainable-models-cache";
 const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes

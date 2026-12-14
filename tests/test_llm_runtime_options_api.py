@@ -282,17 +282,9 @@ def test_build_model_catalog_enriches_compatible_runtimes() -> None:
             ],
         }
     ]
-    trainable_models = [
-        {
-            "model_id": "unsloth/Phi-3-mini-4k-instruct",
-            "canonical_model_id": "unsloth/Phi-3-mini-4k-instruct",
-            "runtime_compatibility": {"vllm": True, "ollama": False},
-        }
-    ]
-
     catalog = system_llm._build_model_catalog(  # noqa: SLF001
         runtime_targets=runtime_targets,
-        trainable_models=trainable_models,
+        trainable_models=[],
     )
     assert catalog["all_models"][0]["compatible_runtimes"] == ["vllm"]
 
@@ -324,16 +316,48 @@ def test_build_model_catalog_inference_artifacts_come_from_explicit_flag() -> No
     ]
 
 
-@pytest.fixture
-def academy_ready(monkeypatch):
-    monkeypatch.setattr(system_llm.SETTINGS, "ENABLE_ACADEMY", True)
-    for name in ("_get_professor", "_get_dataset_curator", "_get_gpu_habitat"):
-        monkeypatch.setattr(system_llm.academy, name, lambda: object())
-
-
-def test_runtime_target_payload_contains_adapter_deploy_capability(
-    academy_ready,
+def test_chat_adapter_catalog_uses_shared_files_with_academy_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from venom_core.api.routes import academy_models
+
+    models_dir = tmp_path / "existing-models"
+    adapter_dir = models_dir / "existing-adapter" / "adapter"
+    adapter_dir.mkdir(parents=True)
+    weights = adapter_dir / "adapter_model.safetensors"
+    weights.write_bytes(b"existing adapter weights")
+    (adapter_dir.parent / "metadata.json").write_text(
+        '{"metadata_version":2,"base_model":"gemma4:12b",'
+        '"created_at":"2026-12-13","source_flow":"self_learning"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(system_llm.SETTINGS, "REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr(system_llm.SETTINGS, "ACADEMY_MODELS_DIR", models_dir.name)
+    monkeypatch.setattr(system_llm.SETTINGS, "ENABLE_ACADEMY", False)
+    academy_listing = Mock(side_effect=AssertionError("Academy catalog used by chat"))
+    monkeypatch.setattr(academy_models, "list_adapters", academy_listing)
+
+    catalog = system_llm._build_adapter_catalog(  # noqa: SLF001
+        model_manager=None,
+        runtime_targets=[
+            {"runtime_id": "ollama", "models": [{"name": "gemma4:12b"}]},
+            {"runtime_id": "vllm", "models": [{"name": "another-model"}]},
+        ],
+    )
+
+    academy_listing.assert_not_called()
+    assert len(catalog["all_adapters"]) == 1
+    adapter = catalog["all_adapters"][0]
+    assert adapter["adapter_id"] == "existing-adapter"
+    assert adapter["adapter_path"] == str(adapter_dir)
+    assert adapter["base_model"] == "gemma4:12b"
+    assert adapter["is_active"] is False
+    assert adapter["compatible_runtimes"] == ["ollama"]
+    assert catalog["by_runtime_model"] == {"ollama": {"gemma4:12b": [adapter]}}
+    assert weights.read_bytes() == b"existing adapter weights"
+
+
+def test_runtime_target_payload_contains_adapter_deploy_capability() -> None:
     active_runtime = SimpleNamespace(provider="vllm")
     payload = system_llm._runtime_target_payload(  # noqa: SLF001
         runtime_id="vllm",
@@ -353,9 +377,7 @@ def test_runtime_target_payload_contains_adapter_deploy_capability(
     assert payload["supports_adapter_runtime_apply"] is True
 
 
-def test_runtime_target_payload_contains_onnx_adapter_deploy_capability(
-    academy_ready,
-) -> None:
+def test_runtime_target_payload_contains_onnx_adapter_deploy_capability() -> None:
     active_runtime = SimpleNamespace(provider="onnx")
     payload = system_llm._runtime_target_payload(  # noqa: SLF001
         runtime_id="onnx",
@@ -376,23 +398,18 @@ def test_runtime_target_payload_contains_onnx_adapter_deploy_capability(
 
 
 @pytest.mark.parametrize(
-    "enabled,ready,configured,status,expected_reason",
+    "enabled,configured,status,expected_reason",
     [
-        (False, False, True, "running", "academy_disabled"),
-        (True, False, True, "running", "academy_not_ready"),
-        (True, True, False, "disabled", "runtime_disabled_by_profile"),
-        (True, True, True, "offline", "runtime_offline"),
+        (False, True, "running", None),
+        (True, True, "running", None),
+        (True, False, "disabled", "runtime_disabled_by_profile"),
+        (True, True, "offline", "runtime_offline"),
     ],
 )
-def test_adapter_deployment_capability_reports_operational_availability(
-    monkeypatch, enabled, ready, configured, status, expected_reason
+def test_adapter_deployment_capability_depends_on_runtime_availability(
+    monkeypatch, enabled, configured, status, expected_reason
 ):
     monkeypatch.setattr(system_llm.SETTINGS, "ENABLE_ACADEMY", enabled)
-    getters = []
-    for name in ("_get_professor", "_get_dataset_curator", "_get_gpu_habitat"):
-        getter = Mock(return_value=object() if ready else None)
-        monkeypatch.setattr(system_llm.academy, name, getter)
-        getters.append(getter)
     payload = system_llm._runtime_target_payload(
         runtime_id="ollama",
         source_type="local-runtime",
@@ -403,13 +420,10 @@ def test_adapter_deployment_capability_reports_operational_availability(
         models=[],
         active_runtime=SimpleNamespace(provider="ollama"),
     )
-    assert payload["adapter_deploy_supported"] is False
+    assert payload["adapter_deploy_supported"] is (expected_reason is None)
     assert payload["adapter_deploy_reason"] == expected_reason
     assert payload["adapter_deploy_mode"] == "ollama_modelfile"
     assert payload["supports_adapter_runtime_apply"] is True
-    if not enabled:
-        for getter in getters:
-            getter.assert_not_called()
 
 
 def test_apply_vllm_runtime_autofix_updates_invalid_config(tmp_path: Path) -> None:
@@ -925,3 +939,158 @@ async def test_disabled_cloud_target_never_probes_or_loads_catalog(
     assert target["models"] == []
     probe.assert_not_called()
     catalog.assert_not_called()
+
+
+def test_core_adapter_routes_and_polish_chat_without_academy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from venom_core.api.routes import llm_simple, models_adapters
+    from venom_core.services import adapter_runtime_service, llm_simple_service
+
+    runtime = SimpleNamespace(
+        provider="ollama",
+        model_name="gemma3:latest",
+        endpoint="http://127.0.0.1:11434/v1",
+        config_hash="base-hash",
+        service_type="local-runtime",
+        host_local=None,
+    )
+    adapter_root = tmp_path / "models" / "existing-adapter"
+    adapter_dir = adapter_root / "adapter"
+    adapter_dir.mkdir(parents=True)
+    artifact = adapter_dir / "Adapter-F16-LoRA.gguf"
+    artifact.write_bytes(b"existing adapter weights")
+    (adapter_root / "metadata.json").write_text(
+        '{"metadata_version":2,"base_model":"gemma-3-4b-it",'
+        '"created_at":"2026-12-13","source_flow":"self_learning"}',
+        encoding="utf-8",
+    )
+    config = {"ACTIVE_LLM_SERVER": "ollama", "LLM_MODEL_NAME": "gemma3:latest"}
+    config_manager = Mock()
+    config_manager.get_config.side_effect = lambda **_: dict(config)
+
+    def update_config(changes):
+        config.update(changes)
+        runtime.model_name = config["LLM_MODEL_NAME"]
+        runtime.config_hash = config["LLM_CONFIG_HASH"]
+
+    config_manager.update_config.side_effect = update_config
+    manager = Mock()
+    manager.get_active_adapter_info.return_value = None
+    manager.list_local_models = AsyncMock(
+        return_value=[
+            {"name": "gemma3:latest", "provider": "ollama"},
+            {"name": "unrelated:latest", "provider": "ollama"},
+        ]
+    )
+
+    def activate(*, adapter_id, adapter_path):
+        manager.get_active_adapter_info.return_value = {
+            "adapter_id": adapter_id,
+            "adapter_path": adapter_path,
+        }
+        return True
+
+    def deactivate():
+        manager.get_active_adapter_info.return_value = None
+        return True
+
+    manager.activate_adapter.side_effect = activate
+    manager.deactivate_adapter.side_effect = deactivate
+    manager.create_ollama_modelfile.return_value = "venom-adapter-existing-adapter"
+    settings = models_adapters.SETTINGS.model_copy(
+        update={
+            "ENABLE_ACADEMY": False,
+            "REPO_ROOT": str(tmp_path),
+            "ACADEMY_MODELS_DIR": "models",
+            "ACTIVE_LLM_SERVER": "ollama",
+            "LLM_MODEL_NAME": "gemma3:latest",
+        }
+    )
+    monkeypatch.setattr(models_adapters, "SETTINGS", settings)
+    monkeypatch.setattr(models_adapters, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(adapter_runtime_service, "config_manager", config_manager)
+    monkeypatch.setattr(
+        adapter_runtime_service, "get_active_llm_runtime", lambda: runtime
+    )
+    monkeypatch.setattr(llm_simple_service, "get_active_llm_runtime", lambda: runtime)
+    monkeypatch.setattr(
+        adapter_runtime_service,
+        "_ensure_ollama_adapter_gguf",
+        Mock(return_value=artifact),
+    )
+    observed_models = []
+
+    async def stream_polish_reply(*, payload, model_name, **_):
+        assert any("co to jest Venom" in msg["content"] for msg in payload["messages"])
+        observed_models.append(model_name)
+        yield 'data: {"choices":[{"delta":{"content":"Venom to lokalna platforma AI."}}]}\n\n'
+        yield "data: [DONE]\n\n"
+
+    monkeypatch.setattr(
+        llm_simple_service, "_stream_simple_chunks", stream_polish_reply
+    )
+    app = FastAPI()
+    app.include_router(models_adapters.router)
+    app.include_router(llm_simple.router)
+
+    prefix = "/api/v1/models/adapters"
+    request = {
+        "adapter_id": "existing-adapter",
+        "adapter_path": "/untrusted/client/path",
+        "runtime_id": "ollama",
+        "model_id": "gemma3:latest",
+        "deploy_to_chat_runtime": True,
+    }
+    chat = "/api/v1/llm/simple/stream"
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        assert client.get("/api/v1/academy/adapters").status_code == 404
+        before = client.get(prefix).json()[0]
+        assert before["adapter_path"] == str(adapter_dir)
+        assert before["is_active"] is False
+        for changes, reason in [
+            ({"runtime_id": ""}, "ADAPTER_RUNTIME_REQUIRED"),
+            ({"model_id": "unrelated:latest"}, "ADAPTER_BASE_MODEL_MISMATCH"),
+        ]:
+            response = client.post(prefix + "/activate", json=request | changes)
+            assert response.status_code == 400
+            assert response.json()["detail"]["reason_code"] == reason
+        manager.activate_adapter.assert_not_called()
+        assert (
+            client.post(chat, json={"content": "co to jest Venom"}).status_code == 200
+        )
+        activation = client.post(prefix + "/activate", json=request)
+        assert activation.status_code == 200, activation.text
+        manager.activate_adapter.assert_called_once_with(
+            adapter_id="existing-adapter", adapter_path=str(adapter_dir)
+        )
+        deployed = activation.json()
+        assert deployed["deployed"]
+        assert deployed["chat_model"] == "venom-adapter-existing-adapter"
+        audit = client.get(
+            prefix + "/audit",
+            params={"runtime_id": "ollama", "model_id": "gemma3:latest"},
+        ).json()["adapters"][0]
+        assert audit["is_active"] and audit["category"] == "compatible"
+        assert audit["canonical_base_model"] == "gemma-3-4b-it"
+        response = client.post(chat, json={"content": "co to jest Venom"})
+        assert response.status_code == 200
+        assert "Venom to lokalna platforma AI." in response.text
+        deactivated = client.post(prefix + "/deactivate").json()
+        assert deactivated["rolled_back"]
+        assert client.get(prefix).json() == [before]
+        assert (
+            client.post(chat, json={"content": "co to jest Venom"}).status_code == 200
+        )
+
+    assert observed_models == [
+        "gemma3:latest",
+        "venom-adapter-existing-adapter",
+        "gemma3:latest",
+    ]
+    assert artifact.read_bytes() == b"existing adapter weights"
+    with TestClient(app, client=("192.0.2.1", 50000)) as client:
+        denied = client.post(prefix + "/activate", json=request)
+        assert denied.status_code == 403
+        assert client.post(prefix + "/deactivate").status_code == 403
+    manager.deactivate_adapter.assert_called_once()

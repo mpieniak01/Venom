@@ -47,9 +47,7 @@ def _find_trainable_entry(
 
 
 def _read_source_contract(repo_root: Path) -> dict[str, Any]:
-    adapter_runtime_path = (
-        repo_root / "venom_core/services/academy/adapter_runtime_service.py"
-    )
+    adapter_runtime_path = repo_root / "venom_core/services/adapter_runtime_service.py"
     trainable_catalog_path = (
         repo_root / "venom_core/services/academy/trainable_catalog_service.py"
     )

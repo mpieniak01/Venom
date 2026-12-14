@@ -1,0 +1,6 @@
+# Native Omni PEFT inference for the OMNI_NATIVE_TEXT_ENV interpreter.
+# Linux x86_64 / CPython 3.14.8; install with pip --require-hashes.
+-r requirements/locks/multi-runtime-cuda-linux-py314.txt
+
+peft==0.21.2 \
+    --hash=sha256:106ab6077ff72c54d21577f9af5970e34bac7582cb14209f7b2b511e322a4eae

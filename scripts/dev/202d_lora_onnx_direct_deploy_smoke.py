@@ -2,10 +2,10 @@
 """202D Smoke: Direct LoRA adapter deploy to ONNX runtime (P0 gap verification).
 
 Validates the closed P0 gap:
-  1. onnx_runtime_compatibility_flag = True for Gemma-3 / HF models
-    2. _handle_non_ollama_runtime_deploy handles ONNX deploy without returning
+  1. _handle_non_ollama_runtime_deploy handles ONNX deploy without returning
          runtime_not_supported (contract-level handler check with mocked deploy fn)
-    3. Rollback path for ONNX adapter deploy is exercisable
+    2. Rollback path for ONNX adapter deploy is exercisable
+    3. The shared adapter catalog is readable when the API is running
 
 Usage:
     python scripts/dev/202d_lora_onnx_direct_deploy_smoke.py [--base-url URL]
@@ -66,45 +66,13 @@ def _check(
 
 
 # ---------------------------------------------------------------------------
-# Gate 1: contract-level — ONNX in compatible_runtimes for HF models
-# ---------------------------------------------------------------------------
-
-
-def check_onnx_runtime_compatibility_flag(checks: List[Dict[str, Any]]) -> None:
-    """Verify onnx_runtime_compatibility_flag=True for Gemma-3 (P0 criterion)."""
-    print("\n[Gate 1] onnx_runtime_compatibility_flag")
-    try:
-        from venom_core.services.academy.trainable_catalog_service import (
-            assess_runtime_base_model_compatibility,
-        )
-
-        for model_id in ["google/gemma-3-4b-it", "unsloth/Phi-3-mini-4k-instruct"]:
-            assessment = assess_runtime_base_model_compatibility(
-                base_model=model_id,
-                runtime_id="onnx",
-                available_runtime_ids=["vllm", "ollama", "onnx"],
-            )
-            is_compat = assessment["is_compatible"]
-            _check(
-                checks,
-                f"onnx_compatible:{model_id}",
-                is_compat,
-                detail=assessment.get("reason_code") or "compatible",
-                expected=True,
-                actual=is_compat,
-            )
-    except Exception as exc:
-        _check(checks, "onnx_runtime_compatibility_flag", False, detail=str(exc))
-
-
-# ---------------------------------------------------------------------------
-# Gate 2: _handle_non_ollama_runtime_deploy does NOT return runtime_not_supported
+# Gate 1: _handle_non_ollama_runtime_deploy does NOT return runtime_not_supported
 # ---------------------------------------------------------------------------
 
 
 def check_direct_adapter_deploy_to_onnx_contract(checks: List[Dict[str, Any]]) -> None:
     """Verify direct_adapter_deploy_to_onnx=True (contract-level, mocked build)."""
-    print("\n[Gate 2] direct_adapter_deploy_to_onnx (contract)")
+    print("\n[Gate 1] direct_adapter_deploy_to_onnx (contract)")
     try:
         from venom_core.services.adapter_runtime_service import (
             _handle_non_ollama_runtime_deploy,
@@ -152,13 +120,13 @@ def check_direct_adapter_deploy_to_onnx_contract(checks: List[Dict[str, Any]]) -
 
 
 # ---------------------------------------------------------------------------
-# Gate 3: rollback path is exercisable for ONNX
+# Gate 2: rollback path is exercisable for ONNX
 # ---------------------------------------------------------------------------
 
 
 def check_onnx_rollback_path(checks: List[Dict[str, Any]]) -> None:
     """Verify _rollback_onnx_adapter_deploy returns rolled_back=True with previous path."""
-    print("\n[Gate 3] ONNX rollback path")
+    print("\n[Gate 2] ONNX rollback path")
     from unittest.mock import MagicMock
 
     try:
@@ -235,13 +203,13 @@ def check_onnx_rollback_path(checks: List[Dict[str, Any]]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Gate 4: Live API smoke (optional, requires backend running)
+# Gate 3: Live API smoke (optional, requires backend running)
 # ---------------------------------------------------------------------------
 
 
 def check_live_api(checks: List[Dict[str, Any]], base_url: str) -> None:
-    """Optional live API check — adapters/audit must list ONNX in compatible_runtimes."""
-    print(f"\n[Gate 4] Live API smoke ({base_url})")
+    """Read the chat adapter catalog through the normal runtime options API."""
+    print(f"\n[Gate 3] Live API smoke ({base_url})")
     if httpx is None:
         _check(
             checks,
@@ -252,38 +220,27 @@ def check_live_api(checks: List[Dict[str, Any]], base_url: str) -> None:
         return
 
     try:
-        resp = httpx.get(f"{base_url}/api/v1/academy/adapters/audit", timeout=10.0)
-        if resp.status_code == 200:
-            data = resp.json()
-            adapters = data.get("adapters", [])
-            _check(
-                checks,
-                "adapters_audit_200",
-                True,
-                detail=f"{len(adapters)} adapters returned",
-            )
-            # Informational: onnx key may be absent for adapters trained before 202D.
-            # What matters is that the system doesn't error out.
-            onnx_key_seen = any(
-                "onnx" in (a.get("runtime_compatibility") or {}) for a in adapters
-            )
-            _check(
-                checks,
-                "onnx_key_in_audit_informational",
-                True,  # always pass — this is informational only
-                detail=f"onnx key in some adapter: {onnx_key_seen} (informational; pre-202D adapters may lack onnx key)",
-            )
-        else:
-            _check(
-                checks, "adapters_audit_200", False, detail=f"HTTP {resp.status_code}"
-            )
-    except Exception as exc:
+        response = httpx.get(
+            f"{base_url}/api/v1/system/llm-runtime/options", timeout=10.0
+        )
+    except httpx.TransportError as exc:
         _check(
             checks,
-            "live_api_adapters_audit",
+            "live_api_connected",
             True,
-            detail=f"skipping optional live API gate due to connection error: {exc}",
+            detail=f"optional API unavailable: {exc}",
         )
+        return
+
+    if response.status_code != 200:
+        _check(
+            checks, "adapter_catalog_200", False, detail=f"HTTP {response.status_code}"
+        )
+        return
+
+    catalog = response.json().get("adapter_catalog")
+    adapters = catalog.get("all_adapters") if isinstance(catalog, dict) else None
+    _check(checks, "adapter_catalog_200", isinstance(adapters, list))
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +261,6 @@ def main() -> None:
 
     checks: List[Dict[str, Any]] = []
 
-    check_onnx_runtime_compatibility_flag(checks)
     check_direct_adapter_deploy_to_onnx_contract(checks)
     check_onnx_rollback_path(checks)
     check_live_api(checks, args.base_url)
@@ -325,9 +281,6 @@ def main() -> None:
         "fail": failed,
         "checks": checks,
         "p0_gates": {
-            "onnx_runtime_compatibility_flag": all(
-                c["status"] == "PASS" for c in checks if "onnx_compatible" in c["check"]
-            ),
             "direct_adapter_deploy_to_onnx": all(
                 c["status"] == "PASS"
                 for c in checks

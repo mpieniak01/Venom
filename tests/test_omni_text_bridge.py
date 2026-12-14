@@ -16,12 +16,29 @@ from venom_core.services import omni_native_text as bridge
 from venom_core.services.chat_policy.direct_correction import correction_context
 from venom_core.services.omni_adapter_catalog import SNAPSHOT_PIN
 from venom_core.utils.llm_runtime import LLMRuntimeInfo
-from venom_core.utils.operator_files import digest, read_json, stable_hash
+from venom_core.utils.operator_files import digest, read_json, stable_hash, write_json
 
 
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value))
+
+
+def test_catalog_metadata_survives_failed_replacement(tmp_path: Path) -> None:
+    record = tmp_path / "adapters" / "omni-pl" / "adapter.json"
+    original = {"label": "Polski adapter"}
+    write_json(record, original)
+
+    with pytest.raises(ValueError, match="Out of range float"):
+        write_json(record, {"label": "Niepełny zapis", "score": float("nan")})
+
+    assert read_json(record) == original
+    assert set(record.parent.iterdir()) == {record}
+
+    updated = {"label": "Polski adapter po aktualizacji"}
+    write_json(record, updated)
+    assert read_json(record) == updated
+    assert set(record.parent.iterdir()) == {record}
 
 
 @pytest.fixture

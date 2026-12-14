@@ -6,7 +6,7 @@ Linux x86_64, Python **3.14.8** (`platform.python` is the minor `3.14`;
 These declarations do not establish installation, runtime or security qualification.
 The existing Python 3.12 evidence does not qualify the new interpreter or graph.
 
-## Seven managed profiles
+## Six managed profiles
 
 | Profile | Kind | Dependency boundary |
 | --- | --- | --- |
@@ -16,7 +16,6 @@ The existing Python 3.12 evidence does not qualify the new interpreter or graph.
 | `full` | Application | Extends Light with actual memory, vision, web/documents, desktop, hardware and CUDA voice/floor consumers. |
 | `full-ci` | Application | Extends Full with the same CI tools; its installed inventory is distinct from exact Full. |
 | `multi-runtime-cuda` | Component | Independent minimal API/model/audio/OCR base for the CUDA daemon; does not extend Light. |
-| `granite-operator-training` | Component | Shared isolated CUDA training dependencies for Gemma 4 and FunctionGemma; historical lock name retained for checkpoint compatibility. |
 
 The five compatibility inputs `requirements.txt`, `requirements-runtime-common.txt`,
 `requirements-docker-minimal.txt`, `requirements-profile-api.txt` and
@@ -335,17 +334,15 @@ Regenerate and qualify Light, CI and build as well as the model profiles when
 these shared security constraints change. Keep previous audit results under
 their original lock identity; do not waive findings through ignore entries.
 
-### Historical training profile name
+### Academy training and Core runtime tests
 
-There is no active Granite model in the current operator scope. Gemma 4 and
-FunctionGemma both reference the historically named
-`granite-operator-training-linux-py314.txt` lock. Preserve that path and prior
-checkpoint identities; it identifies shared training dependencies, not a
-requirement to restore or qualify Granite weights.
+Academy supplies its training lock in
+`venom_module_academy/training/locks/granite-operator-training-linux-py314.txt`.
+Its Gemma 4 and FunctionGemma operators use that lock for new worker environments.
+Resume historical checkpoints from their original checkout, interpreter and
+pinned lock to preserve the recorded checkpoint identity.
 
-`requirements-granite-operator-tests.txt` belongs only to automated code
-contracts. Its CPU Torch wheel supports tiny tensor doubles for checkpoint,
-optimizer and resume logic without GPU access or model downloads. It is not a
-model-serving or training profile, and its tests do not qualify any model.
-Actual Gemma/FunctionGemma training qualification uses GPU and remains separate
-from CI, quality gates and Git hooks.
+`requirements-model-runtime-tests.txt` extends the CI lock with the CPU Torch
+wheel and text-runtime libraries. Core uses synthetic tensors to test precision,
+quantization fallback and logit token decoding without GPU access or model
+downloads. Academy qualifies actual training separately on its GPU hosts.

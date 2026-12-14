@@ -25,7 +25,6 @@
     "test:unit:ci-lite": "npm run test:unit && npm run test:unit:components",
     "codegen:api-types": "openapi-typescript ../openapi/openapi.json -o lib/generated/api-types.d.ts",
     "test:e2e:smoke": "node scripts/run-playwright-e2e.mjs smoke",
-    "test:e2e:smoke:academy": "node scripts/run-playwright-e2e.mjs academy",
     "test:e2e:latency": "node scripts/run-playwright-e2e.mjs latency",
     "test:e2e:functional": "node scripts/run-playwright-e2e.mjs functional",
     "test:e2e:preflight": "node scripts/check-e2e-env.mjs",

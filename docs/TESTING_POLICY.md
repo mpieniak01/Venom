@@ -110,14 +110,14 @@ make test-catalog-check
 make pr-fast
 ```
 
-Minimal Academy contract after 196:
+The Academy repository runs its route contracts and UI tests in its own CI.
 
-- backend: `tests/test_academy_models_module.py` keeps `model_catalog.trainable_models` classification, runtime family gating, and canonical adapter metadata rules,
-- backend: `tests/test_academy_api_contracts.py` keeps end-to-end Academy route contracts (`training`, `self-learning`, adapter activation/deactivation, structured errors),
-- backend: `tests/test_academy_self_learning_routes.py` keeps structured `reason_code` error mapping for self-learning routes,
+- backend: `tests/academy_rest/test_academy_models_module.py` keeps `model_catalog.trainable_models` classification, runtime family gating, and canonical adapter metadata rules,
+- backend: `tests/academy_rest/test_academy_api_contracts.py` keeps end-to-end Academy route contracts (`training`, `self-learning`, adapter activation/deactivation, structured errors),
+- backend: `tests/academy_rest/test_academy_self_learning_routes.py` keeps structured `reason_code` error mapping for self-learning routes,
 - frontend: `web-next/tests/academy-training-picker.test.ts` and `web-next/tests/self-learning-ui.component.test.tsx` keep explicit `server + model + base_model` selection semantics,
 - frontend: `web-next/tests/self-learning-panel-error.test.tsx` and `web-next/tests/academy-api.test.ts` keep structured error presentation in UI,
-- frontend/browser: `web-next/tests/academy-smoke.spec.ts` keeps the canonical flow `repo_readmes -> adapter canonical metadata -> activate -> chat`.
+- frontend/browser: [Academy Playwright smoke](https://github.com/mpieniak01/venom-module-academy/blob/codex/academy-extraction-pr2/web-next/tests/academy-smoke.spec.ts) keeps the canonical flow `repo_readmes -> adapter canonical metadata -> activate -> chat`.
 
 Rules:
 

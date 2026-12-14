@@ -20,8 +20,8 @@ from venom_core.infrastructure.providers.vast.client import (  # noqa: E402
     VastError,
 )
 from venom_core.infrastructure.providers.vast.models import amount  # noqa: E402
-from venom_core.services.granite_operator.contract import write_json  # noqa: E402
 from venom_core.services.vast_environments.cli import main as vast_main  # noqa: E402
+from venom_core.utils.operator_files import write_json  # noqa: E402
 
 TEXT = {
     "pl": {

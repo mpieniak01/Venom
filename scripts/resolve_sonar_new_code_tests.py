@@ -32,8 +32,6 @@ PRIORITY_TEST_ORDER = (
     "tests/test_model_registry_split_modules.py",
     "tests/test_system_llm_service.py",
     "tests/test_memory_graph_service.py",
-    "tests/test_academy_training_service.py",
-    "tests/test_academy_file_resolution_service.py",
 )
 
 _PRIORITY_INDEX = {path: idx for idx, path in enumerate(PRIORITY_TEST_ORDER)}

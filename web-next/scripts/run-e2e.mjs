@@ -86,8 +86,8 @@ async function main() {
     }
   }
 
-  const selected = profile === "full" ? ["smoke", "academy", "latency", "functional"] : profile === "simulated" ? ["smoke", "functional"] : [profile];
-  const commands = { smoke: "test:e2e:smoke", academy: "test:e2e:smoke:academy", latency: "test:e2e:latency", functional: "test:e2e:functional" };
+  const selected = profile === "full" ? ["smoke", "latency", "functional"] : profile === "simulated" ? ["smoke", "functional"] : [profile];
+  const commands = { smoke: "test:e2e:smoke", latency: "test:e2e:latency", functional: "test:e2e:functional" };
   const temp = mkdtempSync(join(tmpdir(), "venom-e2e-run-"));
   const resultsFile = join(temp, "results.jsonl");
   process.env.E2E_PROFILE_RESULT_FILE = resultsFile;

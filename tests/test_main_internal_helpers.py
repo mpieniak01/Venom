@@ -1069,7 +1069,6 @@ async def test_lifespan_schedules_audio_warmup_task(monkeypatch, interrupt_lifes
     monkeypatch.setattr(main_module, "_initialize_orchestrator", noop_sync)
     monkeypatch.setattr(main_module, "_ensure_storage_dirs", lambda: "/tmp")
     monkeypatch.setattr(main_module, "_initialize_memory_stores", noop_sync)
-    monkeypatch.setattr(main_module, "_initialize_academy", noop_sync)
     monkeypatch.setattr(main_module, "_initialize_token_economist", noop_sync)
     monkeypatch.setattr(main_module, "_initialize_gardener_and_git", noop_async)
     monkeypatch.setattr(main_module, "_initialize_background_scheduler", noop_async)

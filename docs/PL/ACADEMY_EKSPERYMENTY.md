@@ -42,16 +42,16 @@ Utwórz plik `profiles/polski-czat.json` w katalogu eksperymentów. Zastąp ści
 }
 ```
 
-`max_seconds` ogranicza czas próby od kolejki do zakończenia generacji i zapisu dowodów. `min_free_bytes` określa wymagane wolne miejsce. W WSL można dodać `backing_volume` z zamontowaną ścieżką dysku Windows zawierającego VHDX. Parametr `max_supervised_tokens` ogranicza konserwatywną górną granicę ekspozycji na tokeny nadzoru. Zapisz checkpoint przed wyczerpaniem budżetu, wybierając odpowiednie `save_every`. [Pola profilu](../../venom_core/services/training_experiments/profiles.py) · [Parametry receptury](../../scripts/academy/omni_pl_chat_recipe.py)
+`max_seconds` ogranicza czas próby od kolejki do zakończenia generacji i zapisu dowodów. `min_free_bytes` określa wymagane wolne miejsce. W WSL można dodać `backing_volume` z zamontowaną ścieżką dysku Windows zawierającego VHDX. Parametr `max_supervised_tokens` ogranicza konserwatywną górną granicę ekspozycji na tokeny nadzoru. Zapisz checkpoint przed wyczerpaniem budżetu, wybierając odpowiednie `save_every`. [Pola profilu](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/training_experiments/profiles.py) · [Parametry receptury](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/omni_pl_chat_recipe.py)
 
 `target_modules` musi być jawnie wpisane w profilu Academy lub przekazane jako
 nadpisanie przy starcie. Wąski pilot `q_proj/v_proj` jest nadal możliwy, lecz
 pomija między innymi warstwy MLP `w1/w2/w3`. Pełną listę dziewięciu projekcji
 tekstu i porównanie trzech wariantów opisuje [specyfikacja modeli](SPECYFIKACJA_MODELI_TRENINGOWYCH.md).
 
-Plik **train** zawiera rekordy `split: "train"` oraz `language: "pl"`. Każdy ma `record_id`, `group_id`, uporządkowane `messages` zakończone turą asystenta i `supervision` z indeksami zatwierdzonych tur asystenta, liczonymi od zera. Uzupełnij `quality_status: "accepted"`, `source_repo`, `source_revision`, `source_record_id`, `license` oraz `review_note`. [Walidacja i maskowanie danych](../../scripts/academy/omni_pl_chat_data.py)
+Plik **train** zawiera rekordy `split: "train"` oraz `language: "pl"`. Każdy ma `record_id`, `group_id`, uporządkowane `messages` zakończone turą asystenta i `supervision` z indeksami zatwierdzonych tur asystenta, liczonymi od zera. Uzupełnij `quality_status: "accepted"`, `source_repo`, `source_revision`, `source_record_id`, `license` oraz `review_note`. [Walidacja i maskowanie danych](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/omni_pl_chat_data.py)
 
-Plik **dev** zawiera rekordy `split: "dev"` z `record_id`, `group_id`, `language: "pl"`, `task`, `messages` zakończonymi turą użytkownika oraz `criteria`. Kryterium ma `id`, `kind` równe `content` albo `format` i `description`. Każdy przypadek potrzebuje kryterium treści. Rozdziel rekordy i grupy między train i dev. Zachowaj zbiór końcowy do niezależnej oceny. [Walidacja dev](../../scripts/academy/omni_pl_chat_evaluate.py)
+Plik **dev** zawiera rekordy `split: "dev"` z `record_id`, `group_id`, `language: "pl"`, `task`, `messages` zakończonymi turą użytkownika oraz `criteria`. Kryterium ma `id`, `kind` równe `content` albo `format` i `description`. Każdy przypadek potrzebuje kryterium treści. Rozdziel rekordy i grupy między train i dev. Zachowaj zbiór końcowy do niezależnej oceny. [Walidacja dev](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/omni_pl_chat_evaluate.py)
 
 ## Uruchomienie i wznowienie
 
@@ -59,30 +59,30 @@ Academy wymaga wspólnej dzierżawy GPU. Włącz ustawienie `RUNTIME_ADMISSION_E
 
 Przed uruchomieniem modelu Academy weryfikuje zwolnienie lokalnych modeli. Przy działającym Full lub Studio zwalnianie obsługuje ich backend, który musi zawierać tę samą obsługę dzierżawy. Błąd zwolnienia przerywa zadanie przed ładowaniem wag. Dzierżawa pozostaje aktywna do wyjścia procesów treningu i oceny. Zapis zwolnienia i pomiar końcowy znajdują się w plikach `gpu-release-*.json` i `gpu-after-*.json` katalogu przebiegu.
 
-Z katalogu repozytorium uruchom poniższe polecenia. Dopasuj ścieżkę `experiment_root` do konfiguracji Academy.
+Uruchom poniższe polecenia w środowisku z zainstalowaną Academy. Dopasuj ścieżkę `experiment_root` do konfiguracji Academy.
 
 ```bash
 source .venv/bin/activate
 experiment_root="$PWD/data/training/experiments"
-python -m scripts.academy.experiments --root "$experiment_root" profiles
-python -m scripts.academy.experiments --root "$experiment_root" validate polski-czat
-python -m scripts.academy.experiments --root "$experiment_root" run polski-czat polski-czat-01
-python -m scripts.academy.experiments --root "$experiment_root" status polski-czat-01
-python -m scripts.academy.experiments --root "$experiment_root" logs polski-czat-01
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" profiles
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" validate polski-czat
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" run polski-czat polski-czat-01
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" status polski-czat-01
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" logs polski-czat-01
 ```
 
 `validate` sprawdza profil, recepturę, hashe i podział plików. Przy starcie izolowany preflight sprawdza pełny snapshot i maski tekstowe, a trening sprawdza zgodność z procesorem modelu. Możesz dodać `--recipe ścieżka.json` do `validate` i `run`, żeby nadpisać wybrane parametry. Użyj nowego `run_id` przy zmianie receptury. Powtórne wywołanie z identycznym manifestem zwraca istniejący przebieg.
 
-`stop` prosi o zatrzymanie procesu. `resume` korzysta z kompletnego zweryfikowanego checkpointu i tego samego profilu. `evaluate` ponawia samą generację po nieudanej lub przerwanej próbie, jeśli istnieje zweryfikowany adapter. Stan udostępnia aktualnie dostępne akcje. Artefakty i logi są w `runs/<run_id>/`, a indeks SQLite w `runs.sqlite3`. [CLI](../../scripts/academy/experiments.py)
+`stop` prosi o zatrzymanie procesu. `resume` korzysta z kompletnego zweryfikowanego checkpointu i tego samego profilu. `evaluate` ponawia samą generację po nieudanej lub przerwanej próbie, jeśli istnieje zweryfikowany adapter. Stan udostępnia aktualnie dostępne akcje. Artefakty i logi są w `runs/<run_id>/`, a indeks SQLite w `runs.sqlite3`. [CLI](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/experiments.py)
 
 ## Ręczna ocena
 
 Bez kalibracji przebieg czeka w `awaiting_review`. Polecenie `review` zwraca przypadki i anonimowe odpowiedzi. Możesz zapisać ten pakiet do lokalnego pliku, ocenić każdą odpowiedź według kryteriów i przesłać oceny w Academy albo przez CLI.
 
 ```bash
-python -m scripts.academy.experiments --root "$experiment_root" review polski-czat-01 > review.json
-python -m scripts.academy.experiments --root "$experiment_root" judgments polski-czat-01 judgments.jsonl
-python -m scripts.academy.experiments --root "$experiment_root" report polski-czat-01
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" review polski-czat-01 > review.json
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" judgments polski-czat-01 judgments.jsonl
+python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" report polski-czat-01
 ```
 
 W `judgments.jsonl` zapisz jeden obiekt na każdą parę rekordu i etykiety z pakietu. Wypełnij wszystkie identyfikatory kryteriów z danego przypadku wartościami logicznymi. Poniższy wiersz pokazuje jedną z wymaganych ocen.
@@ -101,7 +101,7 @@ Dla przypadków o określonych odpowiedziach możesz przygotować `profiles/pols
 - Obiekt `cases` ze wszystkimi identyfikatorami rekordów dev.
 - Dla każdego rekordu obiekt `outputs` mapujący zatwierdzone teksty odpowiedzi na kompletne oceny i ocenę `fallback` dla pozostałych tekstów. Kluczem jest dokładny tekst po odcięciu zewnętrznych białych znaków. Każda ocena zawiera pola `criteria`, `polish_ok`, `natural_ok`, `critical_error` i `reason`.
 
-Zweryfikuj mapowania i `fallback` na przykładach ocenionych przez operatora przed dodaniem hasha do profilu. Dla zadań wymagających oceny znaczenia otwartej wypowiedzi użyj ślepej oceny ręcznej. Recepturę i zestaw kryteriów porównuj w ramach tej samej wersji danych. [Agregacja ocen](../../scripts/academy/omni_pl_chat_scoring.py) · [Wykonanie kalibracji](../../venom_core/services/training_experiments/evidence.py)
+Zweryfikuj mapowania i `fallback` na przykładach ocenionych przez operatora przed dodaniem hasha do profilu. Dla zadań wymagających oceny znaczenia otwartej wypowiedzi użyj ślepej oceny ręcznej. Recepturę i zestaw kryteriów porównuj w ramach tej samej wersji danych. [Agregacja ocen](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/omni_pl_chat_scoring.py) · [Wykonanie kalibracji](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/training_experiments/evidence.py)
 
 Import zachowanego raportu pilota: `import-results historyczny-01 sciezka/do/scores.json`. Zachowane metryki można przeglądać w historii. Stan artefaktu wskazuje brak dostępnych wag i wznowienia.
 
@@ -117,13 +117,13 @@ Polityka `discard_rejected` obejmuje zarządzane pliki checkpointów odrzuconych
 CLI korzysta z tego samego katalogu. Podaj plik z kontraktem CampaignSpec do `plan`, a odczytany `plan.plan_sha256` do `start`.
 
 ```bash
-python -m scripts.academy.campaigns --root "$experiment_root" plan kampania.json
-python -m scripts.academy.campaigns --root "$experiment_root" start polski-czat PLAN_SHA256
-python -m scripts.academy.campaigns --root "$experiment_root" status polski-czat
-python -m scripts.academy.campaigns --root "$experiment_root" report polski-czat
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" plan kampania.json
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" start polski-czat PLAN_SHA256
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" status polski-czat
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" report polski-czat
 ```
 
-`stop` zatrzymuje kampanię. `resume` podejmuje ją z zachowanym stanem oraz pozostałym budżetem. [Kontrakt kampanii](../../venom_core/services/training_experiments/campaign_schema.py) · [CLI kampanii](../../scripts/academy/campaigns.py)
+`stop` zatrzymuje kampanię. `resume` podejmuje ją z zachowanym stanem oraz pozostałym budżetem. [Kontrakt kampanii](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/training_experiments/campaign_schema.py) · [CLI kampanii](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/campaigns.py)
 
 
 ## Lokalna kampania z automatycznym finałem
@@ -131,8 +131,8 @@ python -m scripts.academy.campaigns --root "$experiment_root" report polski-czat
 Operator rejestruje pakiet końcowej oceny przed zaplanowaniem kampanii. Plik wejściowy używa kontraktu `QualificationInputs`: ścieżki train, dev, final_test, calibration, snapshot i training_venv oraz max_seconds. Zestaw testowy musi być rozłączny z uczeniem i oceną dev. Profil semantyczny wymaga zweryfikowanego audytu sędziego w środowisku API i wykonawcy: `VENOM_ACADEMY_JUDGE_AUDIT_ROOT` dla `semantic-local-v3` albo osobnego `VENOM_ACADEMY_JUDGE_V4_AUDIT_ROOT` dla `semantic-local-v4`. Sama dostępność kodu nowej wersji nie kwalifikuje sędziego.
 
 ```bash
-python -m scripts.academy.campaigns --root "$experiment_root" register-final fresh-final inputs.json
-python -m scripts.academy.campaigns --root "$experiment_root" final-inputs
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" register-final fresh-final inputs.json
+python -m venom_module_academy.training.scripts.academy.campaigns --root "$experiment_root" final-inputs
 ```
 
 W panelu **Końcowa kwalifikacja względem rodzica** wybierz zarejestrowany pakiet i rezerwę czasu. W manifeście CLI odpowiada temu pole:
@@ -153,7 +153,7 @@ Jeśli brak kwalifikującego kandydata, a oceny wymaganych checkpointów są nie
 
 Nowy prompt wymaga osobnego audytu oraz jawnej zmiany protokołu nowego profilu. Historyczne generacje, oceny i pieczęcie pozostają niezmienione. Weryfikator v4 sprawdza 60 wcześniejszych kontroli, 48 kontroli rozwojowych oraz 24 odłożone odpowiedzi oceniane po trzy razy. Odłożona część może rozpocząć się dopiero po zaliczeniu pierwszych 108 wywołań. Wszystkie 72 odłożone decyzje muszą zgadzać się ze wzorcem, a trzy decyzje dla każdej odpowiedzi muszą być zgodne.
 
-Audyt wymaga rzeczywistych, odrębnych wywołań oraz powiązania modelu, runtime, promptu, opcji, kolejności i granicy faz z zamrożonym manifestem. Kopie odpowiedzi nie zastępują powtórzeń. `python -m scripts.academy.qualify_semantic_judge_v4 --help` opisuje przygotowanie audytu; bez `--execute` nie wykonuje inferencji. Każdy rozpoczęty audyt ma jedną próbę i trwały limit. Nieudany wynik nie wydaje receipt kwalifikacji. Zmiana promptu po wykorzystaniu odłożonych kontroli wymaga nowej rewizji tych kontroli.
+Audyt wymaga rzeczywistych, odrębnych wywołań oraz powiązania modelu, runtime, promptu, opcji, kolejności i granicy faz z zamrożonym manifestem. Kopie odpowiedzi nie zastępują powtórzeń. `python -m venom_module_academy.training.scripts.academy.qualify_semantic_judge_v4 --help` opisuje przygotowanie audytu; bez `--execute` nie wykonuje inferencji. Każdy rozpoczęty audyt ma jedną próbę i trwały limit. Nieudany wynik nie wydaje receipt kwalifikacji. Zmiana promptu po wykorzystaniu odłożonych kontroli wymaga nowej rewizji tych kontroli.
 
 ## Dogrywka najlepszej receptury
 
@@ -194,7 +194,7 @@ Przy `discard_rejected` retencja chroni cały przebieg, w którym znajduje się 
 Dla profilu dev z kalibracją `exact-v1` lub zakwalifikowanym scorerem semantycznym można zarejestrować referencję rodzica z ukończonej, zapieczętowanej generacji M0 i adaptera. Użyj tego samego profilu co w kampanii, w tym tej samej kalibracji, dev, bazy i środowiska inferencji. Katalog generacji w poniższym przykładzie zawiera wynik ewaluatora dla ramion `base` oraz `checkpoint-145`.
 
 ```bash
-python -m scripts.academy.quality --root "$experiment_root" register-parent \
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" register-parent \
   "$profile_id" omni-p13-145 145 "$parent_generation" p13-dev
 ```
 
@@ -241,7 +241,7 @@ niekompletną. Czas na DEV obejmuje ocenę i zachowuje rezerwę dla FINAL. Przyk
 rzeczywisty hash panelu.
 
 Lokalny plan 0A wymaga też werdyktu dla 48 niezależnych rozmów FINAL. Po
-wybraniu finalisty polecenie `python -m scripts.academy.campaigns final-review-binding CAMPAIGN_ID`
+wybraniu finalisty polecenie `python -m venom_module_academy.training.scripts.academy.campaigns final-review-binding CAMPAIGN_ID`
 zwraca identyfikator werdyktu i powiązanie z dokładnym checkpointem. Użyj ich
 w zgłoszeniu `quality register-review` z trybem `final`, panelem i kompletem
 ocen. Pola `p13_identity` i `candidate_identity` zgłoszenia muszą zgadzać się
@@ -270,11 +270,12 @@ Kontroler `semantic-local-v6` używa osobnej listy dowodów dla poleceń pochodz
 
 ## Kampania Optuna
 
-Optuna jest opcjonalnym narzędziem uruchamianym przez kontroler kampanii. Utwórz środowisko CPU z Pythonem 3.12 i zainstaluj przypięte wersje.
+Optuna jest opcjonalnym narzędziem uruchamianym przez kontroler kampanii. Utwórz środowisko CPU z Pythonem 3.12. Ustaw `academy_checkout` na zatwierdzony checkout Academy i zainstaluj przypięte wersje.
 
 ```bash
 python3.12 -m venv /srv/venv/academy-optuna
-/srv/venv/academy-optuna/bin/python -m pip install -r requirements/optuna.txt
+academy_checkout=/workspace/academy
+/srv/venv/academy-optuna/bin/python -m pip install -r "$academy_checkout/venom_module_academy/training/locks/requirements-optuna.txt"
 export VENOM_OPTUNA_PYTHON=/srv/venv/academy-optuna/bin/python
 ```
 
@@ -317,13 +318,13 @@ Przebiegi utworzone przez Academy pojawiają się po zapisaniu ocen. Wyniki spoz
 
 ```bash
 source .venv/bin/activate
-python -m scripts.academy.quality --root "$experiment_root" import pakiet.json
-python -m scripts.academy.quality --root "$experiment_root" analyze history:kandydat --reference-id history:porownanie
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" import pakiet.json
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" analyze history:kandydat --reference-id history:porownanie
 ```
 
 Importowane identyfikatory w panelu i w poleceniu analizy mają przedrostek `history:`. Identyfikatory zapisanych przebiegów Academy zachowują pierwotną postać.
 
-Pakiet zawiera `schema_version: 1` i listę `records`. Każdy rekord zawiera identyfikator, rodzaj zbioru (`dev` albo `holdout`), tożsamość bazy, zbioru i protokołu, źródło z SHA-256 oraz przypadki z kategorią i sparowanymi ocenami `usable` i `critical`. Gdy w źródle brakuje etykiet krytyczności, zapisz `critical: null`. Można dołączyć recepturę, hash treningu, środowisko, chronione ID i decyzję operatora. [Schemat](../../venom_core/services/training_experiments/quality_schema.py)
+Pakiet zawiera `schema_version: 1` i listę `records`. Każdy rekord zawiera identyfikator, rodzaj zbioru (`dev` albo `holdout`), tożsamość bazy, zbioru i protokołu, źródło z SHA-256 oraz przypadki z kategorią i sparowanymi ocenami `usable` i `critical`. Gdy w źródle brakuje etykiet krytyczności, zapisz `critical: null`. Można dołączyć recepturę, hash treningu, środowisko, chronione ID i decyzję operatora. [Schemat](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/services/training_experiments/quality_schema.py)
 
 Przy zgodnych ocenach dev i udokumentowanej różnicy konfiguracji Academy proponuje próbę kontrolną i zmianę jednego parametru. Zbiór końcowy służy do osobnego potwierdzenia. Jeśli potrzebna zmiana wykracza poza obsługiwane parametry profilu, przygotuj odpowiedni profil i wykonawcę przed zapisaniem kampanii.
 
@@ -349,7 +350,7 @@ W **Trening → Eksperymenty** kolejka wskazuje przebiegi z gotowymi generacjami
 
 Historia obsługuje nakładające się grupy przypadków, np. wszystkie zadania retencji i węższą grupę chronionych przypadków. W porównaniu widać liczebność grupy oraz pokrycie oceną krytyczności. Brak oceny krytyczności pozostaje widoczny. Porównuj wyłącznie zapisy zgodne co do modelu bazowego, zbioru dev, protokołu oraz podziału na grupy.
 
-Operator może zaimportować wersjonowany pakiet przez `scripts.academy.quality import`. Pole `cohorts` wiąże nazwy grup z identyfikatorami przypadków. Pole `reviewed_run` wiąże zewnętrzną decyzję z identyfikatorem przebiegu oraz sumami SHA-256 checkpointu i manifestu generacji. Academy pokazuje odnośnik tylko po sprawdzeniu zgodności zapieczętowanych plików tej próby. Ponowny import tego samego rekordu zachowuje jego tożsamość.
+Operator może zaimportować wersjonowany pakiet przez `venom_module_academy.training.scripts.academy.quality import`. Pole `cohorts` wiąże nazwy grup z identyfikatorami przypadków. Pole `reviewed_run` wiąże zewnętrzną decyzję z identyfikatorem przebiegu oraz sumami SHA-256 checkpointu i manifestu generacji. Academy pokazuje odnośnik tylko po sprawdzeniu zgodności zapieczętowanych plików tej próby. Ponowny import tego samego rekordu zachowuje jego tożsamość.
 
 Po zatrzymaniu albo nieudanej generacji użyj ponowienia oceny w przebiegu. Wykonawca odczyta zweryfikowane odpowiedzi zapisane wcześniej w katalogu tego przebiegu, jeśli zgadzają się dane, wagi i protokół. Wygeneruje brakujące odpowiedzi i zapisze nowy kompletny pakiet do ślepej oceny. Kampania używa własnego limitu ponowień i czasu. Jeśli wyczerpała budżet, jej raport wskazuje zatrzymanie.
 
@@ -358,23 +359,32 @@ Po zatrzymaniu albo nieudanej generacji użyj ponowienia oceny w przebiegu. Wyko
 
 W kampanii na stałej liście wybierz dla każdego wariantu model bazowy albo adapter z katalogu Academy. Podgląd zapisuje tożsamość adaptera, sumy kontrolne, rewizję bazy i pochodzenie. Dwa warianty z identyczną recepturą mogą zacząć od różnych wag. Zmiana katalogu lub plików po zapisaniu planu wymaga ponownego planowania.
 
-Operator rejestruje adapter w `<experiment_root>/adapters/<adapter_id>/`. Katalog zawiera `adapter_config.json`, `adapter_model.safetensors`, `hashes.json` z sumami dokładnie tych dwóch plików oraz `adapter.json`. W `adapter.json` wpisz `schema_version: 1`, `adapter_id`, `label`, `model`, `revision`, `snapshot_sha256`, `config_sha256`, `weights_sha256` oraz `source` z polami `identity` i `sha256` identyfikującymi zapieczętowane pochodzenie. Adapter musi pasować do przypiętego modelu Omni i do `rank`, `alpha`, `dropout` oraz modułów LoRA w recepturze. Używaj jedynie zwykłej LoRA dla części językowej.
+Po kwalifikacji Academy zapisuje `adapter.json` i `hashes.json` w
+`<catalog_root>/adapters/<adapter_id>`. Nowy wpis `schema_version: 2` wskazuje
+oryginalny checkpoint przez `artifact_path` względne do
+`OMNI_NATIVE_TEXT_ARTIFACT_ROOT`. Wagi i konfiguracja LoRA pozostają w źródłowym
+katalogu przebiegu. Venom i Academy odczytują ten sam katalog przez
+`OMNI_NATIVE_TEXT_CATALOG_ROOT`. Starsze wpisy `schema_version: 1` korzystają z
+dotychczasowego położenia. Adapter musi pasować do modelu bazowego Omni,
+`rank`, `alpha`, `dropout` i docelowych modułów LoRA. Używaj zwykłej LoRA dla
+części językowej.
 
 W manifeście kampanii CLI podaj np. `"variants": [{}, {"initial_adapter_id": "reviewed-adapter"}]`. Ustaw recepturę profilu zgodną z obydwoma ramionami. Panel i CLI odczytują ten sam plan. Tryb wyboru adaptera startowego jest dostępny dla strategii stałej.
 
 Parametry `rank`, `alpha`, `dropout` oraz `target_modules` w obu ramionach muszą odpowiadać zarejestrowanemu adapterowi. Academy odrzuci plan przy niezgodności.
 
-Nowy przebieg rozpoczyna optymalizację od kroku zero. Runner sprawdza wartości wszystkich tensorów wczytanych z adaptera. Po przerwaniu przebieg kontynuuje z własnego pełnego checkpointu wraz ze stanem optymalizatora, harmonogramu i RNG. Retencja usuwa pliki wynikowe kampanii zgodnie z wybraną polityką. Katalog wejściowy jest niezależny od plików wynikowych.
+Nowy przebieg rozpoczyna optymalizację od kroku zero. Runner sprawdza wartości wszystkich tensorów wczytanych z adaptera. Po przerwaniu przebieg kontynuuje z własnego pełnego checkpointu wraz ze stanem optymalizatora, harmonogramu i RNG. Retencja usuwa wyniki zgodnie z wybraną polityką i chroni checkpointy wskazywane przez zarejestrowane adaptery.
 
 
 ## Audyt mieszanki danych przed treningiem
 
 Najpierw przygotuj i zrecenzuj mapę rekordów train. Plik JSON zawiera `schema_version: 1` oraz `records`. Kluczem mapy jest ID rekordu, a wartością obiekt `{"group":"replay","skill":"state_add"}`. Grupa to `replay` lub `fresh`, a nazwa umiejętności składa się z małych liter ASCII, cyfr, łączników lub podkreśleń. Przypisz dokładnie jedną parę do każdego rekordu. Dla danych strukturalnych sprawdzaj treść nadzorowanej odpowiedzi, żeby odróżnić inicjalizację od aktualizacji, nawet gdy mają wspólną etykietę zadania.
 
-Wygeneruj raport na CPU dla konkretnego limitu wejścia z receptury. Użyj train i roboczego dev właściwego dla tej kampanii.
+Wygeneruj raport na CPU dla konkretnego limitu wejścia z receptury. Użyj train i roboczego dev właściwego dla tej kampanii. Wskaż zweryfikowany checkout Academy przez `academy_checkout`.
 
 ```bash
-bash scripts/academy/omni_pl_chat_audit.sh "$snapshot" "$train" "$dev" \
+bash "$academy_checkout/venom_module_academy/training/worker_payload/scripts/academy/omni_pl_chat_audit.sh" \
+  "$snapshot" "$train" "$dev" \
   "$taxonomy" "$audit_output" "$training_venv" 1280
 ```
 
@@ -393,7 +403,7 @@ Do katalogu profili wgraj `$profile_id.data-audit.json` (wygenerowany `audit.jso
 }
 ```
 
-Odczytaj stan przez `python -m scripts.academy.experiments --root "$experiment_root" audit "$profile_id"` lub w Academy. Raport, taksonomia, dane, przypięta baza, tokenizacja i limit wejścia muszą się zgadzać. Audyt blokuje duplikaty train, dokładnie wspólne znormalizowane pytania lub prefiksy train/dev i niespełnione progi. Porównanie tekstu używa normalizacji NFKC, składania wielkości liter i białych znaków. Nie mierzy podobieństwa semantycznego. Po zmianie plików wygeneruj nowy audyt i zapisz nowy plan.
+Odczytaj stan przez `python -m venom_module_academy.training.scripts.academy.experiments --root "$experiment_root" audit "$profile_id"` lub w Academy. Raport, taksonomia, dane, przypięta baza, tokenizacja i limit wejścia muszą się zgadzać. Audyt blokuje duplikaty train, dokładnie wspólne znormalizowane pytania lub prefiksy train/dev i niespełnione progi. Porównanie tekstu używa normalizacji NFKC, składania wielkości liter i białych znaków. Nie mierzy podobieństwa semantycznego. Po zmianie plików wygeneruj nowy audyt i zapisz nowy plan.
 
 Raport pokazuje liczbę rekordów, liczbę tokenów nadzoru oraz pokrycie umiejętności. Liczniki dotyczą jednego przejścia przez plik train. Trener przed załadowaniem modelu sprawdza sumaryczne pomiary z raportu przy niezależnym kodowaniu. Budżet kroków oraz tryb `loss_mode` określają osobno ekspozycję danych i sposób ważenia straty. Zaliczenie audytu oznacza spełnienie zdefiniowanych warunków składu danych.
 
@@ -405,7 +415,7 @@ Gdy kampania czeka na ocenę checkpointu, `status` zwraca `conversation_review_i
 Przygotuj szablon dla checkpointu ze zwróconego przez kampanię obiektu oczekującej oceny oraz kanonicznego panelu:
 
 ```bash
-python -m scripts.academy.quality --root "$experiment_root" prepare-checkpoint-review pending.json panel.json > request.json
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" prepare-checkpoint-review pending.json panel.json > request.json
 ```
 
 Polecenie sprawdza status, identyfikatory modeli i hash panelu względem wiązania kampanii. Wypełnij wszystkie pola kryteriów i `critical` wartościami `true` lub `false` oraz dane recenzenta. Początkowe wartości `null` nie są oceną i rejestracja ich nie przyjmie. Użyj osobnych odpowiedzi modeli z tej samej próby, zachowując historię każdej rozmowy.
@@ -413,7 +423,7 @@ Polecenie sprawdza status, identyfikatory modeli i hash panelu względem wiązan
 Aby przygotować ślepą paczkę z generacji natywnej, użyj dokładnego obiektu oczekującego checkpointu ze statusu kampanii oraz zapieczętowanych generacji rodzica i checkpointu. Plik datasetu JSONL musi mieć SHA-256 zgodny z `development_identity.dataset_sha256` w wiązaniu. Dla każdej tury rekord musi zawierać `review_group` zgodne z grupą panelu oraz `dialogue.id` i `dialogue.turn_index` odpowiadające rozmowie i pozycji w posortowanych identyfikatorach tur panelu. Identyfikatory kryteriów rekordu muszą odpowiadać kryteriom tury. Dataset musi pokrywać cały panel 0A. Pieczęć potwierdza integralność zapisanej generacji, a pochodzenie wykonania opiera się na zaufaniu do natywnego wykonawcy.
 
 ```bash
-python -m scripts.academy.conversation_blind \
+python -m venom_module_academy.training.scripts.academy.conversation_blind \
   --pending pending.json --panel panel.json --dataset dev.jsonl \
   --parent /sciezka/do/generacji-p13 --candidate /sciezka/do/generacji-checkpointu \
   --output /prywatny/katalog/ocena-01
@@ -424,7 +434,7 @@ Polecenie atomowo tworzy nowy katalog o uprawnieniach 0700. Przekaż recenzentow
 Recenzent zapisuje wypełniony formularz jako `judgments.json`. Podaje identyfikator, notatkę, oceny wszystkich kryteriów i flagę `critical` każdego aliasu w każdej turze. Pole `package_sha256` pozostaje takie jak w formularzu. Gdy wpłynie komplet ocen, operator rejestruje go jednym poleceniem:
 
 ```bash
-python -m scripts.academy.quality --root "$experiment_root" register-blind-review \
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" register-blind-review \
   pending.json /prywatny/katalog/ocena-01 judgments.json
 ```
 
@@ -439,7 +449,7 @@ Import sprawdza zgodność paczki, mapy aliasów, formularza, panelu i wiązania
 Jeżeli używasz ręcznie wypełnionego `request.json`, zarejestruj go poleceniem:
 
 ```bash
-python -m scripts.academy.quality --root "$experiment_root" register-review "$request_json"
+python -m venom_module_academy.training.scripts.academy.quality --root "$experiment_root" register-review "$request_json"
 ```
 
 Polecenie ponownie liczy progi 0A, zapisuje niezmienny `receipt.json` i `judgments.json` atomowo oraz wypisuje wynik. Następne `status`/`advance` kampanii odczyta potwierdzenie i ponownie oceni wyłącznie oczekujące checkpointy. Ponowne zarejestrowanie identycznego pakietu zwraca pierwotny wynik po sprawdzeniu jego integralności. Zmiana danych, recenzenta lub uszkodzenie zapisanych plików powoduje konflikt. Nie edytuj ręcznie zapisanych plików.
@@ -449,7 +459,7 @@ Polecenie ponownie liczy progi 0A, zapisuje niezmienny `receipt.json` i `judgmen
 Do ponownego pomiaru użyj świeżego panelu DEV z 96 rozmowami po cztery tury. Uruchom generację na hoście Academy ze wspólną konfiguracją dzierżaw GPU i wskaż katalog wyników na trwałym dysku.
 
 ```bash
-python -m scripts.academy.conversation_generate \
+python -m venom_module_academy.training.scripts.academy.conversation_generate \
   --panel panel.json --dataset dev.jsonl --snapshot "$snapshot" \
   --venv "$training_venv" --parent "$p13" --parent-step 145 \
   --candidate "$checkpoint" --candidate-step 21 \
@@ -463,9 +473,9 @@ Generacja używa izolowanego wykonawcy Academy i własnej historii każdej rozmo
 Przygotuj pakiet dla recenzenta i przelicz wypełniony formularz.
 
 ```bash
-python -m scripts.academy.conversation_diagnostic cutoff-ceiling "$out" panel.json dev.jsonl
-python -m scripts.academy.conversation_diagnostic prepare "$out" panel.json dev.jsonl "$package"
-python -m scripts.academy.conversation_diagnostic score "$out" "$package" judgments.json
+python -m venom_module_academy.training.scripts.academy.conversation_diagnostic cutoff-ceiling "$out" panel.json dev.jsonl
+python -m venom_module_academy.training.scripts.academy.conversation_diagnostic prepare "$out" panel.json dev.jsonl "$package"
+python -m venom_module_academy.training.scripts.academy.conversation_diagnostic score "$out" "$package" judgments.json
 ```
 
 `cutoff-ceiling` sprawdza zapieczętowaną generację przed oceną treści. Gdy
@@ -477,7 +487,7 @@ Recenzent otrzymuje `reviewer.json` i `judgments-template.json`. Operator zachow
 
 ## Porównanie rozmów Gemma NF4
 
-[gemma_conversation_compare.py](../../scripts/academy/gemma_conversation_compare.py) sprawdza istniejące odpowiedzi modelu `google/gemma-4-12B-it` i adapterów. Katalogi wariantów dostarcza osobny eksperymentalny ewaluator NF4 spoza repozytorium. Wbudowany [conversation_generate.py](../../scripts/academy/conversation_generate.py) zapisuje format 0A z `generation-acceptance.json`, którego ten skrypt nie obsługuje.
+[gemma_conversation_compare.py](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/gemma_conversation_compare.py) sprawdza istniejące odpowiedzi modelu `google/gemma-4-12B-it` i adapterów. Katalogi wariantów dostarcza osobny eksperymentalny ewaluator NF4 spoza repozytorium. Wbudowany [conversation_generate.py](https://github.com/mpieniak01/venom-module-academy/blob/main/venom_module_academy/training/scripts/academy/conversation_generate.py) zapisuje format 0A z `generation-acceptance.json`, którego ten skrypt nie obsługuje.
 
 Panel to niepusta tablica JSON. Każdy obiekt ma unikalne `id` i niepustą listę `turns` z tekstami użytkownika. W każdym katalogu wariantu obowiązują trzy rodzaje plików.
 
@@ -486,11 +496,11 @@ Panel to niepusta tablica JSON. Każdy obiekt ma unikalne `id` i niepustą list�
 - `complete.json` zawiera ten sam `identity`, liczniki `conversations` i `turns`, `diagnostic_only=true` i `sha256` tablicy obiektów z plików przypadków w kolejności panelu. Odcisk obiektu JSON to SHA-256 z `json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")`.
 
 ```bash
-python -m scripts.academy.gemma_conversation_compare reuse-base \
+python -m venom_module_academy.training.scripts.academy.gemma_conversation_compare reuse-base \
   --panel panel.json --source stara-baza --expected plan/identity.json --target baza
-python -m scripts.academy.gemma_conversation_compare blind \
+python -m venom_module_academy.training.scripts.academy.gemma_conversation_compare blind \
   --panel panel.json --base baza --adapter kandydat --rubric rubric.md --output pakiet
-python -m scripts.academy.gemma_conversation_compare compare \
+python -m venom_module_academy.training.scripts.academy.gemma_conversation_compare compare \
   --panel panel.json --base baza --adapter kandydat --rubric rubric.md \
   --blind pakiet/reviewer.json --key pakiet/key.json --review oceny.json --output raport.json
 ```

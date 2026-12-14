@@ -571,18 +571,7 @@ def configure_local_settings(tmp_path_factory) -> Dict[str, Any]:
     for attr, value in overrides.items():
         setattr(SETTINGS, attr, value)
 
-    # Utrzymaj spójną ścieżkę jobs history także dla helperów korzystających
-    # z modułowej stałej, aby testy nie zapisywały do ./data/training/jobs.jsonl.
-    from venom_core.api.routes import academy as academy_routes
-
-    original_jobs_history_file = academy_routes.JOBS_HISTORY_FILE
-    academy_routes.JOBS_HISTORY_FILE = (
-        Path(overrides["ACADEMY_TRAINING_DIR"]) / "jobs.jsonl"
-    )
-
     yield original_values
-
-    academy_routes.JOBS_HISTORY_FILE = original_jobs_history_file
 
     for attr, value in original_values.items():
         setattr(SETTINGS, attr, value)

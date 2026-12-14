@@ -67,6 +67,11 @@ def _parse_imported_modules(file_path: Path, module_name: str) -> list[str]:
             resolved = _resolve_from_import(module_name, node.module, node.level)
             if resolved:
                 imported.add(resolved)
+                imported.update(
+                    f"{resolved}.{alias.name}"
+                    for alias in node.names
+                    if alias.name != "*"
+                )
     return sorted(imported)
 
 

@@ -715,10 +715,10 @@ def test_priority_orders_optional_tests_without_making_them_mandatory():
 @pytest.mark.parametrize(
     "statement",
     [
-        "import venom_core.services.functiongemma.dataset as subject",
-        "from venom_core.services.functiongemma.dataset import export_decisions",
-        "from venom_core.services.functiongemma import dataset as subject",
-        "def helper():\n    from venom_core.services.functiongemma import dataset",
+        "import venom_core.services.catalog_fixture.dataset as subject",
+        "from venom_core.services.catalog_fixture.dataset import export_decisions",
+        "from venom_core.services.catalog_fixture import dataset as subject",
+        "def helper():\n    from venom_core.services.catalog_fixture import dataset",
     ],
 )
 def test_direct_import_survives_budget_without_matching_filename(
@@ -736,10 +736,10 @@ def test_direct_import_survives_budget_without_matching_filename(
         statement + "\nimport pytest\npytestmark = pytest.mark.live_model\n"
     )
     Path(mention).write_text(
-        'mock_target = "venom_core.services.functiongemma.dataset"\n'
+        'mock_target = "venom_core.services.catalog_fixture.dataset"\n'
     )
     files = [direct, live, mention]
-    changed = ["venom_core/services/functiongemma/dataset.py"]
+    changed = ["venom_core/services/catalog_fixture/dataset.py"]
     monkeypatch.setattr(module, "git_changed_files", lambda _base: changed)
     monkeypatch.setattr(module, "all_test_files", lambda: files)
     monkeypatch.setattr(module, "related_tests_for_modules", lambda *_args: set(files))
@@ -762,8 +762,8 @@ def test_direct_import_requires_exact_module_and_readable_source(tmp_path):
     """Reject textual mentions, relative imports and unreadable or unrelated sources."""
     module = _load_module()
     sources = [
-        "from venom_core.services.functiongemma.dataset_extra import helper\n",
-        "# from venom_core.services.functiongemma import dataset\n",
+        "from venom_core.services.catalog_fixture.dataset_extra import helper\n",
+        "# from venom_core.services.catalog_fixture import dataset\n",
         "from .dataset import helper\n",
         "def invalid(:\n",
     ]
@@ -775,7 +775,7 @@ def test_direct_import_requires_exact_module_and_readable_source(tmp_path):
     paths.append(str(tmp_path / "test_missing.py"))
     assert (
         module.direct_tests_for_modules(
-            ["venom_core/services/functiongemma/dataset.py"], paths
+            ["venom_core/services/catalog_fixture/dataset.py"], paths
         )
         == set()
     )

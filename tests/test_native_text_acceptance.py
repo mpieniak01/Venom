@@ -2,8 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from scripts.academy import native_text_acceptance as acceptance
-from scripts.academy.native_text_acceptance import run_acceptance
+from scripts.llm import native_text_acceptance as acceptance
+from scripts.llm.native_text_acceptance import run_acceptance
 
 
 def proof(main):

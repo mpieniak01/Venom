@@ -12,7 +12,7 @@ import {
   enrichInstalledModel,
 } from "../lib/model-domain-mapper";
 import type { ModelCatalogEntry, ModelInfo } from "../lib/types";
-import type { TrainableModelInfo } from "../lib/academy-api";
+import type { TrainableModelInfo } from "../lib/models-api";
 
 describe("model-domain-mapper", () => {
   describe("inferSourceType", () => {

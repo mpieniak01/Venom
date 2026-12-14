@@ -73,11 +73,11 @@ def module_application(manifest_path: Path) -> Any:
         iter_api_module_manifests,
         validate_optional_modules_config,
     )
-    from venom_core.version import APP_VERSION
+    from venom_core.version import APP_VERSION, MODULE_RUNTIME_VERSION
 
     settings = SimpleNamespace(
         API_OPTIONAL_MODULES="manifest:" + str(manifest_path.resolve()),
-        CORE_RUNTIME_VERSION=APP_VERSION,
+        CORE_RUNTIME_VERSION=MODULE_RUNTIME_VERSION,
     )
     errors = validate_optional_modules_config(settings)
     if errors:

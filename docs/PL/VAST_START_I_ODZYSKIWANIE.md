@@ -77,7 +77,7 @@ nie naprawiaj tego przez `chmod 666` na sockecie, globalne zaufanie Git ani
 uprzywilejowane uruchamianie kontenerów zadań.
 
 Na hoście ma być czysty checkout dokładnego zatwierdzonego SHA. Użyj
-`scripts/remote_training_host/prepare.py`: plan → apply. `uv` i archiwa można
+[modułu przygotowania hosta Academy](https://github.com/mpieniak01/venom-module-academy/blob/main/docs/remote-training-host.md) z przypiętymi SHA Academy i Venoma. Zastosuj plan, wskazując dotychczasowy snapshot modelu. `uv` i archiwa można
 przesłać z lokalnego cache po sprawdzeniu SHA; nie instaluj pełnej aplikacji ani
 losowych pakietów do obejścia pojedynczego importu. Generyczny obraz Axolotl
 Python 3.12 nie zastępuje natywnego Granite Python 3.14.8 z oboma lockami.
@@ -94,7 +94,7 @@ nowe smoke. Zachowaj poprzedni pakiet i logi. Zmiana samego oracle oceny nie
 wymaga ponownego treningu; wymaga wersjonowanego dowodu nowej oceny.
 
 Dla Gemmy również sam kontroler `prepare.py` uruchamiaj przez zarządzany Python
-3.14.8: `uv run --no-project --python 3.14.8 python scripts/remote_training_host/prepare.py`.
+3.14.8: `uv run --no-project --python 3.14.8 python -m venom_module_academy.training.scripts.remote_training_host.prepare`.
 Systemowy Python 3.10 nie obsługuje walidacji hashy snapshotu. Katalog snapshotu
 musi kończyć się przypiętym SHA rewizji, a nie aliasem wariantu.
 

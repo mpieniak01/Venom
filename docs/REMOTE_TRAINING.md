@@ -10,32 +10,33 @@ are fixed RPC operations, not arbitrary command execution from a model or manife
 
 ## Host preparation and live progress
 
-The native host helper is `scripts/remote_training_host/prepare.py`; the
-[Polish operator runbook](PL/ZDALNY_TRENING.md#prosta-ścieżka-operatora) contains the
-complete ordered workflow. For training plus Docker-based evaluation on one Vast
-host, select a VM-capable offer and the official Ubuntu VM template, not the
-generic Axolotl container. Follow the [startup/recovery checklist](PL/VAST_START_I_ODZYSKIWANIE.md).
-On an already rented Linux amd64/NVIDIA SSH host,
-prepare a clean reviewed checkout and invoke:
+For training and Docker-based evaluation on the same Vast host, select a
+VM-capable offer and the official Ubuntu VM template. Follow the
+[startup and recovery checklist](PL/VAST_START_I_ODZYSKIWANIE.md) and the
+[Academy host preparation runbook](https://github.com/mpieniak01/venom-module-academy/blob/main/docs/remote-training-host.md). Use separate,
+clean Academy and Venom checkouts pinned to their full reviewed SHAs on the
+existing Linux amd64/NVIDIA SSH host. Point the worker to its established,
+provenance-verified snapshot directory.
 
 ```bash
-python3 /workspace/venom/scripts/remote_training_host/prepare.py \
-  --code-root /workspace/venom --commit <REVIEWED_40_CHAR_SHA> --uv /usr/local/bin/uv
-# Inspect the plan, then repeat with --apply.
+cd /workspace/academy
+python3 -m venom_module_academy.training.scripts.remote_training_host.prepare \
+  --commit "$ACADEMY_SHA" --core-root /workspace/venom --core-commit "$VENOM_SHA" \
+  --uv /usr/local/bin/uv --snapshot /workspace/models/"$MODEL_REVISION"
 ```
 
-Use an existing operator-installed `uv` to install managed Python 3.14.8, or pass
-`--python /path/to/python3.14` instead. Apply creates a separate training venv,
-installs both hash-locked requirements, probes the environment, downloads the
-pinned model snapshot and initializes the host. It never rents or starts training.
-It requires NVIDIA driver/nvidia-smi, setpriv, SSH, and sufficient free space.
-`--offline-model` reuses a previously prepared, provenance/hash-verified snapshot.
-No curl installer or application venv modification is involved.
+Inspect the plan before adding `--apply`. An existing Python 3.14.8 interpreter
+can be selected with `--python /path/to/python3.14`. Apply creates the separate
+worker environment, installs Academy's hash-locked dependencies, verifies the
+existing snapshot and initializes the host. It requires the NVIDIA driver,
+`nvidia-smi`, `setpriv`, SSH and sufficient free space. Retain the original
+checkout SHA and RPC wrapper when resuming an existing job.
+Install the Venom Academy package in the controller environment to use its CLI.
 The returned `remote_python` wrapper supplies the reviewed PYTHONPATH and model
 interpreter; pass it to **every** SSH operation:
 
 ```bash
-python scripts/remote_training.py --host gpu-training \
+venom-academy-remote-training --host gpu-training \
   --remote-python /workspace/data/remote-training/rpc-python \
   watch --run-id granite-remote-01 --interval 5 --max-seconds 3600
 ```
@@ -59,8 +60,7 @@ Before GPU comparisons, load the exact frozen benchmark image on the selected
 host and run:
 
 ```bash
-cd /workspace/venom
-/workspace/data/remote-training/rpc-python -m scripts.remote_training_host.check_sandbox \
+/workspace/data/remote-training/rpc-python -m venom_module_academy.training.scripts.remote_training_host.check_sandbox \
   --cases /workspace/benchmarks/dialogue/manifest.json
 ```
 
@@ -76,7 +76,7 @@ existing native G01 encoder/worker and the qualified **Linux amd64 Python 3.14.8
 training lock. Do not run Granite through `text/completion`, or claim the generic
 image is qualified. The SSH controller may use a different Python, but its trusted
 host configuration selects the actual model interpreter and reviewed code checkout.
-Install the training lock plus `requirements-remote-training-control.txt` together
+Academy installs the hash-locked GPU and remote-control dependencies together
 in the separate model environment. Never update the application venv to do this.
 `remote_env` checks installed versions/imports and pip check before model work.
 A real host/GPU smoke is still required. Keep the requested 100 GB disk allocation;
@@ -89,29 +89,13 @@ uploads weights, tokens or credentials. Native workers use offline model loading
 
 ## Prepare the host explicitly
 
-Install only in the separate Python 3.14.8 model component, with matching CUDA/driver
-and the exact source checkout (commands run on the prepared remote host):
-
-```bash
-/workspace/training-venv/bin/python -m pip install --require-hashes \
-  -r requirements/locks/granite-operator-training-linux-py314.txt \
-  -r requirements-remote-training-control.txt
-PYTHONPATH=/workspace/venom /workspace/training-venv/bin/python \
-  -m venom_core.services.remote_training.remote_env --code-root /workspace/venom
-```
-
-This does not create or update the application's environment. The component must
-already have the required Python ABI; a Python 3.12 venv is rejected. Before updates,
-the worker requires at least 10 GiB free for output; choose model-specific extra
-capacity in addition to that floor. With this component ready:
-
-```bash
-PYTHONPATH=/workspace/venom /workspace/training-venv/bin/python -m venom_core.services.remote_training.cli host-init \
-  --root /workspace/data/remote-training \
-  --worker-python /workspace/training-venv/bin/python \
-  --snapshot /workspace/models/4e9c275e232f10211ec88644d106a1f6a1b60e06 \
-  --admission-db /workspace/data/runtime-admission.sqlite3 --code-root /workspace/venom
-```
+Use the host preparation command above to initialize the component with the
+native Python 3.14.8 interpreter, the two pinned checkouts and the existing model
+snapshot. The Academy checkout ships both install inputs in
+`venom_module_academy/training/locks`. The worker requires at least 10 GiB of
+free space for output before updates, in addition to model-specific capacity.
+Pass `--admission-db /workspace/data/runtime-admission.sqlite3` when that is
+the shared ledger for the host.
 
 On a dedicated GPU machine use its shared host admission ledger. If other Venom
 consumers exist, use their actual ledger, not a new namespace. The remote code must
@@ -126,9 +110,9 @@ Use the qualified tokenizer component. Paths below are operator-provided local
 paths; session data belongs under ignored `data/training/`, never the code folder.
 
 ```bash
-python scripts/remote_training.py pack --run-id granite-remote-01 \
+venom-academy-remote-training pack --run-id granite-remote-01 \
   --source /data/granite/pilot --manifest /data/granite/pilot/pilot-manifest.json \
-  --profile config/granite_operator_profile.json \
+  --profile /workspace/academy/venom_module_academy/training/profiles/granite_operator_profile.json \
   --snapshot /models/4e9c275e232f10211ec88644d106a1f6a1b60e06 \
   --output data/training/remote-01/input.zip --dataset domain --updates 100 --max-seconds 3600
 ```
@@ -145,14 +129,14 @@ host/GPU/boot/runtime qualification is separate. All source files are hash-verif
 Use the same connection options for all commands:
 
 ```bash
-python scripts/remote_training.py --host gpu-training --ssh-config ~/.ssh/config upload --bundle data/training/remote-01/input.zip
-python scripts/remote_training.py --host gpu-training start --run-id granite-remote-01 --stage smoke
-python scripts/remote_training.py --host gpu-training status --run-id granite-remote-01
-python scripts/remote_training.py --host gpu-training logs --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training --ssh-config ~/.ssh/config upload --bundle data/training/remote-01/input.zip
+venom-academy-remote-training --host gpu-training start --run-id granite-remote-01 --stage smoke
+venom-academy-remote-training --host gpu-training status --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training logs --run-id granite-remote-01
 # Only after the matching native smoke PASS and explicit operator decision:
-python scripts/remote_training.py --host gpu-training start --run-id granite-remote-01 --stage train
-python scripts/remote_training.py --host gpu-training stop --run-id granite-remote-01
-python scripts/remote_training.py --host gpu-training resume --run-id granite-remote-01 \
+venom-academy-remote-training --host gpu-training start --run-id granite-remote-01 --stage train
+venom-academy-remote-training --host gpu-training stop --run-id granite-remote-01
+venom-academy-remote-training --host gpu-training resume --run-id granite-remote-01 \
   --checkpoint attempts/0002/result/stages/train-first/checkpoint
 ```
 
@@ -173,11 +157,11 @@ not part of CI. The code checks the same G01 contract rather than forging a PASS
 ## Collect and locally verify
 
 ```bash
-python scripts/remote_training.py --host gpu-training collect --run-id granite-remote-01 \
+venom-academy-remote-training --host gpu-training collect --run-id granite-remote-01 \
   --output data/training/remote-01/result.zip --include-checkpoint
-python scripts/remote_training.py inspect-result --input-bundle data/training/remote-01/input.zip \
+venom-academy-remote-training inspect-result --input-bundle data/training/remote-01/input.zip \
   --bundle data/training/remote-01/result.zip
-python scripts/remote_training.py import-result --input-bundle data/training/remote-01/input.zip \
+venom-academy-remote-training import-result --input-bundle data/training/remote-01/input.zip \
   --bundle data/training/remote-01/result.zip --quarantine data/training/quarantine \
   --registry data/training/imported
 ```
@@ -225,7 +209,7 @@ If an attempt fails before producing a checkpoint (for example GPU busy or
 preflight rejection), retry explicitly with:
 
 ```bash
-python scripts/remote_training.py --host gpu-training retry --run-id granite-remote-01 --from-attempt 1
+venom-academy-remote-training --host gpu-training retry --run-id granite-remote-01 --from-attempt 1
 ```
 
 Use the failed attempt number returned by status. The same retry token is
@@ -244,7 +228,7 @@ any output pathname in request content.
 
 ## Paired behavioral evaluation
 
-After verified collection, use `python -m scripts.granite_operator.remote_comparison`
+After verified collection, use `python -m venom_module_academy.training.scripts.granite_operator.remote_comparison`
 with the fixed local cases manifest, remote result path and confirmed adapter SHA.
 Inference stays on the SSH GPU host; existing isolated Docker tools and oracles run
 locally. Keep the comparison receipt with the private experiment report.
@@ -253,7 +237,7 @@ This is separately operator-started evaluation, never an automatic training step
 
 ### Configurable evaluation on one host
 
-Use `python -m scripts.granite_operator.comparison` for a collected training result.
+Use `python -m venom_module_academy.training.scripts.granite_operator.comparison` for a collected training result.
 The process runs **model inference, Docker tools and independent oracles on the same
 machine**. Invoke it locally, or invoke the same command inside an SSH session on
 the training host. `--execution-host` records the operator-selected placement; it
@@ -262,7 +246,7 @@ remains a split local-tools/remote-model bridge and does not gain these flags.
 
 ```bash
 source .venv/bin/activate
-python -m scripts.granite_operator.comparison \
+python -m venom_module_academy.training.scripts.granite_operator.comparison \
   --host-root /absolute/configured-host-root \
   --adapter-root /absolute/verified-result-directory \
   --expected-adapter-sha256 <sha256> \
@@ -359,13 +343,13 @@ recipes and run receipts remain under ignored `data/training/`.
 
 ### Comparing QLoRA and BF16 LoRA
 
-`config/granite_operator_qlora.json` and `config/granite_operator_lora.json`
+`venom_module_academy/training/profiles/granite_operator_qlora.json` and `venom_module_academy/training/profiles/granite_operator_lora.json`
 freeze the same rank-16 q/k/v/o setup, row-order policy and optimizer controls;
 only base precision differs. Start each from the pinned base, with a separate
 smoke and run identity. Do not resume the selected production candidate as an
 experiment or resume between precisions.
 
-For collected remote adapters, `scripts.granite_operator.comparison` accepts
+For collected remote adapters, `venom_module_academy.training.scripts.granite_operator.comparison` accepts
 `--inference-precision trained|nf4|bf16` (default `trained`). It preserves the
 original artifact/profile identity and records training and actual inference
 precision separately. Compare both training methods at the same deployment
@@ -375,7 +359,7 @@ outputs separate for each precision; changed comparison identities reject resume
 
 ### One selected adapter and two prepared experiments
 
-Use `scripts/granite_experiments.py select` with an explicit expected archive SHA
+Use `venom-academy-granite-experiments select` with an explicit expected archive SHA
 and checkpoint step to record a single selection in the ignored
 `data/training/selected-adapter.json`. Selection verifies the archive, extracted
 bytes and checkpoint metrics on CPU. It does not assert a local GPU reload,

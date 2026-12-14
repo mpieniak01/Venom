@@ -264,10 +264,10 @@ test-202c7-signed-activation-success:
 
 test-202d-lora-onnx-deploy:
 	@echo "🧪 202D: unit tests — LoRA direct deploy do ONNX runtime (P0)"
-	@$(PYTHON_BIN) -m pytest tests/test_academy_202d_lora_onnx_deploy.py -v
+	@$(PYTHON_BIN) -m pytest tests/test_adapter_202d_lora_onnx_deploy.py -v
 
 test-202d-lora-onnx-smoke:
-	@echo "🧪 202D: smoke P0 — onnx_compatibility_flag + direct_deploy + rollback"
+	@echo "🧪 202D: smoke P0 — direct_deploy + rollback + shared adapter catalog"
 	@$(PYTHON_BIN) scripts/dev/202d_lora_onnx_direct_deploy_smoke.py
 
 test-202d-all: test-202d-lora-onnx-deploy test-202d-lora-onnx-smoke

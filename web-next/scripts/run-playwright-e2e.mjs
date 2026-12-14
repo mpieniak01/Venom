@@ -9,7 +9,6 @@ import { playwrightReportStatus } from "./e2e-profile-status.mjs";
 
 const profiles = {
   smoke: ["tests/smoke.spec.ts", "tests/model-introspection-drift-smoke.spec.ts", "tests/theme-cascade.spec.ts", "--workers=1"],
-  academy: ["tests/academy-smoke.spec.ts", "--workers=1"],
   latency: ["tests/perf/chat-latency.spec.ts", "--workers=1"],
   functional: ["tests/chat-mode-routing.spec.ts", "tests/streaming.spec.ts", "tests/chat-context-icons.spec.ts"],
   prod: [],

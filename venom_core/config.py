@@ -4,6 +4,8 @@ from typing import Literal, Self
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from venom_core.version import MODULE_RUNTIME_VERSION
+
 
 def _normalize_environment_role(raw: str | None) -> str:
     role = (raw or "").strip().lower()
@@ -664,8 +666,8 @@ class Settings(BaseSettings):
     MODULE_EXAMPLE_ALLOWED_USERS: str = ""  # CSV, puste = brak ograniczeń
     MODULE_EXAMPLE_TARGET: str = ""  # Opcjonalny cel demonstracyjny modułu
     API_OPTIONAL_MODULES: str = ""  # CSV: manifest:/abs/path/module.json
-    # Module ABI 1.6 exposes the MAF-backed agent/tool contracts.
-    CORE_RUNTIME_VERSION: str = "1.6.0"
+    # Module ABI 1.11 includes the training module host and inference contracts.
+    CORE_RUNTIME_VERSION: str = MODULE_RUNTIME_VERSION
     CORE_MODULE_API_VERSION: str = "1.0.0"
 
     # Konfiguracja Tokenomics (Dashboard v2.3)

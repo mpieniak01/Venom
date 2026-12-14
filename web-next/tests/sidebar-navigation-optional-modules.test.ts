@@ -1,66 +1,44 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { activeSidebarRoute, getNavigationItems, getSidebarNavigation } from "../components/layout/sidebar-helpers";
+import { activeSidebarRoute, coreNavItems, getNavigationItems, getSidebarNavigation } from "../components/layout/sidebar-helpers";
 
-const originalChatFlag = process.env.NEXT_PUBLIC_FEATURE_CHAT2;
-
-const originalRiderFlag = process.env.NEXT_PUBLIC_FEATURE_RIDER;
-const originalFlag = process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE;
-const originalSmartHomeFlag = process.env.NEXT_PUBLIC_FEATURE_SMART_HOME;
+const featureFlags = [
+  "NEXT_PUBLIC_FEATURE_ACADEMY",
+  "NEXT_PUBLIC_FEATURE_CHAT2",
+  "NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE",
+] as const;
+const originalFlags = featureFlags.map((key) => [key, process.env[key]] as const);
 
 afterEach(() => {
-  if (originalChatFlag === undefined) delete process.env.NEXT_PUBLIC_FEATURE_CHAT2;
-  else process.env.NEXT_PUBLIC_FEATURE_CHAT2 = originalChatFlag;
-  if (originalRiderFlag === undefined) delete process.env.NEXT_PUBLIC_FEATURE_RIDER;
-  else process.env.NEXT_PUBLIC_FEATURE_RIDER = originalRiderFlag;
-  if (originalFlag === undefined) {
-    delete process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE;
-  } else {
-    process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE = originalFlag;
+  for (const [key, value] of originalFlags) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
-
-  if (originalSmartHomeFlag === undefined) {
-    delete process.env.NEXT_PUBLIC_FEATURE_SMART_HOME;
-    return;
-  }
-  process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = originalSmartHomeFlag;
 });
 
-async function loadNavigationItems() {
-  const mod = await import(`../components/layout/sidebar-helpers.ts?ts=${Date.now()}`);
-  return mod.getNavigationItems();
-}
-
 describe("sidebar optional modules", () => {
-  it("does not include Rider when its feature flag is disabled", async () => {
-    process.env.NEXT_PUBLIC_FEATURE_RIDER = "false";
-    const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/rider"), false);
-  });
-  it("includes Rider when enabled while preserving the other modules", async () => {
-    process.env.NEXT_PUBLIC_FEATURE_RIDER = "true";
-    process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "true";
-    const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/rider"), true);
-    assert.equal(items.some((item: { href?: string }) => item.href === "/smart-life"), true);
-  });
-
-  it("does not include module-example when feature flag is disabled", async () => {
+  it("does not include module-example when its flag is disabled", () => {
     process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE = "false";
-    const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/module-example"), false);
+    assert.equal(getNavigationItems().some((item) => item.href === "/module-example"), false);
   });
 
-  it("includes module-example when feature flag is enabled", async () => {
+  it("uses the enabled module's localized labels from the manifest", () => {
     process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE = "true";
-    const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/module-example"), true);
+    const labels = [
+      ["pl", "Moduł przykładowy"],
+      ["en", "Module Example"],
+      ["de", "Beispielmodul"],
+    ] as const;
+    for (const [language, label] of labels) {
+      const item = getNavigationItems(language).find(({ href }) => href === "/module-example");
+      assert.equal(item?.label, label);
+    }
   });
 
-  it("hides Smart Life when its feature flag is disabled", async () => {
-    process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "false";
-    const items = await loadNavigationItems();
-    assert.equal(items.some((item: { href?: string }) => item.href === "/smart-life"), false);
+  it("shows Academy only through the optional module registry", () => {
+    process.env.NEXT_PUBLIC_FEATURE_ACADEMY = "false";
+    assert.ok(coreNavItems.every(({ href }) => href !== "/academy"));
+    assert.ok(getNavigationItems().every(({ href }) => href !== "/academy"));
   });
 });
 

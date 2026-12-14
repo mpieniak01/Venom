@@ -77,14 +77,14 @@ changed between milestones. Optimizer/RNG continuation remains host-bound.
 ## Dialogue evaluation is another independent step
 
 ```bash
-python -m scripts.granite_operator.dialogue_cases \
+python -m venom_module_academy.training.scripts.granite_operator.dialogue_cases \
   --material /absolute/reviewed-material --output /absolute/new-dialogue-benchmark
 ```
 
 The freezer checks the audited material inventory and publishes the manifest only
 after a complete staged copy. Repeating the same successful freeze verifies and
 reuses it; a failed publication does not change training data. Use its manifest
-with `scripts.granite_operator.comparison` for any one candidate. Model, tools and
+with `venom_module_academy.training.scripts.granite_operator.comparison` for any one candidate. Model, tools and
 oracles run together on the selected host, with the configured parallel policy.
 
 Frozen `followups` are supplied only after `Finish needs_input`. The oracle checks

@@ -39,56 +39,6 @@ def test_initialize_calendar_skill_branches():
         assert skill is not None
 
 
-def test_initialize_academy_branches():
-    logger = _logger()
-    settings = SimpleNamespace(ENABLE_ACADEMY=False, ACADEMY_ENABLE_GPU=False)
-    professor, curator, habitat = bootstrap_agents.initialize_academy(
-        settings=settings,
-        logger=logger,
-        lessons_store=object(),
-        get_orchestrator_kernel=lambda: None,
-    )
-    assert (professor, curator, habitat) == (None, None, None)
-
-    prof_mod = ModuleType("venom_core.agents.professor")
-    gpu_mod = ModuleType("venom_core.infrastructure.gpu_habitat")
-    cur_mod = ModuleType("venom_core.learning.dataset_curator")
-
-    class _Professor:
-        def __init__(self, **_kwargs):
-            pass
-
-    class _GPU:
-        def __init__(self, **_kwargs):
-            pass
-
-    class _Cur:
-        def __init__(self, **_kwargs):
-            pass
-
-    prof_mod.Professor = _Professor
-    gpu_mod.GPUHabitat = _GPU
-    cur_mod.DatasetCurator = _Cur
-    with patch.dict(
-        "sys.modules",
-        {
-            prof_mod.__name__: prof_mod,
-            gpu_mod.__name__: gpu_mod,
-            cur_mod.__name__: cur_mod,
-        },
-    ):
-        settings = SimpleNamespace(ENABLE_ACADEMY=True, ACADEMY_ENABLE_GPU=False)
-        professor, curator, habitat = bootstrap_agents.initialize_academy(
-            settings=settings,
-            logger=logger,
-            lessons_store=object(),
-            get_orchestrator_kernel=lambda: object(),
-        )
-        assert professor is not None
-        assert curator is not None
-        assert habitat is not None
-
-
 @pytest.mark.asyncio
 async def test_initialize_node_manager_and_memory_stores(tmp_path: Path):
     logger = _logger()
@@ -553,9 +503,7 @@ async def test_runtime_stack_guard_branches_for_disabled_or_invalid_config(
     )
 
 
-def test_bootstrap_agents_import_and_exception_fallbacks(
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_calendar_skill_initialization_failure():
     logger = _logger()
 
     calendar_mod = ModuleType("venom_core.execution.skills.google_calendar_skill")
@@ -573,42 +521,3 @@ def test_bootstrap_agents_import_and_exception_fallbacks(
             )
             is None
         )
-
-    prof_mod = ModuleType("venom_core.agents.professor")
-    gpu_mod = ModuleType("venom_core.infrastructure.gpu_habitat")
-    cur_mod = ModuleType("venom_core.learning.dataset_curator")
-
-    class _Professor:
-        def __init__(self, **_kwargs):
-            pass
-
-    class _GPU:
-        def __init__(self, **_kwargs):
-            pass
-
-    class _Curator:
-        def __init__(self, **_kwargs):
-            pass
-
-    prof_mod.Professor = _Professor
-    gpu_mod.GPUHabitat = _GPU
-    cur_mod.DatasetCurator = _Curator
-
-    with patch.dict(
-        "sys.modules",
-        {
-            prof_mod.__name__: prof_mod,
-            gpu_mod.__name__: gpu_mod,
-            cur_mod.__name__: cur_mod,
-        },
-    ):
-        professor, curator, habitat = bootstrap_agents.initialize_academy(
-            settings=SimpleNamespace(ENABLE_ACADEMY=True, ACADEMY_ENABLE_GPU=True),
-            logger=logger,
-            lessons_store=object(),
-            get_orchestrator_kernel=lambda: None,
-        )
-
-    assert professor is None
-    assert curator is not None
-    assert habitat is not None

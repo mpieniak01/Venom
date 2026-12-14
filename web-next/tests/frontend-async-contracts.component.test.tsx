@@ -3,7 +3,6 @@ import { afterEach, describe, it, mock } from "node:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 
 import { ControlPanels } from "../components/workflow-control/ControlPanels";
-import { AcademyDashboard } from "../components/academy/academy-dashboard";
 import { QuickActions } from "../components/layout/quick-actions";
 import { useQueueStatus } from "../hooks/use-api";
 import { LanguageSwitcher } from "../components/layout/language-switcher";
@@ -97,14 +96,6 @@ describe("detached initialization preserves its error boundary", () => {
     await waitFor(() => assert.equal(hook.result.current.loading, false));
     assert.equal(hook.result.current.error, null);
     assert.deepEqual(hook.result.current.trainableModels, []);
-  });
-
-  it("shows the Academy initial request error and finishes loading", async () => {
-    mock.method(console, "error", () => {});
-    globalThis.fetch = async () => { throw new Error("academy offline"); };
-    render(<AcademyDashboard />);
-    const error = await screen.findByText(/academy offline/, {}, { timeout: 2000 });
-    assert.match(error.textContent ?? "", /academy offline/);
   });
 });
 

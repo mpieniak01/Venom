@@ -43,29 +43,31 @@ model.
 
 ## Commands
 
-Run from the repository root with the project environment active. The optional
-control dependency is declared in `requirements-gemma4-operator-control.txt`.
+Run from the repository root with the project environment active and the
+Venom Academy package installed. Set `academy_checkout` to the reviewed Academy
+checkout to install its optional control dependencies.
 The feature imports no Torch/Transformers model runtime during CPU preparation.
 
 ```bash
 source .venv/bin/activate
-python -m pip install -r requirements-gemma4-operator-control.txt
-python scripts/gemma4_operator.py plan
+academy_checkout=/workspace/academy
+python -m pip install -r "$academy_checkout/venom_module_academy/training/locks/requirements-gemma4-operator-control.txt"
+venom-academy-gemma4-operator plan
 ```
 
-The profile defaults to `config/gemma4_operator_profile.json`. Its revision and
+The profile defaults to `venom_module_academy/training/profiles/gemma4_operator_profile.json`. Its revision and
 metadata hashes are public checkpoint metadata; they do not certify weight
 bytes or a locally installed snapshot. To verify an explicitly materialized
 snapshot's declared metadata files:
 
 ```bash
-python scripts/gemma4_operator.py verify-snapshot \
+venom-academy-gemma4-operator verify-snapshot \
   --snapshot data/training/gemma-snapshot \
   --output .venom_runtime/gemma4/snapshot-evidence.json
 ```
 
 Inputs and evidence outputs are constrained to repository data/training and
-.venom_runtime/gemma4. Profiles may also be read from repository config.
+.venom_runtime/gemma4. The bundled operator profiles come from Academy.
 An operator can explicitly approve an additional absolute root with
 GEMMA_OPERATOR_DATA_ROOT (for example an isolated mounted remote workspace).
 Symlinked files and parent directories, traversal outside the approved roots and
@@ -83,7 +85,7 @@ The input is one JSON object mapping split names to lists of canonical
 Do not concatenate retained versions as independent corpora.
 
 ```bash
-python scripts/gemma4_operator.py prepare-material \
+venom-academy-gemma4-operator prepare-material \
   --input data/training/gemma-source-splits.json \
   --output data/training/gemma-candidate/material.json
 ```
@@ -107,11 +109,11 @@ uploads. This does not turn a historical or synthetic reserve into an independen
 final benchmark.
 
 ```bash
-python scripts/gemma4_operator.py freeze-material \
+venom-academy-gemma4-operator freeze-material \
   --input data/training/gemma-source-splits.json \
   --output data/training/gemma-candidate/release.json
-python scripts/gemma4_operator.py qualify-cases \
-  --manifest config/gemma4_operator_benchmark/manifest.json \
+venom-academy-gemma4-operator qualify-cases \
+  --manifest "$academy_checkout/venom_module_academy/training/profiles/gemma4_operator_benchmark/manifest.json" \
   --output .venom_runtime/gemma4/reference-qualification.json
 ```
 
@@ -183,7 +185,7 @@ Export is an explicit CPU step; a successful task is not automatically a trainin
 sample:
 
 ```bash
-python scripts/gemma4_operator.py export-experience \
+venom-academy-gemma4-operator export-experience \
   --task data/training/experience/task.json \
   --receipt data/training/experience/review.json \
   --evidence data/training/experience/replay-evidence.json \
@@ -225,7 +227,7 @@ the pinned profile. Observation input contains `identity` including `enable_thin
 `stages`, each with a `stage` name and the same identity fields.
 
 ```bash
-python scripts/gemma4_operator.py readiness \
+venom-academy-gemma4-operator readiness \
   --request data/training/gemma-runtime-request.json \
   --observed data/training/gemma-runtime-observed.json \
   --output .venom_runtime/gemma4/runtime-evidence.json
@@ -246,7 +248,7 @@ The adapter arm additionally identifies the adapter. Each case must have one
 trial per arm; failures and timeouts remain in the report.
 
 ```bash
-python scripts/gemma4_operator.py compare \
+venom-academy-gemma4-operator compare \
   --input data/training/gemma-comparison-input.json \
   --output data/training/gemma-candidate/diagnostic-comparison.json
 ```
@@ -272,8 +274,8 @@ reports; this page describes the supported model contract.
 
 | Variant | Explicit Ollama name | Profile | Native loader / layers |
 |---|---|---|---|
-| E4B IT | `gemma4:e4b` | `config/gemma4_operator_e4b_profile.json` | `Gemma4ForConditionalGeneration` / 42 |
-| 12B IT | `gemma4:12b-it-q4_K_M` | `config/gemma4_operator_profile.json` | `Gemma4UnifiedForConditionalGeneration` / 48 |
+| E4B IT | `gemma4:e4b` | `venom_module_academy/training/profiles/gemma4_operator_e4b_profile.json` | `Gemma4ForConditionalGeneration` / 42 |
+| 12B IT | `gemma4:12b-it-q4_K_M` | `venom_module_academy/training/profiles/gemma4_operator_profile.json` | `Gemma4UnifiedForConditionalGeneration` / 48 |
 
 Ollama remains the application inference runtime; the operator keeps model choice.
 Chat, model cards, voice, benchmarks and Academy show explicit variant names.
@@ -305,12 +307,12 @@ Existing outputs are immutable. Keep material, proofs and bundles outside Git.
 
 ```bash
 source .venv/bin/activate
-python scripts/gemma4_operator.py prepare-corpus \
+venom-academy-gemma4-operator prepare-corpus \
   --source-root /absolute/private/source-version \
   --destination /absolute/private/new-material
 
-python scripts/gemma4_operator.py prepare-session \
-  --profile config/gemma4_operator_e4b_profile.json --precision nf4 \
+venom-academy-gemma4-operator prepare-session \
+  --profile "$academy_checkout/venom_module_academy/training/profiles/gemma4_operator_e4b_profile.json" --precision nf4 \
   --source-root /absolute/private/frozen-material \
   --input /absolute/private/encoded.json \
   --binding /absolute/private/ollama-binding.json \
@@ -339,8 +341,8 @@ the self-publishing destination and is checked before any artifact creation.
 2. Use the existing host bootstrap with `--model-profile` and separate roots/
    snapshots per variant; share the qualified interpreter and admission ledger.
    Setup only occurs with explicitly requested `--apply`.
-3. Upload `input.zip` and `evaluation.zip` separately with the existing
-   `scripts/remote_training.py --host <alias> --remote-root <variant-root>
+3. Upload `input.zip` and `evaluation.zip` separately with the installed
+   `venom-academy-remote-training --host <alias> --remote-root <variant-root>
    --remote-python <qualified-wrapper> upload --bundle <archive>` command.
    Use the same variant root and wrapper for both. Evaluation extracts to
    `<variant-root>/runs/<evaluation.remote_run_id>/input/<manifest_relative>`,
@@ -429,12 +431,10 @@ adapter injection compatibility. Preserve existing models until acceptance.
 
 ### Bootstrap interpreter and image inference
 
-Run host preparation through managed Python 3.14.8, including the bootstrap
-controller. Ubuntu VM system Python 3.10 cannot validate native snapshot hashes
-(`hashlib.file_digest`). After installing the verified uv executable, use
-`uv run --no-project --python 3.14.8 python scripts/remote_training_host/prepare.py`
-with the selected profile and normal plan/apply arguments. A snapshot directory
-must be named with the pinned revision SHA, not a friendly variant alias.
+Run the [Academy host bootstrap](https://github.com/mpieniak01/venom-module-academy/blob/main/docs/remote-training-host.md) through Python 3.14.8
+with the reviewed Academy and Venom SHAs. Pass `--model-profile` for the
+selected Gemma variant and `--snapshot` for the existing verified model
+directory named with its pinned revision. Review the plan before adding `--apply`.
 
 Image generation uses CUDA BF16 autocast: NF4 leaves vision LayerNorm weights
 in FP32, including the 12B Unified patch embedder. Casting processor pixels

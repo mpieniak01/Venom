@@ -1318,7 +1318,6 @@ def test_release_profiles_keep_actual_consumers_and_defer_separate_engines():
         "full",
         "full-ci",
         "multi-runtime-cuda",
-        "granite-operator-training",
         "build",
     }
     assert set(policy["aliases"].values()) == {"light"}
@@ -1328,7 +1327,6 @@ def test_release_profiles_keep_actual_consumers_and_defer_separate_engines():
         "onnx-extras",
         "onnx-gpu",
         "vllm",
-        "academy",
     }
     assert all("-py314.txt" in spec["lock"] for spec in policy["profiles"].values())
 
@@ -2275,7 +2273,7 @@ def test_security_cli_replaces_old_pass_when_preflight_fails(
 
 @pytest.mark.parametrize(
     "profile",
-    ["onnx-cpu", "onnx-extras", "onnx-gpu", "vllm", "academy"],
+    ["onnx-cpu", "onnx-extras", "onnx-gpu", "vllm"],
 )
 def test_deferred_bootstrap_stops_before_any_package_or_venv_mutation(
     tmp_path, bootstrap_runner, profile
@@ -2348,8 +2346,8 @@ def test_deferred_metadata_cannot_hide_active_or_generated_inputs(tmp_path, muta
         profiles.load_policy(tmp_path)
 
 
-def test_granite_cpu_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
-    content = (profiles.ROOT / "requirements-granite-operator-tests.txt").read_text()
+def test_model_runtime_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
+    content = (profiles.ROOT / "requirements-model-runtime-tests.txt").read_text()
     assert "-r requirements/locks/ci-linux-py314.txt" in content
     entries = [
         line.strip()
@@ -2375,10 +2373,6 @@ def test_granite_cpu_test_overlay_preserves_hash_locked_ci_and_excludes_cuda():
     assert "cp314-cp314" in torch
     assert "nvidia-" not in content
     assert "triton==" not in content
-    assert (
-        profiles.load_policy()["profiles"]["granite-operator-training"]["kind"]
-        == "component"
-    )
 
 
 @pytest.mark.parametrize("profile", ["full", "full-ci"])
@@ -2713,3 +2707,23 @@ def test_bootstrap_migrates_retired_cuda_only_after_exact_preflight_and_final_ve
             command for command in reversed(commands) if "install" in command
         )
         assert any("verify" in command and "full-ci" in command for command in commands)
+
+
+def test_omni_native_text_overlay_keeps_inference_independent_from_training():
+    root = profiles.ROOT
+    lock_path = "requirements/locks/multi-runtime-cuda-linux-py314.txt"
+    overlay = (root / "requirements-omni-native-text.txt").read_text()
+    entries = [
+        line.strip()
+        for line in overlay.splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert entries[0] == f"-r {lock_path}"
+    assert entries[1].removesuffix("\\").strip().startswith("peft==")
+    assert len(entries) == 3
+    assert entries[2].startswith("--hash=sha256:")
+    assert profiles.SHA256.fullmatch(entries[2].split(":", maxsplit=1)[1])
+
+    inference = profiles.read_lock(root / lock_path)
+    assert {"accelerate", "torch", "torchvision", "transformers"} <= inference.keys()
+    assert {"bitsandbytes", "datasets", "peft", "trl", "unsloth"}.isdisjoint(inference)

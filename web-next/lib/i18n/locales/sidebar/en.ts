@@ -18,7 +18,6 @@ export const sidebar = {
     modelIntrospection: "Model Introspection",
     strategy: "Strategy",
     models: "Models",
-    academy: "Academy",
     workflowControl: "Workflow",
     voice: "Voice chat",
     calendar: "Calendar",

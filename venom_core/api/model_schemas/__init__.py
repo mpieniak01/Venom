@@ -23,16 +23,9 @@ from venom_core.api.model_schemas.model_validators import (
 
 # Re-exports from new centralized schemas for backward compatibility
 from venom_core.api.schemas import (
-    ActivateAdapterRequest,
-    AdapterInfo,
-    DatasetPreviewResponse,
-    DatasetRequest,
-    DatasetResponse,
-    DatasetScopeRequest,
     GovernanceStatusResponse,
     HistoryRequestDetail,
     HistoryRequestSummary,
-    JobStatusResponse,
     LearningToggleRequest,
     LimitsConfigResponse,
     MemoryIngestRequest,
@@ -46,11 +39,7 @@ from venom_core.api.schemas import (
     TaskExtraContext,
     TaskRequest,
     TaskResponse,
-    TrainableModelInfo,
-    TrainingRequest,
-    TrainingResponse,
     UpdateLimitRequest,
-    UploadFileInfo,
 )
 
 __all__ = [
@@ -86,15 +75,4 @@ __all__ = [
     "LimitsConfigResponse",
     "ProviderCredentialStatusResponse",
     "UpdateLimitRequest",
-    "DatasetRequest",
-    "DatasetResponse",
-    "TrainingRequest",
-    "TrainingResponse",
-    "JobStatusResponse",
-    "AdapterInfo",
-    "ActivateAdapterRequest",
-    "UploadFileInfo",
-    "DatasetScopeRequest",
-    "DatasetPreviewResponse",
-    "TrainableModelInfo",
 ]

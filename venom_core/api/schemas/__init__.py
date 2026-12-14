@@ -4,19 +4,6 @@ This module serves as the single source of truth for API request/response models
 replacing inline models in route files.
 """
 
-from venom_core.api.schemas.academy import (
-    ActivateAdapterRequest,
-    AdapterInfo,
-    DatasetPreviewResponse,
-    DatasetRequest,
-    DatasetResponse,
-    DatasetScopeRequest,
-    JobStatusResponse,
-    TrainableModelInfo,
-    TrainingRequest,
-    TrainingResponse,
-    UploadFileInfo,
-)
 from venom_core.api.schemas.governance import (
     GovernanceStatusResponse,
     LimitsConfigResponse,
@@ -55,18 +42,6 @@ from venom_core.api.schemas.workflow_control import (
 )
 
 __all__ = [
-    # Academy
-    "DatasetRequest",
-    "DatasetResponse",
-    "TrainingRequest",
-    "TrainingResponse",
-    "JobStatusResponse",
-    "AdapterInfo",
-    "ActivateAdapterRequest",
-    "UploadFileInfo",
-    "DatasetScopeRequest",
-    "DatasetPreviewResponse",
-    "TrainableModelInfo",
     # Governance
     "GovernanceStatusResponse",
     "LimitsConfigResponse",

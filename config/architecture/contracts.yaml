@@ -37,6 +37,40 @@
       ],
       "except_from_prefixes": [],
       "forbidden_import_prefixes": ["venom_core.main"]
+    },
+    {
+      "id": "no_academy_module_imports_in_core",
+      "description": "Load Academy through the optional module registry.",
+      "from_prefixes": [
+        "venom_core"
+      ],
+      "except_from_prefixes": [],
+      "forbidden_import_prefixes": [
+        "venom_module_academy"
+      ]
+    },
+    {
+      "id": "no_training_imports_in_chat",
+      "description": "Chat reads model and adapter catalogs through core interfaces.",
+      "from_prefixes": [
+        "venom_core.api.model_schemas",
+        "venom_core.api.routes.llm_simple",
+        "venom_core.api.routes.system_llm",
+        "venom_core.api.schemas",
+        "venom_core.services.omni_native_text",
+        "venom_core.services.omni_adapter_catalog"
+      ],
+      "except_from_prefixes": [
+        "venom_core.api.schemas.academy"
+      ],
+      "forbidden_import_prefixes": [
+        "venom_core.api.routes.academy",
+        "venom_core.api.schemas.academy",
+        "venom_core.services.academy",
+        "venom_core.services.remote_training",
+        "venom_core.services.training_experiments",
+        "scripts.academy"
+      ]
     }
   ]
 }

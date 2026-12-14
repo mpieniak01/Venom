@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from venom_core.api.routes import system_llm
+from venom_core.api.routes import models_adapters, system_llm
+from venom_core.services.adapter_metadata_service import ADAPTER_NOT_FOUND_DETAIL
 from venom_core.utils.mode_contracts import MODE_CONTRACTS
 
 
@@ -1089,3 +1090,102 @@ def test_core_adapter_routes_and_polish_chat_without_academy(
         assert denied.status_code == 403
         assert client.post(prefix + "/deactivate").status_code == 403
     manager.deactivate_adapter.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "reason", "message"),
+    [
+        (ValueError("Invalid adapter"), 400, None, "Invalid adapter"),
+        (ValueError(": Invalid adapter"), 400, None, ": Invalid adapter"),
+        (
+            ValueError("BAD-CODE: Invalid adapter"),
+            400,
+            None,
+            "BAD-CODE: Invalid adapter",
+        ),
+        (FileNotFoundError(), 404, None, ADAPTER_NOT_FOUND_DETAIL),
+        (
+            FileNotFoundError("Weights missing"),
+            500,
+            "ADAPTER_RUNTIME_DEPLOY_ARTIFACT_MISSING",
+            "Weights missing",
+        ),
+        (
+            RuntimeError("Adapter failed"),
+            500,
+            "ADAPTER_ACTIVATION_FAILED",
+            "Adapter failed",
+        ),
+        (
+            RuntimeError("BAD-CODE: Adapter failed"),
+            500,
+            "ADAPTER_ACTIVATION_FAILED",
+            "BAD-CODE: Adapter failed",
+        ),
+        (
+            RuntimeError("ADAPTER_RUNTIME_SERVICE_UNAVAILABLE: Engine stopped"),
+            503,
+            "ADAPTER_RUNTIME_SERVICE_UNAVAILABLE",
+            "Engine stopped",
+        ),
+        (
+            HTTPException(409, "Adapter already active"),
+            409,
+            None,
+            "Adapter already active",
+        ),
+        (
+            OSError("Disk unavailable"),
+            500,
+            "ADAPTER_ACTIVATION_FAILED",
+            "Failed to activate adapter: Disk unavailable",
+        ),
+    ],
+)
+def test_adapter_activation_preserves_http_error_contract(
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    status: int,
+    reason: str | None,
+    message: str,
+) -> None:
+    monkeypatch.setattr(
+        models_adapters, "get_model_manager", Mock(return_value=object())
+    )
+    monkeypatch.setattr(
+        models_adapters.adapter_audit_service,
+        "validate_adapter_runtime_compatibility",
+        AsyncMock(),
+    )
+    monkeypatch.setattr(
+        models_adapters.adapter_management_service,
+        "activate_adapter",
+        Mock(side_effect=error),
+    )
+    app = FastAPI()
+    app.include_router(models_adapters.router)
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        response = client.post(
+            "/api/v1/models/adapters/activate",
+            json={
+                "adapter_id": "polish-adapter",
+                "adapter_path": "/client-supplied/adapter",
+                "runtime_id": "ollama",
+                "deploy_to_chat_runtime": False,
+            },
+        )
+
+    assert response.status_code == status, response.text
+    expected = (
+        message
+        if reason is None
+        else {
+            "error": reason,
+            "reason_code": reason,
+            "message": message,
+            "adapter_id": "polish-adapter",
+            "requested_runtime_id": "ollama",
+        }
+    )
+    assert response.json() == {"detail": expected}

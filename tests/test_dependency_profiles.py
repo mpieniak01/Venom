@@ -2712,3 +2712,23 @@ def test_bootstrap_migrates_retired_cuda_only_after_exact_preflight_and_final_ve
             command for command in reversed(commands) if "install" in command
         )
         assert any("verify" in command and "full-ci" in command for command in commands)
+
+
+def test_omni_native_text_overlay_keeps_inference_independent_from_training():
+    root = profiles.ROOT
+    lock_path = "requirements/locks/multi-runtime-cuda-linux-py314.txt"
+    overlay = (root / "requirements-omni-native-text.txt").read_text()
+    entries = [
+        line.strip()
+        for line in overlay.splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert entries[0] == f"-r {lock_path}"
+    assert entries[1].removesuffix("\\").strip().startswith("peft==")
+    assert len(entries) == 3
+    assert entries[2].startswith("--hash=sha256:")
+    assert profiles.SHA256.fullmatch(entries[2].split(":", maxsplit=1)[1])
+
+    inference = profiles.read_lock(root / lock_path)
+    assert {"accelerate", "torch", "torchvision", "transformers"} <= inference.keys()
+    assert {"bitsandbytes", "datasets", "peft", "trl", "unsloth"}.isdisjoint(inference)

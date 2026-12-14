@@ -24,6 +24,10 @@ docs_dev
 workspace
 venom_spore
 
+# Academy is delivered independently of the Light images.
+modules/venom-module-academy
+web-next/optional-modules/venom-module-academy
+
 # Component environments and credentials must never enter the build context.
 .venv-components
 .venom_runtime

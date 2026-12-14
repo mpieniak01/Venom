@@ -120,10 +120,17 @@ class ReferencedAdapterEntry(_AdapterIdentity):
     @classmethod
     def validate_artifact_path(cls, value: str) -> str:
         path = Path(value)
+        parts = path.parts
+        in_runs = parts[:1] == ("runs",) and len(parts) >= 2
+        in_scoped_runs = any(
+            parts[index : index + 2] == ("experiments", "runs")
+            and len(parts) >= index + 3
+            for index in (0, 1)
+        )
         if (
             path.as_posix() != value
-            or len(path.parts) < 2
-            or path.parts[0] != "runs"
+            or path.is_absolute()
+            or not (in_runs or in_scoped_runs)
             or ".." in path.parts
             or chr(92) in value
             or any(ord(char) < 32 for char in value)
@@ -139,7 +146,16 @@ _ENTRY = TypeAdapter(
 )
 
 
-def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
+def resolve_registered_artifact(
+    root: Path, entry: ReferencedAdapterEntry, *, artifact_root: Path | None = None
+) -> Path:
+    base = operator_path(root if artifact_root is None else artifact_root)
+    return operator_path(base / entry.artifact_path, roots=(base,))
+
+
+def read_entry(
+    root: Path, adapter_id: str, *, artifact_root: Path | None = None
+) -> tuple[Path, dict]:
     try:
         if not isinstance(adapter_id, str) or not RECORD_ID.fullmatch(adapter_id):
             raise ValueError(_INVALID)
@@ -151,7 +167,7 @@ def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
             raise ValueError(_INVALID)
         entry = _ENTRY.validate_python(read_json(record / "adapter.json"))
         directory = (
-            operator_path(root / entry.artifact_path, roots=(root,))
+            resolve_registered_artifact(root, entry, artifact_root=artifact_root)
             if isinstance(entry, ReferencedAdapterEntry)
             else record
         )
@@ -193,11 +209,11 @@ def read_entry(root: Path, adapter_id: str) -> tuple[Path, dict]:
     return directory, identity
 
 
-def list_adapters(root: Path) -> list[dict]:
+def list_adapters(root: Path, *, artifact_root: Path | None = None) -> list[dict]:
     result = []
     for directory in sorted(operator_path(root / "adapters").glob("*")):
         try:
-            _, entry = read_entry(root, directory.name)
+            _, entry = read_entry(root, directory.name, artifact_root=artifact_root)
         except (OSError, ValueError):
             continue
         result.append(entry)
@@ -243,8 +259,10 @@ def _check_inference_config(config: dict, entry: dict) -> None:
         raise ValueError("experiment_initial_adapter_modules_mismatch")
 
 
-def resolve_for_inference(root: Path, adapter_id: str) -> tuple[Path, dict]:
-    directory, entry = read_entry(root, adapter_id)
+def resolve_for_inference(
+    root: Path, adapter_id: str, *, artifact_root: Path | None = None
+) -> tuple[Path, dict]:
+    directory, entry = read_entry(root, adapter_id, artifact_root=artifact_root)
     with operator_path(directory / ADAPTER_CONFIG).open("rb") as stream:
         raw = stream.read(_MAX_CONFIG_BYTES + 1)
     if len(raw) > _MAX_CONFIG_BYTES or (

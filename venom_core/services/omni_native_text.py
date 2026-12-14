@@ -99,12 +99,22 @@ def _check_ordinary() -> dict[str, Any]:
 
 def _configured_directory(name: str) -> Path:
     try:
-        path = operator_path(Path(os.environ[name]))
+        configured = os.environ[name]
+        if not configured.strip():
+            raise ValueError("directory_missing")
+        path = operator_path(Path(configured))
         if not path.is_dir():
             raise ValueError("directory_missing")
         return path
     except (KeyError, OSError, ValueError) as exc:
         raise _error("omni_native_text_not_configured", 503) from exc
+
+
+def _configured_artifact_root() -> Path | None:
+    name = "OMNI_NATIVE_TEXT_ARTIFACT_ROOT"
+    if name not in os.environ:
+        return None
+    return _configured_directory(name)
 
 
 def _configuration() -> tuple[Path, Path, Path]:
@@ -124,8 +134,11 @@ def _configuration() -> tuple[Path, Path, Path]:
 
 def _resolve(adapter_id: str) -> Selection:
     catalog, snapshot, python_env = _configuration()
+    artifact_root = _configured_artifact_root()
     try:
-        directory, entry = resolve_for_inference(catalog, adapter_id)
+        directory, entry = resolve_for_inference(
+            catalog, adapter_id, artifact_root=artifact_root
+        )
         return Selection(directory, entry, catalog, snapshot, python_env)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise _error("omni_native_text_adapter_invalid", 422) from exc
@@ -141,7 +154,10 @@ def state() -> dict[str, Any]:
 
 
 def catalog() -> list[dict[str, Any]]:
-    return list_adapters(_configured_directory("OMNI_NATIVE_TEXT_CATALOG_ROOT"))
+    return list_adapters(
+        _configured_directory("OMNI_NATIVE_TEXT_CATALOG_ROOT"),
+        artifact_root=_configured_artifact_root(),
+    )
 
 
 def selected() -> bool:

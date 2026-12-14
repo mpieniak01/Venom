@@ -5,6 +5,7 @@ Jest to jawnie włączana lokalna ścieżka dla tekstowej LoRA Omni 2B. Wybór o
 Przed uruchomieniem jednego procesu API operator ustawia:
 
 - `OMNI_NATIVE_TEXT_CATALOG_ROOT`: bezwzględny katalog Academy experiments z podkatalogiem adapters;
+- `OMNI_NATIVE_TEXT_ARTIFACT_ROOT`: opcjonalny katalog obejmujący oryginalne checkpointy wskazane przez metadane. Domyślna wartość to katalog ustawiony w `OMNI_NATIVE_TEXT_CATALOG_ROOT`. Dotychczasowe wpisy z wagami wewnątrz katalogu `adapters` zachowują swoje położenie;
 - `OMNI_NATIVE_SNAPSHOT`: materializowany snapshot zgodny ze śledzonym omni_native_snapshot.json;
 - `OMNI_NATIVE_TEXT_ENV`: venv z przypiętymi zależnościami treningowymi/PEFT, używający tej samej bazy Pythona co API.
 

@@ -199,10 +199,17 @@ def test_catalog_rejects_paths(native, adapter):
 
 
 @pytest.fixture
-def referenced_adapter(native):
+def referenced_adapter(native, tmp_path, monkeypatch, request):
     root, _ = native
     record = root / "adapters" / "referenced"
-    directory = root / "runs" / "run-1" / "training" / "checkpoint-21"
+    artifact_root = root
+    runs_root = root / "runs"
+    scope = getattr(request, "param", None)
+    if scope is not None:
+        artifact_root = tmp_path / "training_storage"
+        runs_root = artifact_root / scope / "experiments" / "runs"
+        monkeypatch.setenv("OMNI_NATIVE_TEXT_ARTIFACT_ROOT", str(artifact_root))
+    directory = runs_root / "run-1" / "training" / "checkpoint-21"
     original_entry = read_json(root / "adapters/p13/adapter.json")
     config = read_json(root / "adapters/p13/adapter_config.json")
     write(directory / "adapter_config.json", config)
@@ -217,7 +224,7 @@ def referenced_adapter(native):
         identity
         | {
             "schema_version": 2,
-            "artifact_path": directory.relative_to(root).as_posix(),
+            "artifact_path": directory.relative_to(artifact_root).as_posix(),
         },
     )
     write(
@@ -247,6 +254,24 @@ async def test_chat_uses_original_referenced_weights(native, referenced_adapter)
         bridge._resolve("referenced")
 
 
+@pytest.mark.parametrize(
+    "referenced_adapter", [".", "historic-campaign"], indirect=True
+)
+def test_one_catalog_reads_legacy_and_separately_rooted_artifacts(
+    native, referenced_adapter
+):
+    root, _ = native
+    _, checkpoint, identity = referenced_adapter
+
+    assert bridge._resolve("p13").directory == root / "adapters" / "p13"
+    assert bridge._resolve("referenced").directory == checkpoint
+    assert {entry["adapter_id"] for entry in bridge.catalog()} == {
+        "p13",
+        "candidate",
+        identity["adapter_id"],
+    }
+
+
 def test_catalog_rejects_referenced_paths_outside_runs(native, referenced_adapter):
     root, _ = native
     record, directory, _ = referenced_adapter
@@ -257,6 +282,8 @@ def test_catalog_rejects_referenced_paths_outside_runs(native, referenced_adapte
     for artifact_path in (
         "runs/../adapters/p13",
         "adapters/p13",
+        "scope/experiments/runs",
+        "scope/experiments/runs/../secrets",
         str(directory),
         "runs/symlink",
     ):

@@ -34,9 +34,12 @@ const defaultAvatar: ResolvedProfile = {
   },
 };
 
-async function loadAvatar(): Promise<ResolvedProfile> {
+async function loadAvatar(previous?: ResolvedProfile): Promise<ResolvedProfile> {
   const profile = await readConversationAvatarProfile();
   if (!profile) return defaultAvatar;
+  if (previous?.profile.modelId === profile.modelId) {
+    return { profile, source: previous.source };
+  }
   const builtIn = builtInAvatarModels.find(({ id }) => id === profile.modelId);
   return { profile, source: builtIn?.url ?? await readAvatarModelFile(profile.modelId) };
 }
@@ -45,10 +48,13 @@ function useConversationAvatar() {
   const [avatar, setAvatar] = useState<ResolvedProfile>();
   useEffect(() => {
     let generation = 0;
+    let currentAvatar: ResolvedProfile | undefined;
     const refresh = () => {
       const current = ++generation;
-      void loadAvatar().catch(() => defaultAvatar).then((next) => {
-        if (current === generation) setAvatar(next);
+      void loadAvatar(currentAvatar).catch(() => defaultAvatar).then((next) => {
+        if (current !== generation) return;
+        currentAvatar = next;
+        setAvatar(next);
       });
     };
     refresh();
@@ -110,6 +116,52 @@ function savedPosition(): Position | undefined {
 
 const actionClass = "grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-cyan-300";
 
+function ConversationAvatarHeader({
+  modelName, floating, minimized, startDrag, moveDrag, endDrag, toggleMinimized, onLayoutChange, onClose,
+}: Readonly<{
+  modelName: string;
+  floating: boolean;
+  minimized: boolean;
+  startDrag: (event: PointerEvent<HTMLDivElement>) => void;
+  moveDrag: (event: PointerEvent<HTMLDivElement>) => void;
+  endDrag: () => void;
+  toggleMinimized: () => void;
+  onLayoutChange?: (layout: "dock" | "float") => void;
+  onClose: () => void;
+}>) {
+  const t = useTranslation();
+  const layoutLabel = t(floating ? "avatar.conversationDock" : "avatar.conversationFloat");
+  const minimizeLabel = t(minimized ? "avatar.conversationExpand" : "avatar.conversationMinimize");
+  return (
+    <header className="flex items-center border-b border-white/10 bg-white/[0.03] pr-1">
+      <div className={`flex min-w-0 flex-1 select-none items-center gap-2 py-3 pl-3 pr-1 ${floating ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
+        title={floating ? t("avatar.conversationMove") : modelName}
+        onPointerDown={floating ? startDrag : undefined}
+        onPointerMove={floating ? moveDrag : undefined}
+        onLostPointerCapture={floating ? endDrag : undefined}>
+        {floating
+          ? <Grip size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />
+          : <ScanFace size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />}
+        <span className="truncate text-sm font-semibold" title={modelName}>{modelName}</span>
+      </div>
+      {onLayoutChange && (
+        <button type="button" className={actionClass} aria-label={layoutLabel} title={layoutLabel}
+          onClick={() => onLayoutChange(floating ? "dock" : "float")}>
+          {floating ? <PanelRight size={16} aria-hidden="true" /> : <SquareArrowOutUpRight size={16} aria-hidden="true" />}
+        </button>
+      )}
+      <button type="button" className={actionClass} aria-expanded={!minimized}
+        aria-label={minimizeLabel} title={minimizeLabel} onClick={toggleMinimized}>
+        {minimized ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+      </button>
+      <button type="button" className={actionClass} aria-label={t("avatar.conversationHide")}
+        title={t("avatar.conversationHide")} onClick={onClose}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </header>
+  );
+}
+
 export function ConversationAvatar({ state, getSpeechJaw, layout = "float", preferSidebar = false, onLayoutChange, onClose, id }: Readonly<{
   state: AvatarState;
   getSpeechJaw?: () => number | undefined;
@@ -125,7 +177,7 @@ export function ConversationAvatar({ state, getSpeechJaw, layout = "float", pref
   const [position, setPosition] = useState<Position | undefined>(savedPosition);
   const [sidebarPosition, setSidebarPosition] = useState<Position>();
   const panel = useRef<HTMLElement>(null);
-  const drag = useRef<{ id: number; offset: Position }>(null);
+  const drag = useRef<{ id: number; offset: Position; position?: Position }>(null);
   const floating = layout === "float";
   const useSidebarPosition = floating && preferSidebar && !position && Boolean(avatar);
 
@@ -176,56 +228,33 @@ export function ConversationAvatar({ state, getSpeechJaw, layout = "float", pref
   function moveDrag(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
     if (active?.id !== event.pointerId || !panel.current) return;
-    setPosition(fitPosition({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, panel.current));
+    active.position = fitPosition({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, panel.current);
+    setPosition(active.position);
   }
 
   function endDrag() {
+    const finalPosition = drag.current?.position;
     drag.current = null;
-    if (!position) return;
+    if (!finalPosition) return;
     try {
-      sessionStorage.setItem(positionKey, JSON.stringify(position));
+      sessionStorage.setItem(positionKey, JSON.stringify(finalPosition));
     } catch {
       // The window can still move when browser storage is disabled.
     }
   }
 
   if (!avatar) return null;
-  const layoutLabel = t(floating ? "avatar.conversationDock" : "avatar.conversationFloat");
-  const minimizeLabel = t(minimized ? "avatar.conversationExpand" : "avatar.conversationMinimize");
   const floatingPosition = position ?? (useSidebarPosition ? sidebarPosition : undefined);
   const windowContent = (
     <aside ref={panel} id={id} aria-label={t("avatar.conversationPreview")} data-testid="conversation-avatar"
       data-model={avatar.profile.modelName} data-avatar-state={state} data-layout={layout}
       className={`overflow-hidden rounded-2xl border border-cyan-200/20 bg-[#0b1722] font-sans text-slate-100 ${floating
-        ? "fixed right-4 bottom-[min(18dvh,11rem)] z-[75] w-[min(15rem,calc(100vw-2rem))] shadow-[0_12px_42px_#0009] max-sm:w-[min(12rem,calc(100vw-2rem))]"
+        ? "fixed right-4 bottom-[min(18dvh,11rem)] z-40 w-[min(15rem,calc(100vw-2rem))] shadow-[0_12px_42px_#0009] max-sm:w-[min(12rem,calc(100vw-2rem))]"
         : "sticky top-4 min-w-0"}`}
       style={floating && floatingPosition ? { left: floatingPosition.x, top: floatingPosition.y, right: "auto", bottom: "auto" } : undefined}>
-      <header className="flex items-center border-b border-white/10 bg-white/[0.03] pr-1">
-        <div className={`flex min-w-0 flex-1 select-none items-center gap-2 py-3 pl-3 pr-1 ${floating ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
-          title={floating ? t("avatar.conversationMove") : avatar.profile.modelName}
-          onPointerDown={floating ? startDrag : undefined}
-          onPointerMove={floating ? moveDrag : undefined}
-          onLostPointerCapture={floating ? endDrag : undefined}>
-          {floating
-            ? <Grip size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />
-            : <ScanFace size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />}
-          <span className="truncate text-sm font-semibold" title={avatar.profile.modelName}>{avatar.profile.modelName}</span>
-        </div>
-        {onLayoutChange && (
-          <button type="button" className={actionClass} aria-label={layoutLabel} title={layoutLabel}
-            onClick={() => onLayoutChange(floating ? "dock" : "float")}>
-            {floating ? <PanelRight size={16} aria-hidden="true" /> : <SquareArrowOutUpRight size={16} aria-hidden="true" />}
-          </button>
-        )}
-        <button type="button" className={actionClass} aria-expanded={!minimized}
-          aria-label={minimizeLabel} title={minimizeLabel} onClick={() => setMinimized((previous) => !previous)}>
-          {minimized ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
-        </button>
-        <button type="button" className={actionClass} aria-label={t("avatar.conversationHide")}
-          title={t("avatar.conversationHide")} onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </header>
+      <ConversationAvatarHeader modelName={avatar.profile.modelName} floating={floating} minimized={minimized}
+        startDrag={startDrag} moveDrag={moveDrag} endDrag={endDrag}
+        toggleMinimized={() => setMinimized((previous) => !previous)} onLayoutChange={onLayoutChange} onClose={onClose} />
       {!minimized && <ConversationScene avatar={avatar} state={state} getSpeechJaw={getSpeechJaw} />}
     </aside>
   );

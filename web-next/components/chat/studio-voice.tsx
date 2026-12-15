@@ -14,6 +14,18 @@ const NATIVE_VOICE_ERRORS: Partial<Record<string, string>> = {
 };
 type StudioVoiceAvatarActivity = (state: AvatarState, getSpeechJaw?: () => number) => void;
 
+function studioVoiceAvatarState(
+  audioPlaying: boolean,
+  hasError: boolean,
+  capturing: boolean,
+  processing: boolean,
+): AvatarState {
+  if (audioPlaying) return "SPEAKING";
+  if (hasError) return "ERROR";
+  if (capturing) return "LISTENING";
+  return processing ? "THINKING" : "IDLE";
+}
+
 /** Keep recording and pipeline switching mutually exclusive in the Studio voice panel. */
 export function StudioVoice({ onAvatarActivity, ...props }: Readonly<Omit<StudioVoiceOptions, "language" | "generationMode" | "animateAvatar"> & { activeModel?: string | null; recordingAvailable: boolean; onModelApplied?: (model: string) => void; onAvatarActivity?: StudioVoiceAvatarActivity }>) {
   const { t, language } = useLanguage();
@@ -24,8 +36,7 @@ export function StudioVoice({ onAvatarActivity, ...props }: Readonly<Omit<Studio
   const imagePicker = useRef<HTMLInputElement>(null);
   const capturing = voice.status === "listening";
   const processing = ["permission", "transcribing", "generating", "speaking"].includes(voice.status);
-  const avatarState = voice.audioPlaying ? "SPEAKING" : voice.error ? "ERROR"
-    : capturing ? "LISTENING" : processing ? "THINKING" : "IDLE";
+  const avatarState = studioVoiceAvatarState(voice.audioPlaying, !!voice.error, capturing, processing);
   useEffect(() => {
     onAvatarActivity?.(avatarState, voice.getSpeechJaw);
   }, [avatarState, onAvatarActivity, voice.getSpeechJaw]);

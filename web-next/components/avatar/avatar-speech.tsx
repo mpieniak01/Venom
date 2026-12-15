@@ -122,14 +122,15 @@ export function AvatarSpeechComparison({ sample, manualJaw }: Readonly<{
   const playing = status === "speaking" || status === "pending";
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t("avatar.speechComparison")}>
+      <fieldset className="flex min-w-0 flex-wrap gap-2">
+        <legend className="sr-only">{t("avatar.speechComparison")}</legend>
         {(Object.keys(motionModes) as (keyof typeof motionModes)[]).map((mode) => (
           <Button key={mode} variant={mode === sample.mode ? "primary" : "secondary"} size="sm"
             aria-pressed={mode === sample.mode} onClick={() => sample.setMode(mode)}>
             {t(motionModes[mode])}
           </Button>
         ))}
-      </div>
+      </fieldset>
       <p className="text-sm text-[color:var(--text-secondary)]" lang="pl">{polishSample}</p>
       <Button className="w-full" variant="secondary" size="sm"
         onClick={playing ? sample.stopSpeech : () => void sample.playPolishSample()}>

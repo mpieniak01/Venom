@@ -141,6 +141,8 @@ Użyj `/kalkulator (7 + 3) × 4` do obliczeń, a `/wiki Grąd` do odczytu wstęp
 
 Pytanie o możliwości Venoma otwiera pomoc aplikacji. Gdy kolejne pytanie odnosi się do faktów podanych w tej sesji, czat dobiera wcześniejsze wypowiedzi użytkownika w granicach limitu kontekstu runtime. Na jawne żądanie dołącza też włączone notatki. Ogólne pytania badawcze przechodzą przez standardowy routing.
 
+W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwadrat?”, trafiają do agenta rozmowy (`KNOWLEDGE_SEARCH`). Polecenia odczytu, zapisu lub wylistowania plików przestrzeni roboczej trafiają do agenta plików (`FILE_OPERATION`).
+
 ### Whisper w Studio i Full
 
 Domyślne wartości to `WHISPER_BEAM_SIZE=5` i `WHISPER_COMPUTE_TYPE=int8`. Przy konfiguracji Whispera na CUDA opcja `WHISPER_CPU_FALLBACK=true` pozwala powtórzyć odczyt na CPU po błędzie CUDA. Dekoder korzysta wtedy z CPU INT8 do końca życia instancji, także przy ponownym ładowaniu modelu.

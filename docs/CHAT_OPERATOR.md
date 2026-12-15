@@ -141,6 +141,8 @@ Use `/kalkulator (7 + 3) × 4` for arithmetic and `/wiki Grąd` for the introduc
 
 Ask what Venom can do to open application-specific help. When a follow-up refers to facts supplied in the session, the chat uses relevant user statements from the retained history within the runtime context budget. Explicitly enabled notes still contribute when requested. A general research question uses the regular routing.
 
+In orchestrated chat, ordinary questions such as “What is a square?” go to the conversation agent (`KNOWLEDGE_SEARCH`). Requests to read, write or list workspace files go to the file agent (`FILE_OPERATION`).
+
 ### Whisper in Studio and Full
 
 `WHISPER_BEAM_SIZE=5` and `WHISPER_COMPUTE_TYPE=int8` are the defaults. With Whisper configured for CUDA, `WHISPER_CPU_FALLBACK=true` permits a retry on CPU after a CUDA failure. The decoder then uses CPU INT8 for the lifetime of that decoder instance, including model reloads.

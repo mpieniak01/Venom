@@ -214,6 +214,21 @@ function useConversationProfile() {
   return { profile, saving, failed, save };
 }
 
+function useAvatarEffectPreview(modelId: string | undefined, effects: ReturnType<typeof useAvatarEffects>) {
+  const [draftEffectId, setDraftEffectId] = useState<string>();
+  const draftEffect = effects.effects.find(({ id }) => id === draftEffectId);
+  const effect = draftEffect ? { ...draftEffect, origin: effects.originFor(draftEffect.id) } : effects.effect;
+  const [comparisonDraft, setComparisonDraft] = useState<AvatarComparison>();
+  const comparison = comparisonDraft?.modelId === modelId ? comparisonDraft : undefined;
+  const comparedEffect = comparison && effects.effects.find(({ id }) => id === comparison[comparison.active]);
+  const [draft, setDraft] = useState<{ modelId: string | undefined; effectId: string | undefined; settings: AvatarEffectSettings }>();
+  const settings = draft && draft.modelId === modelId && draft.effectId === effect?.id
+    ? draft.settings : effect ?? horizontalAvatarEffect;
+  const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
+  return { effect, draftEffect, comparison, comparedEffect, settings, previewSettings,
+    setDraftEffectId, setComparisonDraft, setDraft };
+}
+
 export function AvatarStudio() {
   const { t, language } = useLanguage();
   const { pose, setPose } = useAvatarPose();
@@ -229,17 +244,11 @@ export function AvatarStudio() {
   const { front, setOrientation } = useAvatarFront(selectedModel);
   const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
   const effects = useAvatarEffects(selectedModel?.id, operation, library.syncError);
-  const [draftEffectId, setDraftEffectId] = useState<string>();
-  const draftEffect = effects.effects.find(({ id }) => id === draftEffectId);
-  const effect = draftEffect ? { ...draftEffect, origin: effects.originFor(draftEffect.id) } : effects.effect;
-  const [comparisonDraft, setComparisonDraft] = useState<AvatarComparison>();
-  const comparison = comparisonDraft?.modelId === selectedModel?.id ? comparisonDraft : undefined;
-  const comparedEffect = comparison && effects.effects.find(({ id }) => id === comparison[comparison.active]);
+  const {
+    effect, draftEffect, comparison, comparedEffect, settings, previewSettings,
+    setDraftEffectId, setComparisonDraft, setDraft,
+  } = useAvatarEffectPreview(selectedModel?.id, effects);
   const [sourceTarget, setSourceTarget] = useState<{ modelId: string; effectId: string }>();
-  const [draft, setDraft] = useState<{ modelId: string | undefined; effectId: string | undefined; settings: AvatarEffectSettings }>();
-  const settings = draft && draft.modelId === selectedModel?.id && draft.effectId === effect?.id
-    ? draft.settings : effect ?? horizontalAvatarEffect;
-  const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
   const [draftAppearance, setDraftAppearance] = useState<{ modelId: string; value: AvatarAppearance }>();
   const appearanceDraft = draftAppearance?.modelId === selectedModel?.id ? draftAppearance : undefined;
   const appearance = appearanceDraft?.value ?? avatarAppearance(selectedModel);
@@ -321,11 +330,11 @@ export function AvatarStudio() {
           <section aria-label={t("avatar.conversationProfile")} className="glass-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
             <div className="min-w-0 space-y-1">
               <h2 className="heading-h3 leading-tight">{t("avatar.conversationProfile")}</h2>
-              <p role="status" className="text-sm">
+              <output className="block text-sm">
                 {conversation.profile
                   ? t("avatar.conversationSaved", { name: conversation.profile.modelName })
                   : t("avatar.conversationNone")}
-              </p>
+              </output>
               <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.conversationDraft")}</p>
               {conversation.failed && <p role="alert" className="text-sm text-amber-300">{t("avatar.conversationError")}</p>}
             </div>

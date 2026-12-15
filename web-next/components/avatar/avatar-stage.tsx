@@ -22,6 +22,13 @@ const backgrounds = {
   hologram: "radial-gradient(ellipse at 50% 62%, #101b31, #050710 62%, #020308)",
 };
 
+function avatarStageStatus(t: ReturnType<typeof useTranslation>, webglFailed: boolean, loading: boolean, modelError: boolean) {
+  if (webglFailed) return t("avatar.webglError");
+  if (loading) return t("avatar.loadingModel");
+  if (modelError) return t("avatar.modelError");
+  return "";
+}
+
 export function AvatarStage({ source, display, modelName, effectsVisible, onToggleEffects, onSourcePicked, onFaceSupport, compact = false }: Readonly<{
   source: AvatarModelSource | null;
   display: AvatarDisplay;
@@ -82,10 +89,7 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
 
   const loading = source !== null && (!scene || status?.request !== request);
   const modelError = status?.request === request && status.error;
-  let statusMessage = "";
-  if (webglFailed) statusMessage = t("avatar.webglError");
-  else if (loading) statusMessage = t("avatar.loadingModel");
-  else if (modelError) statusMessage = t("avatar.modelError");
+  const statusMessage = avatarStageStatus(t, webglFailed, loading, modelError);
   const label = modelName ?? (source && typeof source !== "string" ? source.name : t("avatar.defaultModel"));
 
   return (

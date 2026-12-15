@@ -2732,6 +2732,9 @@
               }
             }
           },
+          "503": {
+            "description": "Local Piper speech or phoneme alignment unavailable"
+          },
           "422": {
             "description": "Validation Error",
             "content": {

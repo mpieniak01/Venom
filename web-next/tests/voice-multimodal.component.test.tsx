@@ -80,7 +80,7 @@ function replaceProperty(target: object, key: string, value: unknown) {
   };
 }
 
-function installVoiceEnvironment(test: TestContext) {
+function installVoiceEnvironment(test: TestContext, ttsModelRequest?: (init?: RequestInit) => Response) {
   const restore = [
     replaceProperty(process.env, "NEXT_PUBLIC_ENABLE_AUDIO_INTERFACE", "true"),
     replaceProperty(globalThis, "WebSocket", VoiceSocket),
@@ -92,16 +92,17 @@ function installVoiceEnvironment(test: TestContext) {
     replaceProperty(navigator, "mediaDevices", {
       getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
     }),
-    replaceProperty(globalThis, "fetch", async (url: string) => new Response(JSON.stringify(
-      url.endsWith("/audio/status")
+    replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/audio/tts/models") && ttsModelRequest) return ttsModelRequest(init);
+      return Response.json(url.endsWith("/audio/status")
         ? {
             enabled: true,
             connected_clients: 1,
             active_recordings: 0,
             runtime_snapshot: { provider: "ollama", model_name: "lfm3-omni:2b" },
           }
-        : { models: [] },
-    ))),
+        : { models: [] });
+    }),
   ];
   test.after(async () => {
     await act(async () => cleanup());
@@ -122,6 +123,42 @@ it("keeps Orb voice available with its avatar disabled", async (test) => {
   const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
   await waitFor(() => assert.equal(record.disabled, false));
   assert.equal(screen.queryByTestId("conversation-avatar"), null);
+});
+
+it("returns the avatar to idle when changing the TTS voice interrupts playback", async (test) => {
+  test.after(replaceProperty(globalThis, "Element", window.Element));
+  test.after(replaceProperty(window.Element.prototype, "scrollIntoView", () => {}));
+  const models = [
+    { id: "first", label: "Pierwszy głos", path: "first.onnx" },
+    { id: "second", label: "Drugi głos", path: "second.onnx" },
+  ];
+  let currentModel = "first.onnx";
+  installVoiceEnvironment(test, (init) => {
+    if (init?.method === "POST") {
+      currentModel = JSON.parse(String(init.body)).model;
+      return Response.json({ effective_tts_model_path: currentModel });
+    }
+    return Response.json({ models, current_model_path: currentModel });
+  });
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const avatar = await screen.findByTestId("conversation-avatar");
+  await act(async () => socket.receive({ type: "audio_response", audio: "AAABAAIAAwA=", sample_rate: 24000 }));
+  assert.equal(avatar.dataset.avatarState, "SPEAKING");
+  const voice = await screen.findByRole("combobox", { name: "Głos TTS" });
+  await act(async () => fireEvent.keyDown(voice, { key: "ArrowDown" }));
+  const secondVoice = await screen.findByRole("option", { name: "Drugi głos" });
+  await act(async () => fireEvent.keyDown(secondVoice, { key: "Enter" }));
+  assert.equal(currentModel, "second.onnx");
+  assert.equal(VoiceAudioContext.stopped, 1);
+  assert.equal(avatar.dataset.avatarState, "OFFLINE");
+  await waitFor(() => assert.notEqual(VoiceSocket.instances.at(-1), socket), { timeout: 2500 });
+  const reconnected = VoiceSocket.instances.at(-1);
+  assert.ok(reconnected);
+  await act(async () => reconnected.open());
+  assert.equal(avatar.dataset.avatarState, "IDLE");
 });
 
 it("keeps the attached image, audio, sources, and follow-up on the Full voice connection", async (test) => {

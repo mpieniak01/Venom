@@ -263,6 +263,41 @@ def test_append_user_phrase_persists_to_user_lexicon(tmp_path, monkeypatch):
     assert "jak uruchomic testy" in data["intents"]["HELP_REQUEST"]["phrases"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("Co to jest kwadrat?", "KNOWLEDGE_SEARCH"),
+        ("Wylistuj pliki projektu", "FILE_OPERATION"),
+    ],
+)
+async def test_reclassify_phrases_from_legacy_knowledge_lexicon(
+    text, intent, tmp_path, monkeypatch
+):
+    manager = IntentManager(kernel=MagicMock())
+    manager.embedding_router = None
+    monkeypatch.setattr(manager, "USER_LEXICON_DIR", tmp_path)
+    monkeypatch.setattr(manager, "_detect_language", lambda _text: "pl")
+    monkeypatch.setattr(manager, "_load_lexicon", lambda _lang: {})
+    classifier = AsyncMock(return_value=intent)
+    monkeypatch.setattr(manager, "_request_intent_response", classifier)
+    path = tmp_path / "intent_lexicon_user_pl.json"
+    legacy_phrases = [text, "Jak powstają płatki śniegu?"]
+    path.write_text(
+        json.dumps({"intents": {"KNOWLEDGE_SEARCH": {"phrases": legacy_phrases}}}),
+        encoding="utf-8",
+    )
+
+    assert await manager.classify_intent(text) == intent
+    classifier.assert_awaited_once()
+    manager._append_user_phrase("KNOWLEDGE_SEARCH", "Jak rysować koło?", "pl")
+
+    learned = json.loads(path.read_text(encoding="utf-8"))["intents"]
+    assert learned["KNOWLEDGE_SEARCH"]["phrases"] == legacy_phrases
+    if intent == "FILE_OPERATION":
+        assert learned[intent]["phrases"] == [text]
+
+
 def test_init_with_builder_failure_in_test_mode(monkeypatch):
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
 

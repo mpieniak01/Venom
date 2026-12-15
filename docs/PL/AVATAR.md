@@ -114,8 +114,8 @@ Na modelach z rozpoznanym konturem powiek ustaw **Białka oczu** osobno dla każ
 
 | Zakres | Sposób zapisu |
 | --- | --- |
-| Materiał, kolor, tekstura, włączenie i siła nakładki | Zapis automatyczny dla modelu |
-| Tryb, kolor, tekstura i intensywność tęczówek oraz warg | Zapis automatyczny dla modelu. **Przywróć oryginał** czyści ustawienia obu obszarów, również w wariancie Naturalna. Aby je odzyskać, przywróć wcześniej zapisany stan modelu |
+| Materiał, kolor, tekstura, włączenie i siła nakładki | **Zapisz wygląd modelu** |
+| Tryb, kolor, tekstura i intensywność tęczówek oraz warg | **Zapisz wygląd modelu**. **Przywróć oryginał** czyści ustawienia obu obszarów, również w wariancie Naturalna. Aby je odzyskać, przywróć wcześniej zapisany stan modelu |
 | Kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
 | Punkt źródłowy | **Zapisz punkt dla modelu** zapisuje punkt dla pary model–efekt. Zapis nowego efektu również przenosi punkt na ten wariant dla bieżącego modelu |
 | Wygląd przed eksperymentem | **Zapisz stan modelu** zachowuje nazwę, wygląd i jeden bieżący efekt wraz z punktem |

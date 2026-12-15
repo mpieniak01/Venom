@@ -115,8 +115,8 @@ Models with mapped eyelids remember their **Eye whites** setting. **Auto** prese
 
 | Scope | How it persists |
 | --- | --- |
-| Material, color, texture, overlay visibility and strength | Saved automatically for the model |
-| Mode, color, texture and intensity for irises and lips | Saved automatically for the model. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
+| Material, color, texture, overlay visibility and strength | **Save model appearance** |
+| Mode, color, texture and intensity for irises and lips | **Save model appearance**. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
 | Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
 | Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
 | Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |

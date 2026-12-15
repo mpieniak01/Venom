@@ -214,7 +214,7 @@ class IntentManager:
         return False
 
     def _append_user_phrase(self, intent: str, phrase: str, language: str) -> None:
-        if not self._should_learn_phrase(phrase):
+        if intent == "KNOWLEDGE_SEARCH" or not self._should_learn_phrase(phrase):
             return
         if not language:
             return
@@ -585,8 +585,12 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
         best_score = 0.0
         best_top2: List[Tuple[str, float]] = []
         for lang in languages:
+            user_lexicon = self._load_user_lexicon(lang)
+            user_intents = (user_lexicon.get("intents") or {}).copy()
+            # Legacy knowledge entries can contain workspace file requests.
+            user_intents.pop("KNOWLEDGE_SEARCH", None)
             lexicon = self._merge_lexicons(
-                self._load_lexicon(lang), self._load_user_lexicon(lang)
+                self._load_lexicon(lang), {"intents": user_intents}
             )
             intent, score, top2 = self._match_intent_lexicon(normalized, lexicon)
             if intent and score > best_score:

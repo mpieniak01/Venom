@@ -42,7 +42,13 @@ class AvatarSpeechResponse(BaseModel):
     cues: list[JawCue]
 
 
-@router.post("/lip-sync", response_model=AvatarSpeechResponse)
+@router.post(
+    "/lip-sync",
+    response_model=AvatarSpeechResponse,
+    responses={
+        503: {"description": "Local Piper speech or phoneme alignment unavailable"}
+    },
+)
 def synthesize_avatar_speech(payload: AvatarSpeechRequest, request: Request):
     if is_localhost_request(request):
         require_operator_origin(request, "avatar_audio_origin_denied")

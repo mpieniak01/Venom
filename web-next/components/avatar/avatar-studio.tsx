@@ -179,7 +179,11 @@ function useAvatarAppearanceTextures(appearance: AvatarAppearance, material: Ava
   const lipSource = lips.lipPreset ? lipPresetUrl(lips.lipPreset) : lips.texture;
   const irisTexture = useSkinTexture(iris.mode === "texture" ? irisSource : undefined);
   const lipTexture = useSkinTexture(lips.mode === "texture" ? lipSource : undefined);
-  return { texture, face, iris, lips, irisTexture, lipTexture };
+  return {
+    texture, face, iris, lips, irisTexture, lipTexture,
+    skinTextureFailed: !!texture && !texture.image,
+    faceTextureFailed: { iris: !!irisTexture && !irisTexture.image, lips: !!lipTexture && !lipTexture.image },
+  };
 }
 
 function AvatarEffectSettingsControls({
@@ -263,10 +267,11 @@ export function AvatarStudio() {
   const appearance = avatarAppearance(selectedModel);
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
-  const { texture, face, iris, lips, irisTexture, lipTexture } =
+  const { texture, face, iris, lips, irisTexture, lipTexture, skinTextureFailed, faceTextureFailed } =
     useAvatarAppearanceTextures(appearance, previewMaterial);
+  const appearanceReady = library.storage === "ready";
   function setAppearance(next: AvatarAppearance) {
-    if (selectedModel) library.changeAppearance(selectedModel.id, next);
+    if (selectedModel && appearanceReady) library.changeAppearance(selectedModel.id, next);
   }
   function setFaceAppearance(region: AvatarFaceRegion, value: AvatarFaceAppearance) {
     const key = appearance.mode === "natural" ? "naturalFace" : "face";
@@ -387,7 +392,8 @@ export function AvatarStudio() {
               {(["original", "natural", "neural", "clay", "pearl", "copper"] as const).map((mode) => (
                 <Button key={mode} variant={previewMaterial === mode ? "primary" : "secondary"} size="sm"
                   className="justify-center"
-                  aria-pressed={previewMaterial === mode} disabled={!selectedModel || library.busy || !!comparison || (!effect && mode === "neural")}
+                  aria-pressed={previewMaterial === mode}
+                  disabled={!appearanceReady || !selectedModel || library.busy || !!comparison || (!effect && mode === "neural")}
                   onClick={() => setAppearance(mode === "natural"
                     ? { ...appearance, mode, overlay: false } : { ...appearance, mode })}>
                   {t(`avatar.${mode}`)}
@@ -395,22 +401,22 @@ export function AvatarStudio() {
               ))}
             </div>
             {selectedModel && <AvatarSkin key={selectedModel.id} appearance={appearance}
-              disabled={!!comparison || library.busy}
-              failed={!!texture && !texture.image}
+              disabled={!appearanceReady || !!comparison || library.busy}
+              failed={skinTextureFailed}
               onChange={setAppearance} operation={operation} />}
           </AvatarSettingsSection>
           {selectedModel && <AvatarSettingsSection title={t("avatar.faceAppearance")}>
             <AvatarFaceControls key={selectedModel.id} face={face}
               available={faceSupport?.source === modelSource ? faceSupport.regions : undefined}
-              disabled={!!comparison || library.busy || library.storage !== "ready"}
-              failed={{ iris: !!irisTexture && !irisTexture.image, lips: !!lipTexture && !lipTexture.image }}
+              disabled={!appearanceReady || !!comparison || library.busy}
+              failed={faceTextureFailed}
               onChange={setFaceAppearance} operation={operation} />
           </AvatarSettingsSection>}
           <AvatarEffectSettingsControls
             overlayEffectId={overlayEffect?.id}
             overlay={overlay} overlayStrength={overlayStrength} showEffect={showEffect}
             effects={effects.effects} settings={previewSettings}
-            overlayDisabled={!canEdit || !!comparison} settingsDisabled={!selectedModel || !!comparison || library.busy}
+            overlayDisabled={!appearanceReady || !canEdit || !!comparison} settingsDisabled={!selectedModel || !!comparison || library.busy}
             onOverlayChange={async (id) => {
               if (!id) {
                 setSourceTarget(undefined);

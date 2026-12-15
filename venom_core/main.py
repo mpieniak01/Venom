@@ -50,6 +50,7 @@ from venom_core.api.middleware.traffic_control import TrafficControlMiddleware
 # Import routers
 from venom_core.api.routes import agents as agents_routes
 from venom_core.api.routes import audit_stream as audit_stream_routes
+from venom_core.api.routes import avatar_audio as avatar_audio_routes
 from venom_core.api.routes import benchmark as benchmark_routes
 from venom_core.api.routes import benchmark_coding as benchmark_coding_routes
 from venom_core.api.routes import calendar as calendar_routes
@@ -1826,6 +1827,7 @@ app.include_router(learning_routes.router)
 app.include_router(llm_simple_routes.router)
 app.include_router(studio_operation_simulation_routes.router)
 app.include_router(chat_audio_routes.router)
+app.include_router(avatar_audio_routes.router)
 app.include_router(chat_materials_routes.router)
 app.include_router(chat_tasks_routes.router)
 app.include_router(knowledge_routes.router)

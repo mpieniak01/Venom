@@ -2,11 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/components/cockpit/cockpit-chat-thread";
 import { createAudioCapture, createPilotAudioCapture, sendMultimodalVoiceTurn, speakChatAudio, transcribeChatAudio, type AudioCapture, type NativeVoiceGenerationMode, type PcmCapture } from "@/lib/chat-audio";
+import { statusTone } from "@/lib/status";
 import { voiceRecorderMimeType } from "@/lib/voice-media-recorder";
+import { decodeStudioVoiceEnvelope } from "./studio-voice-envelope";
 export type StudioVoiceStatus = "voiceIdle" | "permission" | "listening" | "transcribing" | "generating" | "speaking" | "muted" | "voiceEnded";
 export type StudioVoiceOptions = { session: string; stopRevision?: number; mode: "dictation" | "conversation"; language: string; busy: boolean; messages: ChatMessage[];
   onDraft: (text: string) => void; onTurn: (text: string, polishVoice: boolean) => Promise<boolean>; onStop: () => Promise<void>; onClose: () => void;
-  multimodalEnabled?: boolean; generationMode?: NativeVoiceGenerationMode | null;
+  animateAvatar?: boolean; multimodalEnabled?: boolean; generationMode?: NativeVoiceGenerationMode | null;
   onMultimodalBusy?: (busy: boolean) => void; onMultimodalCommit?: () => void };
 type CapturedVoiceTurn = {
   audio: PcmCapture | Blob;
@@ -18,6 +20,12 @@ type ActiveCapture = {
   recording: AudioCapture<PcmCapture | Blob>;
   useMultimodal: boolean;
   generationMode?: NativeVoiceGenerationMode;
+};
+type StudioPlayback = {
+  audio: HTMLAudioElement;
+  url: string;
+  playing: boolean;
+  envelope?: (time: number) => number;
 };
 const MAX_VOICE_IMAGE_BYTES = 2 * 1024 * 1024;
 /** Map capture failures without treating unrelated errors as permission denial. */
@@ -38,6 +46,7 @@ function voiceTurnError(cause: unknown): string {
 /** Keep microphone capture, response playback and cancellation bound to the Studio session. */
 export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typeof createAudioCapture) {
   const [status, setStatus] = useState<StudioVoiceStatus>("voiceIdle");
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<File | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -51,14 +60,24 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
   const starting = useRef(false);
   const finishing = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const playback = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
+  const playback = useRef<StudioPlayback | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const waiting = useRef<{ previous: Set<string>; observedBusy: boolean } | null>(null);
   const latest = useRef(options);
   useEffect(() => { latest.current = options; }, [options]);
   const releasePlayback = useCallback(() => {
     const current = playback.current; playback.current = null;
-    if (current) { current.audio.onended = null; current.audio.onerror = null; current.audio.pause(); current.audio.removeAttribute("src"); URL.revokeObjectURL(current.url); }
+    if (!current) return;
+    const { audio, url } = current;
+    audio.onplaying = audio.onpause = audio.onwaiting = audio.onended = audio.onerror = null;
+    audio.pause();
+    audio.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }, []);
+  const getSpeechJaw = useCallback(() => {
+    const current = playback.current;
+    if (!current?.playing || current.audio.paused || current.audio.ended) return 0;
+    return current.envelope?.(current.audio.currentTime) ?? 0;
   }, []);
   const releaseCapture = useCallback(() => {
     capture.current?.recording.dispose(); capture.current = null;
@@ -90,33 +109,61 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
   useEffect(() => () => reset(), [options.session, options.mode, reset]);
   const previousStop = useRef(options.stopRevision);
   useEffect(() => {
-    if (options.stopRevision !== previousStop.current) { previousStop.current = options.stopRevision; reset(); setStatus("voiceIdle"); }
+    if (options.stopRevision !== previousStop.current) { previousStop.current = options.stopRevision; reset(); setAudioPlaying(false); setStatus("voiceIdle"); }
   }, [options.stopRevision, reset]);
   const playReply = useCallback(async (blob: Blob, isCurrent: () => boolean) => {
     if (!isCurrent()) return;
     releasePlayback();
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
-    playback.current = { audio, url };
+    const current: StudioPlayback = { audio, url, playing: false };
+    playback.current = current;
+    setAudioPlaying(false);
     setStatus("speaking");
+    const isActive = () => isCurrent() && playback.current === current;
+    const updatePlaying = (playing: boolean) => {
+      if (!isActive()) return;
+      current.playing = playing;
+      setAudioPlaying(playing);
+    };
+    audio.onplaying = () => updatePlaying(true);
+    audio.onpause = audio.onwaiting = () => updatePlaying(false);
+    if (latest.current.animateAvatar !== false) {
+      void decodeStudioVoiceEnvelope(blob).then(envelope => {
+        if (isActive()) current.envelope = envelope;
+      }).catch(() => undefined);
+    }
     audio.onended = () => {
-      if (!isCurrent()) return;
+      if (!isActive()) return;
       releasePlayback();
+      setAudioPlaying(false);
       setStatus("voiceIdle");
     };
     audio.onerror = () => {
-      if (!isCurrent()) return;
+      if (!isActive()) return;
       releasePlayback();
+      setAudioPlaying(false);
       setError("voiceError");
       setStatus("voiceIdle");
     };
     try {
       await audio.play();
     } catch (cause) {
-      if (isCurrent()) releasePlayback();
+      if (isActive()) {
+        releasePlayback();
+        setAudioPlaying(false);
+      }
       throw cause;
     }
   }, [releasePlayback]);
+  const lastMessage = options.messages.at(-1);
+  const completedReplyId = lastMessage?.role === "assistant" && !lastMessage.pending
+    && !lastMessage.policyBlocked && (lastMessage.status === "OK" || statusTone(lastMessage.status) === "success")
+    ? lastMessage.bubbleId : undefined;
+  useEffect(() => {
+    if (completedReplyId) setError(null);
+  }, [completedReplyId]);
+
   const speak = useCallback(async (text: string, preferNative = true) => {
     const current = epoch.current;
     const controller = new AbortController(); request.current?.abort(); request.current = controller;
@@ -282,7 +329,7 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
   const start = useCallback(async () => {
     if (starting.current || capture.current || latest.current.busy || finishing.current) return;
     starting.current = true; setError(null); setNativeAudioOnly(false); setStatus("permission");
-    releasePlayback(); const current = epoch.current;
+    releasePlayback(); setAudioPlaying(false); const current = epoch.current;
     const controller = new AbortController(); permission.current = controller;
     try {
       const onLimit = () => { void finishRef.current(); };
@@ -308,15 +355,15 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
       }
     } finally { if (current === epoch.current) starting.current = false; }
   }, [captureFactory, releasePlayback]);
-  const mute = useCallback(() => { reset(); setStatus("muted"); }, [reset]);
+  const mute = useCallback(() => { reset(); setAudioPlaying(false); setStatus("muted"); }, [reset]);
   const stop = useCallback(async () => {
-    const ownsTurn = !!waiting.current; reset(); setStatus("voiceIdle");
+    const ownsTurn = !!waiting.current; reset(); setAudioPlaying(false); setStatus("voiceIdle");
     if (ownsTurn) await latest.current.onStop();
   }, [reset]);
   const end = useCallback(() => {
-    const ownsTurn = !!waiting.current; reset(); setStatus("voiceEnded");
+    const ownsTurn = !!waiting.current; reset(); setAudioPlaying(false); setStatus("voiceEnded");
     if (ownsTurn) void latest.current.onStop();
     latest.current.onClose();
   }, [reset]);
-  return { status, error, image, selectImage, sources, nativeAudioOnly, start, finish, mute, stop, end };
+  return { status, audioPlaying, getSpeechJaw, error, image, selectImage, sources, nativeAudioOnly, start, finish, mute, stop, end };
 }

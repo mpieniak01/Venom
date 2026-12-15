@@ -126,6 +126,24 @@ for (const [cause, expected] of [
   });
 }
 
+test("a successful text turn clears a previous voice error in the same conversation", async () => {
+  const { props } = options();
+  const failure: ChatMessage = {
+    bubbleId: "failed", requestId: "failed", role: "assistant", text: "", status: "FAILED", timestamp: "",
+  };
+  const initialProps = { ...props, messages: [failure] };
+  const hook = renderHook(current => useStudioVoice(current, async () => {
+    throw new Error("micUnavailable");
+  }), { initialProps });
+
+  await act(async () => hook.result.current.start());
+  assert.equal(hook.result.current.error, "micUnavailable");
+  hook.rerender({ ...initialProps, messages: [failure, {
+    ...failure, bubbleId: "new", requestId: "new", text: "Prawidłowa odpowiedź", status: "COMPLETED",
+  }] });
+  assert.equal(hook.result.current.error, null);
+});
+
 test("the first image turn sends raw PCM and image together, then speaks a follow-up in the same session", async context => {
   const fixture = options();
   const activity: boolean[] = [];
@@ -134,18 +152,36 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
   let commits = 0;
   let plays = 0;
   let pauses = 0;
+  const waveform = new Float32Array(1000).fill(0.25, 300, 700);
   const playback = {
+    currentTime: 0,
+    paused: true,
+    ended: false,
+    onplaying: null as (() => void) | null,
+    onpause: null as (() => void) | null,
+    onwaiting: null as (() => void) | null,
     onended: null as (() => void) | null,
     onerror: null as (() => void) | null,
     play: async () => { plays++; },
-    pause: () => { pauses++; },
+    pause: () => { pauses++; playback.paused = true; },
     removeAttribute: () => {},
   };
   const audioDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Audio");
+  const audioContextDescriptor = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: function () { return playback; } });
+  Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: function () {
+    return {
+      decodeAudioData: async () => ({
+        sampleRate: 1000, length: waveform.length, numberOfChannels: 1, getChannelData: () => waveform,
+      }),
+      close: async () => undefined,
+    };
+  } });
   context.after(() => {
     if (audioDescriptor) Object.defineProperty(globalThis, "Audio", audioDescriptor);
     else Reflect.deleteProperty(globalThis, "Audio");
+    if (audioContextDescriptor) Object.defineProperty(globalThis, "AudioContext", audioContextDescriptor);
+    else Reflect.deleteProperty(globalThis, "AudioContext");
   });
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith("/multimodal-turn")) {
@@ -190,10 +226,32 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
   assert.deepEqual(hook.result.current.sources, ["Instrukcja"]);
   assert.equal(hook.result.current.image, null);
   assert.equal(hook.result.current.status, "speaking");
+  assert.equal(hook.result.current.audioPlaying, false);
+  assert.equal(hook.result.current.getSpeechJaw(), 0);
+
+  playback.paused = false;
+  act(() => playback.onplaying?.());
+  assert.equal(hook.result.current.audioPlaying, true);
+  assert.equal(hook.result.current.getSpeechJaw(), 0);
+  playback.currentTime = 0.55;
+  await waitFor(() => assert.ok(hook.result.current.getSpeechJaw() > 0.5));
+  act(() => playback.onwaiting?.());
+  assert.equal(hook.result.current.audioPlaying, false);
+  assert.equal(hook.result.current.getSpeechJaw(), 0);
+  act(() => playback.onplaying?.());
+  assert.ok(hook.result.current.getSpeechJaw() > 0.5);
+  playback.paused = true;
+  act(() => playback.onpause?.());
+  assert.equal(hook.result.current.audioPlaying, false);
+  assert.equal(hook.result.current.getSpeechJaw(), 0);
+  const latePlaying = playback.onplaying;
 
   await act(async () => { await hook.result.current.stop(); });
   assert.equal(pauses, 1);
   assert.equal(hook.result.current.status, "voiceIdle");
+  assert.equal(playback.onplaying, null);
+  act(() => latePlaying?.());
+  assert.equal(hook.result.current.audioPlaying, false);
 
   await act(async () => { await hook.result.current.start(); await hook.result.current.finish(); });
   assert.equal(submissions[1].has("image"), true);

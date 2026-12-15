@@ -27,6 +27,7 @@ import type { VoiceOrbState } from "@/components/voice/voice-orb";
 import { useOrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import { useOrbMetrics } from "@/components/voice/use-orb-metrics";
 import { VoiceCameraButton } from "@/components/voice/voice-camera-button";
+import { VoiceAvatarToggle } from "@/components/avatar/conversation-avatar-controls";
 import { OrbZone } from "@/components/voice/orb-zone";
 import { useVoiceImageSelection, VOICE_IMAGE_ACCEPT } from "@/components/voice/use-voice-image-selection";
 import { DevDiagnosticsDrawer } from "@/components/voice/dev-diagnostics-drawer";
@@ -1762,10 +1763,12 @@ function createHandleAudioMessageHandler(params: {
   return (data: Record<string, unknown>) => {
     const messageType = toPrimitiveString(data.type) ?? "";
     if (messageType === "recording_started") {
+      setPlaybackState(previous => previous === "error" ? "idle" : previous);
       handleVoiceRecordingStarted(t, setStatusMessage, setLastAudioSignal, setProcessingStatus);
       return;
     }
     if (messageType === "processing") {
+      setPlaybackState(previous => previous === "error" ? "idle" : previous);
       handleVoiceProcessing(t, data, setStatusMessage, setLastAudioSignal, setProcessingStatus);
       return;
     }
@@ -3145,6 +3148,10 @@ function VoiceCommandCenterPanel({
     [stopRecording],
   );
 
+  const [avatarVisible, setAvatarVisible] = useState(true);
+  const avatarAvailable = process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED !== "false"
+    && viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && renderDiagnostics.mode === "off";
+
   /** Clear the attached image and multimodal state when leaving voice mode. */
   const onVoiceModeToggle = () => {
     if (isVoiceModeEnabled) endDialogue();
@@ -3159,11 +3166,14 @@ function VoiceCommandCenterPanel({
 
   return (
     <>
+      {avatarAvailable && (
+        <VoiceAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+      )}
       <Panel
         title={t("voice.page.title")}
         description={t("voice.page.description")}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={connectionBadge.tone}>{t(connectionBadge.label)}</Badge>
             {debugDryRunActive && <Badge tone="warning">{debugMode.badgeLabel}</Badge>}
             {viewState.showDevButton && (
@@ -3184,9 +3194,11 @@ function VoiceCommandCenterPanel({
         <div className="space-y-4">
           {viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && (
             <OrbZone
+              onHideAvatar={avatarAvailable && avatarVisible ? () => setAvatarVisible(false) : undefined}
               transcription={viewState.effectiveTranscription}
               response={viewState.effectiveResponse}
               orbState={viewState.visualOrbState}
+              isSpeechPlaying={playbackState === "playing"}
               effectsConfig={viewState.effectiveEffectsConfig}
               reducedMotion={viewState.orbReducedMotion}
               audioEnabled={viewState.effectiveAudioEnabled}

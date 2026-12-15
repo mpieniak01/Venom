@@ -61,6 +61,20 @@
   display: none;
 }
 
+.studio-with-avatar {
+  grid-template-columns: minmax(0, 1fr) clamp(176px, 22vw, 260px);
+}
+
+.studio-with-avatar.studio-with-materials {
+  grid-template-columns: minmax(0, 1fr) clamp(160px, 19vw, 240px) 250px;
+}
+
+.studio-with-avatar .studio-conversation-avatar {
+  min-width: 0;
+  align-self: start;
+  padding: 14px 12px 0 0;
+}
+
 @media (max-width: 800px) {
   /* The development badge sits over the first control in the bottom bar. */
   :root:has(.chat2) nextjs-portal { display: none; }

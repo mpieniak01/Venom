@@ -45,6 +45,24 @@ HumanForge testujemy jako dodatkowy sposób tworzenia naturalnych twarzy z gotow
 
 Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty. Ponowne włączenie przywraca poprzedni wygląd.
 
+## Awatar w rozmowach
+
+W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby zapisać aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Profil jest wspólny dla klasycznego czatu, Chat 2.0 i Orba w tej przeglądarce. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
+
+Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Wyczyść podgląd** przywraca ustawienia modelu z biblioteki i pozycję spoczynkową. Ręczne suwaki mimiki służą do prób w Studio. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
+
+Dostępność awatara ustaw osobno dla każdego ekranu w pliku środowiska frontendu, np. `.env.dev` dla lokalnego stosu Venoma.
+
+```dotenv
+NEXT_PUBLIC_CHAT_AVATAR_ENABLED=true
+NEXT_PUBLIC_CHAT2_AVATAR_ENABLED=true
+NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
+```
+
+Domyślnie wszystkie trzy flagi są włączone. `CHAT` obejmuje klasyczny czat i kokpit, `CHAT2` dotyczy Chat 2.0, a `ORB` ekranu Głos. `false` odpina scenę 3D od wybranego ekranu. Po zmianie zrestartuj frontend deweloperski lub przebuduj frontend produkcyjny. Studio i zapisany profil pozostają dostępne.
+
+Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z nazwą modelu. Położenie pozostaje zapisane w bieżącej karcie przeglądarki. Strzałka zwija podgląd, a krzyżyk ukrywa okno. Na komputerze ekran Głos otwiera awatara pod nawigacją w bocznym menu, jeśli jest tam dość miejsca. Po zamknięciu wybierz **Pokaż awatara** nad **Konfiguracją**, a na wąskim ekranie w górnym pasku. Klasyczny czat ma własny przycisk **Pokaż awatara** / **Ukryj awatara**. W Chat 2.0 użyj **Awatar** w nagłówku lub **Opcje → Awatar** na małym ekranie. Na szerokim ekranie Chat 2.0 możesz też przypiąć awatara obok rozmowy.
+
 ### Wcześniejsza próba z osobnym generatorem
 
 Pierwsze próby korzystały z osobnego generatora. Modele z tych prób dodano lokalnie w jednym profilu przeglądarki. Po otwarciu nowej biblioteki można zaimportować je z zachowanych plików.
@@ -136,7 +154,26 @@ Historyczny `tripo-2-rest-gap.glb` z uchylonymi ustami można zaimportować osob
 
 ## Informacje dla programistów
 
-[Komponenty awatara](../../web-next/components/avatar/) obsługują podgląd po stronie przeglądarki. `AvatarStudio` łączy biblioteki i stan, `AvatarStage` uruchamia scenę Three.js, `avatar-model.ts` ładuje i normalizuje siatki, a `avatar-scene.ts` steruje materiałami, animacją i efektami. Panel działa jako samodzielny podgląd. Próba mowy jest niezależna od czatu i usług głosowych Venoma.
+[Komponenty awatara](../../web-next/components/avatar/) obsługują podgląd po stronie przeglądarki. `AvatarStudio` łączy biblioteki i stan, `AvatarStage` uruchamia scenę Three.js, `avatar-model.ts` ładuje i normalizuje siatki, a `avatar-scene.ts` steruje materiałami, animacją i efektami. Chat 2.0 i Orb używają wspólnego komponentu `ConversationAvatar` z profilem zapisanym w IndexedDB. Ruch ust w rozmowie wynika z poziomu aktualnie odtwarzanego dźwięku. Osobna próba w Studio obsługuje czasy fonemów Pipera.
+
+### Synchronizacja ust po polsku
+
+W próbie mowy w Studio można porównać animację rytmiczną z lokalnym Piperem, który ustawia otwarcie żuchwy według czasów fonemów zsynchronizowanych z odtwarzanym dźwiękiem. Wybierz Tripo 2, wykonaj próbę w obu trybach, potem powtórz ją na twarzy HumanForge.
+
+Backend szuka głosu w `models/avatar-piper/pl_PL-gosia-medium.onnx`. Inny przygotowany polski głos można wskazać przez `AVATAR_PIPER_MODEL_PATH`. Plik ONNX i jego plik konfiguracji `.onnx.json` muszą leżeć obok siebie. Poniższe polecenia uruchom z katalogu głównego repozytorium po skonfigurowaniu środowiska Pythona z Piperem 1.8. Przygotowanie modelu używa pakietu ONNX w katalogu tymczasowym. Gotowy głos działa bez tego pakietu. [Karta polskiego głosu Gosia](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/gosia/medium/MODEL_CARD) · [Przygotowanie głosu w Piperze](https://github.com/OHF-Voice/piper1-gpl/blob/v1.8.0/docs/ALIGNMENTS.md)
+
+```bash
+voice_dir=models/avatar-piper
+voice=pl_PL-gosia-medium
+source_url=https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/gosia/medium
+patch_dir=$(mktemp -d)
+mkdir -p "$voice_dir"
+curl -fLSs "$source_url/$voice.onnx" -o "$patch_dir/$voice.onnx"
+curl -fLSs "$source_url/$voice.onnx.json" -o "$voice_dir/$voice.onnx.json"
+.venv/bin/python -m pip install --target "$patch_dir/python" 'onnx==1.23.2'
+PYTHONPATH="$patch_dir/python" .venv/bin/python -m piper.patch_voice_with_alignment \
+  "$patch_dir/$voice.onnx" --output "$voice_dir/$voice.onnx"
+```
 
 ### Sterowanie z tej samej strony
 

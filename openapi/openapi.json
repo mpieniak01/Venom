@@ -2704,6 +2704,47 @@
         }
       }
     },
+    "/api/v1/audio/avatar/lip-sync": {
+      "post": {
+        "tags": [
+          "avatar-audio"
+        ],
+        "summary": "Synthesize Avatar Speech",
+        "operationId": "synthesize_avatar_speech_api_v1_audio_avatar_lip_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvatarSpeechRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarSpeechResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chat/materials": {
       "post": {
         "tags": [
@@ -11996,6 +12037,48 @@
         "title": "AutonomyRolloutStatusResponse",
         "description": "Response for runtime-only policy gate rollout readiness."
       },
+      "AvatarSpeechRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "AvatarSpeechRequest"
+      },
+      "AvatarSpeechResponse": {
+        "properties": {
+          "audio_base64": {
+            "type": "string",
+            "title": "Audio Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "const": "audio/wav",
+            "title": "Mime Type",
+            "default": "audio/wav"
+          },
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/JawCue"
+            },
+            "type": "array",
+            "title": "Cues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "audio_base64",
+          "cues"
+        ],
+        "title": "AvatarSpeechResponse"
+      },
       "BenchmarkDeleteResponse": {
         "properties": {
           "message": {
@@ -15586,6 +15669,24 @@
         ],
         "title": "IoTStatusResponse",
         "description": "Response with IoT bridge status."
+      },
+      "JawCue": {
+        "properties": {
+          "time_ms": {
+            "type": "number",
+            "title": "Time Ms"
+          },
+          "jaw": {
+            "type": "number",
+            "title": "Jaw"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time_ms",
+          "jaw"
+        ],
+        "title": "JawCue"
       },
       "KnowledgeContextMapV1": {
         "properties": {

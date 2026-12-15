@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { ConversationAvatarToggle, LazyConversationAvatar } from "@/components/avatar/conversation-avatar-controls";
+import type { AvatarState } from "@/components/avatar/avatar-state";
 import type { ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +27,7 @@ type ChatPreset = {
 };
 
 type CockpitChatConsoleProps = Readonly<{
+  avatarState: AvatarState;
   chatFullscreen: boolean;
   onToggleFullscreen: () => void;
   labMode: boolean;
@@ -45,6 +48,7 @@ type CockpitChatConsoleProps = Readonly<{
 }>;
 
 export function CockpitChatConsole({
+  avatarState,
   chatFullscreen,
   onToggleFullscreen,
   labMode,
@@ -64,6 +68,11 @@ export function CockpitChatConsole({
   onNewChat,
 }: CockpitChatConsoleProps) {
   const t = useTranslation();
+  const [avatarVisible, setAvatarVisible] = useState(true);
+  const avatarEnabled = process.env.NEXT_PUBLIC_CHAT_AVATAR_ENABLED !== "false";
+  const avatarToggle = avatarEnabled && (
+    <ConversationAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+  );
   const daemon = useGemma4Daemon(12_000);
   const runtimeStatus = daemon.status;
   let runtimeEmptyStateTitle = t("runtime.diagnostics.emptyStateTitle");
@@ -152,6 +161,12 @@ export function CockpitChatConsole({
 
   return (
     <div data-cockpit-chat-console className="space-y-6">
+      {avatarEnabled && avatarVisible && (
+        <Suspense fallback={null}>
+          <LazyConversationAvatar state={avatarState}
+            onClose={() => setAvatarVisible(false)} />
+        </Suspense>
+      )}
       <CockpitPanel3D fullscreen={chatFullscreen}>
         <IconButton
           label={chatFullscreen ? t("cockpit.fullscreen.off") : t("cockpit.fullscreen.on")}
@@ -169,6 +184,7 @@ export function CockpitChatConsole({
         />
         <div className="flex items-center justify-between gap-2 border-b border-[color:var(--ui-border)] px-3 py-1 lg:hidden">
           <h1 className="text-sm font-semibold">{t("cockpit.mobile.chat")}</h1>
+          {avatarToggle}
           <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={onNewChat}>
             {t("cockpit.newChat")}
           </Button>
@@ -192,6 +208,7 @@ export function CockpitChatConsole({
                     {t("sidebar.nav.voice")}
                   </Link>
                 </Button>
+                {avatarToggle}
                 <Button
                   variant="amber"
                   size="xs"

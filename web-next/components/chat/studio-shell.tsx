@@ -2,7 +2,8 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperclip, Plus, Send, Settings, Square, X } from "lucide-react";
+import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperclip, Plus, ScanFace, Send, Settings, Square, X } from "lucide-react";
+import { chatAvatarState, type AvatarState } from "@/components/avatar/avatar-state";
 import { useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -28,6 +29,10 @@ import { StudioMaterials } from "./studio-materials";
 import { StudioThread } from "./studio-thread";
 import "./studio.css";
 const StudioVoice = dynamic(() => import("./studio-voice").then(module => module.StudioVoice), { ssr: false });
+const ConversationAvatar = dynamic(
+  () => import("@/components/avatar/conversation-avatar").then(module => module.ConversationAvatar),
+  { ssr: false },
+);
 function materialSelection(value: string): string[] {
   try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && id.length < 128).slice(0, 4) : []; }
   catch { return []; }
@@ -298,6 +303,15 @@ function StudioConversation({
   const [useNotes, setUseNotes] = useState(false);
   const [voice, setVoice] = useState<"dictation" | "conversation" | null>(null);
   if (pilotActive && voice !== null) setVoice(null);
+  const [avatarOverride, setAvatarOverride] = useState<boolean | null>(null);
+  const [avatarLayout, setAvatarLayout] = useState<"dock" | "float">("float");
+  const [voiceAvatarState, setVoiceAvatarState] = useState<AvatarState>("IDLE");
+  const speechJaw = useRef<(() => number) | undefined>(undefined);
+  const getSpeechJaw = useCallback(() => speechJaw.current?.(), []);
+  const setAvatarActivity = useCallback((next: AvatarState, jaw?: () => number) => {
+    speechJaw.current = jaw;
+    setVoiceAvatarState(next);
+  }, []);
   const [multimodalBusy, setMultimodalBusy] = useState(false);
   const conversation = useConversationController({
     data: source.data, interactive: interaction, layout, chatScrollRef: scrollRef,
@@ -324,6 +338,13 @@ function StudioConversation({
   const blocked = !native.ready || native.busy || nativeBlocked || missing || materialBlocked(attached, materials.capabilities, direct);
   const chatActive = state.sending || conversation.historyMessages.some(message => message.pending || ["PENDING", "PROCESSING"].includes(message.status ?? ""));
   const active = chatActive || multimodalBusy;
+  const avatarEnabled = process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED !== "false";
+  const avatarOpen = avatarEnabled && !pilotActive && (avatarOverride ?? desktop);
+  const avatarFloating = !desktop || avatarLayout === "float";
+  const currentVoiceAvatarState = voice ? voiceAvatarState : "IDLE";
+  const textAvatarState = source.error ? "OFFLINE" : chatAvatarState(conversation.historyMessages, active);
+  const avatarState = currentVoiceAvatarState === "IDLE" || (currentVoiceAvatarState === "ERROR" && active)
+    ? textAvatarState : currentVoiceAvatarState;
   const sendLock = useRef(false);
   const pendingStop = useRef(false);
   const stoppedTasks = useRef(new Set<string>());
@@ -417,6 +438,13 @@ function StudioConversation({
     <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "dictation" ? null : "dictation"); }} disabled={active || !voiceAvailable}><Mic size={17} />{t("chat2.dictate")}</button>
     <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "conversation" ? null : "conversation"); }} disabled={active || !conversationVoiceAvailable}><Headphones size={17} />{t("chat2.voice")}</button>
   </>;
+  const avatarControl = avatarEnabled && <button type="button" className="studio-button" aria-expanded={avatarOpen}
+    title={t(avatarOpen ? "avatar.conversationHide" : "avatar.conversationExpand")}
+    aria-label={t(avatarOpen ? "avatar.conversationHide" : "avatar.conversationExpand")}
+    aria-controls={avatarOpen ? "studio-conversation-avatar" : undefined}
+    onClick={() => { setAvatarOverride(!avatarOpen); setOptionsOpen(false); }}>
+    <ScanFace size={16} />{t("chat2.avatar")}
+  </button>;
 
   return <div ref={shellRef} className="chat2" data-testid="chat2-shell">
     <nav className="studio-rail" aria-label={t("chat2.title")}><span className="studio-brand" aria-hidden="true">V</span>
@@ -441,13 +469,14 @@ function StudioConversation({
       sessionId={sessionId} trigger={historyButton} onOpenChange={setHistoryOpen} onSelect={chooseSession} />
     <main className="studio-main"><header className="studio-top"><div><p className="studio-eyebrow">STUDIO</p><h1>{t("chat2.title")}</h1><p>{t("chat2.subtitle")}</p></div>
       <div className="studio-top-actions">{languagePicker}
+        {desktop && avatarControl}
         <button ref={materialButton} type="button" className="studio-button" aria-expanded={materialsOpen} aria-controls="studio-materials" onClick={() => { setHistoryOpen(false); setMaterialsOverride(!materialsOpen); }}><Paperclip size={16} />{t("chat2.materials")}</button></div>
     </header>
     {desktop && <>{modelControls}{nativeControls}</>}
     {nativeBlocked && <p className="studio-error" role="alert">{t("chat2.nativeText.unsupported")}</p>}
     {!!native.state.selection && <button type="button" className="studio-button" disabled={active || native.busy} onClick={() => setters.setChatMode("direct")}>{t("chat2.nativeText.direct")}</button>}
     {source.error && <div className="studio-error" role="alert">{t("chat2.offline")}<button type="button" className="studio-button" onClick={() => { void source.refresh(); }}>{t("chat2.retry")}</button></div>}
-    <div className={"studio-workspace" + (materialsOpen ? " studio-with-materials" : "")}><div className="studio-conversation">
+    <div className={"studio-workspace" + (materialsOpen ? " studio-with-materials" : "") + (avatarOpen && !avatarFloating ? " studio-with-avatar" : "")}><div className="studio-conversation">
       <StudioThread key={sessionId} messages={conversation.historyMessages} details={interaction.optimistic.simpleRequestDetails} scrollRef={scrollRef} onScroll={conversation.chatUi.handleChatScroll} loading={source.loading || !sessionId} onError={setters.setMessage} noteSession={notesAvailable ? sessionId : undefined} />
       {!pilotActive && (voice === "conversation" || (voice === "dictation" && voiceAvailable)) && <StudioVoice
         key={sessionId + voice} session={sessionId} mode={voice}
@@ -459,6 +488,7 @@ function StudioConversation({
           void source.refresh();
         }}
         multimodalEnabled={multimodalEnabled}
+        onAvatarActivity={avatarEnabled ? setAvatarActivity : undefined}
         onMultimodalBusy={setMultimodalBusy} onMultimodalCommit={() => { void conversation.sessionHistoryState.refreshSessionHistory(); }}
         onDraft={text => setDraft(previous => previous ? previous + " " + text : text)} onTurn={send} onStop={stop} onClose={() => setVoice(null)} />}
       {operationSimulatorEnabled && <StudioOperationSimulator ref={operationPanel} />}
@@ -477,7 +507,7 @@ function StudioConversation({
                 <div className="studio-mobile-sheet-body">
                   {modelControls}
                   {useNotesControl}
-                  <div className="studio-mobile-voice-actions">{voiceActions}</div>
+                  <div className="studio-mobile-voice-actions">{voiceActions}{avatarControl}</div>
                   <details className="studio-mobile-advanced">
                     <summary>{t("chat2.mobile.advanced")}</summary>
                     {nativeControls}
@@ -501,6 +531,11 @@ function StudioConversation({
         <StudioComposeFooter active={active} />
       </form>
     </div>
+    {avatarOpen && <div className={avatarFloating ? "contents" : "studio-conversation-avatar"}>
+      <ConversationAvatar id="studio-conversation-avatar" layout={avatarFloating ? "float" : "dock"}
+        state={avatarState} getSpeechJaw={getSpeechJaw} onClose={() => setAvatarOverride(false)}
+        onLayoutChange={desktop ? setAvatarLayout : undefined} />
+    </div>}
     {materialsOpen && <StudioMaterialsLayer desktop={desktop} layer={materialsLayer} onClose={closeMaterials}>
       <StudioMaterials key={sessionId} disabled={!!native.state.selection} materialState={materials} selected={selected}
         onToggle={toggleMaterial} onUpload={upload} onClose={closeMaterials} />

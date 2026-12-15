@@ -1,17 +1,22 @@
 "use client";
 
-import type { ReactNode, RefObject } from "react";
+import { Suspense, useCallback, useRef, type ReactNode, type RefObject } from "react";
+import type { AvatarState } from "@/components/avatar/avatar-state";
 import { VoiceOrb, type VoiceOrbState } from "@/components/voice/voice-orb";
 import { OrbDialogWindow } from "@/components/voice/orb-dialog-window";
+import { computeAudioRms } from "@/components/voice/use-audio-level";
 import type { OrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import type { OrbMetrics } from "@/components/voice/use-orb-metrics";
 import type { VoiceRenderDiagnosticMode } from "@/components/voice/voice-render-diagnostics";
 import { useTranslation } from "@/lib/i18n";
 
+import { LazyConversationAvatar } from "@/components/avatar/conversation-avatar-controls";
+
 type OrbZoneProps = Readonly<{
   transcription: string;
   response: string;
   orbState: VoiceOrbState;
+  isSpeechPlaying: boolean;
   effectsConfig: OrbEffectsConfig;
   reducedMotion: boolean;
   audioEnabled: boolean;
@@ -22,13 +27,26 @@ type OrbZoneProps = Readonly<{
   showOrb?: boolean;
   showDialogs?: boolean;
   plainOrbWrapper?: boolean;
+  onHideAvatar?: () => void;
   diagnosticMode?: VoiceRenderDiagnosticMode;
 }>;
+
+const avatarStatesByOrbState: Record<VoiceOrbState, AvatarState> = {
+  offline: "OFFLINE",
+  ready: "IDLE",
+  recording: "LISTENING",
+  stt: "LISTENING",
+  thinking: "THINKING",
+  tts: "THINKING",
+  complete: "IDLE",
+  error: "ERROR",
+};
 
 export function OrbZone({
   transcription,
   response,
   orbState,
+  isSpeechPlaying,
   effectsConfig,
   reducedMotion,
   audioEnabled,
@@ -39,9 +57,29 @@ export function OrbZone({
   showOrb = true,
   showDialogs = true,
   plainOrbWrapper = false,
+  onHideAvatar,
   diagnosticMode = "off",
 }: OrbZoneProps) {
   const t = useTranslation();
+  const speechSamplesRef = useRef<Float32Array | null>(null);
+  const speechEnvelope = useRef<{ analyser: AnalyserNode; time: number; jaw: number } | null>(null);
+  const getSpeechJaw = useCallback(() => {
+    const analyser = ttsAnalyserRef.current;
+    if (analyser?.context.state !== "running") return 0;
+    const time = analyser.context.currentTime;
+    if (speechEnvelope.current?.analyser !== analyser) {
+      speechEnvelope.current = { analyser, time: time - 1 / 60, jaw: 0 };
+    }
+    const envelope = speechEnvelope.current;
+    const rms = computeAudioRms(analyser, speechSamplesRef);
+    const target = Math.max(0, Math.min(1, (rms - 0.012) * 5));
+    const seconds = target > envelope.jaw ? 0.03 : 0.075;
+    envelope.jaw = target + (envelope.jaw - target) * Math.exp(-(time - envelope.time) / seconds);
+    envelope.time = time;
+    return envelope.jaw;
+  }, [ttsAnalyserRef]);
+  const avatarState = isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
+    ? "SPEAKING" : avatarStatesByOrbState[orbState];
   const orbLabel = label ?? t(`voice.orb.stateLabel.${orbState}`);
   const orbWrapperClass = plainOrbWrapper
     ? "flex w-[360px] max-w-full aspect-square items-center justify-center rounded-2xl border border-dashed border-white/10 bg-transparent py-8 px-10 overflow-visible"
@@ -105,6 +143,11 @@ export function OrbZone({
             emptyLabel={t("voice.status.noResponseYet")}
           />
         </div>
+      )}
+      {onHideAvatar && (
+        <Suspense fallback={null}>
+          <LazyConversationAvatar preferSidebar onClose={onHideAvatar} state={avatarState} getSpeechJaw={getSpeechJaw} />
+        </Suspense>
       )}
     </div>
   );

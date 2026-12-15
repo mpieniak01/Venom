@@ -1,3 +1,4 @@
+import { statusTone } from "@/lib/status";
 import type { AvatarEffectSettings } from "@/lib/avatar/effect-presets";
 import type { AvatarAppearance, AvatarFaceRegion, AvatarFaceRegions } from "@/lib/avatar/model-library";
 
@@ -12,6 +13,19 @@ export const avatarStates = {
 } as const;
 
 export type AvatarState = keyof typeof avatarStates;
+export function chatAvatarState(
+  messages: readonly { role: "user" | "assistant"; status?: string | null; policyBlocked?: boolean }[],
+  busy: boolean,
+): AvatarState {
+  if (busy) return "THINKING";
+  const latest = messages.at(-1);
+  if (latest?.role === "assistant" &&
+    (latest.policyBlocked || latest.status === "LOST" || statusTone(latest.status) === "danger")) {
+    return "ERROR";
+  }
+  return "IDLE";
+}
+
 export type AvatarPose = { state: AvatarState; jaw: number | null; blink: number | null };
 export type AvatarFront = "+Z" | "+X" | "−Z" | "−X";
 export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: boolean };
@@ -27,6 +41,7 @@ export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   compareEffects?: boolean;
   playComparedEffects?: boolean;
   sourcePicking?: boolean;
+  getSpeechJaw?: () => number | undefined;
 };
 export type AvatarBrowserApi = { update: (patch: Partial<AvatarPose>) => void };
 
@@ -80,11 +95,11 @@ export function updateAvatarPose(current: AvatarPose, patch: unknown): AvatarPos
   };
 }
 
-export function animateAvatarFace(display: AvatarPose, elapsed: number, reducedMotion: boolean) {
+export function animateAvatarFace(display: AvatarPose & Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number, reducedMotion: boolean) {
   const resting = display.state === "IDLE" || display.state === "OFFLINE";
   return {
     jaw: display.jaw ?? (display.state === "SPEAKING" && !reducedMotion
-      ? (0.5 + 0.5 * Math.sin(elapsed * 21)) * 0.8
+      ? display.getSpeechJaw?.() ?? (0.5 + 0.5 * Math.sin(elapsed * 21)) * 0.8
       : 0),
     blink: display.blink ?? (resting || reducedMotion ? 0 : Math.max(0, 1 - Math.abs(elapsed % 5.1 - 4.8) / 0.12)),
   };

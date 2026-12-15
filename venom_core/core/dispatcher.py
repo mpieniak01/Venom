@@ -215,7 +215,7 @@ class TaskDispatcher:
         self.agent_map: Dict[str, BaseAgent] = {
             "CODE_GENERATION": self.coder_agent,
             "GENERAL_CHAT": self.chat_agent,
-            "KNOWLEDGE_SEARCH": self.librarian_agent,
+            "KNOWLEDGE_SEARCH": self.chat_agent,
             "FILE_OPERATION": self.librarian_agent,
             "CODE_REVIEW": self.critic_agent,
             "RESEARCH": self.researcher_agent,

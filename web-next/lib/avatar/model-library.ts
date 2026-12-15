@@ -4,6 +4,7 @@ import {
 } from "./effect-presets";
 import { isIrisPreset, type IrisPreset } from "./iris-presets";
 import { isLipPreset, type LipPreset } from "./lip-presets";
+import type { AvatarFront } from "@/components/avatar/avatar-state";
 
 export type AvatarModelFormat = "fbx" | "glb" | "gltf" | "obj";
 
@@ -38,6 +39,18 @@ export type AvatarAppearance = {
   face?: AvatarFaceRegions;
   naturalFace?: AvatarFaceRegions;
 };
+
+export type ConversationAvatarProfile = {
+  modelId: string;
+  modelName: string;
+  appearance: AvatarAppearance;
+  effect: AvatarEffectSettings;
+  effectsVisible: boolean;
+  hasEffect?: boolean;
+  front?: AvatarFront;
+};
+
+export const conversationAvatarProfileChangedEvent = "venom:conversation-avatar-profile";
 
 export function activeAvatarFace(appearance: AvatarAppearance): AvatarFaceRegions | undefined {
   if (appearance.mode !== "natural") return appearance.face;
@@ -138,6 +151,8 @@ const effectsStore = "effects";
 const assignmentsStore = "effect-assignments";
 const originsStore = "effect-origins";
 const archiveStore = "model-archive";
+const profileStore = "conversation-profile";
+const activeProfileKey = "active";
 const modelStores = [entriesStore, archiveStore, filesStore, effectsStore, assignmentsStore, originsStore];
 
 // The imported bytes in filesStore are immutable. Restoring a model always
@@ -250,7 +265,7 @@ function upgradeEffectStores(db: IDBDatabase, transaction: IDBTransaction, versi
 
 function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 8);
+    const request = indexedDB.open(databaseName, 9);
     let blocked = false;
     request.onupgradeneeded = (event) => {
       const db = request.result;
@@ -266,6 +281,7 @@ function openLibrary(): Promise<IDBDatabase> {
         db.createObjectStore(archiveStore, { keyPath: "id" });
         void initializeArchive(transaction, event.oldVersion).catch(() => transaction.abort());
       }
+      if (event.oldVersion < 9) db.createObjectStore(profileStore);
     };
     request.onblocked = () => {
       blocked = true;
@@ -282,6 +298,25 @@ function openLibrary(): Promise<IDBDatabase> {
       resolve(db);
     };
   });
+}
+
+export function readConversationAvatarProfile(): Promise<ConversationAvatarProfile | undefined> {
+  return transact(profileStore, "readonly", (transaction) =>
+    readRequest(transaction.objectStore(profileStore).get(activeProfileKey)),
+  );
+}
+
+export async function saveConversationAvatarProfile(profile: ConversationAvatarProfile): Promise<void> {
+  await transact([entriesStore, profileStore], "readwrite", async (transaction) => {
+    const model = await readRequest(transaction.objectStore(entriesStore).getKey(profile.modelId));
+    if (model === undefined) throw new Error("Missing conversation avatar model");
+    await readRequest(transaction.objectStore(profileStore).put(profile, activeProfileKey));
+  });
+  notifyConversationProfileChanged();
+}
+
+function notifyConversationProfileChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(conversationAvatarProfileChangedEvent));
 }
 
 function readRequest<T>(request: IDBRequest<T>): Promise<T> {
@@ -452,15 +487,23 @@ export function purgeArchivedImport(id: string) {
 }
 
 export async function removeAvatarModel(id: string): Promise<void> {
-  await transact([entriesStore, assignmentsStore, originsStore], "readwrite", async (transaction) => {
+  const removedProfile = await transact([entriesStore, assignmentsStore, originsStore, profileStore], "readwrite", async (transaction) => {
     const origins = transaction.objectStore(originsStore);
-    const originKeys = await readRequest(origins.index("modelId").getAllKeys(id));
+    const profiles = transaction.objectStore(profileStore);
+    const [originKeys, profile] = await Promise.all([
+      readRequest(origins.index("modelId").getAllKeys(id)),
+      readRequest<ConversationAvatarProfile | undefined>(profiles.get(activeProfileKey)),
+    ]);
     await Promise.all([
       readRequest(transaction.objectStore(entriesStore).delete(id)),
       readRequest(transaction.objectStore(assignmentsStore).delete(id)),
       ...originKeys.map((key) => readRequest(origins.delete(key))),
     ]);
+    if (profile?.modelId !== id) return false;
+    await readRequest(profiles.delete(activeProfileKey));
+    return true;
   });
+  if (removedProfile) notifyConversationProfileChanged();
 }
 
 function readEffectSnapshot(transaction: IDBTransaction) {

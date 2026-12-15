@@ -1181,6 +1181,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audio/avatar/lip-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synthesize Avatar Speech */
+        post: operations["synthesize_avatar_speech_api_v1_audio_avatar_lip_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/materials": {
         parameters: {
             query?: never;
@@ -5537,6 +5554,24 @@ export interface components {
             /** Required Next Actions */
             required_next_actions?: string[];
         };
+        /** AvatarSpeechRequest */
+        AvatarSpeechRequest: {
+            /** Text */
+            text: string;
+        };
+        /** AvatarSpeechResponse */
+        AvatarSpeechResponse: {
+            /** Audio Base64 */
+            audio_base64: string;
+            /**
+             * Mime Type
+             * @default audio/wav
+             * @constant
+             */
+            mime_type: "audio/wav";
+            /** Cues */
+            cues: components["schemas"]["JawCue"][];
+        };
         /**
          * BenchmarkDeleteResponse
          * @description Response after deleting benchmark(s).
@@ -7000,6 +7035,13 @@ export interface components {
             disk?: string | null;
             /** Message */
             message?: string | null;
+        };
+        /** JawCue */
+        JawCue: {
+            /** Time Ms */
+            time_ms: number;
+            /** Jaw */
+            jaw: number;
         };
         /** KnowledgeContextMapV1 */
         KnowledgeContextMapV1: {
@@ -11578,6 +11620,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    synthesize_avatar_speech_api_v1_audio_avatar_lip_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvatarSpeechRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarSpeechResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

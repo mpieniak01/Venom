@@ -47,7 +47,7 @@ describe("grouped sidebar", () => {
     process.env.NEXT_PUBLIC_FEATURE_CHAT2 = "true";
     process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE = "true";
     const { primary, groups, settings } = getSidebarNavigation("pl");
-    assert.deepEqual(primary.map((item) => item.href), ["/chat2", "/", "/voice"]);
+    assert.deepEqual(primary.map((item) => item.href), ["/chat2", "/", "/voice", "/avatar"]);
     assert.deepEqual(groups.map((group) => group.id), ["models", "analysis", "automation"]);
     assert.equal(settings?.href, "/config");
     const routes = [...primary, ...groups.flatMap((group) => group.items), settings]

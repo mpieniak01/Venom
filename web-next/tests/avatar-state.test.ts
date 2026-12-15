@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { it } from "node:test";
+import { Group, Mesh, MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Texture, Vector3 } from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
+import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import { mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
+import { sampleAvatarSurface } from "../components/avatar/avatar-sparks";
+import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
+import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
+
+it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {
+  for (const reduced of [true, false]) {
+    for (const time of [0, 4.8, 9.9]) {
+      assert.deepEqual(animateAvatarFace(initialAvatarPose, time, reduced), { jaw: 0, blink: 0 });
+    }
+  }
+  const listening = updateAvatarPose(initialAvatarPose, { state: "LISTENING" });
+  assert.equal(animateAvatarFace(listening, 4.8, false).blink, 1);
+  assert.equal(animateAvatarFace(listening, 4.8, true).blink, 0);
+});
+
+it("keeps partial updates and returns to procedural motion when an override is released", () => {
+  const pose = updateAvatarPose(initialAvatarPose, { state: "SPEAKING", jaw: 1.2, blink: 0 });
+  assert.deepEqual(pose, { state: "SPEAKING", jaw: 1, blink: 0 });
+  const next = updateAvatarPose(pose, { state: "toString", jaw: null, blink: Number.NaN });
+  assert.equal(next.state, "SPEAKING");
+  assert.deepEqual(animateAvatarFace(next, 0, false), { jaw: 0.4, blink: 0 });
+  assert.deepEqual(animateAvatarFace(next, 0, true), { jaw: 0, blink: 0 });
+});
+
+it("registers eye centers, aperture and lip seams from the four imported meshes independently of units", () => {
+  const samples = [
+    { name: "Mira", size: [0.781738, 0.999512, 0.671387], count: 44439,
+      eyes: [-0.281, 0.276, 0.305, 0.571], height: 0.089, mouth: [0.001, -0.237] },
+    { name: "Vega", size: [0.748535, 0.999512, 0.633301], count: 41016,
+      eyes: [-0.249, 0.270, 0.291, 0.622], height: 0.087, mouth: [0.009, -0.272] },
+    { name: "Tutankhamun", size: [82.373, 99.951, 82.080], count: 70506,
+      eyes: [-0.191, 0.179, 0.483, 0.484], height: 0.059, mouth: [0.014, 0.159] },
+    { name: "Tripo OBJ", size: [0.587402, 0.950684, 0.697754], count: 46404,
+      eyes: [-0.234, 0.242, 0.153, 0.550], height: 0.081, mouth: [0.003, -0.357] },
+  ];
+  for (const { name, size, count, eyes: [left, right, y, z], height, mouth } of samples) {
+    const bounds = new Vector3().fromArray(size);
+    const fit = fitAvatarFace(bounds.clone().multiplyScalar(5), count);
+    assert.ok(fit);
+    assert.equal(fit.name, name);
+    for (const x of [left, right]) {
+      const pupil = new Vector3(x, y, z).applyMatrix4(fit.transform);
+      assert.ok(pupil.distanceTo(new Vector3(Math.sign(x) * 0.316, 0.159, 0.61)) < 0.003);
+    }
+    const lip = new Vector3(mouth[0], mouth[1], 0).applyMatrix4(fit.transform);
+    assert.ok(Math.abs(lip.x) < 0.001 && Math.abs(lip.y + 0.5) < 0.001);
+    assert.ok(Math.abs(height * fit.transform.elements[5] * fit.eye.y - 0.116) < 0.001);
+    assert.ok(fit.shape.y < -0.5 && fit.shape.x > -0.5 && fit.shape.x < 0.159);
+    const frame = portraitFraming(fit, 0.56, 4.22, 35, 1);
+    const eyeLine = 0.5 - frame.top - frame.scale * (y - 0.034 * z) / (2 * (4.22 - z) * Math.tan(35 * Math.PI / 360));
+    assert.ok(eyeLine > 0.30 && eyeLine < 0.34);
+    assert.equal(fitAvatarFace(bounds, count + 1), undefined);
+    assert.equal(fitAvatarFace(bounds.setX(size[0] * 1.2), count), undefined);
+  }
+});
+
+it("loads archived heads without shifting their neutral vertices or separating their lips", () => {
+  for (const [name, path] of [
+    ["Mira", "wsPFyoAjIRq-bKeV3-TQq_model.fbx"],
+    ["Vega", "adybemkpPAqaw-QPMMZkV_model.fbx"],
+    ["Tripo OBJ", "KMqQUO_gguSnJfG9CmgzW_model.obj"],
+  ]) {
+    const bytes = readFileSync(new URL("../../data/avatar/source/" + path, import.meta.url));
+    const obj = path.endsWith(".obj");
+    const root = obj ? new OBJLoader().parse(bytes.toString()) : new FBXLoader().parse(new Uint8Array(bytes).buffer, "");
+    const skin = root.getObjectByProperty("isMesh", true) as Mesh;
+    const rest = skin.geometry.attributes.position.array.slice();
+    const model = prepareAvatarModel(root, obj ? "+Z" : "+X");
+    assert.equal(model.faceFit?.name, name);
+    assert.deepEqual(model.morphs.map(m => m.weights[m.index]), [0, 0, 0]);
+    assert.deepEqual(skin.geometry.attributes.position.array.slice(0, rest.length), rest);
+    const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
+    for (let i = 0; i < lining.geometry.attributes.position.count; i += 6) {
+      assert.ok(lining.getVertexPosition(i, new Vector3()).equals(lining.getVertexPosition(i + 5, new Vector3())));
+    }
+  }
+});
+
+it("separates Mira's eye shading from the lower lid on every archive load", () => {
+  const file = readFileSync(new URL("../../data/avatar/source/wsPFyoAjIRq-bKeV3-TQq_model.fbx", import.meta.url));
+  const root = new FBXLoader().parse(new Uint8Array(file).buffer, "");
+  const skin = root.getObjectByProperty("isMesh", true) as Mesh;
+  const before = skin.geometry.attributes.normal.array.slice();
+  const model = prepareAvatarModel(root, "+X");
+  root.updateMatrixWorld(true);
+  const normals = skin.geometry.attributes.normal;
+  const changed: number[] = [];
+  for (let i = 0; i < before.length / 3; i++) {
+    const normal = new Vector3().fromBufferAttribute(normals, i);
+    if (normal.equals(new Vector3().fromArray(before, i * 3))) continue;
+    changed.push(i);
+    assert.ok(Math.abs(normal.length() - 1) < 1e-6);
+    assert.ok(normal.transformDirection(skin.matrixWorld).y < -0.29);
+  }
+  assert.equal(changed.length, 13);
+  const blink = model.morphs.find(m => m.channel === "blink")!;
+  for (const [eye, lid] of [[11639 * 3, 11627 * 3 + 2], [12083 * 3, 12080 * 3]]) {
+    assert.ok(changed.includes(eye));
+    assert.ok(new Vector3().fromBufferAttribute(normals, lid).transformDirection(skin.matrixWorld).y > 0.9);
+    for (const weight of [0, 0.25, 0.5, 0.75, 1]) {
+      blink.weights[blink.index] = weight;
+      assert.ok(skin.getVertexPosition(eye, new Vector3()).equals(skin.getVertexPosition(lid, new Vector3())));
+    }
+  }
+});
+
+it("opens both lips continuously, keeps the lining sealed and blinks independently on the original FBX", () => {
+  const file = readFileSync(new URL("../../data/avatar/source/venom-tripo-p2.fbx", import.meta.url));
+  const root = new FBXLoader().parse(new Uint8Array(file).buffer, "");
+  const skin = root.getObjectByProperty("isMesh", true) as Mesh;
+  const rest = skin.geometry.attributes.position;
+  const prepared = prepareAvatarModel(root, "+X");
+  assert.equal(prepared.faceFit, undefined);
+  assert.deepEqual(prepared.morphs.map(m => m.channel), ["jaw", "blink", "jaw"]);
+  const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const { position, uv } = skin.geometry.attributes;
+  assert.equal(uv.count, position.count);
+  assert.deepEqual(position.array.slice(0, rest.array.length), rest.array);
+  const [jaw, blink] = skin.geometry.morphAttributes.position!;
+  assert.ok(blink.array.some(n => n > 0) && blink.array.some(n => n < 0));
+  assert.ok(blink.array.every((n, i) => Math.abs(n * jaw.array[i]) < 1e-8));
+  const vertex = (mesh: Mesh, index: number) => mesh.getVertexPosition(index, new Vector3());
+  const openings = [0, 0.5, 1].map(weight => {
+    for (const m of prepared.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 1 - weight;
+    let gap = 0;
+    for (let i = 0; i < lining.geometry.attributes.position.count; i += 6) {
+      const top = vertex(lining, i);
+      const bottom = vertex(lining, i + 5);
+      assert.ok(top.equals(vertex(skin, rest.count + i / 6 * 4)));
+      assert.ok(bottom.equals(vertex(skin, rest.count + i / 6 * 4 + 1)));
+      gap = Math.max(gap, top.distanceTo(bottom));
+    }
+    return gap;
+  });
+  assert.equal(openings[0], 0);
+  assert.ok(openings[2] > 0 && Math.abs(2 * openings[1] - openings[2]) < 1e-6);
+});
+
+it("keeps authored jaw and blink channels intact and leaves unknown meshes alone", () => {
+  const mesh = new Mesh(new PlaneGeometry());
+  assert.deepEqual(prepareAvatarModel(mesh).morphs, []);
+  const targets = ["mouthOpen", "eyeBlinkLeft", "eyeBlinkRight", "mouthSmile"].map(name => {
+    const attr = mesh.geometry.attributes.position.clone();
+    attr.name = name;
+    return attr;
+  });
+  mesh.geometry.morphAttributes.position = targets;
+  mesh.updateMorphTargets();
+  assert.deepEqual(prepareAvatarModel(mesh).morphs.map(m => m.channel), ["jaw", "blink", "blink"]);
+  assert.equal(mesh.geometry.morphAttributes.position, targets);
+});
+
+it("accepts supported, nonempty 3D model files", () => {
+  assert.equal(isAvatarModelFile(new File(["model"], "head.GLB")), true);
+  assert.equal(isAvatarModelFile(new File(["model"], "head.obj")), true);
+  assert.equal(isAvatarModelFile(new File(["model"], "head.png")), false);
+  assert.equal(isAvatarModelFile(new File([], "head.fbx")), false);
+});
+
+it("labels previous FBX imports without mutating filenames and respects personal names", () => {
+  const mask = { name: "COi-dxl7ccOKYhCDBLQDr_model.fbx" };
+  assert.equal(importedAvatarLabel(mask, "Tutenchamon"), "Tutenchamon");
+  assert.equal(importedAvatarLabel({ ...mask, displayName: "Ra" }, "Tutankhamun"), "Ra");
+  assert.equal(mask.name, "COi-dxl7ccOKYhCDBLQDr_model.fbx");
+  assert.equal(importedAvatarLabel({ name: "wsPFyoAjIRq-bKeV3-TQq_model.fbx" }, "Tutankhamun"), "Mira");
+  assert.equal(importedAvatarLabel({ name: "adybemkpPAqaw-QPMMZkV_model (2).FBX" }, "Tutankhamun"), "Vega (2)");
+  assert.equal(importedAvatarLabel({ name: "custom_model.fbx" }, "Tutankhamun"), "custom_model.fbx");
+});
+
+it("defaults the mask to its original palette and keeps user choices on renamed models", () => {
+  const mask = { id: "mask", source: "imported", format: "fbx", name: "COi-dxl7ccOKYhCDBLQDr_model.fbx" } as const;
+  assert.equal(avatarAppearance({ ...mask, displayName: "Ra" }).mode, "original");
+  assert.equal(avatarAppearance({ ...mask, name: "other.fbx" }).mode, "neural");
+  const appearance = { mode: "color", color: "#cc9876" } as const;
+  assert.deepEqual(avatarAppearance({ ...mask, appearance }), appearance);
+});
+
+it("keeps the selected base in overlays and temporary A/B previews, including zero strength", () => {
+  for (const mode of ["original", "color", "texture", "clay"] as const) {
+    const base = { mode, color: "#cc9876" };
+    const plain = { material: mode, overlay: false, overlayStrength: 0, showEffect: false };
+    assert.deepEqual(avatarLayers(base, true, false), plain);
+    assert.deepEqual(avatarLayers(base, true, true),
+      { material: mode, overlay: true, overlayStrength: 0.75, showEffect: true });
+    const mixed = { ...base, overlay: true, overlayStrength: 0.42 };
+    assert.equal(avatarLayers(mixed, true, false).overlayStrength, 0.42);
+    assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, false).overlayStrength, 0);
+    assert.deepEqual(avatarLayers(mixed, false, false), plain);
+  }
+});
+
+it("uses a single effect in neural mode and falls back to clay with an empty library", () => {
+  const neural = { mode: "neural", color: "#cc9876", overlay: true } as const;
+  assert.deepEqual(avatarLayers(neural, true, true),
+    { material: "neural", overlay: false, overlayStrength: 0, showEffect: true });
+  assert.equal(avatarLayers(neural, false, false).material, "clay");
+});
+
+it("restores all four Tripo maps after a skin override, preserving native UVs", () => {
+  const maps = ["base_color_texture", "normalmap_texture", "roughness_texture", "metallic_texture"]
+    .map((name) => Object.assign(new Texture(), { name }));
+  const original = new MeshPhongMaterial({ map: maps[0], normalMap: maps[1] });
+  const mesh: Mesh = new Mesh(new PlaneGeometry(), original);
+  const uv = mesh.geometry.attributes.uv;
+  restoreTripoMaps(mesh, maps);
+  const prepared = prepareAvatarModel(mesh);
+  const skin = new MeshStandardMaterial();
+  prepared.applyMaterial(skin);
+  assert.ok(mesh.material === skin);
+  prepared.applyMaterial();
+  const restored = mesh.material;
+  assert.ok(restored instanceof MeshStandardMaterial);
+  assert.deepEqual([restored.map, restored.normalMap, restored.roughnessMap, restored.metalnessMap], maps);
+  assert.equal(mesh.geometry.attributes.uv, uv);
+});
+
+it("projects missing UVs with the glTF vertical convention and keeps the mouth separate", () => {
+  const face: Mesh = new Mesh(new PlaneGeometry().deleteAttribute("uv"));
+  const mouth = new Mesh(new PlaneGeometry());
+  mouth.name = mouthInteriorMeshName;
+  const root = new Group().add(face, mouth);
+  const model = prepareAvatarModel(root, "+Z", false);
+  assert.deepEqual([...face.geometry.attributes.uv.array], [0, 0, 1, 0, 0, 1, 1, 1]);
+  const interior = new MeshStandardMaterial();
+  model.applyMaterial(new MeshStandardMaterial(), interior);
+  assert.equal(mouth.material, interior);
+});
+
+it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed lip corners", async () => {
+  assert.deepEqual(builtInAvatarModels.map(m => m.name), ["Tripo 2"]);
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  assert.deepEqual(Object.keys(face.morphTargetDictionary!), ["jawOpen", "eyeBlink"]);
+  const count = lining.geometry.attributes.position.count;
+  let lastGap = -1;
+  for (const weight of [0, 0.5, 1]) {
+    lining.morphTargetInfluences![0] = weight;
+    face.morphTargetInfluences![0] = weight;
+    const vertex = (i: number) => lining.getVertexPosition(i, new Vector3());
+    // Each segment contains two quads, connecting the top and bottom lips via a middle row.
+    const rim = Array.from({ length: count / 12 }, (_, i) => ({
+      top: vertex(i * 12), bottom: vertex(i * 12 + 8),
+    }));
+    rim.push({ top: vertex(count - 11), bottom: vertex(count - 2) });
+    const skin = new Set<string>();
+    const p = new Vector3();
+    for (let i = 0; i < face.geometry.attributes.position.count; i++) {
+      face.getVertexPosition(i, p);
+      if (p.x > 0.55 && p.y < -0.4) skin.add(p.toArray().join(","));
+    }
+    for (const { top, bottom } of rim) {
+      if (weight === 0) assert.ok(top.equals(bottom));
+      assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
+    }
+    const middle = rim.reduce((a, b) => Math.abs(a.top.z) < Math.abs(b.top.z) ? a : b);
+    const gap = middle.top.y - middle.bottom.y;
+    if (weight === 1) assert.ok(gap > 0.19 && gap < 0.20);
+    assert.ok(gap > lastGap);
+    lastGap = gap;
+    for (const { top: tip, bottom } of [rim[0], rim[rim.length - 1]]) {
+      assert.ok(tip.distanceTo(bottom) < 1e-6);
+      assert.ok(Math.abs(tip.z) > 0.27 && Math.abs(tip.z) < 0.30);
+      const inner = rim.find(p => Math.abs(p.top.z - Math.sign(tip.z) * 0.22) < 0.005)!;
+      assert.ok(tip.y > (inner.top.y + inner.bottom.y) / 2);
+    }
+  }
+});
+
+it("preserves pulse defaults and resolves a saved surface independently of its preset", () => {
+  const cut = builtInAvatarModels[0].id;
+  assert.equal(resolveAvatarEffect(builtInAvatarEffects, [], cut)?.id, "neural-horizontal");
+  assert.deepEqual(cinematicAvatarEffects.map(({ surface }) => surface), [
+    "crystal", "eclipse", "cyber", "lattice", "nova", "hologram",
+  ]);
+  for (const preset of cinematicAvatarEffects) {
+    const copy = { ...preset, id: "custom", density: 0.1 };
+    const assignments = [{ modelId: cut, effectId: copy.id }];
+    const effects = [...builtInAvatarEffects.filter(({ id }) => id !== preset.id), copy];
+    assert.deepEqual(resolveAvatarEffect(effects, assignments, cut), copy);
+    assert.equal(resolveAvatarEffect(effects, assignments, "imported")?.id, "neural-horizontal");
+  }
+});
+
+it("distributes dust by area, excluding the mouth and applying the scene rotation only once", () => {
+  const turntable = new Group();
+  turntable.rotation.y = Math.PI / 2;
+  const root = new Group();
+  turntable.add(root);
+  root.scale.setScalar(0.5);
+  const small = new Mesh(new PlaneGeometry(1, 1, 10, 10));
+  const large = new Mesh(new PlaneGeometry(2, 2));
+  large.position.z = 2;
+  const interior = new Mesh(new PlaneGeometry(4, 4));
+  interior.name = mouthInteriorMeshName;
+  interior.position.z = 4;
+  root.add(small, large, interior);
+  const points = sampleAvatarSurface(root);
+  const depths = points.filter((_, i) => i % 3 === 2);
+  assert.ok(depths.length > 0);
+  assert.equal(depths.filter(z => z === 0).length, depths.length / 5);
+  assert.equal(depths.filter(z => z === 1).length, depths.length * 4 / 5);
+});

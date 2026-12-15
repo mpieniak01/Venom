@@ -20,6 +20,7 @@ export const sidebar = {
     models: "Models",
     workflowControl: "Workflow",
     voice: "Voice chat",
+    avatar: "Avatar",
     calendar: "Calendar",
     benchmark: "Benchmark",
     config: "Configuration",

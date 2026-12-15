@@ -1,0 +1,306 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { AudioLines, Crosshair, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
+import { horizontalAvatarEffect, type AvatarEffectSettings } from "@/lib/avatar/effect-presets";
+import { AvatarComparisonControls, type AvatarComparison } from "./avatar-comparison";
+import { AvatarEffectLibrary, avatarEffectLabel, useAvatarEffects } from "./avatar-effects";
+import { AvatarLibraryControls, avatarLibraryModelLabel, useAvatarLibrary } from "./avatar-library";
+import { AvatarStage } from "./avatar-stage";
+import { AvatarSkin, useSkinTexture } from "./avatar-skin";
+import { avatarAppearance, type AvatarAppearance } from "@/lib/avatar/model-library";
+import {
+  animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
+  type AvatarBrowserApi, type AvatarFront,
+} from "./avatar-state";
+
+const stateNames = Object.keys(avatarStates) as (keyof typeof avatarStates)[];
+const rangeClass = "w-full accent-[color:var(--primary)]";
+const selectClass = "w-full rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-2 text-sm";
+
+function AvatarSlider({ label, value, onChange }: Readonly<{
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}>) {
+  return (
+    <label className="block space-y-1 text-sm">
+      <span className="flex justify-between gap-2">
+        <span>{label}</span>
+        <span className="tabular-nums text-[color:var(--text-secondary)]">{Math.round(value * 100)}%</span>
+      </span>
+      <input type="range" min={0} max={100} value={Math.round(value * 100)} className={rangeClass}
+        onChange={(event) => onChange(event.currentTarget.valueAsNumber / 100)} />
+    </label>
+  );
+}
+
+export function AvatarStudio() {
+  const { t, language } = useLanguage();
+  const [pose, setPose] = useState(initialAvatarPose);
+  const library = useAvatarLibrary(resetPreview);
+  const selectedModel = library.selection?.entry;
+  const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
+  const effects = useAvatarEffects(selectedModel?.id);
+  const effect = effects.effect;
+  const [comparisonDraft, setComparison] = useState<AvatarComparison>();
+  const comparison = comparisonDraft?.modelId === selectedModel?.id ? comparisonDraft : undefined;
+  const comparedEffect = comparison && effects.effects.find(({ id }) => id === comparison[comparison.active]);
+  const [sourceTarget, setSourceTarget] = useState<{ modelId: string; effectId: string }>();
+  const [draft, setDraft] = useState<{ modelId: string | undefined; effectId: string | undefined; settings: AvatarEffectSettings }>();
+  const settings = draft && draft.modelId === selectedModel?.id && draft.effectId === effect?.id
+    ? draft.settings : effect ?? horizontalAvatarEffect;
+  const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
+  const appearance = avatarAppearance(selectedModel);
+  const { material: previewMaterial, overlay, overlayStrength, showEffect } =
+    avatarLayers(appearance, !!effect, !!comparedEffect);
+  const texture = useSkinTexture(previewMaterial === "texture" ? appearance.texture : undefined);
+  function setAppearance(next: AvatarAppearance) {
+    if (selectedModel) library.changeAppearance(selectedModel.id, next);
+  }
+  const canEdit = effects.status === "ready" && !effects.busy && !library.busy;
+  const canPick = !!selectedModel && !!effect && !comparison && showEffect;
+  const picking = canPick && sourceTarget?.modelId === selectedModel?.id && sourceTarget?.effectId === effect?.id;
+  const sourceChanged = JSON.stringify(settings.origin) !== JSON.stringify(effect?.origin);
+
+  function editEffect(patch: Partial<AvatarEffectSettings>) {
+    setDraft({ modelId: selectedModel?.id, effectId: effect?.id, settings: { ...settings, ...patch } });
+  }
+
+  function applyEffect() {
+    setDraft(undefined);
+    setSourceTarget(undefined);
+    setComparison(undefined);
+    if (appearance.mode !== "neural" && !appearance.overlay) setAppearance({ ...appearance, overlay: true });
+  }
+
+  function compareEffects() {
+    const first = effect ?? effects.effects[0];
+    const second = effects.effects.find(({ id }) => id !== first?.id);
+    if (!selectedModel || !first || !second) return;
+    setSourceTarget(undefined);
+    setComparison({ modelId: selectedModel.id, A: first.id, B: second.id, active: "A", playing: false });
+  }
+  const [orientation, setOrientation] = useState<{ id: string; front: AvatarFront } | null>(null);
+  const [speech, setSpeech] = useState<"idle" | "pending" | "speaking" | "error">("idle");
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
+  const defaultFront = selectedModel?.source === "built-in" || selectedModel?.format === "fbx" ? "+X" : "+Z";
+  const front = orientation && orientation.id === selectedModel?.id ? orientation.front : defaultFront;
+
+  useEffect(() => {
+    const owner: AvatarBrowserApi = { update: (patch) => setPose((current) => updateAvatarPose(current, patch)) };
+    const host = window as Window & { venomAvatar?: AvatarBrowserApi };
+    const previous = host.venomAvatar;
+    const onAvatarEvent = (event: Event) => owner.update((event as CustomEvent).detail);
+    host.venomAvatar = owner;
+    window.addEventListener("venom:avatar", onAvatarEvent);
+    return () => {
+      window.removeEventListener("venom:avatar", onAvatarEvent);
+      if (host.venomAvatar === owner) {
+        if (previous) host.venomAvatar = previous;
+        else delete host.venomAvatar;
+      }
+      if (utterance.current) {
+        utterance.current = null;
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  function stopSpeech() {
+    if (!utterance.current) return;
+    utterance.current = null;
+    window.speechSynthesis.cancel();
+    setSpeech("idle");
+  }
+
+  function resetPreview() {
+    stopSpeech();
+    setPose(initialAvatarPose);
+    setOrientation(null);
+    setDraft(undefined);
+    setSourceTarget(undefined);
+    setComparison(undefined);
+  }
+
+  function speak() {
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      setSpeech("error");
+      return;
+    }
+    const sample = new SpeechSynthesisUtterance(t("avatar.speechSample"));
+    sample.lang = { pl: "pl-PL", en: "en-US", de: "de-DE" }[language];
+    utterance.current = sample;
+    sample.onstart = () => {
+      if (utterance.current === sample) setSpeech("speaking");
+    };
+    function finish(next: "idle" | "error") {
+      if (utterance.current !== sample) return;
+      utterance.current = null;
+      setSpeech(next);
+    }
+    sample.onend = () => finish("idle");
+    sample.onerror = () => finish("error");
+    setSpeech("pending");
+    window.speechSynthesis.speak(sample);
+  }
+
+  const speaking = speech === "speaking" || speech === "pending";
+  const state = speech === "speaking" ? "SPEAKING" : pose.state;
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="text-3xl font-semibold tracking-tight text-[color:var(--text-heading)]">{t("avatar.title")}</h1>
+      </header>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-5">
+          <AvatarStage source={library.selection?.source ?? null} modelName={modelName}
+            display={{ ...pose, ...previewSettings, material: previewMaterial, front, state,
+              skinColor: appearance.color, skinTexture: texture?.image, overlayStrength,
+              compareEffects: !!comparison, playComparedEffects: comparison?.playing,
+              sourcePicking: picking && state !== "OFFLINE" }}
+            onSourcePicked={(origin) => {
+              if (picking) editEffect({ origin });
+            }} />
+          {!comparison && effect && showEffect && (
+            <section aria-label={t("avatar.effectSource")}
+              className="card-shell flex flex-wrap items-center gap-2 rounded-2xl p-3">
+              <Button size="sm" variant="secondary" aria-pressed={picking} disabled={!canPick || state === "OFFLINE"}
+                onClick={() => setSourceTarget(picking || !selectedModel ? undefined : {
+                  modelId: selectedModel.id, effectId: effect.id,
+                })}>
+                <Crosshair className="size-4" aria-hidden="true" />
+                {t(picking ? "avatar.effectSourceDone" : "avatar.effectSourcePick")}
+              </Button>
+              <Button size="sm" variant="secondary" disabled={!canPick || !settings.origin}
+                onClick={() => editEffect({ origin: undefined })}>
+                {t("avatar.effectSourceDefault")}
+              </Button>
+              <Button size="sm" variant="secondary" disabled={!canPick || !canEdit || !sourceChanged}
+                onClick={() => void effects.assign(effect.id, settings.origin ?? null)}>
+                {t("avatar.effectSourceSave")}
+              </Button>
+              <span className="text-xs text-[color:var(--text-secondary)]" role="status">
+                {t(sourceChanged ? "avatar.effectSourceUnsaved"
+                  : settings.origin ? "avatar.effectSourceSaved" : "avatar.effectSourceAutomatic")}
+              </span>
+            </section>
+          )}
+          <AvatarComparisonControls effects={effects.effects} comparison={comparison}
+            disabled={!canEdit || !selectedModel}
+            onStart={compareEffects} onChange={setComparison} onClose={() => setComparison(undefined)}
+            onAssign={async (id) => {
+              if (await effects.assign(id)) applyEffect();
+            }} />
+          <section aria-label={t("avatar.library")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
+            <h2 className="font-semibold">{t("avatar.library")}</h2>
+            <AvatarLibraryControls library={library} effect={effect} refreshEffects={effects.refresh}
+              effectsReady={effects.status === "ready" && !effects.busy}
+              previewOnly={!!comparison || (!!effect && JSON.stringify(settings) !== JSON.stringify(effect))} />
+          </section>
+          <AvatarEffectLibrary library={effects} modelName={modelName} settings={settings}
+            comparing={!!comparison} onApply={applyEffect} />
+        </div>
+        <aside className="card-shell divide-y divide-[color:var(--ui-border)] rounded-3xl px-4 sm:px-5">
+          <section aria-label={t("avatar.state")} className="space-y-3 py-4">
+            <h2 className="font-semibold">{t("avatar.state")}</h2>
+            <div className="flex flex-wrap gap-2">
+              {stateNames.map((name) => (
+                <Button key={name} variant={state === name ? "primary" : "secondary"} size="sm"
+                  aria-pressed={state === name} onClick={() => {
+                    stopSpeech();
+                    setPose((current) => ({ ...current, state: name }));
+                  }}>
+                  {t(`avatar.states.${name}`)}
+                </Button>
+              ))}
+            </div>
+          </section>
+          <section aria-label={t("avatar.material")} className="space-y-3 py-4">
+            <h2 className="font-semibold">{t("avatar.material")}</h2>
+            <div className="grid grid-cols-2 gap-2">
+              {(["original", "neural", "clay"] as const).map((mode) => (
+                <Button key={mode} variant={previewMaterial === mode ? "primary" : "secondary"} size="sm"
+                  className={mode === "original" ? "col-span-2 justify-center" : "justify-center"}
+                  aria-pressed={previewMaterial === mode} disabled={!selectedModel || library.busy || effects.busy || !!comparison || (!effect && mode === "neural")}
+                  onClick={() => setAppearance({ ...appearance, mode })}>
+                  {t(`avatar.${mode}`)}
+                </Button>
+              ))}
+            </div>
+            {selectedModel && <AvatarSkin key={selectedModel.id} appearance={appearance}
+              disabled={!!comparison || effects.busy || library.busy}
+              failed={!!texture && !texture.image} saveFailed={library.appearanceError === selectedModel.id}
+              onChange={setAppearance} />}
+            {previewMaterial !== "neural" && selectedModel && effect && (
+              <fieldset disabled={!canEdit || !!comparison} className="space-y-3 disabled:opacity-60">
+                <label className="block space-y-1 text-sm font-medium">
+                  <span>{t("avatar.overlay")}</span>
+                  <select className={selectClass} value={overlay ? (comparedEffect ?? effect).id : ""}
+                    onChange={async (event) => {
+                      const id = event.currentTarget.value;
+                      if (!id) {
+                        setSourceTarget(undefined);
+                        setAppearance({ ...appearance, overlay: false });
+                      } else if (await effects.assign(id)) applyEffect();
+                    }}>
+                    <option value="">{t("avatar.noOverlay")}</option>
+                    {effects.effects.map((entry) => (
+                      <option key={entry.id} value={entry.id}>{avatarEffectLabel(entry, t)}</option>
+                    ))}
+                  </select>
+                </label>
+                {overlay && <AvatarSlider label={t("avatar.overlayStrength")} value={overlayStrength}
+                  onChange={(value) => setAppearance({ ...appearance, overlayStrength: value })} />}
+              </fieldset>
+            )}
+            {showEffect && <fieldset disabled={!selectedModel || !!comparison || effects.busy} className="space-y-3 disabled:opacity-50">
+              <label className="block space-y-1 text-sm">
+                <span>{t("avatar.effectDirection")}</span>
+                <select className={selectClass} value={previewSettings.direction}
+                  onChange={(event) => editEffect({ direction: event.currentTarget.value === "vertical" ? "vertical" : "horizontal" })}>
+                  <option value="horizontal">{t("avatar.effectDirectionHorizontal")}</option>
+                  <option value="vertical">{t("avatar.effectDirectionVertical")}</option>
+                </select>
+              </label>
+              {(["gradation", "density", "glow", "speed"] as const).map((key) => (
+                <AvatarSlider key={key} label={t(`avatar.${key}`)} value={previewSettings[key]}
+                  onChange={(value) => editEffect({ [key]: value })} />
+              ))}
+            </fieldset>}
+          </section>
+          <section aria-label={t("avatar.face")} className="space-y-3 py-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-semibold">{t("avatar.face")}</h2>
+              <Button variant="secondary" size="sm" disabled={pose.jaw === null && pose.blink === null}
+                onClick={() => setPose((current) => ({ ...current, jaw: null, blink: null }))}>
+                {t("avatar.auto")}
+              </Button>
+            </div>
+            <AvatarSlider label={t("avatar.jaw")} value={pose.jaw ?? 0}
+              onChange={(jaw) => setPose((current) => ({ ...current, jaw }))} />
+            <AvatarSlider label={t("avatar.blink")} value={animateAvatarFace({ ...pose, state }, 0, true).blink}
+              onChange={(blink) => setPose((current) => ({ ...current, blink }))} />
+            <Button className="w-full" variant="secondary" size="sm" onClick={speaking ? stopSpeech : speak}>
+              {speaking ? <Square className="size-4" aria-hidden="true" /> : <AudioLines className="size-4" aria-hidden="true" />}
+              {t(speaking ? "avatar.stopSpeech" : "avatar.testSpeech")}
+            </Button>
+            {speech === "error" && <p role="status" className="text-sm">{t("avatar.speechError")}</p>}
+          </section>
+          {selectedModel && <section aria-label={t("avatar.model")} className="space-y-3 py-4">
+            <label className="block space-y-1 text-sm">
+              <span>{t("avatar.front")}</span>
+              <select className={selectClass} value={front}
+                onChange={(event) => setOrientation({ id: selectedModel.id, front: event.currentTarget.value as AvatarFront })}>
+                {["+Z", "+X", "−Z", "−X"].map((direction) => <option key={direction}>{direction}</option>)}
+              </select>
+            </label>
+          </section>}
+        </aside>
+      </div>
+    </div>
+  );
+}

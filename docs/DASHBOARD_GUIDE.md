@@ -2,6 +2,8 @@
 
 This document describes the Next.js dashboard (`web-next`).
 
+See the [Avatar guide](AVATAR.md) for model imports, expressions, effects and recovery in `/avatar`.
+
 Detailed data sources, tests and SCC rules will be documented in the dedicated Frontend Next.js guide (translation in progress).
 Inspector has two separate routes:
 - Flow Inspector: `/inspector`

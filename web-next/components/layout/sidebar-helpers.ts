@@ -9,6 +9,7 @@ import {
     GraduationCap,
     Settings,
     Radio,
+    ScanFace,
     MessagesSquare,
     FlaskConical,
     Bot,
@@ -30,6 +31,7 @@ export type NavItem = {
 export const coreNavItems: NavItem[] = [
     { href: "/", label: "Kokpit", labelKey: "sidebar.nav.cockpit", icon: Command },
     { href: "/voice", label: "Głos", labelKey: "sidebar.nav.voice", icon: Radio },
+    { href: "/avatar", label: "Awatar", labelKey: "sidebar.nav.avatar", icon: ScanFace },
     { href: "/inspector", label: "Inspektor", labelKey: "sidebar.nav.inspector", icon: BugPlay },
     { href: "/inspector/model-introspection", label: "Introspekcja modelu", labelKey: "sidebar.nav.modelIntrospection", icon: Radar },
     { href: "/brain", label: "Graf wiedzy", labelKey: "sidebar.nav.brain", icon: Brain },
@@ -76,10 +78,11 @@ export function getSidebarNavigation(language: LanguageCode) {
     const items = getNavigationItems(language);
     const byRoute = new Map(items.map(item => [item.href, item]));
     const select = (routes: readonly string[]) => routes.flatMap(route => byRoute.get(route) ?? []);
-    const primary = select(["/", "/voice"]);
+    const primaryRoutes = ["/", "/voice", "/avatar"];
+    const primary = select(primaryRoutes);
     if (process.env.NEXT_PUBLIC_FEATURE_CHAT2 === "true") primary.unshift(chatItem);
     const settings = byRoute.get("/config");
-    const assigned = new Set(["/", "/voice", "/config", ...sidebarGroups.flatMap(group => [...group.routes])]);
+    const assigned = new Set([...primaryRoutes, "/config", ...sidebarGroups.flatMap(group => [...group.routes])]);
     const remaining = items.filter(item => !assigned.has(item.href));
     const groups = sidebarGroups.map(({ id, icon, routes }) => ({
         id,

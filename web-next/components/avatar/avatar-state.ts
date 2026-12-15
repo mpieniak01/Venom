@@ -18,6 +18,7 @@ export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: b
 export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   front: AvatarFront;
   material: AvatarAppearance["mode"];
+  keepNeuralFraming?: boolean;
   skinColor?: string;
   skinTexture?: HTMLImageElement;
   face?: AvatarFaceRegions<HTMLImageElement>;
@@ -38,6 +39,24 @@ export function avatarLayers(appearance: AvatarAppearance, hasEffect: boolean, c
   const strength = comparing ? appearance.overlayStrength || 0.75 : appearance.overlayStrength ?? 0.75;
   const overlayStrength = overlay ? strength : 0;
   return { material, overlay, overlayStrength, showEffect: material === "neural" || overlay };
+}
+
+export function avatarStageEffects({ material, overlayStrength, visible, comparison, picking, state }: Readonly<{
+  material: AvatarDisplay["material"];
+  overlayStrength: number;
+  visible: boolean;
+  comparison?: { playing: boolean };
+  picking: boolean;
+  state: AvatarState;
+}>) {
+  return {
+    material: !visible && material === "neural" ? "original" as const : material,
+    keepNeuralFraming: !visible && material === "neural",
+    overlayStrength: visible ? overlayStrength : 0,
+    compareEffects: !!comparison,
+    playComparedEffects: comparison?.playing,
+    sourcePicking: picking && state !== "OFFLINE",
+  };
 }
 
 function updateWeight(input: unknown, current: number | null) {

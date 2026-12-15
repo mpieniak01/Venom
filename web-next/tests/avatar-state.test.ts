@@ -13,7 +13,7 @@ import {
   avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
   setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
-import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import { animateAvatarFace, avatarLayers, avatarStageEffects, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
@@ -279,6 +279,18 @@ it("uses a single effect in neural mode and falls back to clay with an empty lib
   assert.deepEqual(avatarLayers(neural, true, true),
     { material: "neural", overlay: false, overlayStrength: 0, showEffect: true });
   assert.equal(avatarLayers(neural, false, false).material, "clay");
+});
+
+it("keeps a paused effect comparison and its framing when hiding effects", () => {
+  const stage = avatarStageEffects({
+    material: "neural", overlayStrength: 0.75, visible: false,
+    comparison: { playing: false }, picking: false, state: "IDLE",
+  });
+  assert.equal(stage.compareEffects, true);
+  assert.equal(stage.playComparedEffects, false);
+  assert.equal(stage.keepNeuralFraming, true);
+  assert.equal(stage.overlayStrength, 0);
+  assert.equal(stage.material, "original");
 });
 
 it("restores all four Tripo maps after a skin override, preserving native UVs", () => {

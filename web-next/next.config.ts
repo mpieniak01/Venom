@@ -6,6 +6,7 @@ const TURBOPACK_ROOT = __dirname;
 const WATCH_POLL_INTERVAL_MS = Number(process.env.NEXT_WATCH_POLL_INTERVAL_MS || "1000");
 
 const nextConfig: NextConfig = {
+  transpilePackages: ["humanforge"],
   distDir: nextDistDir(),
   allowedDevOrigins: trustedLanDevOrigins(),
   env: {

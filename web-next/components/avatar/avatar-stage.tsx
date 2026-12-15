@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, ScanFace } from "lucide-react";
+import { RotateCcw, ScanFace, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
@@ -22,10 +22,12 @@ const backgrounds = {
   hologram: "radial-gradient(ellipse at 50% 62%, #101b31, #050710 62%, #020308)",
 };
 
-export function AvatarStage({ source, display, modelName, onSourcePicked, onFaceSupport }: Readonly<{
+export function AvatarStage({ source, display, modelName, effectsVisible, onToggleEffects, onSourcePicked, onFaceSupport }: Readonly<{
   source: AvatarModelSource | null;
   display: AvatarDisplay;
   modelName?: string;
+  effectsVisible: boolean;
+  onToggleEffects: () => void;
   onSourcePicked?: (source: AvatarEffectSource) => void;
   onFaceSupport?: (source: AvatarModelSource, support: AvatarFaceSupport) => void;
 }>) {
@@ -87,32 +89,40 @@ export function AvatarStage({ source, display, modelName, onSourcePicked, onFace
 
   return (
     <figure data-testid="avatar-stage" aria-label={t("avatar.preview")} aria-busy={loading && !webglFailed}
-      className="relative min-w-0 overflow-hidden rounded-3xl border border-[#2a424a] bg-[#09161d] text-slate-100">
+      className="glass-panel min-w-0 font-sans">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-[color:var(--ui-border)] px-4 py-4 sm:px-6 sm:py-5">
+        <div className="min-w-0">
+          <h2 className="heading-h3 leading-tight">{t("avatar.preview")}</h2>
+          {source !== null && (
+            <p className="mt-1 flex min-w-0 items-center gap-2 text-sm text-theme-muted">
+              <ScanFace className="size-4 shrink-0 text-[color:var(--primary)]" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" role="switch" aria-checked={effectsVisible}
+            className="font-sans" onClick={onToggleEffects}>
+            <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+            {t("avatar.visualEffects")}
+            <span aria-hidden="true" className={effectsVisible ? "text-[color:var(--primary)]" : "text-[color:var(--text-secondary)]"}>
+              {t(effectsVisible ? "avatar.visualEffectsOn" : "avatar.visualEffectsOff")}
+            </span>
+          </Button>
+          <Button size="sm" variant="ghost" className="font-sans"
+            onClick={() => scene?.resetCamera()} disabled={!scene || webglFailed || source === null}>
+            <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
+            {t("avatar.resetView")}
+          </Button>
+        </div>
+      </header>
       <div
         ref={container}
         style={display.material === "neural" && display.surface ? { background: backgrounds[display.surface] } : undefined}
         className="relative h-[clamp(23rem,64vh,42rem)] bg-[radial-gradient(ellipse_at_50%_46%,#24434a_0%,#132930_32%,#0a161e_67%,#09131a_100%)]"
       />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4 sm:p-5">
-        {source !== null && (
-          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-[#081219]/85 px-3 py-2 text-sm text-slate-200">
-            <ScanFace className="size-4 shrink-0 text-teal-300" aria-hidden="true" />
-            <span className="truncate">{label}</span>
-          </div>
-        )}
-        <Button
-          variant="secondary"
-          size="sm"
-          className="pointer-events-auto ml-auto shrink-0 border-white/15 bg-[#081219] text-slate-100 hover:bg-[#26434b]"
-          onClick={() => scene?.resetCamera()}
-          disabled={!scene || webglFailed || source === null}
-        >
-          <RotateCcw className="size-4" aria-hidden="true" />
-          {t("avatar.resetView")}
-        </Button>
-      </div>
       {statusMessage && (
-        <output className="pointer-events-none absolute inset-x-6 top-1/2 mx-auto w-fit max-w-[85%] -translate-y-1/2 rounded-xl border border-white/10 bg-[#081219]/95 p-3 text-center text-sm">
+        <output className="pointer-events-none absolute inset-x-6 top-1/2 mx-auto w-fit max-w-[85%] -translate-y-1/2 rounded-xl border border-white/10 bg-[#081219]/95 p-3 text-center text-sm text-slate-100">
           {statusMessage}
         </output>
       )}

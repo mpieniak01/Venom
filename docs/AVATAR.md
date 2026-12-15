@@ -39,6 +39,33 @@ Keep the FBX export filenames during import. The panel uses them to label Mira, 
 
 A manual slider value, including 0%, overrides animation for that channel across state changes. **Automatic** releases both overrides. **Test speech** uses browser speech synthesis in the panel language. The jaw moves rhythmically during speech without analyzing the audio. Automatic blinking stops in **Idle** and **Offline**. The system preference for reduced motion disables automatic facial animation and pulse motion.
 
+## HumanForge as an experimental source of faces
+
+We are testing HumanForge as an additional way to generate natural faces with built-in facial expressions. In **Avatar → Face creator**, adjust the face parameters, skin, eyes and hair while viewing the 3D preview. Test the jaw and eyelids, enter a name, and choose **Save to library**. The browser creates a GLB with embedded textures and facial morphs, then opens the model in Studio with its original material. The model starts with its mouth closed and its eyes open. Studio separates HumanForge models from other library entries.
+
+The **Visual effects** switch in the Studio preview temporarily hides the effects. Turning it back on restores the previous appearance.
+
+### Earlier standalone trial
+
+The initial experiments used a standalone generator. Their models were added locally in one browser profile. Import the saved files when starting with a new library.
+
+1. The trial used [HumanForge 0.9.0, revision b629cbc](https://github.com/abdulrehman043/humanforge/tree/b629cbc9106f0565c909c4fa15cd91e5c98b38cf). Install dependencies in a local HumanForge checkout with `npm ci` and start the browser demo with `npm run demo`. The trial used a local `demo/venom-export.html` page and `demo/venom-export.ts` script in the HumanForge checkout.
+2. Set the character's appearance using HumanForge parameters and prepare 1K textures. The shared trial script crops the bust at a plane between the neck and head bones, interpolates mesh data at the cut and preserves soft hair alpha. `exportHumanGLB` embeds the materials and textures. The local exporter skips vertex quantization and retains the `jawOpen`, `eyeBlinkLeft` and `eyeBlinkRight` channels.
+3. In **Avatar → Model library → Add models**, select the GLB. Keep the **+Z** front axis, choose **Original**, and set **Effect overlay → No effect** to inspect the base appearance. Keep the GLB and generator settings outside the browser for reimport or re-export.
+4. Start in **Idle** and test each expression slider separately from 0% to 100% and back. Then choose overlays under **Effect settings → Effect overlay** with the default source point. Check alignment around the eyes and lips, and test the expressions while an effect is active.
+
+| Trial model | File |
+| --- | --- |
+| HumanForge – Naturalna twarz | `HumanForge - Naturalna twarz v3.glb` |
+| HumanForge – Lena | `HumanForge - Lena.glb` |
+| HumanForge – Marek | `HumanForge - Marek.glb` |
+
+### Trial results
+
+- **Expressions.** Jaw opening and closure of both eyelids worked on all three models. Lena and Marek use the shared export process without per-model expression profiles in Venom.
+- **Surface overlays.** All eight effects were tested on the original material for Lena and Marek. Horizontal pulse, Vertical pulse, Silver dust and Eclipse looked correct without calibration. Both sliders were also tested together with Silver dust active.
+- **Feature-aligned overlays.** Cybernetic mask, Blue hologram, Sapphire mesh and Supernova rendered on both models. Highlights sat too high above the eyes, and parts of the Blue hologram lines missed the lip contour. Alignment for these effects remains open.
+
 ## Materials and effects
 
 **Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.

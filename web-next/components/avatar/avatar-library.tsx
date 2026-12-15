@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Check, Pencil, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,28 +8,14 @@ import {
   importedAvatarLabel, maxAvatarNameLength, renameAvatarModel, retiredTripoId,
   avatarAppearance, saveAvatarAppearance, type AvatarAppearance,
   listAvatarArchive, purgeArchivedImport, restoreAvatarModel, saveAvatarCheckpoint,
-  readAvatarModelFile, removeAvatarModel, AvatarModelImportError, type AvatarLibraryEntry,
+  readAvatarModelFile, rememberModel, rememberedModel, removeAvatarModel, AvatarModelImportError, type AvatarLibraryEntry,
 } from "@/lib/avatar/model-library";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { useAvatarOperation } from "./use-avatar-operation";
 
-const activeModelKey = "venom:avatar:active-model";
 type Selection = { entry: AvatarLibraryEntry; source: string | File };
 type LibraryMessage = { key: string; args?: Record<string, string | number>; error?: boolean };
-
-function rememberedModel() {
-  try { return window.localStorage.getItem(activeModelKey); } catch { return null; }
-}
-
-function rememberModel(id: string | undefined) {
-  try {
-    if (id) window.localStorage.setItem(activeModelKey, id);
-    else window.localStorage.removeItem(activeModelKey);
-  } catch {
-    // The preview remains usable if browser preferences are unavailable.
-  }
-}
 
 function builtInSelection(entry: AvatarLibraryEntry | undefined): Selection | null {
   return entry?.source === "built-in" ? { entry, source: entry.url } : null;
@@ -349,12 +335,20 @@ export function AvatarLibraryControls(props: LibraryProps) {
   const t = useTranslation();
   const { entries, selection, storage, busy, message, select, add, remove } = library;
   const canEdit = storage === "ready" && !busy;
+  const regularModels: AvatarLibraryEntry[] = [];
+  const testModels: AvatarLibraryEntry[] = [];
+  const humanForgeName = /(?:^|[^a-z0-9])human[\s_-]*forge(?=$|[^a-z0-9])/i;
+  for (const entry of entries) {
+    const experimental = humanForgeName.test(entry.name) || (entry.source === "imported" &&
+      (entry.generator === "humanforge" || humanForgeName.test(entry.displayName ?? "")));
+    (experimental ? testModels : regularModels).push(entry);
+  }
 
   return (
     <>
       <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.libraryLocal")}</p>
       <ul className="grid max-h-60 gap-2 overflow-y-auto sm:grid-cols-2" aria-label={t("avatar.library")} aria-busy={storage === "loading" || busy}>
-        {entries.map((entry) => {
+        {[...regularModels, ...testModels].map((entry, index) => {
           const label = avatarLibraryModelLabel(entry, t);
           const selected = selection?.entry.id === entry.id;
           const modelButton = (
@@ -365,18 +359,23 @@ export function AvatarLibraryControls(props: LibraryProps) {
             </Button>
           );
           return (
-            <li key={entry.id} className="flex min-w-0 items-center gap-2">
-              {entry.source === "imported" ? (
-                <ImportedModelRow label={label} canEdit={canEdit} onSave={(name) => library.rename(entry.id, name)}>
-                  {modelButton}
-                </ImportedModelRow>
-              ) : modelButton}
-              <Button size="sm" variant="ghost" icon className="size-9 shrink-0 p-0" disabled={!canEdit}
-                aria-label={t("avatar.libraryRemove", { name: label })} title={t("avatar.libraryRemove", { name: label })}
-                onClick={() => void remove(entry)}>
-                <Trash2 className="size-4" aria-hidden="true" />
-              </Button>
-            </li>
+            <Fragment key={entry.id}>
+              {index === regularModels.length && index > 0 && (
+                <li aria-hidden="true" className="my-1 border-t border-[color:var(--ui-border)] sm:col-span-2" />
+              )}
+              <li className="flex min-w-0 items-center gap-2">
+                {entry.source === "imported" ? (
+                  <ImportedModelRow label={label} canEdit={canEdit} onSave={(name) => library.rename(entry.id, name)}>
+                    {modelButton}
+                  </ImportedModelRow>
+                ) : modelButton}
+                <Button size="sm" variant="ghost" icon className="size-9 shrink-0 p-0" disabled={!canEdit}
+                  aria-label={t("avatar.libraryRemove", { name: label })} title={t("avatar.libraryRemove", { name: label })}
+                  onClick={() => void remove(entry)}>
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              </li>
+            </Fragment>
           );
         })}
       </ul>

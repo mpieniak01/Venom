@@ -21,7 +21,7 @@ import {
   type AvatarFaceRegion, type AvatarLibraryEntry,
 } from "@/lib/avatar/model-library";
 import {
-  animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
+  animateAvatarFace, avatarLayers, avatarStageEffects, avatarStates, initialAvatarPose, updateAvatarPose,
   type AvatarBrowserApi, type AvatarDisplay, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
@@ -265,6 +265,7 @@ export function AvatarStudio() {
     ? draft.settings : effect ?? horizontalAvatarEffect;
   const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
   const appearance = avatarAppearance(selectedModel);
+  const [effectsVisible, setEffectsVisible] = useState(true);
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
   const { texture, face, iris, lips, irisTexture, lipTexture, skinTextureFailed, faceTextureFailed } =
@@ -278,7 +279,7 @@ export function AvatarStudio() {
     setAppearance({ ...appearance, [key]: { ...face, [region]: value } });
   }
   const canEdit = effects.canEdit;
-  const canPick = !!selectedModel && !!effect && !comparison && showEffect && !library.busy;
+  const canPick = !!selectedModel && !!effect && !comparison && showEffect && effectsVisible && !library.busy;
   const picking = canPick && sourceTarget?.modelId === selectedModel?.id && sourceTarget?.effectId === effect?.id;
   const sourceChanged = JSON.stringify(settings.origin) !== JSON.stringify(effect?.origin);
 
@@ -310,31 +311,31 @@ export function AvatarStudio() {
   }
 
   const state = sample.speech === "speaking" ? "SPEAKING" : pose.state;
+  const stageEffects = avatarStageEffects({
+    material: previewMaterial, overlayStrength, visible: effectsVisible, comparison, picking, state,
+  });
   const visibleEffect = comparedEffect ?? effect;
   const overlayEffect = previewMaterial !== "neural" && selectedModel && effect ? visibleEffect : undefined;
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight text-[color:var(--text-heading)]">{t("avatar.title")}</h1>
-      </header>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-5">
+    <div className="min-w-0">
+      <div className="grid items-start gap-6 @min-[54rem]/avatar:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-6">
           <AvatarStage source={modelSource} modelName={modelName} onFaceSupport={reportFaceSupport}
-            display={{ ...pose, ...previewSettings, material: previewMaterial, front, state,
-              skinColor: appearance.color, skinTexture: texture?.image, overlayStrength,
+            effectsVisible={effectsVisible}
+            onToggleEffects={() => setEffectsVisible((visible) => !visible)}
+            display={{ ...pose, ...previewSettings, ...stageEffects, front, state,
+              skinColor: appearance.color, skinTexture: texture?.image,
               face: {
                 iris: { ...iris, texture: irisTexture?.image },
                 lips: { ...lips, texture: lipTexture?.image },
-              },
-              compareEffects: !!comparison, playComparedEffects: comparison?.playing,
-              sourcePicking: picking && state !== "OFFLINE" }}
+              } }}
             onSourcePicked={(origin) => {
               if (picking) editEffect({ origin });
             }} />
           {!comparison && effect && showEffect && (
             <section aria-label={t("avatar.effectSource")}
-              className="card-shell flex flex-wrap items-center gap-2 rounded-2xl p-3">
+              className="glass-panel flex flex-wrap items-center gap-2 p-4 sm:px-6">
               <Button size="sm" variant="secondary" aria-pressed={picking} disabled={!canPick || state === "OFFLINE"}
                 onClick={() => setSourceTarget(picking || !selectedModel ? undefined : {
                   modelId: selectedModel.id, effectId: effect.id,
@@ -361,8 +362,8 @@ export function AvatarStudio() {
             onAssign={async (id) => {
               if (await effects.assign(id)) applyEffect();
             }} />
-          <section aria-label={t("avatar.library")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
-            <h2 className="font-semibold">{t("avatar.library")}</h2>
+          <section aria-label={t("avatar.library")} className="glass-panel space-y-3 p-4 sm:px-6 sm:py-5">
+            <h2 className="heading-h3 leading-tight">{t("avatar.library")}</h2>
             <AvatarLibraryControls library={library} refreshEffects={effects.refresh}
               effectsReady={effects.status === "ready" && !effects.syncError}
               previewOnly={!!comparison || (!!effect && JSON.stringify(settings) !== JSON.stringify(effect))} />
@@ -370,7 +371,8 @@ export function AvatarStudio() {
           <AvatarEffectLibrary library={effects} modelName={modelName} settings={settings}
             comparing={!!comparison} onApply={applyEffect} />
         </div>
-        <aside className="card-shell divide-y divide-[color:var(--ui-border)] rounded-3xl px-4 sm:px-5">
+        <section aria-label={t("avatar.settingsTitle")}
+          className="glass-panel min-w-0 divide-y divide-[color:var(--ui-border)] px-4 font-sans sm:px-6">
           {selectedModel && library.appearanceState[selectedModel.id] === "failed" && (
             <p role="alert" className="py-3 text-xs text-amber-300">{t("avatar.skinSaveError")}</p>
           )}
@@ -435,7 +437,7 @@ export function AvatarStudio() {
               </select>
             </label>
           </AvatarSettingsSection>}
-        </aside>
+        </section>
       </div>
     </div>
   );

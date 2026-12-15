@@ -53,7 +53,7 @@ export type AvatarLibraryEntry = {
   name: string;
   format: AvatarModelFormat;
   appearance?: AvatarAppearance;
-} & ({ source: "built-in"; url: string } | { source: "imported"; displayName?: string });
+} & ({ source: "built-in"; url: string } | { source: "imported"; displayName?: string; generator?: "humanforge" });
 
 export const maxAvatarNameLength = 64;
 
@@ -150,8 +150,8 @@ type AvatarArchive = {
 
 function originalModel(entry: AvatarLibraryEntry): AvatarLibraryEntry {
   if (entry.source === "built-in") return builtInAvatarModels[0];
-  const { id, name, format, source } = entry;
-  return { id, name, format, source };
+  const { id, name, format, source, generator } = entry;
+  return { id, name, format, source, ...(generator ? { generator } : {}) };
 }
 
 async function initializeArchive(transaction: IDBTransaction, version: number) {
@@ -339,13 +339,22 @@ export function saveAvatarAppearance(id: string, appearance: AvatarAppearance) {
   });
 }
 
-export async function addAvatarModels(files: readonly File[]): Promise<AvatarLibraryEntry[]> {
+export async function addAvatarModels(
+  files: readonly File[],
+  options: { displayName?: string; originalMaterial?: boolean; generator?: "humanforge" } = {},
+): Promise<AvatarLibraryEntry[]> {
+  const { displayName, originalMaterial, generator } = options;
   const entries = files.map<AvatarLibraryEntry>((file) => {
     const format = parseModelFormat(file);
     const randomBytes = crypto.getRandomValues(new Uint8Array(16));
     const id = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const entry = { id, name: file.name, format, source: "imported" } as const;
-    return { ...entry, appearance: avatarAppearance(entry) };
+    const entry = {
+      id, name: file.name, ...(displayName ? { displayName } : {}),
+      ...(generator ? { generator } : {}), format, source: "imported",
+    } as const;
+    const appearance = avatarAppearance(entry);
+    if (originalMaterial) appearance.mode = "original";
+    return { ...entry, appearance };
   });
   if (!entries.length) return entries;
 
@@ -523,4 +532,26 @@ export function removeAvatarEffect(id: string) {
       ...originKeys.map((key) => readRequest(origins.delete(key))),
     ]);
   });
+}
+
+const activeModelKey = "venom:avatar:active-model";
+
+export function rememberedModel() {
+  try { return window.localStorage.getItem(activeModelKey); } catch { return null; }
+}
+
+export function rememberModel(id: string | undefined) {
+  try {
+    if (id) window.localStorage.setItem(activeModelKey, id);
+    else window.localStorage.removeItem(activeModelKey);
+  } catch {
+    // The preview remains usable if browser preferences are unavailable.
+  }
+}
+
+export async function saveHumanForgeAvatar(file: File) {
+  const displayName = file.name.replace(/\.glb$/i, "").trim();
+  const [entry] = await addAvatarModels([file], { displayName, originalMaterial: true, generator: "humanforge" });
+  rememberModel(entry.id);
+  return entry;
 }

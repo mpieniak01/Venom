@@ -210,7 +210,7 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   const profile = preRigged
     ? avatarFaceProfile(size, first.geometry.attributes.position.count) : knownProfile;
   const faceMesh = profile && (preRigged || originals.size === 1) ? first : undefined;
-  const faceSupport: AvatarFaceSupport = { iris: !!faceMesh, lips: !!faceMesh };
+  const faceSupport: AvatarFaceSupport = { iris: !!faceMesh, lips: !!faceMesh, sclera: !!faceMesh };
   let regionFit: ReturnType<typeof setAvatarFaceRegionCoordinates> | undefined;
   if (faceMesh && profile) {
     const toPortrait = new Matrix4().makeRotationY(avatarFrontAngles[profile.front])

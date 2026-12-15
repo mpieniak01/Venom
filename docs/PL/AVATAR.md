@@ -43,7 +43,17 @@ Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego 
 
 **Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.
 
+**Perła** i **Miedź** to materiały całej twarzy. W sekcji **Karnacja** wybierz **Marmur**, **Malachit** lub własną teksturę. Rozwiń sekcje po prawej, aby przejść do ustawień materiału, mimiki i efektów.
+
+**Naturalna** korzysta z wybranej karnacji i dodaje subtelne detale skóry. Startuje z wyłączoną nakładką efektu. W tym trybie możesz włączyć nakładkę oraz dostosować oczy i usta. Ustawienia oczu i ust w trybie naturalnym są zapisywane osobno dla każdego modelu i wracają po ponownym wybraniu tego trybu.
+
 W sekcji **Wygląd oczu i ust** wybierz osobno dla **Tęczówek** i **Warg** tryb **Bez zmian**, **Kolor** albo **Tekstura**. Ustaw intensywność, aby dopasować wygląd do materiału modelu. Po zmianie trybu panel pamięta poprzedni kolor i wgrany obraz. Tęczówki korzystają z jednego obrazu dla obu oczu. Dla importu bez rozpoznanego obszaru panel wyłączy jego ustawienia.
+
+W sekcji **Tęczówki → Tekstura** wybierz jedną z dziewięciu [tekstur MakeHuman](../../web-next/public/avatar/irises/README.md). Każdy model pamięta własny wybór. Aby wrócić do wgranej tekstury, kliknij nazwę pliku pod galerią.
+
+W sekcji **Wargi → Tekstura** wybierz **Naturalny róż**, **Brzoskwinia** lub **Ciepły brąz** z [wbudowanej biblioteki tekstur ust](../../web-next/public/avatar/lips/README.md) albo wgraj własny obraz.
+
+Na modelach z rozpoznanym konturem powiek ustaw **Białka oczu** osobno dla każdego modelu. **Auto** zachowuje dotychczasowe rozjaśnianie przy własnej karnacji i aktywnych tęczówkach. **Białe** rozjaśnia białka niezależnie od tęczówki. **Brak** wyłącza nakładkę i odsłania materiał bazowy, który może już mieć białe oczy.
 
 | Efekt w nowej bibliotece | Co widać w podglądzie |
 | --- | --- |

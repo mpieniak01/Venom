@@ -2,6 +2,8 @@ import {
   builtInAvatarEffects, cinematicAvatarEffects, hologramAvatarEffect, portraitAvatarEffects, resolveAvatarEffect,
   type AvatarEffect, type AvatarEffectAssignment, type AvatarEffectOrigin, type AvatarEffectSettings, type AvatarEffectSource,
 } from "./effect-presets";
+import { isIrisPreset, type IrisPreset } from "./iris-presets";
+import { isLipPreset, type LipPreset } from "./lip-presets";
 
 export type AvatarModelFormat = "fbx" | "glb" | "gltf" | "obj";
 
@@ -12,18 +14,39 @@ export type AvatarFaceAppearance<TTexture = File> = {
   color: string;
   strength: number;
   texture?: TTexture;
+  irisPreset?: IrisPreset;
+  lipPreset?: LipPreset;
+  sclera?: "auto" | "white" | "off";
 };
 
 export type AvatarFaceRegions<TTexture = File> = Partial<Record<AvatarFaceRegion, AvatarFaceAppearance<TTexture>>>;
 
+export const skinPresets = ["marble", "malachite"] as const;
+export type SkinPreset = typeof skinPresets[number];
+
+export function skinPresetUrl(preset: SkinPreset) {
+  return `/avatar/skin/${preset}.webp`;
+}
+
 export type AvatarAppearance = {
-  mode: "neural" | "clay" | "original" | "color" | "texture";
+  mode: "neural" | "clay" | "pearl" | "copper" | "natural" | "original" | "color" | "texture";
+  skinPreset?: SkinPreset;
   color: string;
   texture?: File;
   overlay?: boolean;
   overlayStrength?: number;
   face?: AvatarFaceRegions;
+  naturalFace?: AvatarFaceRegions;
 };
+
+export function activeAvatarFace(appearance: AvatarAppearance): AvatarFaceRegions | undefined {
+  if (appearance.mode !== "natural") return appearance.face;
+  return {
+    iris: { mode: "texture", irisPreset: "brownlight", sclera: "white", color: "#69442e", strength: 1 },
+    lips: { mode: "texture", lipPreset: "rose", color: "#ae6c62", strength: 0.72 },
+    ...appearance.naturalFace,
+  };
+}
 
 export type AvatarLibraryEntry = {
   id: string;
@@ -45,6 +68,10 @@ export function isTutankhamun(entry?: AvatarLibraryEntry) {
 }
 
 export function avatarAppearance(entry?: AvatarLibraryEntry): AvatarAppearance {
+  const saved = entry?.appearance;
+  if (saved?.skinPreset !== undefined && !skinPresets.includes(saved.skinPreset)) {
+    return { ...saved, skinPreset: undefined };
+  }
   return entry?.appearance ?? {
     mode: isTutankhamun(entry) ? "original" : "neural",
     color: "#c78c68",
@@ -54,7 +81,14 @@ export function avatarAppearance(entry?: AvatarLibraryEntry): AvatarAppearance {
 const defaultFaceColors: Record<AvatarFaceRegion, string> = { iris: "#6d825f", lips: "#a85f62" };
 
 export function avatarFaceAppearance(face: AvatarFaceRegions | undefined, region: AvatarFaceRegion): AvatarFaceAppearance {
-  return face?.[region] ?? { mode: "original", color: defaultFaceColors[region], strength: 1 };
+  const saved = face?.[region];
+  if (!saved) return { mode: "original", color: defaultFaceColors[region], strength: 1 };
+  const irisPreset = region === "iris" && isIrisPreset(saved.irisPreset) ? saved.irisPreset : undefined;
+  const lipPreset = region === "lips" && isLipPreset(saved.lipPreset) ? saved.lipPreset : undefined;
+  if (saved.irisPreset !== irisPreset || saved.lipPreset !== lipPreset) {
+    return { ...saved, irisPreset, lipPreset };
+  }
+  return saved;
 }
 
 // Keep the export name for source identification, including imports saved before aliases existed.

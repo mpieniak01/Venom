@@ -14,7 +14,7 @@ export const avatarStates = {
 export type AvatarState = keyof typeof avatarStates;
 export type AvatarPose = { state: AvatarState; jaw: number | null; blink: number | null };
 export type AvatarFront = "+Z" | "+X" | "−Z" | "−X";
-export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean>;
+export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: boolean };
 export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   front: AvatarFront;
   material: AvatarAppearance["mode"];

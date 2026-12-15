@@ -65,6 +65,17 @@ function cornerShift(x: number, y: number, z: number) {
   return -Math.sign(x) * 0.026 * lateral * front;
 }
 
+function padShift(x: number, y: number, z: number) {
+  const side = Math.abs(x);
+  // The rim vertices nearest the half-strength lip fade are at |x| ~0.222.
+  // Stretch the pads a quarter of the remaining distance to each corner.
+  // Stop at the last opening vertex to preserve both aperture and tip span.
+  const pad = smoothstep(side, 0.14, 0.222) * (1 - smoothstep(side, 0.223, 0.2638))
+    * (1 - smoothstep(Math.abs(y), 0.01, 0.11)) * smoothstep(z, 0.57, 0.63);
+  const creaseLength = x < 0 ? 0.05119 : 0.05504;
+  return Math.sign(x) * 0.25 * creaseLength * pad;
+}
+
 // Transform the authored smooth normals by the inverse transpose of the
 // local deformation. Rebuilding normals on the split triangles gives facets.
 function shiftNormal(n: Vector3, x: number, y: number, z: number) {
@@ -89,16 +100,21 @@ export function softenTripoJaw(mesh: Mesh, face: AvatarFaceProfile, toPortrait: 
   const horizontal = new Vector3(1, 0, 0).applyMatrix3(new Matrix3().setFromMatrix4(toPortrait.clone().invert()));
   for (let i = 0; i < jaw.count; i++) {
     point.fromBufferAttribute(position, i).applyMatrix4(toPortrait);
-    const u = Math.abs(point.x - face.lipX) / face.halfMouth;
-    const v = Math.abs(point.y - face.lipY) / face.halfMouth;
+    const x = point.x - face.lipX, y = point.y - face.lipY;
+    const pad = padShift(x, y, point.z);
+    // Sample the taper midway through the stretch to soften the bend at
+    // the outer lip while retaining the authored central jaw travel.
+    const u = Math.abs(x + pad * 0.5) / face.halfMouth;
+    const v = Math.abs(y) / face.halfMouth;
     const local = (1 - smoothstep(v, 0.1, 0.8)) * smoothstep(point.z, 0.42, 0.57);
     // The authored motion already tapers. A second steep smoothstep would
     // introduce a visible bend halfway between the centre and each corner.
     const taper = Math.max(0, 1 - (u / openingSpan[face.name]) ** 5);
     const scale = lerp(1, 0.87 * taper, local);
     jaw.setXYZ(i, scale * jaw.getX(i), scale * jaw.getY(i), scale * jaw.getZ(i));
-    const x = point.x - face.lipX, y = point.y - face.lipY;
-    const shift = cornerShift(x, y, point.z);
+    // Keep the smooth shading of the pad attached to its vertices. Applying
+    // the short lateral stretch to the normals would pinch the cheeks.
+    const shift = cornerShift(x, y, point.z) + pad;
     if (!shift) continue;
     direction.fromBufferAttribute(position, i).addScaledVector(horizontal, shift);
     position.setXYZ(i, direction.x, direction.y, direction.z);

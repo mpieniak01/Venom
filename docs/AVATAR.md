@@ -43,7 +43,17 @@ A manual slider value, including 0%, overrides animation for that channel across
 
 **Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.
 
+**Pearl** and **Copper** are full-face materials. Under **Skin tone**, choose **Marble**, **Malachite** or an uploaded texture. Expand the sections on the right to reach material, expression and effect controls.
+
+**Natural** uses an adjustable skin tone and adds subtle skin detail. It starts without an effect overlay. You can enable an overlay or customize the eyes and lips in this mode. Natural has its own eye and lip settings for each model, which the panel restores when you return to it.
+
 Under **Eye and lip appearance**, choose **Unchanged**, **Color** or **Texture** separately for **Irises** and **Lips**. Set the intensity to suit the model's material. The panel remembers the previous color and uploaded image when you change modes. Both irises share one image. If a region cannot be identified on an imported model, its controls are disabled.
+
+Under **Irises → Texture**, pick one of nine [MakeHuman textures](../web-next/public/avatar/irises/README.md). Each model remembers its selection. To switch back to your uploaded texture, click its filename below the presets.
+
+Under **Lips → Texture**, choose **Natural rose**, **Peach** or **Warm brown** from the [built-in lip textures](../web-next/public/avatar/lips/README.md), or upload your own image.
+
+Models with mapped eyelids remember their **Eye whites** setting. **Auto** preserves the previous shading for custom skin with active iris paint. **White** adds eye whites independently of the iris. **None** reveals the underlying material, which may already include white eyes.
 
 | Effect in a new library | Visual characteristics |
 | --- | --- |

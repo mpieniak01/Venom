@@ -10,6 +10,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import {
   avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
+  setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
@@ -52,6 +53,12 @@ it("registers eye centers, aperture and lip seams from the four imported meshes 
     const bounds = new Vector3().fromArray(size);
     const profile = avatarFaceProfile(bounds, count);
     assert.ok(profile);
+    const { sclera, lids } = setAvatarFaceRegionCoordinates(new Mesh(new PlaneGeometry()), profile, new Matrix4());
+    assert.ok(sclera[0] > 0 && sclera[0] < 0.11);
+    assert.ok(sclera[1] >= 0 && sclera[1] < 0.58);
+    assert.ok(lids.every(rim => rim.x <= rim.y && rim.z <= rim.w));
+    if (name === "Vega") assert.ok(lids[18].y > lids[18].x && lids[2].w > lids[2].z);
+    if (name === "Tutankhamun") assert.ok(lids[2].y > lids[2].x && lids[19].w > lids[19].z);
     const { lipX, lipY, halfMouth, lipOffsets } = profile;
     for (let i = 0; i < lipOffsets.length - 1; i++) {
       const a = lipY + lipOffsets[i] / 1000;
@@ -220,7 +227,7 @@ it("defaults the mask to its original palette and keeps user choices on renamed 
 });
 
 it("keeps the selected base in overlays and temporary A/B previews, including zero strength", () => {
-  for (const mode of ["original", "color", "texture", "clay"] as const) {
+  for (const mode of ["original", "color", "texture", "clay", "pearl", "copper"] as const) {
     const base = { mode, color: "#cc9876" };
     const plain = { material: mode, overlay: false, overlayStrength: 0, showEffect: false };
     assert.deepEqual(avatarLayers(base, true, false), plain);
@@ -366,7 +373,11 @@ it("narrows Tripo 2's corners while preserving the bow and the pigment coordinat
     if (Math.abs(side) < 0.14 || original.getY(i) > -0.29 || original.getX(i) < 0.42) {
       assert.equal(position.getZ(i), side);
     } else if (position.getZ(i) !== side) {
-      assert.ok(Math.abs(position.getZ(i)) < Math.abs(side));
+      // Only the lip pads may now extend beyond the raw GLB contour.
+      const onPad = Math.abs(side) < 0.264 && Math.abs(original.getY(i) + 0.502) < 0.11
+        && original.getX(i) > 0.57;
+      const delta = Math.abs(position.getZ(i)) - Math.abs(side);
+      assert.ok(delta < (onPad ? 0.005 : 0));
       assert.ok(Math.abs(n.fromBufferAttribute(normal, i).length() - 1) < 1e-6);
     }
   }
@@ -382,6 +393,13 @@ it("keeps Tripo 2's outer lip creases in contact and shades the attached lining"
   assert.equal(position.count, color.count);
   for (const weight of [0, 0.15, 0.5, 1]) {
     for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
+    // Portrait-space measurements before extending the pads. Sample the
+    // rim at the vertices nearest the midpoint of the lateral pigment fade.
+    const x = (i: number) => -lining.getVertexPosition(i, new Vector3()).z;
+    const right = x(0), left = x(position.count - 11);
+    assert.ok(Math.abs(right - 0.266558) < 1e-6 && Math.abs(left + 0.261865) < 1e-6);
+    assert.ok(Math.abs((right - x(7 * 12)) / 0.055038 - 0.75) < 0.0001);
+    assert.ok(Math.abs((x(30 * 12) - left) / 0.051187 - 0.75) < 0.0001);
     const skin = visibleLipPositions(face);
     let gap = 0;
     const open: number[] = [];
@@ -401,7 +419,7 @@ it("keeps Tripo 2's outer lip creases in contact and shades the attached lining"
     assert.ok(Math.abs(gap - weight * 0.1706) < 0.0001);
     if (weight > 0) {
       const span = Math.max(...open) - Math.min(...open);
-      assert.ok(span > 0.48 && span < 0.5);
+      assert.ok(Math.abs(span - 0.4886) < 0.0001);
     }
   }
 });
@@ -412,6 +430,9 @@ it("clips Tripo 2 irises at the inner rims and follows both lobes of the upper l
   const { regionFit } = prepareAvatarModel(scene, "+X");
   assert.ok(regionFit);
   const { lips, lids, left, right } = regionFit;
+  assert.deepEqual(regionFit.sclera, [0.11, 0.58]);
+  const eyeNormal = new Vector3(0, 0, 1).applyMatrix3(regionFit.portraitNormalToMesh).normalize();
+  assert.ok(eyeNormal.distanceTo(new Vector3(1, 0, 0)) < 1e-5, "eye highlights follow the +X front of Tripo");
   assert.ok(lips[8].y > lips[10].y && lips[12].y > lips[10].y);
   assert.ok(lips[10].x < lips[5].x && lips[10].x < lips[15].x);
   const face = scene.getObjectByName("Tripo_P2_face") as Mesh;

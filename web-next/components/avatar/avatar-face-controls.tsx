@@ -4,14 +4,17 @@ import { useId, useState } from "react";
 import { Check, ImagePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
+import { irisPresets, irisPresetUrl } from "@/lib/avatar/iris-presets";
+import { lipPresets, lipPresetUrl } from "@/lib/avatar/lip-presets";
 import {
   avatarFaceAppearance,
   type AvatarFaceAppearance,
   type AvatarFaceRegion,
   type AvatarFaceRegions,
 } from "@/lib/avatar/model-library";
-import { avatarTextureAccept, loadAvatarTexture } from "./avatar-skin";
+import { avatarTextureAccept, loadAvatarTexture, TextureGallery } from "./avatar-skin";
 import type { useAvatarOperation } from "./use-avatar-operation";
+import type { AvatarFaceSupport } from "./avatar-state";
 
 const palettes = {
   iris: ["#6d825f", "#547984", "#827043", "#5a392d", "#938786"],
@@ -26,7 +29,7 @@ const modes = [
 
 type FaceControlsProps = Readonly<{
   face?: AvatarFaceRegions;
-  available?: Partial<Record<AvatarFaceRegion, boolean>>;
+  available?: Partial<AvatarFaceSupport>;
   disabled: boolean;
   failed?: Partial<Record<AvatarFaceRegion, boolean>>;
   onChange: (region: AvatarFaceRegion, value: AvatarFaceAppearance) => void;
@@ -46,6 +49,7 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
   const strengthId = useId();
   const [uploadError, setUploadError] = useState(false);
   const { mode, color, strength, texture } = value;
+  const activePreset = region === "iris" ? value.irisPreset : value.lipPreset;
   const percent = Math.round(strength * 100);
 
   function change(patch: Partial<AvatarFaceAppearance>) {
@@ -53,12 +57,20 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
     onChange(region, { ...value, ...patch });
   }
 
+  function changeMode(mode: AvatarFaceAppearance["mode"]) {
+    if (mode === "texture" && !texture && !activePreset) {
+      change(region === "iris" ? { mode, irisPreset: "blue" } : { mode, lipPreset: "rose" });
+      return;
+    }
+    change({ mode });
+  }
+
   function uploadTexture(file: File) {
     return operation.run(async () => {
       setUploadError(false);
       try {
         await loadAvatarTexture(file);
-        onChange(region, { ...value, mode: "texture", texture: file });
+        onChange(region, { ...value, mode: "texture", texture: file, irisPreset: undefined, lipPreset: undefined });
       } catch {
         setUploadError(true);
       }
@@ -75,7 +87,7 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
             size="sm"
             variant={mode === option ? "primary" : "secondary"}
             aria-pressed={mode === option}
-            onClick={() => change({ mode: option })}
+            onClick={() => changeMode(option)}
           >
             {t(label)}
           </Button>
@@ -101,6 +113,13 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
       )}
       {available === true && mode === "texture" && (
         <>
+          {region === "iris" ? (
+            <TextureGallery region="iris" presets={irisPresets} imageUrl={irisPresetUrl}
+              selected={value.irisPreset} onSelect={irisPreset => change({ irisPreset })} />
+          ) : (
+            <TextureGallery region="lips" presets={lipPresets} imageUrl={lipPresetUrl}
+              selected={value.lipPreset} onSelect={lipPreset => change({ lipPreset })} />
+          )}
           <label className="flex min-h-8 cursor-pointer items-center justify-center gap-1 rounded-full border border-[color:var(--ui-border)] px-2 text-xs focus-within:ring-2">
             <ImagePlus className="size-4" aria-hidden="true" />
             {t(texture ? "avatar.replaceTexture" : "avatar.addTexture")}
@@ -112,7 +131,11 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
           </label>
           {texture ? (
             <div className="flex min-w-0 items-center justify-between gap-1">
-              <span className="truncate text-xs" title={texture.name}>{texture.name}</span>
+              <button type="button" title={texture.name} aria-pressed={!activePreset}
+                className="cursor-pointer truncate rounded-lg border border-[color:var(--ui-border)] px-2 py-1 text-xs aria-pressed:border-[color:var(--accent)]"
+                onClick={() => change({ irisPreset: undefined, lipPreset: undefined })}>
+                {texture.name}
+              </button>
               <Button size="sm" variant="ghost" icon aria-label={t("avatar.removeTexture")} title={t("avatar.removeTexture")}
                 onClick={() => change({ texture: undefined })}>
                 <X className="size-4" aria-hidden="true" />
@@ -143,17 +166,32 @@ function FaceRegionControls({ region, value, available, disabled, failed, onChan
 
 export function AvatarFaceControls({ face, available, disabled, failed, onChange, operation }: FaceControlsProps) {
   const t = useTranslation();
-  const headingId = useId();
+  const iris = avatarFaceAppearance(face, "iris");
   const regions = ["iris", "lips"] as const;
 
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <h3 id={headingId} className="text-sm font-semibold">{t("avatar.faceAppearance")}</h3>
+    <>
+      {available?.sclera && (
+        <fieldset className="space-y-2 disabled:opacity-50" disabled={disabled}>
+          <legend className="text-sm font-medium">{t("avatar.sclera")}</legend>
+          <div className="flex flex-wrap gap-1">
+            {(["auto", "white", "off"] as const).map(sclera => {
+              const selected = (iris.sclera ?? "auto") === sclera;
+              return (
+                <Button key={sclera} size="sm" variant={selected ? "primary" : "secondary"}
+                  aria-pressed={selected} onClick={() => onChange("iris", { ...iris, sclera })}>
+                  {t(`avatar.scleraModes.${sclera}`)}
+                </Button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
       {regions.map((region) => (
         <FaceRegionControls key={region} region={region} value={avatarFaceAppearance(face, region)}
           available={available?.[region]} failed={failed?.[region]} disabled={disabled}
           onChange={onChange} operation={operation} />
       ))}
-    </section>
+    </>
   );
 }

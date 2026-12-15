@@ -141,7 +141,7 @@ Użyj `/kalkulator (7 + 3) × 4` do obliczeń, a `/wiki Grąd` do odczytu wstęp
 
 Pytanie o możliwości Venoma otwiera pomoc aplikacji. Gdy kolejne pytanie odnosi się do faktów podanych w tej sesji, czat dobiera wcześniejsze wypowiedzi użytkownika w granicach limitu kontekstu runtime. Na jawne żądanie dołącza też włączone notatki. Ogólne pytania badawcze przechodzą przez standardowy routing.
 
-W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwadrat?”, trafiają do agenta rozmowy (`KNOWLEDGE_SEARCH`). Polecenia odczytu, zapisu lub wylistowania plików przestrzeni roboczej trafiają do agenta plików (`FILE_OPERATION`).
+W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwadrat?”, trafiają do agenta rozmowy (`KNOWLEDGE_SEARCH`). Zadania sklasyfikowane jako `FILE_OPERATION` trafiają do agenta plików. Aby jawnie wybrać tego agenta, użyj prefiksu `/file`. Aby wyświetlić zawartość katalogu roboczego w trybie automatycznym i tylko do odczytu, podaj katalog w cudzysłowie, np. `Wypisz pliki w katalogu "docs"`. Jeśli parser listowania nie rozpozna polecenia, obowiązuje standardowa klasyfikacja. Nazwa `docs` bez cudzysłowu może wtedy trafić do obsługi dokumentacji.
 
 ### Whisper w Studio i Full
 

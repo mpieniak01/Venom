@@ -40,6 +40,7 @@ export function HumanForgeCreator() {
   const t = useTranslation();
   const router = useRouter();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const mounted = useRef(false);
   const [preview, setPreview] = useState<HumanForgePreview | null>(null);
   const [parameters, setParameters] = useState<HumanForgeParameters>(defaultHumanForgeParameters);
   const [jaw, setJaw] = useState(0);
@@ -52,6 +53,7 @@ export function HumanForgeCreator() {
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;
+    mounted.current = true;
     let active = true;
     let engine: HumanForgePreview | undefined;
     const initialize = async () => {
@@ -70,6 +72,7 @@ export function HumanForgeCreator() {
     };
     queueMicrotask(() => { void initialize(); });
     return () => {
+      mounted.current = false;
       active = false;
       engine?.dispose();
     };
@@ -104,8 +107,9 @@ export function HumanForgeCreator() {
       await preview.update(parameters);
       const file = await preview.exportGLB(name.trim());
       await saveHumanForgeAvatar(file);
-      router.push("/avatar");
+      if (mounted.current) router.push("/avatar");
     } catch {
+      if (!mounted.current) return;
       setSaveError(true);
       setSaving(false);
     }

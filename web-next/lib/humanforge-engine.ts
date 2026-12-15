@@ -54,6 +54,20 @@ function config(params: HumanForgeParameters): HumanConfig {
   };
 }
 
+async function applyConfig(avatar: HumanAvatar, pkg: Awaited<ReturnType<typeof loadHumanPackage>>, params: HumanForgeParameters) {
+  try {
+    await avatar.setConfig(config(params));
+  } catch (error) {
+    // HumanForge 0.9 keeps rejected proxy promises. Evict only the failed entries.
+    for (const [id, pending] of pkg.proxyCache) {
+      void pending.catch(() => {
+        if (pkg.proxyCache.get(id) === pending) pkg.proxyCache.delete(id);
+      });
+    }
+    throw error;
+  }
+}
+
 function headFrame(avatar: HumanAvatar) {
   avatar.group.updateMatrixWorld(true);
   const neck = avatar.bones.find((bone) => bone.name.endsWith(":Neck"));
@@ -141,7 +155,7 @@ export async function createHumanForgePreview(canvas: HTMLCanvasElement): Promis
     const snapshot = { ...next };
     currentUpdate = currentUpdate.catch(() => undefined).then(async () => {
       if (disposed || version !== updateVersion) return;
-      await avatar.setConfig(config(snapshot));
+      await applyConfig(avatar, pkg, snapshot);
       if (disposed) return;
       params = snapshot;
       frame = headFrame(avatar);

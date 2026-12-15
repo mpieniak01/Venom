@@ -150,8 +150,8 @@ type AvatarArchive = {
 
 function originalModel(entry: AvatarLibraryEntry): AvatarLibraryEntry {
   if (entry.source === "built-in") return builtInAvatarModels[0];
-  const { id, name, format, source } = entry;
-  return { id, name, format, source };
+  const { id, name, format, source, generator } = entry;
+  return { id, name, format, source, ...(generator ? { generator } : {}) };
 }
 
 async function initializeArchive(transaction: IDBTransaction, version: number) {

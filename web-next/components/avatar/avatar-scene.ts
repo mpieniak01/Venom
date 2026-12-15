@@ -148,7 +148,8 @@ export function mountAvatarScene(
   controls.enableDamping = true;
   controls.minPolarAngle = Math.PI * 0.15;
   controls.maxPolarAngle = Math.PI * 0.85;
-  const portraitView = (display: AvatarDisplay) => display.material === "neural" ? display.surface : undefined;
+  const portraitView = (display: AvatarDisplay) =>
+    display.material === "neural" || display.keepNeuralFraming ? display.surface : undefined;
   let cameraSurface = portraitView(getDisplay());
   let model: ReturnType<typeof prepareAvatarModel> | undefined;
   let faceMaterial: ReturnType<typeof createAvatarFaceMaterial> | undefined;
@@ -308,7 +309,7 @@ export function mountAvatarScene(
     const display = getDisplay();
     const overlay = display.overlayStrength ?? 0;
     const view = portraitView(display);
-    const surface = overlay > 0 ? display.surface : view;
+    const surface = overlay > 0 || display.material === "neural" ? display.surface : undefined;
     updateFaceFit(display.front);
     uniforms.uOverlay.value = overlay > 0;
     const elapsed = comparisonElapsed(now, !!display.compareEffects, view);

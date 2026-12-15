@@ -76,6 +76,7 @@ export function MarkdownPreview({
     const rendered = renderMathTokens(prepared.rendered, prepared.tokens, mathRenderer);
     if (!chatLinks) return DOMPurify.sanitize(rendered);
     const fragment = DOMPurify.sanitize(rendered, { RETURN_DOM_FRAGMENT: true });
+    if (!fragment) return "";
     for (const link of fragment.querySelectorAll("a[href]")) {
       if (/^https?:\/\//i.test(link.getAttribute("href") ?? "")) {
         link.setAttribute("target", "_blank");

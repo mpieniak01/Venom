@@ -18,6 +18,7 @@ export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: b
 export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   front: AvatarFront;
   material: AvatarAppearance["mode"];
+  keepNeuralFraming?: boolean;
   skinColor?: string;
   skinTexture?: HTMLImageElement;
   face?: AvatarFaceRegions<HTMLImageElement>;
@@ -50,6 +51,7 @@ export function avatarStageEffects({ material, overlayStrength, visible, compari
 }>) {
   return {
     material: !visible && material === "neural" ? "original" as const : material,
+    keepNeuralFraming: !visible && material === "neural",
     overlayStrength: visible ? overlayStrength : 0,
     compareEffects: visible && !!comparison,
     playComparedEffects: visible && comparison?.playing,

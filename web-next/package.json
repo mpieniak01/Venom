@@ -91,6 +91,8 @@
   },
   "overrides": {
     "dagre-d3-es": "7.0.13",
+    "es-toolkit": "1.53.1",
+    "fflate": "0.8.4",
     "lodash": "4.18.1",
     "lodash-es": "4.18.1",
     "postcss": "8.5.30",

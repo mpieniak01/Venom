@@ -1,7 +1,8 @@
 import "./component-test-setup";
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { VoiceAvatarControlSlot, VoiceAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
 import { VoiceCommandCenter } from "../components/voice/voice-command-center";
 
 class VoiceSocket {
@@ -79,7 +80,7 @@ function replaceProperty(target: object, key: string, value: unknown) {
   };
 }
 
-function installVoiceEnvironment(test: TestContext) {
+function installVoiceEnvironment(test: TestContext, ttsModelRequest?: (init?: RequestInit) => Response) {
   const restore = [
     replaceProperty(process.env, "NEXT_PUBLIC_ENABLE_AUDIO_INTERFACE", "true"),
     replaceProperty(globalThis, "WebSocket", VoiceSocket),
@@ -91,16 +92,17 @@ function installVoiceEnvironment(test: TestContext) {
     replaceProperty(navigator, "mediaDevices", {
       getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
     }),
-    replaceProperty(globalThis, "fetch", async (url: string) => new Response(JSON.stringify(
-      url.endsWith("/audio/status")
+    replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/audio/tts/models") && ttsModelRequest) return ttsModelRequest(init);
+      return Response.json(url.endsWith("/audio/status")
         ? {
             enabled: true,
             connected_clients: 1,
             active_recordings: 0,
             runtime_snapshot: { provider: "ollama", model_name: "lfm3-omni:2b" },
           }
-        : { models: [] },
-    ))),
+        : { models: [] });
+    }),
   ];
   test.after(async () => {
     await act(async () => cleanup());
@@ -110,9 +112,64 @@ function installVoiceEnvironment(test: TestContext) {
   });
 }
 
+it("keeps Orb voice available with its avatar disabled", async (test) => {
+  installVoiceEnvironment(test);
+  test.after(replaceProperty(process.env, "NEXT_PUBLIC_ORB_AVATAR_ENABLED", "false"));
+  test.after(replaceProperty(process.env, "NEXT_PUBLIC_CHAT2_AVATAR_ENABLED", "true"));
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
+  await waitFor(() => assert.equal(record.disabled, false));
+  assert.equal(screen.queryByTestId("conversation-avatar"), null);
+});
+
+it("returns the avatar to idle when changing the TTS voice interrupts playback", async (test) => {
+  test.after(replaceProperty(globalThis, "Element", window.Element));
+  test.after(replaceProperty(window.Element.prototype, "scrollIntoView", () => {}));
+  const models = [
+    { id: "first", label: "Pierwszy głos", path: "first.onnx" },
+    { id: "second", label: "Drugi głos", path: "second.onnx" },
+  ];
+  let currentModel = "first.onnx";
+  installVoiceEnvironment(test, (init) => {
+    if (init?.method === "POST") {
+      currentModel = JSON.parse(String(init.body)).model;
+      return Response.json({ effective_tts_model_path: currentModel });
+    }
+    return Response.json({ models, current_model_path: currentModel });
+  });
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const avatar = await screen.findByTestId("conversation-avatar");
+  await act(async () => socket.receive({ type: "audio_response", audio: "AAABAAIAAwA=", sample_rate: 24000 }));
+  assert.equal(avatar.dataset.avatarState, "SPEAKING");
+  const voice = await screen.findByRole("combobox", { name: "Głos TTS" });
+  await act(async () => fireEvent.keyDown(voice, { key: "ArrowDown" }));
+  const secondVoice = await screen.findByRole("option", { name: "Drugi głos" });
+  await act(async () => fireEvent.keyDown(secondVoice, { key: "Enter" }));
+  assert.equal(currentModel, "second.onnx");
+  assert.equal(VoiceAudioContext.stopped, 1);
+  assert.equal(avatar.dataset.avatarState, "OFFLINE");
+  await waitFor(() => assert.notEqual(VoiceSocket.instances.at(-1), socket), { timeout: 2500 });
+  const reconnected = VoiceSocket.instances.at(-1);
+  assert.ok(reconnected);
+  await act(async () => reconnected.open());
+  assert.equal(avatar.dataset.avatarState, "IDLE");
+});
+
 it("keeps the attached image, audio, sources, and follow-up on the Full voice connection", async (test) => {
   installVoiceEnvironment(test);
-  await act(async () => render(<VoiceCommandCenter />));
+  await act(async () => render(
+    <VoiceAvatarControlSlots>
+      <VoiceAvatarControlSlot placement="sidebar" />
+      <VoiceAvatarControlSlot placement="mobile" />
+      <VoiceCommandCenter />
+    </VoiceAvatarControlSlots>,
+  ));
   const socket = VoiceSocket.instances.at(-1);
   assert.ok(socket);
   const socketCount = VoiceSocket.instances.length;
@@ -154,6 +211,23 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   await screen.findByText("Nie rozpoznano mowy.");
   const retry = await recordTurn();
   assert.equal(retry.image, "c2NyZWVu");
+  const windowPanel = await screen.findByTestId("conversation-avatar");
+  assert.equal(windowPanel.parentElement, document.body);
+  assert.equal(windowPanel.dataset.layout, "float");
+  const sidebar = within(screen.getByTestId("voice-avatar-control-sidebar"));
+  const mobileBar = within(screen.getByTestId("voice-avatar-control-mobile"));
+  assert.equal(sidebar.getByRole("button", { name: "Ukryj awatara" }).getAttribute("aria-expanded"), "true");
+  fireEvent.click(within(windowPanel).getByRole("button", { name: "Ukryj awatara" }));
+  assert.equal(screen.queryByTestId("conversation-avatar"), null);
+  fireEvent.click(sidebar.getByRole("button", { name: "Pokaż awatara" }));
+  await screen.findByTestId("conversation-avatar");
+  fireEvent.click(mobileBar.getByRole("button", { name: "Ukryj awatara" }));
+  assert.equal(screen.queryByTestId("conversation-avatar"), null);
+  fireEvent.click(mobileBar.getByRole("button", { name: "Pokaż awatara" }));
+  await screen.findByTestId("conversation-avatar");
+  const avatarState = () => screen.getByTestId("conversation-avatar").getAttribute("data-avatar-state");
+  await act(async () => socket.receive({ type: "processing", status: "tts" }));
+  assert.equal(avatarState(), "THINKING");
   await act(async () => {
     socket.receive({ type: "response_text", text: "Sprawdź kod błędu.", question: "Co zrobić z błędem?", sources: ["Instrukcja E42"], multimodal: true });
     socket.receive({ type: "audio_response", audio: "AAABAAIAAwA=", sample_rate: 24000 });
@@ -163,8 +237,14 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   await screen.findByText("Sprawdź kod błędu.");
   assert.ok(screen.getByText("Co zrobić z błędem?"));
   assert.equal(screen.queryByText("screen.png"), null);
+  assert.equal(avatarState(), "SPEAKING");
   fireEvent.click(screen.getByRole("button", { name: "Zatrzymaj odtwarzanie" }));
+  assert.equal(avatarState(), "IDLE");
   assert.equal(VoiceAudioContext.stopped, 1);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Odtwórz" })));
+  assert.equal(avatarState(), "SPEAKING");
+  fireEvent.click(screen.getByRole("button", { name: "Zatrzymaj odtwarzanie" }));
+  assert.equal(VoiceAudioContext.stopped, 2);
   assert.equal(VoiceSocket.instances.length, socketCount);
 
   const next = await recordTurn();
@@ -331,6 +411,16 @@ it("Full sends native generation modes, plays audio-only replies and resets the 
   });
   await screen.findByText(/Wybrany tryb natywny Omni jest niedostępny/);
   assert.equal(record.disabled, false);
+
+  assert.equal((await recordTurn()).generation_mode, "audio");
+  const avatar = await screen.findByTestId("conversation-avatar");
+  assert.equal(avatar.dataset.avatarState, "ERROR");
+  await act(async () => {
+    socket.receive({ type: "processing", status: "transcribing" });
+    socket.receive({ type: "complete", multimodal: true, no_speech: true });
+  });
+  assert.notEqual(avatar.dataset.avatarState, "ERROR");
+  assert.equal(VoiceSocket.instances.length, 1);
 
   assert.equal((await recordTurn()).generation_mode, "audio");
   await act(async () => socket.receive({ type: "audio_response", audio: "AAABAAIAAwA=", sample_rate: 24000 }));

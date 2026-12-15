@@ -22,12 +22,20 @@ const backgrounds = {
   hologram: "radial-gradient(ellipse at 50% 62%, #101b31, #050710 62%, #020308)",
 };
 
-export function AvatarStage({ source, display, modelName, effectsVisible, onToggleEffects, onSourcePicked, onFaceSupport }: Readonly<{
+function avatarStageStatus(t: ReturnType<typeof useTranslation>, webglFailed: boolean, loading: boolean, modelError: boolean) {
+  if (webglFailed) return t("avatar.webglError");
+  if (loading) return t("avatar.loadingModel");
+  if (modelError) return t("avatar.modelError");
+  return "";
+}
+
+export function AvatarStage({ source, display, modelName, effectsVisible, onToggleEffects, onSourcePicked, onFaceSupport, compact = false }: Readonly<{
   source: AvatarModelSource | null;
   display: AvatarDisplay;
   modelName?: string;
   effectsVisible: boolean;
-  onToggleEffects: () => void;
+  onToggleEffects?: () => void;
+  compact?: boolean;
   onSourcePicked?: (source: AvatarEffectSource) => void;
   onFaceSupport?: (source: AvatarModelSource, support: AvatarFaceSupport) => void;
 }>) {
@@ -81,16 +89,13 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
 
   const loading = source !== null && (!scene || status?.request !== request);
   const modelError = status?.request === request && status.error;
-  let statusMessage = "";
-  if (webglFailed) statusMessage = t("avatar.webglError");
-  else if (loading) statusMessage = t("avatar.loadingModel");
-  else if (modelError) statusMessage = t("avatar.modelError");
+  const statusMessage = avatarStageStatus(t, webglFailed, loading, modelError);
   const label = modelName ?? (source && typeof source !== "string" ? source.name : t("avatar.defaultModel"));
 
   return (
     <figure data-testid="avatar-stage" aria-label={t("avatar.preview")} aria-busy={loading && !webglFailed}
-      className="glass-panel min-w-0 font-sans">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-[color:var(--ui-border)] px-4 py-4 sm:px-6 sm:py-5">
+      className={compact ? "relative min-w-0 font-sans" : "glass-panel min-w-0 font-sans"}>
+      {!compact && <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-[color:var(--ui-border)] px-4 py-4 sm:px-6 sm:py-5">
         <div className="min-w-0">
           <h2 className="heading-h3 leading-tight">{t("avatar.preview")}</h2>
           {source !== null && (
@@ -115,23 +120,23 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
             {t("avatar.resetView")}
           </Button>
         </div>
-      </header>
+      </header>}
       <div
         ref={container}
         style={display.material === "neural" && display.surface ? { background: backgrounds[display.surface] } : undefined}
-        className="relative h-[clamp(23rem,64vh,42rem)] bg-[radial-gradient(ellipse_at_50%_46%,#24434a_0%,#132930_32%,#0a161e_67%,#09131a_100%)]"
+        className={`relative ${compact ? "h-[min(42dvh,15rem)] max-sm:h-[min(34dvh,12rem)]" : "h-[clamp(23rem,64vh,42rem)]"} bg-[radial-gradient(ellipse_at_50%_46%,#24434a_0%,#132930_32%,#0a161e_67%,#09131a_100%)]`}
       />
       {statusMessage && (
         <output className="pointer-events-none absolute inset-x-6 top-1/2 mx-auto w-fit max-w-[85%] -translate-y-1/2 rounded-xl border border-white/10 bg-[#081219]/95 p-3 text-center text-sm text-slate-100">
           {statusMessage}
         </output>
       )}
-      <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-[#081219] to-transparent p-4 pt-12 text-sm text-slate-300 sm:p-5">
+      <figcaption className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-[#081219] to-transparent text-slate-300 ${compact ? "px-3 py-2 text-xs" : "p-4 pt-12 text-sm sm:p-5"}`}>
         <span className="flex items-center gap-2 font-medium" aria-live="polite">
           <span className="size-2 rounded-full bg-current" style={{ color: display.state === "OFFLINE" ? "#94a3b8" : "#71e5d7" }} />
           {t(`avatar.states.${display.state}`)}
         </span>
-        {t(display.sourcePicking ? "avatar.effectSourceHint" : "avatar.dragHint")}
+        {!compact && t(display.sourcePicking ? "avatar.effectSourceHint" : "avatar.dragHint")}
       </figcaption>
     </figure>
   );

@@ -27,6 +27,7 @@ import type { VoiceOrbState } from "@/components/voice/voice-orb";
 import { useOrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import { useOrbMetrics } from "@/components/voice/use-orb-metrics";
 import { VoiceCameraButton } from "@/components/voice/voice-camera-button";
+import { VoiceAvatarToggle } from "@/components/avatar/conversation-avatar-controls";
 import { OrbZone } from "@/components/voice/orb-zone";
 import { useVoiceImageSelection, VOICE_IMAGE_ACCEPT } from "@/components/voice/use-voice-image-selection";
 import { DevDiagnosticsDrawer } from "@/components/voice/dev-diagnostics-drawer";
@@ -1762,10 +1763,12 @@ function createHandleAudioMessageHandler(params: {
   return (data: Record<string, unknown>) => {
     const messageType = toPrimitiveString(data.type) ?? "";
     if (messageType === "recording_started") {
+      setPlaybackState(previous => previous === "error" ? "idle" : previous);
       handleVoiceRecordingStarted(t, setStatusMessage, setLastAudioSignal, setProcessingStatus);
       return;
     }
     if (messageType === "processing") {
+      setPlaybackState(previous => previous === "error" ? "idle" : previous);
       handleVoiceProcessing(t, data, setStatusMessage, setLastAudioSignal, setProcessingStatus);
       return;
     }
@@ -2378,6 +2381,99 @@ type VoiceCommandCenterProps = Readonly<{
   isDevMode?: boolean;
 }>;
 
+function VoiceSessionDiagnostics({ audioStatus, runtimeStateView }: Readonly<{
+  audioStatus: AudioStatus | null;
+  runtimeStateView: ReturnType<typeof buildVoiceRuntimeStateView>;
+}>) {
+  const t = useTranslation();
+  const session = audioStatus?.latest_voice_session;
+  if (!session) return null;
+  const timingMode = inferVoiceSessionTimingMode(session);
+  return (
+    <RuntimeDiagnosticsPanel
+      title={t("runtime.diagnostics.title")}
+      description={t("runtime.diagnostics.description")}
+      summaryItems={
+        [
+          {
+            label: t("voice.controls.liveRuntime"),
+            value: formatVoiceRuntimeTuple(
+              runtimeStateView.active.runtimeId,
+              runtimeStateView.active.modelName,
+            ),
+            tone: "neutral",
+          },
+          {
+            label: t("voice.controls.sessionRuntime"),
+            value: runtimeStateView.response.fresh
+              ? formatVoiceRuntimeTuple(
+                runtimeStateView.response.runtimeId,
+                runtimeStateView.response.modelName,
+              )
+              : `${formatVoiceRuntimeTuple(
+                runtimeStateView.response.runtimeId,
+                runtimeStateView.response.modelName,
+              )} (${t("voice.controls.previousSession")})`,
+            tone: "neutral",
+          },
+          {
+            label: t("voice.controls.pipelineMode"),
+            value: session.voice_pipeline_mode
+              ?? timingMode,
+            tone: "neutral",
+            hint: `${t("voice.controls.nativeAudio")} ${["native_audio", "ollama_audio_llm_piper", "ollama_omni_voice"].includes(timingMode) ? t("common.yes") : t("common.no")}`,
+          },
+          {
+            label: t("runtime.diagnostics.policy"),
+            value: session.selected_policy ?? "—",
+            tone: "neutral",
+          },
+          {
+            label: t("runtime.diagnostics.image"),
+            value: session.selected_image_strategy ?? "—",
+            tone: "neutral",
+            hint: `${t("runtime.diagnostics.retrieval")} ${session.retrieval_used ? t("runtime.diagnostics.on") : t("runtime.diagnostics.off")}`,
+          },
+          {
+            label: t("runtime.diagnostics.route"),
+            value: session.retrieval_route ?? "—",
+            tone: "neutral",
+            hint: `${t("runtime.diagnostics.assistant")} ${session.assistant_used ? t("runtime.diagnostics.on") : t("runtime.diagnostics.off")}`,
+          },
+          {
+            label: t("runtime.diagnostics.economy"),
+            value: session.economy_mode_activated
+              ? t("runtime.diagnostics.on")
+              : t("runtime.diagnostics.off"),
+            tone: session.economy_mode_activated ? "warning" : "success",
+            hint: `${t("runtime.diagnostics.retrievalItems")} ${session.retrieval_context_items ?? 0}`,
+          },
+        ] as RuntimeSummaryItem[]
+      }
+      trace={session.execution_trace ?? []}
+      traceAnnotations={
+        session.execution_trace_annotations ?? []
+      }
+      componentSnapshot={session.component_snapshot ?? []}
+      componentSnapshotCaption={t("voice.controls.previousSession")}
+      componentSnapshotVersion={
+        session.component_snapshot_version ?? null
+      }
+      componentSnapshotTimestampMs={
+        session.component_snapshot_timestamp_ms ?? null
+      }
+      liveComponentSnapshotVersion={
+        audioStatus.live_component_snapshot_version ?? null
+      }
+      liveComponentSnapshotTimestampMs={
+        audioStatus.live_component_snapshot_timestamp_ms ?? null
+      }
+      degradationReasons={session.degradation_reasons ?? []}
+      className="border-white/10 bg-white/[0.02]"
+    />
+  );
+}
+
 export function VoiceCommandCenter(props: VoiceCommandCenterProps) {
   return <VoiceCommandCenterPanel {...props} />;
 }
@@ -2677,11 +2773,10 @@ function VoiceCommandCenterPanel({
   }, [debugDryRunRequested, refreshAudioStatus]);
 
   const releasePlaybackResources = useCallback(
-    () =>
-      createReleasePlaybackResourcesHandler({
-        ttsSourceRef,
-        ttsAnalyserRef,
-      })(),
+    () => {
+      createReleasePlaybackResourcesHandler({ ttsSourceRef, ttsAnalyserRef })();
+      setPlaybackState((state) => state === "playing" ? "idle" : state);
+    },
     [],
   );
 
@@ -2696,7 +2791,10 @@ function VoiceCommandCenterPanel({
         setTtsModelChanging,
         refreshAudioStatus,
         refreshTtsModelOptions,
-        releasePlaybackResources,
+        releasePlaybackResources: () => {
+          playbackRequestRef.current += 1;
+          releasePlaybackResources();
+        },
         closeCurrentWs: () => wsRef.current?.close(),
       })(),
     [
@@ -2773,7 +2871,7 @@ function VoiceCommandCenterPanel({
     setProcessingStatus(null);
     setStatusMessage(t("voice.nativeDialogue.cancelled"));
     endMultimodal();
-  }, [endMultimodal, t]);
+  }, [endMultimodal, setStatusMessage, t]);
 
   const applyAudioMessage = useCallback(
     (data: Record<string, unknown>) => {
@@ -2964,7 +3062,7 @@ function VoiceCommandCenterPanel({
       setNativeAudioOnly(false);
     }
     return sent;
-  }, [endMultimodal, generationMode, multimodalActive, multimodalAvailable, sendControlMessage, setNativeAudioOnly, t, voiceImage, voiceModePreset]);
+  }, [endMultimodal, generationMode, multimodalActive, multimodalAvailable, sendControlMessage, setNativeAudioOnly, setStatusMessage, t, voiceImage, voiceModePreset]);
 
   const startRecording = useCallback(
     () => pipelineSwitching ? Promise.resolve() :
@@ -3133,7 +3231,7 @@ function VoiceCommandCenterPanel({
         startRecording().catch(() => undefined).finally(() => setRecordingStarting(false));
       }
     },
-    [canStartRecording, recording, startRecording],
+    [canStartRecording, recording, setRecordingStarting, startRecording],
   );
 
   const onRecordingPointerUp = useCallback(
@@ -3144,6 +3242,10 @@ function VoiceCommandCenterPanel({
     },
     [stopRecording],
   );
+
+  const [avatarVisible, setAvatarVisible] = useState(true);
+  const avatarAvailable = process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED !== "false"
+    && viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && renderDiagnostics.mode === "off";
 
   /** Clear the attached image and multimodal state when leaving voice mode. */
   const onVoiceModeToggle = () => {
@@ -3159,11 +3261,14 @@ function VoiceCommandCenterPanel({
 
   return (
     <>
+      {avatarAvailable && (
+        <VoiceAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+      )}
       <Panel
         title={t("voice.page.title")}
         description={t("voice.page.description")}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={connectionBadge.tone}>{t(connectionBadge.label)}</Badge>
             {debugDryRunActive && <Badge tone="warning">{debugMode.badgeLabel}</Badge>}
             {viewState.showDevButton && (
@@ -3184,9 +3289,11 @@ function VoiceCommandCenterPanel({
         <div className="space-y-4">
           {viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && (
             <OrbZone
+              onHideAvatar={avatarAvailable && avatarVisible ? () => setAvatarVisible(false) : undefined}
               transcription={viewState.effectiveTranscription}
               response={viewState.effectiveResponse}
               orbState={viewState.visualOrbState}
+              isSpeechPlaying={playbackState === "playing"}
               effectsConfig={viewState.effectiveEffectsConfig}
               reducedMotion={viewState.orbReducedMotion}
               audioEnabled={viewState.effectiveAudioEnabled}
@@ -3318,8 +3425,8 @@ function VoiceCommandCenterPanel({
                 size="xs"
                 variant="outline"
                 onClick={() => {
+                  playbackRequestRef.current += 1;
                   releasePlaybackResources();
-                  setPlaybackState("idle");
                   setStatusMessage(t("voice.status.channelReady"));
                 }}
               >
@@ -3351,7 +3458,7 @@ function VoiceCommandCenterPanel({
                   }}
                   disabled={!viewState.effectiveAudioEnabled || ttsModelChanging || ttsModelOptions.length === 0}
                 >
-                  <SelectTrigger className="h-8 border-white/10 bg-white/5 text-xs text-zinc-100">
+                  <SelectTrigger aria-label={t("voice.controls.ttsVoice")} className="h-8 border-white/10 bg-white/5 text-xs text-zinc-100">
                     <SelectValue placeholder={t("voice.controls.ttsVoiceSelect")} />
                   </SelectTrigger>
                   <SelectContent className="border-white/10 bg-zinc-950 text-zinc-100">
@@ -3389,89 +3496,7 @@ function VoiceCommandCenterPanel({
             session={viewState.effectiveAudioStatus?.latest_voice_session}
           />
 
-          {viewState.effectiveAudioStatus?.latest_voice_session && (
-            <RuntimeDiagnosticsPanel
-              title={t("runtime.diagnostics.title")}
-              description={t("runtime.diagnostics.description")}
-              summaryItems={
-                [
-                  {
-                    label: t("voice.controls.liveRuntime"),
-                    value: formatVoiceRuntimeTuple(
-                      runtimeStateView.active.runtimeId,
-                      runtimeStateView.active.modelName,
-                    ),
-                    tone: "neutral",
-                  },
-                  {
-                    label: t("voice.controls.sessionRuntime"),
-                    value: runtimeStateView.response.fresh
-                      ? formatVoiceRuntimeTuple(
-                        runtimeStateView.response.runtimeId,
-                        runtimeStateView.response.modelName,
-                      )
-                      : `${formatVoiceRuntimeTuple(
-                        runtimeStateView.response.runtimeId,
-                        runtimeStateView.response.modelName,
-                      )} (${t("voice.controls.previousSession")})`,
-                    tone: "neutral",
-                  },
-                  {
-                    label: t("voice.controls.pipelineMode"),
-                    value: viewState.effectiveAudioStatus.latest_voice_session.voice_pipeline_mode
-                      ?? inferVoiceSessionTimingMode(viewState.effectiveAudioStatus.latest_voice_session),
-                    tone: "neutral",
-                    hint: `${t("voice.controls.nativeAudio")} ${["native_audio", "ollama_audio_llm_piper", "ollama_omni_voice"].includes(inferVoiceSessionTimingMode(viewState.effectiveAudioStatus.latest_voice_session)) ? t("common.yes") : t("common.no")}`,
-                  },
-                  {
-                    label: t("runtime.diagnostics.policy"),
-                    value: viewState.effectiveAudioStatus.latest_voice_session.selected_policy ?? "—",
-                    tone: "neutral",
-                  },
-                  {
-                    label: t("runtime.diagnostics.image"),
-                    value: viewState.effectiveAudioStatus.latest_voice_session.selected_image_strategy ?? "—",
-                    tone: "neutral",
-                    hint: `${t("runtime.diagnostics.retrieval")} ${viewState.effectiveAudioStatus.latest_voice_session.retrieval_used ? t("runtime.diagnostics.on") : t("runtime.diagnostics.off")}`,
-                  },
-                  {
-                    label: t("runtime.diagnostics.route"),
-                    value: viewState.effectiveAudioStatus.latest_voice_session.retrieval_route ?? "—",
-                    tone: "neutral",
-                    hint: `${t("runtime.diagnostics.assistant")} ${viewState.effectiveAudioStatus.latest_voice_session.assistant_used ? t("runtime.diagnostics.on") : t("runtime.diagnostics.off")}`,
-                  },
-                  {
-                    label: t("runtime.diagnostics.economy"),
-                    value: viewState.effectiveAudioStatus.latest_voice_session.economy_mode_activated
-                      ? t("runtime.diagnostics.on")
-                      : t("runtime.diagnostics.off"),
-                    tone: viewState.effectiveAudioStatus.latest_voice_session.economy_mode_activated ? "warning" : "success",
-                    hint: `${t("runtime.diagnostics.retrievalItems")} ${viewState.effectiveAudioStatus.latest_voice_session.retrieval_context_items ?? 0}`,
-                  },
-                ] as RuntimeSummaryItem[]
-              }
-              trace={viewState.effectiveAudioStatus.latest_voice_session.execution_trace ?? []}
-              traceAnnotations={
-                viewState.effectiveAudioStatus.latest_voice_session.execution_trace_annotations ?? []
-              }
-              componentSnapshot={viewState.effectiveAudioStatus.latest_voice_session.component_snapshot ?? []}
-              componentSnapshotCaption={t("voice.controls.previousSession")}
-              componentSnapshotVersion={
-                viewState.effectiveAudioStatus.latest_voice_session.component_snapshot_version ?? null
-              }
-              componentSnapshotTimestampMs={
-                viewState.effectiveAudioStatus.latest_voice_session.component_snapshot_timestamp_ms ?? null
-              }
-              liveComponentSnapshotVersion={
-                viewState.effectiveAudioStatus.live_component_snapshot_version ?? null
-              }
-              liveComponentSnapshotTimestampMs={
-                viewState.effectiveAudioStatus.live_component_snapshot_timestamp_ms ?? null
-              }
-              degradationReasons={viewState.effectiveAudioStatus.latest_voice_session.degradation_reasons ?? []}
-              className="border-white/10 bg-white/[0.02]"
-            />
-          )}
+          <VoiceSessionDiagnostics audioStatus={viewState.effectiveAudioStatus} runtimeStateView={runtimeStateView} />
 
           <p className="text-hint text-xs">{viewState.effectiveStatusMessage ?? t("voice.status.channelReady")}</p>
         </div>

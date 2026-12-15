@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-const computeRms = (analyser: AnalyserNode, bufferRef: RefObject<Float32Array | null>): number => {
+export const computeAudioRms = (analyser: AnalyserNode, bufferRef: RefObject<Float32Array | null>): number => {
   if (bufferRef.current?.length !== analyser.fftSize) {
     bufferRef.current = new Float32Array(
       new ArrayBuffer(analyser.fftSize * Float32Array.BYTES_PER_ELEMENT),
@@ -44,7 +44,7 @@ export const useAudioLevel = (
     const tick = () => {
       const analyser = analyserRef.current;
       if (analyser) {
-        const rms = computeRms(analyser, bufferRef);
+        const rms = computeAudioRms(analyser, bufferRef);
         decayRef.current = Math.max(rms, decayRef.current * 0.85);
       } else {
         decayRef.current *= 0.85;

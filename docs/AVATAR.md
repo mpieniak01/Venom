@@ -45,6 +45,25 @@ We are testing HumanForge as an additional way to generate natural faces with bu
 
 The **Visual effects** switch in the Studio preview temporarily hides the effects. Turning it back on restores the previous appearance.
 
+## Avatar in conversations
+
+In **Avatar → Studio → Conversation profile**, use **Save for conversations** to capture the current model, orientation, material, eye and lip appearance, and effect settings and visibility. Classic chat, Chat 2.0 and Orb share that profile in the current browser. Tripo 2 is the default until you save a profile.
+
+You can try settings in the Studio preview before saving. **Clear preview** restores the model's library settings and resting pose. The facial expression sliders are for Studio preview. During conversations, the chat state and audio playback drive the animation.
+
+Set avatar availability independently for each screen in the frontend environment file, such as `.env.dev` for the local Venom stack.
+
+```dotenv
+NEXT_PUBLIC_CHAT_AVATAR_ENABLED=true
+NEXT_PUBLIC_CHAT2_AVATAR_ENABLED=true
+NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
+```
+
+All three flags default to enabled. `CHAT` covers classic chat and the cockpit, `CHAT2` controls Chat 2.0 and `ORB` controls the Voice screen. Set a flag to `false` to detach the 3D scene from that screen. After changing a flag, restart the development frontend or rebuild the production frontend. Studio and the saved profile remain available.
+
+The avatar opens in a floating window by default. Drag the model name bar to move it. The current browser tab remembers its position. The chevron collapses the preview and the close button hides the window. On desktop, Voice initially places the avatar below the sidebar navigation when space permits. After closing it, use **Show avatar** above **Settings**, or in the top bar on narrow screens. Classic chat has its own **Show avatar** / **Hide avatar** control. In Chat 2.0, use **Avatar** in the header or **Options → Avatar** on narrow screens. On wide screens, Chat 2.0 also lets you dock the avatar beside the conversation.
+
+
 ### Earlier standalone trial
 
 The initial experiments used a standalone generator. Their models were added locally in one browser profile. Import the saved files when starting with a new library.
@@ -96,8 +115,8 @@ Models with mapped eyelids remember their **Eye whites** setting. **Auto** prese
 
 | Scope | How it persists |
 | --- | --- |
-| Material, color, texture, overlay visibility and strength | Saved automatically for the model |
-| Mode, color, texture and intensity for irises and lips | Saved automatically for the model. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
+| Material, color, texture, overlay visibility and strength | **Save model appearance** |
+| Mode, color, texture and intensity for irises and lips | **Save model appearance**. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
 | Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
 | Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
 | Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |
@@ -136,7 +155,26 @@ To inspect the historical slightly open lips, import `tripo-2-rest-gap.glb` sepa
 
 ## Developer reference
 
-The [avatar components](../web-next/components/avatar/) run in the browser. `AvatarStudio` connects the libraries and state, `AvatarStage` initializes the Three.js scene, `avatar-model.ts` loads and normalizes meshes, and `avatar-scene.ts` controls materials, animation and effects. The panel is a standalone preview. Its speech sample operates independently of Venom chat and voice services.
+The [avatar components](../web-next/components/avatar/) run in the browser. `AvatarStudio` connects the libraries and state, `AvatarStage` initializes the Three.js scene, `avatar-model.ts` loads and normalizes meshes, and `avatar-scene.ts` controls materials, animation and effects. Chat 2.0 and Orb render the shared `ConversationAvatar` component with a profile stored in IndexedDB. In conversations, the current audio level drives the jaw. The separate Studio sample supports Piper phoneme timing.
+
+### Polish lip sync
+
+The speech demo in Studio compares the rhythmic animation with local Piper, which uses phoneme timings to drive the jaw in sync with playback. Try both modes on Tripo 2, then repeat the comparison on a HumanForge face.
+
+The backend looks for the voice at `models/avatar-piper/pl_PL-gosia-medium.onnx`. Use `AVATAR_PIPER_MODEL_PATH` to select another prepared Polish voice. Keep the ONNX file and its `.onnx.json` configuration in the same directory. Run these commands from the repository root with Piper 1.8 set up in the project Python environment. Model preparation uses ONNX in a temporary directory. The prepared voice runs without that package. [Polish Gosia voice model card](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/gosia/medium/MODEL_CARD) · [Piper voice preparation](https://github.com/OHF-Voice/piper1-gpl/blob/v1.8.0/docs/ALIGNMENTS.md)
+
+```bash
+voice_dir=models/avatar-piper
+voice=pl_PL-gosia-medium
+source_url=https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/gosia/medium
+patch_dir=$(mktemp -d)
+mkdir -p "$voice_dir"
+curl -fLSs "$source_url/$voice.onnx" -o "$patch_dir/$voice.onnx"
+curl -fLSs "$source_url/$voice.onnx.json" -o "$voice_dir/$voice.onnx.json"
+.venv/bin/python -m pip install --target "$patch_dir/python" 'onnx==1.23.2'
+PYTHONPATH="$patch_dir/python" .venv/bin/python -m piper.patch_voice_with_alignment \
+  "$patch_dir/$voice.onnx" --output "$voice_dir/$voice.onnx"
+```
 
 ### Same-page control
 

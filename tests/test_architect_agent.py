@@ -164,8 +164,8 @@ class TestArchitectAgent:
             steps=[
                 ExecutionStep(
                     step_number=1,
-                    agent_type="RESEARCHER",
-                    instruction="Find documentation",
+                    agent_type="LIBRARIAN",
+                    instruction="Read the project README",
                 ),
                 ExecutionStep(
                     step_number=2,
@@ -183,6 +183,7 @@ class TestArchitectAgent:
         assert "Krok 1" in result
         assert "Krok 2" in result
         assert mock_dispatcher.dispatch.call_count == 2
+        assert mock_dispatcher.dispatch.call_args_list[0].args[0] == "FILE_OPERATION"
 
     @pytest.mark.asyncio
     async def test_execute_plan_with_context_passing(

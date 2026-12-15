@@ -28,7 +28,7 @@ class ArchitectAgent(BaseAgent):
     AGENT_INTENT_MAP = {
         "RESEARCHER": "RESEARCH",
         "CODER": "CODE_GENERATION",
-        "LIBRARIAN": "KNOWLEDGE_SEARCH",
+        "LIBRARIAN": "FILE_OPERATION",
         "TOOLMAKER": "TOOL_CREATION",
     }
 

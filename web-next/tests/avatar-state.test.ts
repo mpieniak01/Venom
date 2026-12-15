@@ -13,7 +13,8 @@ import {
   avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
   setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
-import { animateAvatarFace, avatarLayers, avatarStageEffects, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import { animateAvatarFace, avatarLayers, avatarStageEffects, chatAvatarState, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import { avatarSpeechJaw } from "../components/avatar/avatar-speech-timeline";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
@@ -48,6 +49,17 @@ it("uses the native texture orientation for glTF and FBX while preserving projec
   }
   nativeGlTf.dispose();
   nativeFbx.dispose();
+});
+
+it("follows the current chat turn after a failure without clearing the conversation", () => {
+  const failed = { role: "assistant", status: "FAILED" } as const;
+  const retry = { role: "user" } as const;
+  const completed = { role: "assistant", status: "COMPLETED" } as const;
+  assert.equal(chatAvatarState([failed], false), "ERROR");
+  assert.equal(chatAvatarState([failed, retry], true), "THINKING");
+  assert.equal(chatAvatarState([failed, retry, completed], false), "IDLE");
+  assert.equal(chatAvatarState([failed, retry, { ...completed, policyBlocked: true }], false), "ERROR");
+  assert.equal(chatAvatarState([failed, retry, { ...completed, status: "CANCELLED" }], false), "IDLE");
 });
 
 it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {
@@ -624,4 +636,44 @@ it("yields before finishing the area scan of a large indexed model", () => {
   assert.equal(sampling.next().done, false);
   assert.ok(reads > 0 && reads < mesh.geometry.index.count);
   assert.equal(finishSampling(sampling).length, 54000);
+});
+
+it("Piper mouth motion follows the audio clock and honors manual and reduced-motion settings", () => {
+  const cues = [
+    { time_ms: 0, jaw: 0 },
+    { time_ms: 100, jaw: 0.6 },
+    { time_ms: 200, jaw: 0 },
+    { time_ms: 300, jaw: 0 },
+  ];
+  let audioTime = 50;
+  const display = { ...initialAvatarPose, state: "SPEAKING" as const, getSpeechJaw: () => avatarSpeechJaw(cues, audioTime) };
+  assert.equal(animateAvatarFace(display, 0, false).jaw, 0.3);
+  assert.equal(animateAvatarFace(display, 500, false).jaw, 0.3);
+  assert.equal(animateAvatarFace(display, 0, true).jaw, 0);
+  assert.equal(animateAvatarFace({ ...display, jaw: 0.8 }, 0, false).jaw, 0.8);
+
+  audioTime = 250;
+  assert.equal(animateAvatarFace(display, 0, false).jaw, 0);
+  assert.equal(animateAvatarFace({ ...display, getSpeechJaw: undefined }, 0, false).jaw, 0.4);
+  assert.equal(avatarSpeechJaw(cues, 300), 0);
+  assert.equal(avatarSpeechJaw(cues, 350), 0);
+  assert.equal(avatarSpeechJaw([], 50), 0);
+});
+
+it("softens short openings without reopening consonant closures", () => {
+  const cues = [
+    { time_ms: 0, jaw: 0 },
+    { time_ms: 80, jaw: 0 },
+    { time_ms: 120, jaw: 0.6 },
+    { time_ms: 160, jaw: 0 },
+    { time_ms: 190, jaw: 0 },
+  ];
+  const peak = avatarSpeechJaw(cues, 120);
+
+  assert.ok(peak > 0.4 && peak < 0.6);
+  assert.ok(avatarSpeechJaw(cues, 85) < 0.075);
+  assert.ok(Math.abs(avatarSpeechJaw(cues, 100) - avatarSpeechJaw(cues, 140)) < 1e-9);
+  for (const time of [70, 80, 160, 170, 190, 200]) {
+    assert.equal(avatarSpeechJaw(cues, time), 0);
+  }
 });

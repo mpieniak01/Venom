@@ -1,5 +1,6 @@
 "use client";
 
+import { chatAvatarState } from "@/components/avatar/avatar-state";
 import { AnimatePresence } from "framer-motion";
 import { CockpitActions } from "@/components/cockpit/cockpit-actions";
 import { useSyncExternalStore } from "react";
@@ -88,6 +89,8 @@ export function CockpitPrimarySection({
 
   const showDashboard = showArtifacts && !chatFullscreen;
   const systemStatus = <CockpitKpiSection {...metricsProps} />;
+  const { chatMessages } = chatThreadProps;
+  const avatarState = chatAvatarState(chatMessages, composerProps.sending || chatMessages.some(message => message.pending));
 
   return (
     <section
@@ -105,6 +108,7 @@ export function CockpitPrimarySection({
           }`}
       >
         <CockpitChatConsole
+          avatarState={avatarState}
           chatFullscreen={chatFullscreen}
           onToggleFullscreen={() => setChatFullscreen(!chatFullscreen)}
           labMode={labMode}

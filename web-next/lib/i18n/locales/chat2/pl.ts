@@ -1,4 +1,5 @@
 export const chat2 = {
+  avatar: "Awatar",
   calculatorSucceeded: "Kalkulator · obliczono",
   sourcesRead: "Odczytane źródła",
   sections: { chat: "Czat", pilot: "Pilot" },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import {
@@ -85,11 +85,13 @@ export function avatarEffectLabel(effect: AvatarEffect, t: ReturnType<typeof use
   }
 }
 
-export function AvatarEffectLibrary({ library, modelName, settings, comparing, onApply }: Readonly<{
+export function AvatarEffectLibrary({ library, modelName, settings, previewEffectId, comparing, onPreview, onApply }: Readonly<{
   library: ReturnType<typeof useAvatarEffects>;
   modelName: string | undefined;
   settings: AvatarEffectSettings;
+  previewEffectId?: string;
   comparing: boolean;
+  onPreview: (id: string) => void;
   onApply: () => void;
 }>) {
   const t = useTranslation();
@@ -111,12 +113,18 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
           return (
             <li key={entry.id} className="flex items-center gap-2">
               <Button className="min-w-0 flex-1 justify-start" size="sm" title={label}
-                variant={effect?.id === entry.id ? "primary" : "secondary"} aria-pressed={effect?.id === entry.id}
-                disabled={!canEdit || !modelName} onClick={async () => {
-                  if (await library.assign(entry.id)) onApply();
-                }}>
+                variant={previewEffectId === entry.id ? "primary" : "secondary"} aria-pressed={previewEffectId === entry.id}
+                disabled={!canEdit || !modelName} onClick={() => onPreview(entry.id)}>
                 <span className="truncate">{label}</span>
               </Button>
+              {previewEffectId === entry.id && effect?.id !== entry.id && <Button size="sm" variant="ghost" icon
+                className="size-9 shrink-0 p-0" disabled={!canEdit || !modelName}
+                aria-label={t("avatar.saveModelEffect", { name: label })} title={t("avatar.saveModelEffect", { name: label })}
+                onClick={async () => {
+                  if (await library.assign(entry.id)) onApply();
+                }}>
+                <Check className="size-4" aria-hidden="true" />
+              </Button>}
               <Button size="sm" variant="ghost" icon className="size-9 shrink-0 p-0" disabled={!canEdit}
                 aria-label={t("avatar.effectRemove", { name: label })} title={t("avatar.effectRemove", { name: label })}
                 onClick={() => void library.remove(entry.id)}>

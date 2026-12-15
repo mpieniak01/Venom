@@ -211,6 +211,10 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./studio-thread": { StudioThread: nullComponent },
     "./studio.css": {},
   };
+  imports["@/components/avatar/avatar-state"] = loadTsx(
+    path.join(repositoryRoot, "web-next/components/avatar/avatar-state.ts"),
+    { "@/lib/status": loadTsx(path.join(repositoryRoot, "web-next/lib/status.ts"), {}) },
+  );
   imports["@/lib/studio-operation-simulator"] = loadTsx(
     path.join(repositoryRoot, "web-next/lib/studio-operation-simulator.ts"),
     { "./api-client": { apiFetch: noCall } },
@@ -326,6 +330,36 @@ test("shared Full shell retains its legacy navigation by default", () => {
   assert.match(html, /data-testid="chat2-shell"/);
   assert.match(html, /href="\/chat"/);
   assert.match(html, /aria-label="chat2.back"/);
+});
+
+test("the Chat 2.0 avatar flag hides the control and card independently of Orb", () => {
+  const keys = ["NEXT_PUBLIC_CHAT2_AVATAR_ENABLED", "NEXT_PUBLIC_ORB_AVATAR_ENABLED"] as const;
+  const previous = keys.map(key => process.env[key]);
+  const StudioShell = shell();
+  const renderShell = () => renderToStaticMarkup(createElement(StudioShell));
+  try {
+    delete process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED;
+    process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED = "false";
+    const defaultHtml = renderShell();
+    assert.match(defaultHtml, /chat2\.avatar/);
+    assert.match(defaultHtml, /aria-controls="studio-conversation-avatar"/);
+    assert.doesNotMatch(defaultHtml, /studio-with-avatar/);
+
+    process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED = "false";
+    process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED = "true";
+    const disabled = renderShell();
+    assert.doesNotMatch(disabled, /chat2\.avatar|studio-conversation-avatar/);
+    assert.match(disabled, /aria-label="chat2.placeholder"/);
+
+    process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED = "true";
+    assert.match(renderShell(), /aria-controls="studio-conversation-avatar"/);
+  } finally {
+    keys.forEach((key, index) => {
+      const value = previous[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+  }
 });
 
 test("ordinary Studio SSR exposes the real native picker without selecting or loading weights", () => {

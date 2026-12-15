@@ -214,7 +214,7 @@ class IntentManager:
         return False
 
     def _append_user_phrase(self, intent: str, phrase: str, language: str) -> None:
-        if not self._should_learn_phrase(phrase):
+        if intent == "KNOWLEDGE_SEARCH" or not self._should_learn_phrase(phrase):
             return
         if not language:
             return
@@ -295,7 +295,8 @@ class IntentManager:
     SYSTEM_PROMPT = """Jesteś systemem klasyfikacji intencji użytkownika. Twoim zadaniem jest przeczytać wejście użytkownika i sklasyfikować je do JEDNEJ z następujących kategorii:
 
 1. CODE_GENERATION - użytkownik prosi o kod, skrypt, refactoring, implementację funkcji, debugowanie kodu
-2. KNOWLEDGE_SEARCH - użytkownik zadaje pytanie o wiedzę, fakty, informacje, wyjaśnienia
+2. KNOWLEDGE_SEARCH - pytania o wiedzę, fakty i wyjaśnienia
+   FILE_OPERATION - operacja na plikach lub katalogach, np. odczyt, zapis lub listowanie. Pytanie o pojęcie związane z plikami pozostaje pytaniem o wiedzę.
 3. GENERAL_CHAT - rozmowa ogólna, powitanie, żarty, potwierdzenia, poprawki i pytania odnoszące się do wcześniejszej rozmowy
 4. RESEARCH - użytkownik potrzebuje aktualnych informacji z Internetu, dokumentacji, najnowszej wiedzy o technologii
 5. COMPLEX_PLANNING - użytkownik prosi o stworzenie złożonego projektu wymagającego wielu kroków i koordynacji
@@ -402,6 +403,7 @@ KIEDY WYBIERAĆ UNSUPPORTED_TASK:
 Przykłady:
 - "Napisz funkcję w Pythonie do sortowania" → CODE_GENERATION
 - "Jak zrefaktoryzować ten kod?" → CODE_GENERATION
+- "Wypisz pliki w katalogu docs" → FILE_OPERATION
 - "Co to jest GraphRAG?" → KNOWLEDGE_SEARCH
 - "Jaka jest stolica Francji?" → KNOWLEDGE_SEARCH
 - "Witaj Venom, jak się masz?" → GENERAL_CHAT
@@ -419,7 +421,7 @@ Przykłady:
 - "Jaki jest status projektu?" → STATUS_REPORT
 """
     LOCAL_SYSTEM_PROMPT = """Klasyfikuj intencję użytkownika. Zwróć TYLKO jedną etykietę:
-CODE_GENERATION, KNOWLEDGE_SEARCH, GENERAL_CHAT, RESEARCH, COMPLEX_PLANNING,
+CODE_GENERATION, KNOWLEDGE_SEARCH, FILE_OPERATION, GENERAL_CHAT, RESEARCH, COMPLEX_PLANNING,
 VERSION_CONTROL, E2E_TESTING, DOCUMENTATION, RELEASE_PROJECT, START_CAMPAIGN,
 STATUS_REPORT, INFRA_STATUS, HELP_REQUEST, TIME_REQUEST, UNSUPPORTED_TASK.
 GENERAL_CHAT obejmuje potwierdzenia, poprawki, pytania o wcześniej podane fakty
@@ -488,7 +490,7 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
             user_input: Treść wejścia użytkownika
 
         Returns:
-            Nazwa kategorii intencji (CODE_GENERATION, KNOWLEDGE_SEARCH, GENERAL_CHAT, RESEARCH, COMPLEX_PLANNING, VERSION_CONTROL)
+            Nazwa kategorii intencji (CODE_GENERATION, KNOWLEDGE_SEARCH, FILE_OPERATION, GENERAL_CHAT, RESEARCH, COMPLEX_PLANNING, VERSION_CONTROL)
         """
         logger.info(f"Klasyfikacja intencji dla wejścia: {user_input[:100]}...")
         normalized = self._normalize_text(user_input)
@@ -583,8 +585,12 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
         best_score = 0.0
         best_top2: List[Tuple[str, float]] = []
         for lang in languages:
+            user_lexicon = self._load_user_lexicon(lang)
+            user_intents = (user_lexicon.get("intents") or {}).copy()
+            # Legacy knowledge entries can contain workspace file requests.
+            user_intents.pop("KNOWLEDGE_SEARCH", None)
             lexicon = self._merge_lexicons(
-                self._load_lexicon(lang), self._load_user_lexicon(lang)
+                self._load_lexicon(lang), {"intents": user_intents}
             )
             intent, score, top2 = self._match_intent_lexicon(normalized, lexicon)
             if intent and score > best_score:
@@ -780,6 +786,7 @@ i prośby wymagające doprecyzowania. HELP_REQUEST tylko dla pomocy dotyczącej 
         valid_intents = [
             "CODE_GENERATION",
             "KNOWLEDGE_SEARCH",
+            "FILE_OPERATION",
             "GENERAL_CHAT",
             "RESEARCH",
             "COMPLEX_PLANNING",

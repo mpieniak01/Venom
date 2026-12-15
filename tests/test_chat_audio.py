@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import sys
 import wave
 from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
@@ -14,19 +15,136 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from venom_core.api import omni_native_voice
 from venom_core.api.dependencies import get_session_store
+from venom_core.api.routes import avatar_audio
 from venom_core.api.studio_routes import include_studio_routes
 from venom_core.services import (
+    avatar_speech,
     chat_audio,
     omni_native_dialogue,
     omni_pilot,
     omni_pilot_screen,
 )
 from venom_core.services.session_store import SessionStore
+
+
+@pytest.fixture
+def avatar_audio_client(monkeypatch, tmp_path):
+    model_path = tmp_path / "voice.onnx"
+    model_path.touch()
+    monkeypatch.setattr(
+        avatar_audio.SETTINGS, "AVATAR_PIPER_MODEL_PATH", str(model_path)
+    )
+    monkeypatch.setattr(avatar_audio, "speech", avatar_speech.AvatarSpeech())
+    render = Mock()
+    voice = SimpleNamespace(
+        config=SimpleNamespace(espeak_voice="pl"), synthesize=render
+    )
+    loader = Mock(return_value=voice)
+    monkeypatch.setitem(
+        sys.modules, "piper", SimpleNamespace(PiperVoice=SimpleNamespace(load=loader))
+    )
+    app = FastAPI()
+    app.include_router(avatar_audio.router)
+    return TestClient(app, client=("127.0.0.1", 12345)), loader, render
+
+
+def _avatar_piper_chunk(*segments, sample_rate=10_000):
+    return SimpleNamespace(
+        sample_rate=sample_rate,
+        sample_channels=1,
+        sample_width=2,
+        audio_int16_bytes=b"\x01\x00" * sum(count for _, count in segments),
+        phoneme_alignments=[
+            SimpleNamespace(phoneme=phoneme, num_samples=count)
+            for phoneme, count in segments
+        ],
+    )
+
+
+def test_avatar_audio_syncs_jaw_to_polish_pcm_and_sentence_pause(avatar_audio_client):
+    client, loader, render = avatar_audio_client
+    render.return_value = [
+        _avatar_piper_chunk(("m", 100), ("ˈ", 100), ("a", 100), ("m", 2)),
+        _avatar_piper_chunk(("u", 200), ("$", 100)),
+    ]
+    response = client.post("/api/v1/audio/avatar/lip-sync", json={"text": " Mama. U. "})
+    assert response.status_code == 200
+    assert loader.call_count == 1
+    render.assert_called_once_with("Mama. U.", include_alignments=True)
+    payload = response.json()
+    assert payload["mime_type"] == "audio/wav"
+    with wave.open(io.BytesIO(base64.b64decode(payload["audio_base64"])), "rb") as wav:
+        assert wav.getframerate() == 10_000
+        duration_ms = wav.getnframes() / 10
+        assert wav.readframes(wav.getnframes())[604:2604] == bytes(2000)
+    cues = {cue["time_ms"]: cue["jaw"] for cue in payload["cues"]}
+    assert list(cues) == sorted(cues)
+    assert (cues[0], cues[2.5], cues[12.5], cues[30.1], cues[30.2], cues[130.2]) == (
+        0.0,
+        0.0,
+        0.63,
+        0.0,
+        0.0,
+        0.0,
+    )
+    assert cues[135.2] == 0.19
+    assert cues[duration_ms] == 0.0
+    assert avatar_audio.speech.release_model_resource()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected_status"),
+    [
+        ("blank", 422),
+        ("untrusted", 403),
+        ("missing", 503),
+        ("non-polish", 503),
+        ("unaligned", 503),
+        ("bad-rate", 503),
+        ("inconsistent", 503),
+        ("model-failed", 503),
+        ("busy", 409),
+    ],
+)
+def test_avatar_audio_reports_unavailable_or_invalid_requests(
+    avatar_audio_client,
+    monkeypatch,
+    tmp_path,
+    outcome,
+    expected_status,
+):
+    client, loader, render = avatar_audio_client
+    text = "   " if outcome == "blank" else "Mama."
+    headers = {"origin": "https://example.test"} if outcome == "untrusted" else {}
+    render.return_value = [_avatar_piper_chunk(("m", 100))]
+    if outcome == "missing":
+        monkeypatch.setattr(
+            avatar_audio.SETTINGS,
+            "AVATAR_PIPER_MODEL_PATH",
+            str(tmp_path / "missing.onnx"),
+        )
+    elif outcome == "non-polish":
+        loader.return_value.config.espeak_voice = "en"
+    elif outcome == "unaligned":
+        render.return_value[0].phoneme_alignments = None
+    elif outcome == "bad-rate":
+        render.return_value[0].sample_rate = 0
+    elif outcome == "inconsistent":
+        render.return_value[0].sample_channels = 2
+    elif outcome == "model-failed":
+        loader.side_effect = ValueError()
+    elif outcome == "busy":
+        render.side_effect = HTTPException(409)
+    response = client.post(
+        "/api/v1/audio/avatar/lip-sync", json={"text": text}, headers=headers
+    )
+    assert response.status_code == expected_status
 
 
 @pytest_asyncio.fixture

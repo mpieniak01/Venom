@@ -57,7 +57,7 @@ def dispatcher_with_mocked_agents(
     dispatcher.agent_map = {
         "CODE_GENERATION": mock_coder_agent,
         "GENERAL_CHAT": mock_chat_agent,
-        "KNOWLEDGE_SEARCH": mock_librarian_agent,
+        "KNOWLEDGE_SEARCH": mock_chat_agent,
         "FILE_OPERATION": mock_librarian_agent,
     }
     return dispatcher
@@ -81,7 +81,7 @@ def test_dispatcher_agent_map_configuration(mock_kernel):
     dispatcher = TaskDispatcher(mock_kernel)
     assert dispatcher.agent_map["CODE_GENERATION"] == dispatcher.coder_agent
     assert dispatcher.agent_map["GENERAL_CHAT"] == dispatcher.chat_agent
-    assert dispatcher.agent_map["KNOWLEDGE_SEARCH"] == dispatcher.librarian_agent
+    assert dispatcher.agent_map["KNOWLEDGE_SEARCH"] == dispatcher.chat_agent
     assert dispatcher.agent_map["FILE_OPERATION"] == dispatcher.librarian_agent
 
 
@@ -117,17 +117,18 @@ async def test_dispatcher_routes_general_chat(
 
 @pytest.mark.asyncio
 async def test_dispatcher_routes_knowledge_search(
-    dispatcher_with_mocked_agents, mock_librarian_agent
+    dispatcher_with_mocked_agents, mock_chat_agent, mock_librarian_agent
 ):
-    """Test kierowania zadań KNOWLEDGE_SEARCH do LibrarianAgent."""
-    mock_librarian_agent.process.return_value = "Lista plików: test.py"
+    """Pytanie o wiedzę trafia do rozmowy, bez uruchamiania agenta plików."""
+    mock_chat_agent.process.return_value = "Kwadrat ma cztery równe boki."
 
     result = await dispatcher_with_mocked_agents.dispatch(
-        "KNOWLEDGE_SEARCH", "Jakie mam pliki?"
+        "KNOWLEDGE_SEARCH", "Co to jest kwadrat?"
     )
 
-    assert result == "Lista plików: test.py"
-    mock_librarian_agent.process.assert_called_once_with("Jakie mam pliki?")
+    assert result == "Kwadrat ma cztery równe boki."
+    mock_chat_agent.process.assert_called_once_with("Co to jest kwadrat?")
+    mock_librarian_agent.process.assert_not_called()
 
 
 @pytest.mark.asyncio

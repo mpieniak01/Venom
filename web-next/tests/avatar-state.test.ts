@@ -342,6 +342,36 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
   }
 });
 
+it("narrows Tripo 2's corners while preserving the bow and the pigment coordinates", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const original = face.geometry.attributes.position.clone();
+  const rim = lining.geometry.attributes.position;
+  const width = () => Math.abs(rim.getZ(0) - rim.getZ(rim.count - 11));
+  const before = width();
+  const { regionFit } = prepareAvatarModel(scene, "+X");
+  assert.ok(regionFit);
+  const ratio = width() / (regionFit.right[0] - regionFit.left[0]);
+  assert.ok(ratio > 0.84 && ratio < 0.86);
+  assert.ok(width() / before > 0.90 && width() / before < 0.92);
+  const { position, normal } = face.geometry.attributes;
+  const mask = face.geometry.getAttribute(avatarFaceRegionAttribute);
+  const n = new Vector3();
+  for (let i = 0; i < original.count; i++) {
+    const side = original.getZ(i);
+    assert.ok(Math.abs(mask.getX(i) + side) < 1e-6);
+    assert.equal(position.getY(i), original.getY(i));
+    if (Math.abs(side) < 0.14 || original.getY(i) > -0.29 || original.getX(i) < 0.42) {
+      assert.equal(position.getZ(i), side);
+    } else if (position.getZ(i) !== side) {
+      assert.ok(Math.abs(position.getZ(i)) < Math.abs(side));
+      assert.ok(Math.abs(n.fromBufferAttribute(normal, i).length() - 1) < 1e-6);
+    }
+  }
+});
+
 it("keeps Tripo 2's outer lip creases in contact and shades the attached lining", async () => {
   const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
   const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
@@ -350,19 +380,29 @@ it("keeps Tripo 2's outer lip creases in contact and shades the attached lining"
   const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
   const { position, color } = lining.geometry.attributes;
   assert.equal(position.count, color.count);
-  for (const weight of [0.15, 0.5, 1]) {
+  for (const weight of [0, 0.15, 0.5, 1]) {
     for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
     const skin = visibleLipPositions(face);
     let gap = 0;
-    for (let i = 0; i < position.count; i += 12) {
-      const top = lining.getVertexPosition(i, new Vector3());
-      const bottom = lining.getVertexPosition(i + 8, new Vector3());
-      assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
-      if (Math.abs(top.z) > 0.27) assert.ok(top.equals(bottom));
-      if (Math.abs(top.z) < 0.02) assert.ok(color.getX(i) < color.getX(i + 8));
-      gap = Math.max(gap, top.y - bottom.y);
+    const open: number[] = [];
+    // Both endpoints of each quad pair, including the final corner.
+    for (let segment = 0; segment < position.count; segment += 12) {
+      for (const [upper, lower] of [[0, 8], [1, 10]]) {
+        const i = segment + upper;
+        const top = lining.getVertexPosition(i, new Vector3());
+        const bottom = lining.getVertexPosition(segment + lower, new Vector3());
+        assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
+        if (weight === 0 || Math.abs(top.z) > 0.25) assert.ok(top.equals(bottom));
+        if (top.y > bottom.y) open.push(top.z);
+        if (Math.abs(top.z) < 0.02) assert.ok(color.getX(i) < color.getX(segment + lower));
+        gap = Math.max(gap, top.y - bottom.y);
+      }
     }
-    assert.ok(gap > weight * 0.16 && gap < weight * 0.18);
+    assert.ok(Math.abs(gap - weight * 0.1706) < 0.0001);
+    if (weight > 0) {
+      const span = Math.max(...open) - Math.min(...open);
+      assert.ok(span > 0.48 && span < 0.5);
+    }
   }
 });
 

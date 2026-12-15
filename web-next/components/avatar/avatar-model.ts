@@ -219,10 +219,13 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
     const faceToPortrait = toPortrait.clone().multiply(faceMesh.matrixWorld);
     if (preRigged) {
       alignTripoBlink(faceMesh, profile, faceToPortrait);
-      softenTripoJaw(faceMesh, profile, faceToPortrait);
+      // Bind pigment and lining colours to the original vertices before
+      // moving the corners, so the texture follows the sculpted lip border.
+      regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
       const liningToPortrait = toPortrait.multiply(second.matrixWorld);
-      softenTripoJaw(second, profile, liningToPortrait);
       shadeMouthLining(second.geometry, profile, liningToPortrait, 3);
+      softenTripoJaw(faceMesh, profile, faceToPortrait);
+      softenTripoJaw(second, profile, liningToPortrait);
     } else {
       const lining = rigAvatarFace(faceMesh, profile, faceToPortrait);
       if (lining) {
@@ -230,8 +233,8 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
         faceMesh.add(lining);
         originals.set(lining, lining.material);
       }
+      regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
     }
-    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
   }
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {

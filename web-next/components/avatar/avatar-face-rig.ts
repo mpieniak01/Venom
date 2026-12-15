@@ -56,15 +56,39 @@ export function alignTripoBlink(mesh: Mesh, face: AvatarFaceProfile, toPortrait:
   }
 }
 
-// The built-in GLB already has a curved opening. Apply the same falloff to
-// the skin and its separate lining so the moving rims stay welded together.
+// In Tripo 2's 2.2-unit portrait space, leave the bow and central pad alone.
+// Move each corner ~0.024 inward, fading out above the chin and into the cheeks.
+function cornerShift(x: number, y: number, z: number) {
+  const side = Math.abs(x);
+  const lateral = smoothstep(side, 0.14, 0.32) * (1 - smoothstep(side, 0.32, 0.54));
+  const front = smoothstep(z, 0.42, 0.60) * (1 - smoothstep(Math.abs(y), 0.055, 0.21));
+  return -Math.sign(x) * 0.026 * lateral * front;
+}
+
+// Transform the authored smooth normals by the inverse transpose of the
+// local deformation. Rebuilding normals on the split triangles gives facets.
+function shiftNormal(n: Vector3, x: number, y: number, z: number) {
+  const h = 0.0001;
+  const dx = (cornerShift(x + h, y, z) - cornerShift(x - h, y, z)) / (2 * h);
+  const dy = (cornerShift(x, y + h, z) - cornerShift(x, y - h, z)) / (2 * h);
+  const dz = (cornerShift(x, y, z + h) - cornerShift(x, y, z - h)) / (2 * h);
+  const nx = n.x / (1 + dx);
+  return n.set(nx, n.y - nx * dy, n.z - nx * dz);
+}
+
+// Apply the same horizontal displacement to the skin and lining at rest.
+// The relative jaw target keeps the original vertical travel and curvature.
 export function softenTripoJaw(mesh: Mesh, face: AvatarFaceProfile, toPortrait: Matrix4) {
   const index = mesh.morphTargetDictionary?.jawOpen;
   const jaw = index === undefined ? undefined : mesh.geometry.morphAttributes.position?.[index];
   if (!jaw || !mesh.geometry.morphTargetsRelative) return;
-  const point = new Vector3();
+  const { position, normal } = mesh.geometry.attributes;
+  const point = new Vector3(), direction = new Vector3();
+  const toFace = new Matrix3().getNormalMatrix(toPortrait);
+  const toMesh = toFace.clone().invert();
+  const horizontal = new Vector3(1, 0, 0).applyMatrix3(new Matrix3().setFromMatrix4(toPortrait.clone().invert()));
   for (let i = 0; i < jaw.count; i++) {
-    point.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(toPortrait);
+    point.fromBufferAttribute(position, i).applyMatrix4(toPortrait);
     const u = Math.abs(point.x - face.lipX) / face.halfMouth;
     const v = Math.abs(point.y - face.lipY) / face.halfMouth;
     const local = (1 - smoothstep(v, 0.1, 0.8)) * smoothstep(point.z, 0.42, 0.57);
@@ -73,7 +97,19 @@ export function softenTripoJaw(mesh: Mesh, face: AvatarFaceProfile, toPortrait: 
     const taper = Math.max(0, 1 - (u / openingSpan[face.name]) ** 5);
     const scale = lerp(1, 0.87 * taper, local);
     jaw.setXYZ(i, scale * jaw.getX(i), scale * jaw.getY(i), scale * jaw.getZ(i));
+    const x = point.x - face.lipX, y = point.y - face.lipY;
+    const shift = cornerShift(x, y, point.z);
+    if (!shift) continue;
+    direction.fromBufferAttribute(position, i).addScaledVector(horizontal, shift);
+    position.setXYZ(i, direction.x, direction.y, direction.z);
+    if (normal) {
+      direction.fromBufferAttribute(normal, i).applyNormalMatrix(toFace);
+      shiftNormal(direction, x, y, point.z).applyNormalMatrix(toMesh);
+      normal.setXYZ(i, direction.x, direction.y, direction.z);
+    }
   }
+  mesh.geometry.boundingBox = null;
+  mesh.geometry.boundingSphere = null;
 }
 
 // Fraction of each half-mouth that can separate. Leave the last stretch

@@ -1,0 +1,112 @@
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMaterial, type IUniform } from "three";
+
+export const sparkSurfaceIds = { crystal: 1, eclipse: 2, lattice: 4, nova: 5, hologram: 6 };
+
+export function createAvatarSparks(points: Float32Array, uniforms: Record<string, IUniform>) {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(points, 3));
+  const material = new ShaderMaterial({
+    uniforms, blending: AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `
+      uniform float uTime, uDensity, uGlow, uActivity, uHeight, uOpacity, uGradation;
+      uniform int uSurface;
+      uniform bool uHasOrigin;
+      uniform vec3 uOrigin;
+      varying vec4 vColor;
+      varying float vBlur;
+      void main() {
+        vec3 seed = fract(vec3(float(gl_VertexID) + 1.) * vec3(.1031, .11369, .13787));
+        seed += dot(seed, seed.yzx + 19.19);
+        seed = fract((seed.xxy + seed.yzz) * seed.zyx);
+        bool ice = uSurface == ${sparkSurfaceIds.crystal};
+        bool lattice = uSurface == ${sparkSurfaceIds.lattice};
+        bool nova = uSurface == ${sparkSurfaceIds.nova};
+        bool hologram = uSurface == ${sparkSurfaceIds.hologram};
+        if (nova && (seed.z < .993 || fract(seed.x * 17.) < 1. - uDensity)) {
+          gl_Position = vec4(2., 2., 2., 1.);
+          gl_PointSize = 1.;
+          return;
+        }
+        vec3 world = (modelMatrix * vec4(position, 1.)).xyz;
+        vec3 p = (viewMatrix * vec4(world, 1.)).xyz;
+        float side = smoothstep(.05, .73, ice ? -p.x : p.x);
+        float edge = smoothstep(.32, .75, abs(world.x));
+        float neck = 1. - smoothstep(-1., -.48, world.y);
+        float mask = ice ? max(side, .45 * edge) : max(neck, edge * (.54 + .46 * side));
+        float depth = pow(seed.x, 3.);
+        float drift = uTime + 6.283 * seed.y;
+        float reach = ice ? .06 + side * .27 : .016 + .044 * side;
+        if (lattice) {
+          mask = side * smoothstep(.29, .75, abs(p.x));
+          reach = .04 + .36 * side;
+        }
+        if (hologram) {
+          mask = smoothstep(.43, .69, abs(p.x)) * step(.91, seed.y);
+          reach = .09 + .85 * seed.z;
+        }
+        vec2 spread = p.xy;
+        if (uHasOrigin) {
+          float radius = mix(.76, .52, uGradation);
+          float focus = 1. - smoothstep(.075, radius, distance(world, uOrigin));
+          mask = max(.14 * mask, focus);
+          reach = ice ? .04 + .45 * focus : .015 + .09 * focus;
+          vec3 originView = (viewMatrix * vec4(uOrigin, 1.)).xyz;
+          spread = (p.xy - originView.xy) * 1.8;
+        }
+        p.xy += (spread + .26 * vec2(sin(drift), cos(drift))) * reach * depth;
+        p.z += .008 + reach * depth;
+        // Two receding banks of defocused light below the cheeks.
+        if (nova) {
+          float t = seed.x;
+          float flank = seed.y < .5 ? -1. : 1.;
+          p = vec3(flank * (.54 + .46 * t), -.31 - .52 * t, -4.13 + .29 * t);
+          p.xy += .19 * (fract(seed.yz * 6.) - .5) + .015 * vec2(sin(drift), cos(drift));
+          mask = 1.;
+        }
+        gl_Position = projectionMatrix * vec4(p, 1.);
+        vBlur = depth * (ice ? .4 + .6 * side : .35 + .55 * neck);
+        if (lattice) vBlur = depth * .95;
+        float size = .8 + 2.4 * seed.z * seed.z + vBlur * (ice ? 14. : 5.);
+        if (lattice) size += 9. * vBlur;
+        if (nova) {
+          vBlur = .66 + .3 * seed.x;
+          size = 8. + 59. * pow(fract(seed.y * 17.), 2.);
+        }
+        if (hologram) {
+          vBlur = smoothstep(.81, 1., seed.x);
+          size = .7 + 2.1 * seed.z + vBlur * (4. + 25. * seed.z * seed.z);
+        }
+        gl_PointSize = clamp(size * uHeight / (155. * -p.z), 1., 40.);
+        vec3 tint = mix(vec3(.12, .95, .97), ice ? vec3(.86, .96, 1.) : vec3(.58, 1., .89), smoothstep(.4, .7, seed.y));
+        float pulse = .78 + (.15 + .07 * uActivity) * sin(drift + 20. * seed.z);
+        float opacity = mask * pulse * uGlow * uOpacity * (1. - .76 * vBlur);
+        if (lattice) {
+          tint = mix(vec3(.12, .29, 1.), vec3(.45, .68, 1.), seed.y);
+          opacity *= .039;
+        }
+        if (nova) {
+          tint = mix(vec3(.002, .045, 1.), vec3(.005, .73, 1.), pow(fract(seed.y * 21.), 4.));
+          opacity *= 1.6;
+        }
+        if (hologram) {
+          tint = mix(vec3(.03, .15, .95), vec3(.32, .61, 1.), fract(seed.z * 11.));
+          opacity *= .39;
+        }
+        vColor = vec4(tint, opacity * step(1. - uDensity, seed.z));
+      }
+    `,
+    fragmentShader: `
+      varying vec4 vColor;
+      varying float vBlur;
+      void main() {
+        float r = length(gl_PointCoord - .5) * 2.;
+        float core = 1. - smoothstep(.15 + vBlur * .35, .65 + vBlur * .35, r);
+        float halo = .22 * (1. - smoothstep(.0, 1., r));
+        gl_FragColor = vec4(vColor.rgb, vColor.a * (core + halo));
+      }
+    `,
+  });
+  const sparks = new Points(geometry, material);
+  sparks.renderOrder = 2;
+  return sparks;
+}

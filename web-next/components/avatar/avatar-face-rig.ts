@@ -1,0 +1,170 @@
+import {
+  BufferGeometry, DoubleSide, Float32BufferAttribute, MathUtils, Matrix3, Mesh, MeshBasicMaterial,
+  Vector3, type Matrix4,
+} from "three";
+import type { AvatarFaceProfile } from "./avatar-face-fit";
+
+const { smoothstep, lerp, clamp } = MathUtils;
+const bell = (v: number) => Math.exp(-v * v);
+
+// Two welded points in Mira's FBX inherit the lower lid normal on the eye.
+// Split shading only on the eye side of the seam. The non-indexed triangles
+// already have independent corners, so positions, UVs and blink stay intact.
+function repairMiraEye(points: Vector3[], normals: number[], toPortrait: Matrix4) {
+  const toFace = new Matrix3().getNormalMatrix(toPortrait);
+  const toMesh = toFace.clone().invert();
+  const direction = new Vector3();
+  const seams = [
+    { point: new Vector3(0.2316, 0.2660, 0.5723), normal: new Vector3(-0.20, -0.31, 0.93) },
+    { point: new Vector3(0.2789, 0.2649, 0.5702), normal: new Vector3(0.18, -0.31, 0.93) },
+  ];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (p.y < 0.264 || p.y > 0.267) continue;
+    const seam = seams.find(({ point }) => point.distanceToSquared(p) < 1e-8);
+    if (!seam) continue;
+    const start = i - i % 3;
+    const eyeSide = [0, 1, 2].every(k => start + k === i ||
+      direction.fromArray(normals, (start + k) * 3).applyNormalMatrix(toFace).y < 0);
+    if (eyeSide) direction.copy(seam.normal).applyNormalMatrix(toMesh).toArray(normals, i * 3);
+  }
+}
+
+// Sampled offsets in thousandths of a portrait unit from left corner to right.
+function lipSeam(x: number, face: AvatarFaceProfile) {
+  const { lipX, lipY, halfMouth, lipOffsets } = face;
+  const sample = clamp((x - lipX) / halfMouth + 1, 0, 2) * (lipOffsets.length - 1) / 2;
+  const i = Math.min(Math.floor(sample), lipOffsets.length - 2);
+  return lipY + lerp(lipOffsets[i], lipOffsets[i + 1], sample - i) / 1000;
+}
+
+function eyelidMotion({ x, y, z }: Vector3, face: AvatarFaceProfile) {
+  const dx = Math.abs(x - face.center) - face.eyeX;
+  const u = Math.abs(dx / face.halfWidth);
+  const mid = face.eyeY + face.slope * dx - face.cornerDrop * smoothstep(u, 0, 1);
+  const v = (y - mid) / face.height;
+  const closure = mid - 0.26 * face.height * Math.max(0, 1 - u * u);
+  const weight = (1 - smoothstep(u, 0.84, 1.36)) * (1 - smoothstep(Math.abs(v), 0.54, 1.62))
+    * smoothstep(z, face.eyeZ - 0.155, face.eyeZ - 0.05);
+  return (closure - y) * weight * 0.99;
+}
+
+function jawMotion(point: Vector3, distance: number, upper: boolean, face: AvatarFaceProfile) {
+  const { x, y, z } = point;
+  const w = face.halfMouth;
+  const u = (x - face.lipX) / w;
+  const v = distance / w;
+  const aperture = Math.max(0, 1 - u * u) * (1 - smoothstep(Math.abs(u), 0.8, 1));
+  const chin = smoothstep(-v, 0, 0.65) * smoothstep(y, face.chinY - w, face.chinY);
+  // The lower lip flattens as the jaw drops. Fade the Cupid's bow out of
+  // its lower edge while retaining it on the upper lip.
+  const flatten = (face.lipY - (y - distance)) * (1 - smoothstep(Math.abs(u), 0.5, 1));
+  const motion = upper ? w * 0.09 * aperture * bell(v / 0.36)
+    : (-0.52 * w * aperture + flatten) * bell(v / 1.16) - w * 0.26 * bell(u / 1.5) * chin;
+  return motion * smoothstep(z, 0.38, 0.54);
+}
+
+function target(values: number[], name: string) {
+  const attribute = new Float32BufferAttribute(values, 3);
+  attribute.name = name;
+  return attribute;
+}
+
+function splitLipTriangle(
+  triangle: readonly number[], distances: readonly number[], splitEdge: (a: number, b: number) => number,
+  skin: number[], inside: number[],
+) {
+  const top: number[] = [];
+  const bottom: number[] = [];
+  const edge: number[] = [];
+  for (const [index, a] of triangle.entries()) {
+    const b = triangle[(index + 1) % triangle.length];
+    const upper = distances[a] >= 0;
+    (upper ? top : bottom).push(a);
+    if (upper === (distances[b] >= 0)) continue;
+    const rim = splitEdge(a, b);
+    top.push(rim);
+    bottom.push(rim + 1);
+    edge.push(rim);
+  }
+  for (const side of [top, bottom]) {
+    skin.push(side[0], side[1], side[2]);
+    if (side.length === 4) skin.push(side[0], side[2], side[3]);
+  }
+  const [a, b] = edge;
+  inside.push(a, b, b + 1, a, b + 1, a + 1);
+}
+
+// Split just the triangles crossing the lips. Keep all original vertex IDs so
+// previously saved surface anchors and the original texture remain usable.
+export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: Matrix4) {
+  const geometry = mesh.geometry;
+  const { position, normal, uv } = geometry.attributes;
+  if (geometry.index || geometry.groups.length || Object.keys(geometry.morphAttributes).length
+    || !normal || !uv || Object.keys(geometry.attributes).length !== 3) return;
+  const toLocal = new Matrix3().setFromMatrix4(toPortrait.clone().invert());
+  const points: Vector3[] = [];
+  const distances: number[] = [];
+  const positions = Array.from(position.array);
+  const normals = Array.from(normal.array);
+  const uvs = Array.from(uv.array);
+  const jaw: number[] = [];
+  const blink: number[] = [];
+  const delta = new Vector3();
+  function addMotion(point: Vector3, distance: number, upper: boolean) {
+    const dy = jawMotion(point, distance, upper, face);
+    delta.set(0, dy, upper ? 0 : dy * 0.14).applyMatrix3(toLocal).toArray(jaw, jaw.length);
+    delta.set(0, eyelidMotion(point, face), 0).applyMatrix3(toLocal).toArray(blink, blink.length);
+  }
+  for (let i = 0; i < position.count; i++) {
+    const p = new Vector3().fromBufferAttribute(position, i).applyMatrix4(toPortrait);
+    const d = p.y - lipSeam(p.x, face);
+    points.push(p);
+    distances.push(d);
+    addMotion(p, d, d >= 0);
+  }
+
+  if (face.name === "Mira") repairMiraEye(points, normals, toPortrait);
+  const skin: number[] = [];
+  const inside: number[] = [];
+  function splitEdge(a: number, b: number) {
+    const f = distances[a] / (distances[a] - distances[b]);
+    const p = points[a].clone().lerp(points[b], f);
+    const start = positions.length / 3;
+    for (const [array, stride] of [[positions, 3], [normals, 3], [uvs, 2]] as const) {
+      for (let j = 0; j < stride; j++) array.push(lerp(array[a * stride + j], array[b * stride + j], f));
+      for (let j = 0; j < stride; j++) array.push(array[start * stride + j]);
+    }
+    addMotion(p, 0, true);
+    addMotion(p, 0, false);
+    return start;
+  }
+
+  for (let i = 0; i < position.count; i += 3) {
+    const triangle = [i, i + 1, i + 2];
+    if (!triangle.some(k => points[k].z > 0.38 && Math.abs(points[k].x - face.lipX) < face.halfMouth * 1.2)
+      || triangle.every(k => (distances[k] >= 0) === (distances[i] >= 0))) {
+      skin.push(...triangle);
+      continue;
+    }
+    splitLipTriangle(triangle, distances, splitEdge, skin, inside);
+  }
+  if (!inside.length) return;
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(skin);
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [target(jaw, "jawOpen"), target(blink, "eyeBlink")];
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  mesh.updateMorphTargets();
+
+  // A dark strip shares both moving rims exactly, including at the corners.
+  const lining = new BufferGeometry();
+  const copyRim = (array: number[]) => inside.flatMap(i => array.slice(3 * i, 3 * i + 3));
+  lining.setAttribute("position", new Float32BufferAttribute(copyRim(positions), 3));
+  lining.morphTargetsRelative = true;
+  lining.morphAttributes.position = [target(copyRim(jaw), "jawOpen")];
+  return new Mesh(lining, new MeshBasicMaterial({ color: 0x09070a, side: DoubleSide }));
+}

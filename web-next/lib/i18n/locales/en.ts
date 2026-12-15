@@ -15,6 +15,7 @@ import { statusBarLocale } from "./status-bar/en";
 import { configLocale } from "./config/en";
 import { cockpitLocale } from "./cockpit/en";
 import { voice } from "./voice/en";
+import { avatar } from "./avatar/en";
 import { logsLocale } from "./logs/en";
 import { tasksLocale } from "./tasks/en";
 import { brainLocale } from "./brain/en";
@@ -99,6 +100,7 @@ export const en = {
   config: configLocale,
   cockpit: cockpitLocale,
   voice,
+  avatar,
   runtime: {
     profile: {
       loading: "Loading runtime profile...",

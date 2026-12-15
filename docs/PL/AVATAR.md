@@ -1,0 +1,133 @@
+# Awatar Venoma
+
+[English](../AVATAR.md) · [Uruchomienie panelu](DASHBOARD_GUIDE.md) · [Pliki źródłowe modeli](../../data/avatar/source/README.md)
+
+W bocznym menu Venoma wybierz **Awatar** pod pozycją **Głos** lub otwórz `/avatar` pod adresem działającego panelu. Możesz tu obracać model 3D, testować mimikę, nakładać efekty i porównywać warianty. Podgląd wymaga WebGL.
+
+**Przed eksperymentem** otwórz **Biblioteka modeli → Archiwum modeli** i wybierz **Zapisz stan modelu** dla wybranego modelu. Dostępny jest jeden zapis na model. Biblioteka i archiwum są lokalne dla profilu przeglądarki oraz adresu aplikacji. Zachowaj też pliki źródłowe poza przeglądarką.
+
+## Pierwsza próba na Tutenchamonie
+
+1. Wybierz **Tutenchamon**. Jeśli widzisz tylko **Tripo 2**, użyj **Dodaj modele** i wskaż `COi-dxl7ccOKYhCDBLQDr_model.fbx` z katalogu `data/avatar/source/`.
+2. W sekcji **Materiał** wybierz **Oryginalny** i **Efekt na materiale → Bez efektu**. Sprawdź złoto i barwne detale maski. Przeciągnij, aby obejrzeć profil. **Resetuj widok** przywraca kadr.
+3. W polu **Efekt na materiale** wybierz **Błękitny hologram**. Zacznij od **35%** siły, by zachować widoczność tekstury. Domyślna siła nakładki wynosi 75%.
+4. Wybierz **Ustaw punkt źródłowy**, kliknij policzek i użyj **Zapisz punkt dla modelu**. Przeciągnięcie obraca model. **Zakończ wybór punktu** wyłącza wybieranie.
+5. Zmień poświatę i tempo impulsów. W **Bibliotece efektów** wpisz np. „Hologram delikatny” i wybierz **Zapisz jako nowy efekt**. Porównaj go z wyjściowym hologramem w trybie A/B.
+6. Aby wrócić do wyglądu sprzed próby, zamknij porównanie i wybierz **Przywróć zapis** w archiwum. Zachowaj wcześniejszy zapis do końca próby.
+
+## Modele i mimika
+
+W nowej bibliotece jest jeden wbudowany model, **Tripo 2**. Pozostałe modele dodajesz z plików. **Dodaj modele** przyjmuje wiele niepustych plików FBX, GLB, glTF i OBJ, do **32 MiB na plik**. Każdy model musi zawierać własne zasoby. Panel nie dobiera osobnych plików MTL, BIN ani obrazów. Import zapisuje plik, a poprawność geometrii sprawdzisz po otwarciu podglądu.
+
+| Model | Jak go rozpoznać | Przód |
+| --- | --- | --- |
+| Tripo 2 | Wbudowany GLB z rozdzielonymi wargami | +X |
+| Mira | `wsPFyoAjIRq-bKeV3-TQq_model.fbx` | +X |
+| Vega | `adybemkpPAqaw-QPMMZkV_model.fbx` | +X |
+| Tutenchamon | `COi-dxl7ccOKYhCDBLQDr_model.fbx` z teksturami | +X |
+| Tripo przed obróbką | `venom-tripo-p2.fbx` | +X |
+| Tripo OBJ | `KMqQUO_gguSnJfG9CmgzW_model.obj` bez źródłowego MTL | +Z |
+
+Zachowaj nazwy eksportów FBX przy imporcie. Panel na ich podstawie nadaje nazwy Mira, Vega i Tutenchamon oraz wybiera oryginalny materiał maski. Nazwę importu możesz później zmienić w bibliotece (do 64 znaków). Domyślny przód dla pozostałych importów poza FBX to +Z. Jeśli twarz jest obrócona, zmień **Kierunek przodu modelu**.
+
+**Spoczynek** oznacza zamknięte usta i otwarte oczy dla przygotowanych modeli. Zmiana lub przywrócenie modelu kończy próbę mowy i porównanie, zeruje mimikę oraz przywraca domyślną oś przodu. Przed przełączeniem zapisz zmiany efektu.
+
+| Suwak | 0% | 100% |
+| --- | --- | --- |
+| Otwarcie ust | Wargi stykają się | Maksymalne otwarcie |
+| Zamknięcie powiek | Oczy otwarte | Oczy zamknięte |
+
+Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego kanału. Zmiana stanu zachowuje ustawienie. **Tryb automatyczny** oddaje sterowanie oboma kanałami. **Próba mowy** korzysta z syntezy mowy przeglądarki w języku panelu. Ruch żuchwy podczas mówienia jest rytmiczny, bez analizy dźwięku. W spoczynku i stanie **Offline** automatyczne mruganie ustaje. Ustawienie systemowe ograniczające ruch wyłącza automatyczną mimikę i ruch impulsów.
+
+## Materiały i efekty
+
+**Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.
+
+| Efekt w nowej bibliotece | Co widać w podglądzie |
+| --- | --- |
+| Impuls poziomy / Impuls pionowy | Dwa kierunki fali z różną gradacją |
+| Srebrny pył | Drobne refleksy i większe połyskujące ziarna |
+| Zaćmienie | Podświetlony kontur profilu i drobiny w cieniu |
+| Cybernetyczna maska | Ścieżki na policzkach i asymetryczne światło oczu |
+| Szafirowa siatka | Rzędy niebieskich punktów wzdłuż krzywizn twarzy |
+| Supernowa | Jasne tęczówki i skupisko niebieskich iskier |
+| Błękitny hologram | Półprzezroczysta siatka i świetlne linie skroni, policzków i brody |
+
+### Co i kiedy zapisać
+
+| Zakres | Sposób zapisu |
+| --- | --- |
+| Materiał, kolor, tekstura, włączenie i siła nakładki | Zapis automatyczny dla modelu |
+| Kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
+| Punkt źródłowy | **Zapisz punkt dla modelu** zapisuje punkt dla pary model–efekt. Zapis nowego efektu również przenosi punkt na ten wariant dla bieżącego modelu |
+| Wygląd przed eksperymentem | **Zapisz stan modelu** zachowuje nazwę, wygląd i jeden bieżący efekt wraz z punktem |
+| Poza, obrót, kadr, oś przodu i niezapisane zmiany efektu | Tylko podgląd |
+
+Aby przesunąć źródło, włącz efekt, wyjdź z porównania i wybierz stan inny niż **Offline**. Punkt steruje częścią efektu zależną od źródła. Przykładowo w **Supernowej** przesuwa skupisko iskier, a tęczówki pozostają na oczach. Aby usunąć własny punkt, wybierz **Przywróć domyślne źródło**, a następnie **Zapisz punkt dla modelu**.
+
+**Porównaj efekty A/B** wymaga dwóch różnych zapisanych efektów. Podgląd startuje z zatrzymaną animacją. Przełączaj **Pokaż A** i **Pokaż B** na tym samym modelu, materiale i przy tej samej sile nakładki. Opcjonalnie wybierz **Odtwarzaj animacje**. **Przypisz A do modelu** lub **Przypisz B do modelu** stosuje widoczny wariant. **Zamknij porównanie** zachowuje wcześniejsze przypisanie.
+
+**Usunięcie efektu** usuwa jego przypisania i punkty na wszystkich modelach w tej bibliotece. Panel wybiera impuls poziomy lub pierwszy dostępny efekt. Przy pustej bibliotece materiał neuronalny przechodzi na glinę.
+
+## Archiwum i odzyskiwanie
+
+W **Bibliotece modeli → Archiwum modeli** zapis jest dostępny po zakończeniu A/B i zapisaniu zmian efektu lub wybraniu gotowego wariantu. Kolejny zapis wymaga potwierdzenia zastąpienia poprzedniego. Przy aktualizacji wcześniejszej biblioteki do wersji 8 panel zachowuje zastane ustawienia modeli jako pierwszy zapis. Dla nowych modeli wykonaj go samodzielnie.
+
+| Operacja | Skutek |
+| --- | --- |
+| Przywróć zapis | Odtwarza zapisaną konfigurację modelu. Jeśli brakuje zapisanego efektu, przywraca też ten efekt do biblioteki |
+| Przywróć oryginał | Przywraca nazwę źródłową i oryginalny materiał, usuwa jawne przypisanie efektu. Dla Tripo 2 wczytuje bieżący GLB aplikacji |
+| Usuń z biblioteki | Usuwa wpis aktywny, przypisanie i punkty modelu. Plik i wcześniejszy zapis zostają w archiwum. Bieżące ustawienia nie zapisują się przy usuwaniu |
+| Usuń trwale | Po potwierdzeniu usuwa z przeglądarki plik i zapis importu wycofanego z biblioteki. Opcja niedostępna dla wbudowanego Tripo 2 |
+
+**Wyczyszczenie danych witryny usuwa również archiwum.** Sprawdź profil, protokół, host i port przed ponownym importem. Adresy `localhost` i `127.0.0.1` mają osobne biblioteki. Po utracie danych możesz ponownie zaimportować [zachowane źródła](../../data/avatar/source/README.md). Same pliki nie zawierają ustawień z przeglądarki. Nowe importy wymagają osobnej kopii na dysku.
+
+Historyczny `tripo-2-rest-gap.glb` z uchylonymi ustami można zaimportować osobno i ręcznie ustawić +X. Aby odtworzyć aktualny Tripo 2 ze źródłowego FBX, po instalacji zależności frontendu uruchom `node data/avatar/source/create-open-mouth.mjs` z katalogu głównego repozytorium. **Generator nadpisuje** `web-next/public/avatar/venom-tripo-p2-open-mouth.glb`. Zachowaj kopię roboczą przed uruchomieniem.
+
+## Diagnostyka
+
+| Objaw | Co sprawdzić |
+| --- | --- |
+| Brak modelu w podglądzie | Wyjdź ze stanu Offline, zresetuj widok i sprawdź obsługę WebGL oraz geometrię pliku |
+| Brak barw maski | Ustaw Oryginalny i Bez efektu. Sprawdź, czy FBX zawiera tekstury |
+| Usta lub oczy nie reagują | Sprawdź suwaki ręcznie, potem włącz Tryb automatyczny. Nowy eksport może wymagać kanałów mimiki albo własnego profilu |
+| Zapis niedostępny | Zakończ A/B, zapisz punkt i wariant lub ponownie wybierz efekt. Sprawdź komunikat o zapisie wyglądu i wolne miejsce w przeglądarce |
+| Biblioteka się nie otwiera | Sprawdź dostęp do IndexedDB. Przy aktualizacji zamknij pozostałe karty panelu i odśwież stronę |
+
+## Informacje dla programistów
+
+[Komponenty awatara](../../web-next/components/avatar/) obsługują podgląd po stronie przeglądarki. `AvatarStudio` łączy biblioteki i stan, `AvatarStage` uruchamia scenę Three.js, `avatar-model.ts` ładuje i normalizuje siatki, a `avatar-scene.ts` steruje materiałami, animacją i efektami. Panel działa jako samodzielny podgląd. Próba mowy jest niezależna od czatu i usług głosowych Venoma.
+
+### Sterowanie z tej samej strony
+
+Gdy `AvatarStudio` jest zamontowany, można wywołać metodę lub wysłać zdarzenie na `window`. Poniższe polecenia kolejno uruchamiają animację mówienia i przywracają spoczynek. Wykonaj je osobno.
+
+```js
+window.venomAvatar?.update({ state: "SPEAKING", jaw: null, blink: null })
+```
+
+```js
+window.dispatchEvent(new CustomEvent("venom:avatar", {
+  detail: { state: "IDLE", jaw: null, blink: null }
+}))
+```
+
+Stany to `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` i `OFFLINE`. Pola `jaw` i `blink` przyjmują liczby w skali 0–1, np. `jaw: 0.5` odpowiada 50%. Liczby skończone są ograniczane do tego zakresu. `null` włącza automatykę danego kanału. Pominięte i niepoprawne wartości zachowują poprzedni stan. Samo `SPEAKING` nie odtwarza dźwięku.
+
+### Dane i rozszerzanie
+
+- [Warstwa zapisu](../../web-next/lib/avatar/model-library.ts) używa IndexedDB `venom-avatar-library` w wersji 8. `models` przechowuje aktywne wpisy, `files` oryginalne pliki importów, `model-archive` oryginały i zapisy, `effects` warianty, `effect-assignments` przypisania, a `effect-origins` punkty dla par model–efekt. `localStorage` przechowuje klucz `venom:avatar:active-model`. Identyfikator `tripo-p2-open-mouth` zachowuje zgodność ze starszymi zapisami.
+- **Nowy model** najlepiej wyeksportować z kanałami `jawOpen` lub `mouthOpen` oraz `eyeBlink` albo osobnymi kanałami mrugania lewej i prawej powieki. `avatar-face-fit.ts` rozpoznaje zmierzone modele po liczbie wierzchołków i proporcjach. Przy nowej geometrii sprawdź oś przodu, położenie oczu, brody i linię warg w 11 punktach. `avatar-face-rig.ts` rozdziela wargi i dodaje ruch powiek podczas wczytywania zgodnych siatek bez własnej mimiki. Źródło pozostaje bez zmian.
+- **Nowy efekt** zarejestruj w [effect-presets.ts](../../web-next/lib/avatar/effect-presets.ts). Przy nowym typie powierzchni dodaj shader `*-surface.ts`, podłącz go w `avatar-scene.ts` i w razie potrzeby w `avatar-sparks.ts`. Uwzględnij punkt źródłowy, nakładkę, profil twarzy i mruganie. Dodaj etykietę w `avatar-effects.tsx` i [tłumaczenia PL, EN, DE](../../web-next/lib/i18n/locales/avatar/). Aby dostarczyć efekt istniejącym bibliotekom, dodaj migrację IndexedDB w kolejnej wersji, zachowując decyzje użytkownika o usunięciu innych efektów.
+- **Punkt źródłowy** wyznacza `avatar-source-picking.ts` przez przecięcie promienia z siatką. Pozycja jest zapisana w układzie modelu w spoczynku. Gdy dostępne są indeksy trójkąta i współrzędne barycentryczne, znacznik podąża za deformacją.
+
+### Kontrola po zmianach
+
+Z katalogu głównego repozytorium uruchom kontrolę źródeł i testy komponentów.
+
+```bash
+(cd data/avatar/source && sha256sum -c SHA256SUMS)
+(cd web-next && node --import tsx --test tests/avatar-state.test.ts tests/avatar-source-picking.test.ts)
+```
+
+W panelu sprawdź przód i profil przy 0%, 50% i 100% obu suwaków. Obejrzyj kąciki ust, kontur powiek i położenie świateł na oczach. Zapisz punkt i stan, zmień wygląd, odśwież stronę i przywróć zapis. Sprawdź też A/B oraz usunięcie i przywrócenie testowego importu.

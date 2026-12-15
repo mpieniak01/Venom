@@ -2,6 +2,8 @@
 
 Dokument opisuje dashboard Next.js (`web-next`).
 
+[Instrukcja panelu Awatar](AVATAR.md) opisuje import modeli, mimikę, efekty i przywracanie zapisów w `/avatar`.
+
 Szczegółowe źródła danych, testy i zasady SCC znajdziesz również w `docs/PL/FRONTEND_NEXT_GUIDE.md`.
 Inspector ma dwie odrebne sciezki:
 - Flow Inspector: `/inspector`

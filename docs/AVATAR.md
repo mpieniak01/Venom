@@ -1,0 +1,133 @@
+# Venom Avatar
+
+[Polski](PL/AVATAR.md) · [Dashboard setup](DASHBOARD_GUIDE.md) · [Model source files](../data/avatar/source/README.md)
+
+Choose **Avatar** below **Voice chat** in the sidebar or open `/avatar` on the running dashboard. Use the WebGL preview to rotate a model, test expressions, layer effects over materials and compare variants.
+
+**Before experimenting**, select a model, open **Model library → Model archive** and choose **Save checkpoint**. You have one checkpoint per model. The library and archive belong to the current browser profile and application origin. Keep a separate copy of the source files outside the browser.
+
+## First experiment with Tutankhamun
+
+1. Select **Tutankhamun**. If only **Tripo 2** appears, use **Add models** and select `COi-dxl7ccOKYhCDBLQDr_model.fbx` from `data/avatar/source/`.
+2. Under **Material**, select **Original** and set **Effect overlay** to **No effect**. Check the gold and colored details of the mask. Drag to see the profile. **Reset view** restores the framing.
+3. Choose **Blue hologram** under **Effect overlay**. Try **35%** strength to keep the texture visible. The default overlay strength is 75%.
+4. Choose **Set source point**, click a cheek and select **Save point for this model**. Dragging rotates the model. **Finish selecting point** exits picking mode.
+5. Adjust glow and pulse speed. Under **Effect library**, enter a name such as “Soft hologram” and choose **Save as a new effect**. Compare it with the original hologram in A/B mode.
+6. To return to the previous appearance, close the comparison and choose **Restore checkpoint** in the archive. Keep the earlier checkpoint until the experiment is complete.
+
+## Models and expressions
+
+A new library contains one built-in model, **Tripo 2**. Use **Add models** to import multiple nonempty FBX, GLB, glTF or OBJ files up to **32 MiB each**. Each file must be self-contained. The loader does not collect separate MTL, BIN or image files. Import saves the file. Open the preview to verify that its geometry loads.
+
+| Model | Identification | Front |
+| --- | --- | --- |
+| Tripo 2 | Built-in GLB with separated lips | +X |
+| Mira | `wsPFyoAjIRq-bKeV3-TQq_model.fbx` | +X |
+| Vega | `adybemkpPAqaw-QPMMZkV_model.fbx` | +X |
+| Tutankhamun | `COi-dxl7ccOKYhCDBLQDr_model.fbx` with embedded textures | +X |
+| Unprocessed Tripo | `venom-tripo-p2.fbx` | +X |
+| Tripo OBJ | `KMqQUO_gguSnJfG9CmgzW_model.obj` without the original MTL | +Z |
+
+Keep the FBX export filenames during import. The panel uses them to label Mira, Vega and Tutankhamun and to select the original material for the mask. You can rename an imported model in the library later (up to 64 characters). Other imports outside FBX default to +Z. Adjust **Model front axis** if the face points sideways.
+
+**Idle** starts the prepared models with closed lips and open eyes. Switching or restoring a model stops the speech sample, exits comparison, resets expressions and restores the default front axis. Save effect edits before switching.
+
+| Slider | 0% | 100% |
+| --- | --- | --- |
+| Jaw opening | Lips together | Maximum opening |
+| Eyelid closure | Eyes open | Eyes closed |
+
+A manual slider value, including 0%, overrides animation for that channel across state changes. **Automatic** releases both overrides. **Test speech** uses browser speech synthesis in the panel language. The jaw moves rhythmically during speech without analyzing the audio. Automatic blinking stops in **Idle** and **Offline**. The system preference for reduced motion disables automatic facial animation and pulse motion.
+
+## Materials and effects
+
+**Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.
+
+| Effect in a new library | Visual characteristics |
+| --- | --- |
+| Horizontal pulse / Vertical pulse | Two wave directions with different gradation |
+| Silver dust | Fine reflections and larger sparkling grains |
+| Eclipse | Rim lighting along the profile and particles in shadow |
+| Cybernetic mask | Cheek circuits and asymmetric eye lighting |
+| Sapphire mesh | Rows of blue dots following the contours of the face |
+| Supernova | Bright irises and a cluster of blue sparks |
+| Blue hologram | Translucent grid with glowing temple, cheek and chin lines |
+
+### What to save
+
+| Scope | How it persists |
+| --- | --- |
+| Material, color, texture, overlay visibility and strength | Saved automatically for the model |
+| Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
+| Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
+| Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |
+| Pose, rotation, framing, front axis and unsaved effect edits | Preview only |
+
+To move the source, enable the effect, exit comparison and select a state other than **Offline**. The point controls the part of the effect that depends on the source. In **Supernova**, moving it shifts the star field while the irises stay on the eyes. To remove the custom point, choose **Restore default source** and then **Save point for this model**.
+
+**Compare effects A/B** requires two distinct saved effects. Animation starts paused. Use **Show A** and **Show B** to alternate between effects on the same model, material and overlay strength. Optionally select **Play animations**. **Assign A to model** or **Assign B to model** applies the visible variant. **Close comparison** keeps the previous assignment.
+
+**Deleting an effect** removes its assignments and source points across all models in this library. The panel falls back to Horizontal pulse or the first available effect. An empty library makes the neural material fall back to clay.
+
+## Archive and recovery
+
+Under **Model library → Model archive**, save a checkpoint after leaving A/B and saving effect edits or selecting a saved variant. Replacing the previous checkpoint requires confirmation. When upgrading an earlier library to version 8, the panel captures existing model settings as the first checkpoints. Save checkpoints manually for new models.
+
+| Action | Result |
+| --- | --- |
+| Restore checkpoint | Restores the saved configuration. Adds the saved effect back to the library if missing |
+| Restore original | Restores the source name and original material and clears the explicit effect assignment. Tripo 2 uses the current application GLB |
+| Remove from library | Removes the active entry, assignment and model source points. Retains the file and previous checkpoint in the archive. Removal does not save current settings |
+| Delete permanently | After confirmation, deletes the file and checkpoint of a removed import from browser storage. Unavailable for built-in Tripo 2 |
+
+**Clearing site data also deletes the archive.** Check the profile, protocol, host and port before importing again. `localhost` and `127.0.0.1` have separate libraries. After data loss you can reimport the [retained sources](../data/avatar/source/README.md). The files do not contain the settings stored in the browser. Keep separate disk copies of new imports.
+
+To inspect the historical slightly open lips, import `tripo-2-rest-gap.glb` separately and set +X manually. To rebuild the current Tripo 2 from the source FBX, install frontend dependencies and run `node data/avatar/source/create-open-mouth.mjs` from the repository root. **The generator overwrites** `web-next/public/avatar/venom-tripo-p2-open-mouth.glb`. Back up your working copy first.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Empty preview | Exit Offline, reset the view and verify WebGL support and file geometry |
+| Missing mask colors | Select Original and No effect. Check for embedded FBX textures |
+| Mouth or eyes do not move | Test the sliders manually and then select Automatic. A new export may need expression channels or a measured profile |
+| Cannot save a checkpoint | Close A/B, save the point and variant or reselect a saved effect. Check for appearance errors and available browser storage |
+| Library fails to open | Verify IndexedDB access. During an upgrade, close other dashboard tabs and reload |
+
+## Developer reference
+
+The [avatar components](../web-next/components/avatar/) run in the browser. `AvatarStudio` connects the libraries and state, `AvatarStage` initializes the Three.js scene, `avatar-model.ts` loads and normalizes meshes, and `avatar-scene.ts` controls materials, animation and effects. The panel is a standalone preview. Its speech sample operates independently of Venom chat and voice services.
+
+### Same-page control
+
+While `AvatarStudio` is mounted, call the method or dispatch an event on `window`. Run these examples separately to start the speaking animation and return to idle.
+
+```js
+window.venomAvatar?.update({ state: "SPEAKING", jaw: null, blink: null })
+```
+
+```js
+window.dispatchEvent(new CustomEvent("venom:avatar", {
+  detail: { state: "IDLE", jaw: null, blink: null }
+}))
+```
+
+States are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` and `OFFLINE`. The `jaw` and `blink` fields use the 0–1 scale, so `jaw: 0.5` means 50%. Finite values are clamped to this range. `null` releases a channel to automatic control. Missing or invalid values leave the corresponding field unchanged. Setting `SPEAKING` alone produces no sound.
+
+### Storage and extensions
+
+- The [storage layer](../web-next/lib/avatar/model-library.ts) uses IndexedDB `venom-avatar-library` version 8. `models` holds active entries, `files` holds original imports, `model-archive` holds originals and checkpoints, `effects` stores presets, `effect-assignments` stores assignments and `effect-origins` stores points for model and effect pairs. `localStorage` stores `venom:avatar:active-model`. The ID `tripo-p2-open-mouth` preserves compatibility with earlier settings.
+- **New models** should include `jawOpen` or `mouthOpen` and `eyeBlink` or separate left and right blink channels. `avatar-face-fit.ts` recognizes measured models by vertex count and aspect ratios. For new geometry, verify the front axis, eyes, chin and lip seam at 11 points. `avatar-face-rig.ts` separates the lips and adds eyelid motion at load time for compatible meshes without native expressions. The source remains unchanged.
+- **New effects** belong in [effect-presets.ts](../web-next/lib/avatar/effect-presets.ts). For a new surface type, add a `*-surface.ts` shader, register it in `avatar-scene.ts` and integrate it with `avatar-sparks.ts` if needed. Account for the source point, overlay, face profile and blinking. Add a label in `avatar-effects.tsx` and [PL, EN and DE translations](../web-next/lib/i18n/locales/avatar/). To distribute the effect to existing libraries, add an IndexedDB migration in the next version that preserves previous user deletions.
+- **Source picking** uses a raycast against the mesh in `avatar-source-picking.ts`. The point is stored in the model's rest coordinate system. When triangle indices and barycentric coordinates are available, the marker follows deformations.
+
+### Verification after changes
+
+Run the integrity check and component tests from the repository root.
+
+```bash
+(cd data/avatar/source && sha256sum -c SHA256SUMS)
+(cd web-next && node --import tsx --test tests/avatar-state.test.ts tests/avatar-source-picking.test.ts)
+```
+
+In the panel, check front and profile views at 0%, 50% and 100% on both sliders. Inspect the lip corners, eyelid contours and eye lights. Save a source point and checkpoint, change the appearance, reload and restore the checkpoint. Also check A/B and remove and restore a test import.

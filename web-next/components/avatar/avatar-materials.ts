@@ -95,6 +95,17 @@ uniform sampler2D uRegionIrisMap, uRegionLipMap;
   uniform bool uRegionSkin;
   uniform vec2 uRegionLips[21];
   uniform vec2 uRegionMouth;
+
+  vec2 lipBorder(float u) {
+    float column = 10. * (u + 1.);
+    int i = min(19, int(column));
+    float t = column - float(i);
+    vec2 a = uRegionLips[i], b = uRegionLips[i + 1];
+    vec2 start = 0.5 * (b - uRegionLips[max(0, i - 1)]);
+    vec2 end = 0.5 * (uRegionLips[min(20, i + 2)] - a);
+    vec2 curve = mix(a, b, smoothstep(0., 1., t)) + t * (1. - t) * mix(start, -end, t);
+    return clamp(curve, min(a, b), max(a, b));
+  }
 #endif
 
 vec4 avatarIrisLayer(vec2 uv, float edge) {
@@ -161,14 +172,15 @@ vec4 avatarFaceLayer() {
 
     float lipU = (p.x - uRegionMouth.x) / uRegionMouth.y;
     if (abs(lipU) >= 1. || p.z < 0.38) return vec4(0.);
-    float column = 10. * (lipU + 1.);
-    int i = min(19, int(column));
-    vec2 border = mix(uRegionLips[i], uRegionLips[i + 1], column - float(i));
+    vec2 border = lipBorder(lipU);
     float height = max(0.001, border.y - border.x);
     float v = (p.y - border.x) / height;
-    float feather = max(0.14, 0.055 * uRegionMouth.y / height);
-    float borderFade = smoothstep(0., feather, v) * smoothstep(0., 1.25 * feather, 1. - v);
-    float edge = borderFade * (1. - smoothstep(0.63, 1., abs(lipU)));
+    if (v <= 0. || v >= 1.) return vec4(0.);
+    float feather = max(0.18, 0.065 * uRegionMouth.y / height);
+    float borderFade = smoothstep(0., feather, v) * smoothstep(0., 1.12 * feather, 1. - v);
+    // Let more skin show through near the outer rims and the commissures.
+    float saturation = 0.68 + 0.24 * (1. - smoothstep(0., 0.50, abs(v - 0.48)));
+    float edge = saturation * borderFade * (1. - smoothstep(0.54, 0.98, abs(lipU)));
     return avatarLipLayer(vec2(0.5 + 0.5 * lipU, v), edge);
   #elif defined(AVATAR_NATIVE_IRIS)
     return avatarIrisLayer(p.xy, 1.);

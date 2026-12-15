@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, DoubleSide, Float32BufferAttribute, MathUtils, Matrix3, Mesh, MeshBasicMaterial,
+  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, MathUtils, Matrix3, Mesh, MeshBasicMaterial,
   Vector3, type Matrix4,
 } from "three";
 import { avatarLipSeam, type AvatarFaceProfile } from "./avatar-face-fit";
@@ -56,18 +56,64 @@ export function alignTripoBlink(mesh: Mesh, face: AvatarFaceProfile, toPortrait:
   }
 }
 
+// The built-in GLB already has a curved opening. Apply the same falloff to
+// the skin and its separate lining so the moving rims stay welded together.
+export function softenTripoJaw(mesh: Mesh, face: AvatarFaceProfile, toPortrait: Matrix4) {
+  const index = mesh.morphTargetDictionary?.jawOpen;
+  const jaw = index === undefined ? undefined : mesh.geometry.morphAttributes.position?.[index];
+  if (!jaw || !mesh.geometry.morphTargetsRelative) return;
+  const point = new Vector3();
+  for (let i = 0; i < jaw.count; i++) {
+    point.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(toPortrait);
+    const u = Math.abs(point.x - face.lipX) / face.halfMouth;
+    const v = Math.abs(point.y - face.lipY) / face.halfMouth;
+    const local = (1 - smoothstep(v, 0.1, 0.8)) * smoothstep(point.z, 0.42, 0.57);
+    // The authored motion already tapers. A second steep smoothstep would
+    // introduce a visible bend halfway between the centre and each corner.
+    const taper = Math.max(0, 1 - (u / openingSpan[face.name]) ** 5);
+    const scale = lerp(1, 0.87 * taper, local);
+    jaw.setXYZ(i, scale * jaw.getX(i), scale * jaw.getY(i), scale * jaw.getZ(i));
+  }
+}
+
+// Fraction of each half-mouth that can separate. Leave the last stretch
+// of the crease in contact even when the jaw is fully lowered.
+const openingSpan = {
+  "Tripo P2": 0.91, "Tripo OBJ": 0.86, Mira: 0.89, Vega: 0.88, Tutankhamun: 0.82,
+} satisfies Record<AvatarFaceProfile["name"], number>;
+
+// Shadow under the upper lip, a little reflected light on the lower rim.
+// The GLB has a middle row as well. In both layouts the triangle pairs run
+// from top to bottom and share the same positions as the skin.
+export function shadeMouthLining(geometry: BufferGeometry, face: AvatarFaceProfile, toPortrait: Matrix4, rows: 2 | 3) {
+  const positions = geometry.attributes.position;
+  const colors = new Float32BufferAttribute(new Float32Array(3 * positions.count), 3);
+  const point = new Vector3();
+  const shadow = new Color(0x10090e), reflected = new Color(0x351b21), corner = new Color(0x452a29);
+  const color = new Color();
+  const levels = rows === 3 ? [0, 0, 0.16, 0, 0.16, 0.16, 0.16, 0.16, 1, 0.16, 1, 1] : [0, 0, 1, 0, 1, 1];
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i).applyMatrix4(toPortrait);
+    const u = Math.abs(point.x - face.lipX) / face.halfMouth;
+    color.lerpColors(shadow, reflected, levels[i % levels.length]).lerp(corner, smoothstep(u, 0.48, openingSpan[face.name]));
+    colors.setXYZ(i, color.r, color.g, color.b);
+  }
+  geometry.setAttribute("color", colors);
+}
+
 function jawMotion(point: Vector3, distance: number, upper: boolean, face: AvatarFaceProfile) {
   const { x, y, z } = point;
   const w = face.halfMouth;
   const u = (x - face.lipX) / w;
   const v = distance / w;
-  const aperture = Math.max(0, 1 - u * u) * (1 - smoothstep(Math.abs(u), 0.8, 1));
+  const radius = Math.abs(u) / openingSpan[face.name];
+  const aperture = Math.max(0, 1 - radius * radius) ** 1.18;
   const chin = smoothstep(-v, 0, 0.65) * smoothstep(y, face.chinY - w, face.chinY);
   // The lower lip flattens as the jaw drops. Fade the Cupid's bow out of
   // its lower edge while retaining it on the upper lip.
-  const flatten = (face.lipY - (y - distance)) * (1 - smoothstep(Math.abs(u), 0.5, 1));
-  const motion = upper ? w * 0.09 * aperture * bell(v / 0.36)
-    : (-0.52 * w * aperture + flatten) * bell(v / 1.16) - w * 0.26 * bell(u / 1.5) * chin;
+  const flatten = (face.lipY - (y - distance)) * (1 - smoothstep(radius, 0.35, 0.95));
+  const motion = upper ? w * 0.07 * aperture * bell(v / 0.36)
+    : (-0.47 * w * aperture + flatten) * bell(v / 1.16) - w * 0.26 * bell(u / 1.5) * chin;
   return motion * smoothstep(z, 0.38, 0.54);
 }
 
@@ -198,5 +244,6 @@ export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: M
   lining.setAttribute("position", new Float32BufferAttribute(copyRim(positions), 3));
   lining.morphTargetsRelative = true;
   lining.morphAttributes.position = [target(copyRim(jaw), "jawOpen")];
+  shadeMouthLining(lining, face, toPortrait, 2);
   return new Mesh(lining, new MeshBasicMaterial({ color: 0x09070a, side: DoubleSide }));
 }

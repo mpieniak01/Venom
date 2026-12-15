@@ -6,7 +6,7 @@ import type { BufferGeometry, Material, Object3D, Texture } from "three";
 import type { AvatarFaceRegion } from "@/lib/avatar/model-library";
 import type { AvatarFaceSupport, AvatarFront } from "./avatar-state";
 import { avatarFaceProfile, fitAvatarFace, namedAvatarFaceRegion, setAvatarFaceRegionCoordinates } from "./avatar-face-fit";
-import { alignTripoBlink, rigAvatarFace } from "./avatar-face-rig";
+import { alignTripoBlink, rigAvatarFace, shadeMouthLining, softenTripoJaw } from "./avatar-face-rig";
 
 export const mouthInteriorMeshName = "Tripo_P2_mouth_interior";
 export const avatarFrontAngles: Record<AvatarFront, number> = {
@@ -215,19 +215,23 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   if (faceMesh && profile) {
     const toPortrait = new Matrix4().makeRotationY(avatarFrontAngles[profile.front])
       .multiply(new Matrix4().makeScale(scale, scale, scale))
-      .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z))
-      .multiply(faceMesh.matrixWorld);
+      .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+    const faceToPortrait = toPortrait.clone().multiply(faceMesh.matrixWorld);
     if (preRigged) {
-      alignTripoBlink(faceMesh, profile, toPortrait);
+      alignTripoBlink(faceMesh, profile, faceToPortrait);
+      softenTripoJaw(faceMesh, profile, faceToPortrait);
+      const liningToPortrait = toPortrait.multiply(second.matrixWorld);
+      softenTripoJaw(second, profile, liningToPortrait);
+      shadeMouthLining(second.geometry, profile, liningToPortrait, 3);
     } else {
-      const lining = rigAvatarFace(faceMesh, profile, toPortrait);
+      const lining = rigAvatarFace(faceMesh, profile, faceToPortrait);
       if (lining) {
         lining.name = mouthInteriorMeshName;
         faceMesh.add(lining);
         originals.set(lining, lining.material);
       }
     }
-    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, toPortrait);
+    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
   }
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {

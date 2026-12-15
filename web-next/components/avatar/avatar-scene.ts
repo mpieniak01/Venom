@@ -137,7 +137,7 @@ export function mountAvatarScene(
   const turntable = new Group();
   const { material, uniforms } = createNeuralMaterial();
   const clay = new MeshStandardMaterial({ color: 0xb9bec1, roughness: 0.72, transparent: true });
-  const mouth = new MeshBasicMaterial({ color: 0x09070a, transparent: true, side: DoubleSide });
+  const mouth = new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide });
   const tint = new Color();
   const controls = new OrbitControls(camera, renderer.domElement);
   const sourcePicking = createAvatarSourcePicking(renderer.domElement, camera, turntable, onSourcePicked);

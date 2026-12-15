@@ -8,7 +8,9 @@ import {
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
-import { avatarFaceRegionAttribute, fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
+import {
+  avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
+} from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
@@ -48,6 +50,19 @@ it("registers eye centers, aperture and lip seams from the four imported meshes 
   ];
   for (const { name, size, count, eyes: [left, right, y, z], height, mouth } of samples) {
     const bounds = new Vector3().fromArray(size);
+    const profile = avatarFaceProfile(bounds, count);
+    assert.ok(profile);
+    const { lipX, lipY, halfMouth, lipOffsets } = profile;
+    for (let i = 0; i < lipOffsets.length - 1; i++) {
+      const a = lipY + lipOffsets[i] / 1000;
+      const b = lipY + lipOffsets[i + 1] / 1000;
+      for (let k = 0; k <= 10; k++) {
+        const x = lipX + halfMouth * (2 * (i + k / 10) / (lipOffsets.length - 1) - 1);
+        const y = avatarLipSeam(x, profile);
+        assert.ok(y >= Math.min(a, b) - 1e-8 && y <= Math.max(a, b) + 1e-8);
+        if (k === 0) assert.ok(Math.abs(y - a) < 1e-8);
+      }
+    }
     const fit = fitAvatarFace(bounds.clone().multiplyScalar(5), count);
     assert.ok(fit);
     assert.equal(fit.name, name);
@@ -98,7 +113,8 @@ it("keeps the inside of Vega's mouth visible across the left corner as the jaw o
   for (const weight of [0.5, 1]) {
     for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
     for (const z of [0.137, 0.145, 0.155]) {
-      const ray = new Raycaster(new Vector3(1, -0.28, z), new Vector3(-1, 0, 0));
+      // Sample just inside the shortened opening, near the rising crease.
+      const ray = new Raycaster(new Vector3(1, -0.275, z), new Vector3(-1, 0, 0));
       assert.ok(ray.intersectObject(lining).length > 0);
     }
   }
@@ -323,6 +339,30 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
       const inner = rim.find(p => Math.abs(p.top.z - Math.sign(tip.z) * 0.22) < 0.005)!;
       assert.ok(tip.y > (inner.top.y + inner.bottom.y) / 2);
     }
+  }
+});
+
+it("keeps Tripo 2's outer lip creases in contact and shades the attached lining", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const model = prepareAvatarModel(scene, "+X");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const { position, color } = lining.geometry.attributes;
+  assert.equal(position.count, color.count);
+  for (const weight of [0.15, 0.5, 1]) {
+    for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
+    const skin = visibleLipPositions(face);
+    let gap = 0;
+    for (let i = 0; i < position.count; i += 12) {
+      const top = lining.getVertexPosition(i, new Vector3());
+      const bottom = lining.getVertexPosition(i + 8, new Vector3());
+      assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
+      if (Math.abs(top.z) > 0.27) assert.ok(top.equals(bottom));
+      if (Math.abs(top.z) < 0.02) assert.ok(color.getX(i) < color.getX(i + 8));
+      gap = Math.max(gap, top.y - bottom.y);
+    }
+    assert.ok(gap > weight * 0.16 && gap < weight * 0.18);
   }
 });
 

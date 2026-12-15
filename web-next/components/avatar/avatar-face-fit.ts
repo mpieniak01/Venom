@@ -1,4 +1,4 @@
-import { Matrix4, Vector4, type Vector3 } from "three";
+import { Float32BufferAttribute, MathUtils, Matrix4, Vector3, Vector4, type Mesh } from "three";
 
 // Dimensions in the centered 2.2-unit rest pose, facing the viewer.
 // The vertex count and aspect ratios identify the mesh independently of its
@@ -47,6 +47,16 @@ export function avatarFaceProfile(size: Vector3, vertices: number) {
   return profiles.find(({ width, depth, front, vertices: count }) =>
     count === vertices && Math.abs((front === "+X" ? size.z : size.x) / size.y - width) < 0.0002
     && Math.abs((front === "+X" ? size.x : size.z) / size.y - depth) < 0.0002);
+}
+
+// Sampled offsets in thousandths of a portrait unit from left corner to right.
+export function avatarLipSeam(x: number, face: {
+  lipX: number; lipY: number; halfMouth: number; lipOffsets: readonly number[];
+}) {
+  const { lipX, lipY, halfMouth, lipOffsets } = face;
+  const sample = MathUtils.clamp((x - lipX) / halfMouth + 1, 0, 2) * (lipOffsets.length - 1) / 2;
+  const i = Math.min(Math.floor(sample), lipOffsets.length - 2);
+  return lipY + MathUtils.lerp(lipOffsets[i], lipOffsets[i + 1], sample - i) / 1000;
 }
 
 export function fitAvatarFace(size: Vector3, vertices: number) {
@@ -112,3 +122,47 @@ export const faceShader = `
     return vec2(eye.x, (p.y - 0.159) * uFaceShape.w * uEyeShape.x);
   }
 `;
+
+type EyeFit = readonly [x: number, y: number, radius: number, z: number];
+type LipFit = readonly [depth: number, upper: number, lower: number];
+type RegionFit = readonly [left: EyeFit, right: EyeFit, lips: LipFit];
+
+// Centers and depths measured on each frontal rest mesh. Lip heights follow
+// the visible contour above and below the profile's sampled crease.
+const regions: Record<AvatarFaceProfile["name"], RegionFit> = {
+  "Tripo P2": [[-0.316, 0.159, 0.066, 0.611], [0.304, 0.166, 0.066, 0.619], [0.735, 0.094, 0.084]],
+  Mira: [[-0.277, 0.305, 0.053, 0.571], [0.263, 0.307, 0.054, 0.575], [0.714, 0.045, 0.052]],
+  Vega: [[-0.249, 0.292, 0.049, 0.621], [0.247, 0.296, 0.051, 0.628], [0.652, 0.045, 0.057]],
+  Tutankhamun: [[-0.174, 0.483, 0.039, 0.486], [0.163, 0.487, 0.040, 0.491], [0.658, 0.041, 0.044]],
+  "Tripo OBJ": [[-0.223, 0.158, 0.044, 0.548], [0.226, 0.157, 0.045, 0.548], [0.670, 0.052, 0.054]],
+};
+
+export const avatarFaceRegionAttribute = "avatarRegionRestPosition";
+
+export function setAvatarFaceRegionCoordinates(mesh: Mesh, profile: AvatarFaceProfile, toPortrait: Matrix4, preRigged: boolean) {
+  const positions = mesh.geometry.attributes.position;
+  const coordinates = new Float32BufferAttribute(new Float32Array(4 * positions.count), 4);
+  const point = new Vector3();
+  // Tripo 2's native split follows a slightly shallower curve than the
+  // procedural cut used when importing the original archival FBX.
+  const seam = preRigged && profile.name === "Tripo P2"
+    ? { ...profile, lipOffsets: [7, 5, 2, 12, 8, 0, 8, 12, 2, 5, 7] } : profile;
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i).applyMatrix4(toPortrait);
+    coordinates.setXYZW(i, point.x, point.y, point.z, point.y - avatarLipSeam(point.x, seam));
+  }
+  mesh.geometry.setAttribute(avatarFaceRegionAttribute, coordinates);
+  const [left, right, lips] = regions[profile.name];
+  return { left, right, lips, mouth: [profile.lipX, profile.halfMouth] as const, eye: profile };
+}
+export type AvatarFaceRegionFit = ReturnType<typeof setAvatarFaceRegionCoordinates>;
+
+export function namedAvatarFaceRegion(name: string) {
+  switch (name.toLowerCase().replaceAll(/[^a-z]/g, "")) {
+    case "iris": case "irises": case "leftiris": case "rightiris": case "liris": case "riris":
+    case "irisleft": case "irisright": case "irisl": case "irisr":
+      return "iris";
+    case "lip": case "lips": case "upperlip": case "lowerlip": case "lipupper": case "liplower":
+      return "lips";
+  }
+}

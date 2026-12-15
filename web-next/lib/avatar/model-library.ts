@@ -5,12 +5,24 @@ import {
 
 export type AvatarModelFormat = "fbx" | "glb" | "gltf" | "obj";
 
+export type AvatarFaceRegion = "iris" | "lips";
+
+export type AvatarFaceAppearance<TTexture = File> = {
+  mode: "original" | "color" | "texture";
+  color: string;
+  strength: number;
+  texture?: TTexture;
+};
+
+export type AvatarFaceRegions<TTexture = File> = Partial<Record<AvatarFaceRegion, AvatarFaceAppearance<TTexture>>>;
+
 export type AvatarAppearance = {
   mode: "neural" | "clay" | "original" | "color" | "texture";
   color: string;
   texture?: File;
   overlay?: boolean;
   overlayStrength?: number;
+  face?: AvatarFaceRegions;
 };
 
 export type AvatarLibraryEntry = {
@@ -37,6 +49,12 @@ export function avatarAppearance(entry?: AvatarLibraryEntry): AvatarAppearance {
     mode: isTutankhamun(entry) ? "original" : "neural",
     color: "#c78c68",
   };
+}
+
+const defaultFaceColors: Record<AvatarFaceRegion, string> = { iris: "#6d825f", lips: "#a85f62" };
+
+export function avatarFaceAppearance(face: AvatarFaceRegions | undefined, region: AvatarFaceRegion): AvatarFaceAppearance {
+  return face?.[region] ?? { mode: "original", color: defaultFaceColors[region], strength: 1 };
 }
 
 // Keep the export name for source identification, including imports saved before aliases existed.
@@ -358,7 +376,7 @@ export function restoreAvatarModel(id: string, version: "original" | "checkpoint
     }
     const snapshot = version === "checkpoint" ? archive.checkpoint : undefined;
     const entry = snapshot?.entry ?? {
-      ...original, appearance: { ...avatarAppearance(original), mode: "original" as const },
+      ...original, appearance: { mode: "original" as const, color: avatarAppearance(original).color },
     };
     const assignments = transaction.objectStore(assignmentsStore);
     transaction.objectStore(entriesStore).put(entry);

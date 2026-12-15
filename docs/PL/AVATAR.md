@@ -43,6 +43,8 @@ Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego 
 
 **Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.
 
+W sekcji **Wygląd oczu i ust** wybierz osobno dla **Tęczówek** i **Warg** tryb **Bez zmian**, **Kolor** albo **Tekstura**. Ustaw intensywność, aby dopasować wygląd do materiału modelu. Po zmianie trybu panel pamięta poprzedni kolor i wgrany obraz. Tęczówki korzystają z jednego obrazu dla obu oczu. Dla importu bez rozpoznanego obszaru panel wyłączy jego ustawienia.
+
 | Efekt w nowej bibliotece | Co widać w podglądzie |
 | --- | --- |
 | Impuls poziomy / Impuls pionowy | Dwa kierunki fali z różną gradacją |
@@ -58,6 +60,7 @@ Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego 
 | Zakres | Sposób zapisu |
 | --- | --- |
 | Materiał, kolor, tekstura, włączenie i siła nakładki | Zapis automatyczny dla modelu |
+| Tryb, kolor, tekstura i intensywność tęczówek oraz warg | Zapis automatyczny dla modelu. **Przywróć oryginał** wybiera **Bez zmian** w obu obszarach |
 | Kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
 | Punkt źródłowy | **Zapisz punkt dla modelu** zapisuje punkt dla pary model–efekt. Zapis nowego efektu również przenosi punkt na ten wariant dla bieżącego modelu |
 | Wygląd przed eksperymentem | **Zapisz stan modelu** zachowuje nazwę, wygląd i jeden bieżący efekt wraz z punktem |

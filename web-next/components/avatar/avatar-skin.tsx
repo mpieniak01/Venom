@@ -9,6 +9,7 @@ import type { useAvatarOperation } from "./use-avatar-operation";
 
 const shades = ["#f7d8c2", "#e7b796", "#c78c68", "#a96c48", "#754530", "#48291f"];
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+export const avatarTextureAccept = imageTypes.join(",");
 // Reuse a freshly validated image without keeping decoded bitmaps for the whole library.
 const decoded = new WeakMap<File, WeakRef<HTMLImageElement>>();
 
@@ -26,7 +27,7 @@ async function decodeTexture(file: File) {
   }
 }
 
-async function loadTexture(file: File) {
+export async function loadAvatarTexture(file: File) {
   const cached = decoded.get(file)?.deref();
   if (cached) return cached;
   const image = await decodeTexture(file);
@@ -39,7 +40,7 @@ export function useSkinTexture(file?: File) {
   useEffect(() => {
     if (!file) return;
     let active = true;
-    void loadTexture(file).then(
+    void loadAvatarTexture(file).then(
       (image) => { if (active) setLoaded({ file, image }); },
       () => { if (active) setLoaded({ file }); },
     );
@@ -67,7 +68,7 @@ export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange,
     return operation.run(async () => {
       setUploadError(false);
       try {
-        await loadTexture(file);
+        await loadAvatarTexture(file);
         onChange({ ...appearance, mode: "texture", texture: file });
       } catch { setUploadError(true); }
     });
@@ -97,7 +98,7 @@ export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange,
         <label className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-full border border-[color:var(--ui-border)] px-2 text-xs focus-within:ring-2">
           <ImagePlus className="size-4" aria-hidden="true" />
           {t(texture ? "avatar.replaceTexture" : "avatar.addTexture")}
-          <input type="file" className="sr-only" accept={imageTypes.join(",")} onChange={(event) => {
+          <input type="file" className="sr-only" accept={avatarTextureAccept} onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (file) void uploadTexture(file);

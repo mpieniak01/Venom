@@ -1,10 +1,11 @@
 import {
-  Box3, Float32BufferAttribute, InstancedMesh, Line, LoadingManager, Matrix4, Mesh, MeshPhongMaterial,
+  Box3, Float32BufferAttribute, InstancedMesh, Line, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, MeshPhongMaterial,
   MeshStandardMaterial, Points, Quaternion, TextureLoader, Vector3,
 } from "three";
 import type { BufferGeometry, Material, Object3D, Texture } from "three";
-import type { AvatarFront } from "./avatar-state";
-import { avatarFaceProfile, fitAvatarFace } from "./avatar-face-fit";
+import type { AvatarFaceRegion } from "@/lib/avatar/model-library";
+import type { AvatarFaceSupport, AvatarFront } from "./avatar-state";
+import { avatarFaceProfile, fitAvatarFace, namedAvatarFaceRegion, setAvatarFaceRegionCoordinates } from "./avatar-face-fit";
 import { rigAvatarFace } from "./avatar-face-rig";
 
 export const mouthInteriorMeshName = "Tripo_P2_mouth_interior";
@@ -14,6 +15,14 @@ export const avatarFrontAngles: Record<AvatarFront, number> = {
 
 type AvatarMorph = { weights: number[]; index: number; channel: "jaw" | "blink" };
 export type AvatarModelSource = File | string;
+type FaceRegionMapping = AvatarFaceRegion | "projected";
+type FaceMaterial = (material: Material, mapping: FaceRegionMapping) => Material;
+
+function nativeFaceRegion(mesh: Mesh, material: Material) {
+  if (!(material instanceof MeshStandardMaterial || material instanceof MeshPhongMaterial
+    || material instanceof MeshBasicMaterial)) return undefined;
+  return namedAvatarFaceRegion(material.name) ?? namedAvatarFaceRegion(mesh.name);
+}
 
 function facialMorphs(mesh: Mesh): AvatarMorph[] {
   const weights = mesh.morphTargetInfluences;
@@ -183,36 +192,73 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid model bounds");
   const originals = new Map<Mesh, Material | Material[]>();
   const morphs: AvatarMorph[] = [];
+  const nativeUv = new Set<Mesh>();
   let vertices = 0;
-  // Procedural models without UVs get a front projection in their rest pose.
-  addProjectedUv(root, center, size, front, flipY);
   root.traverse((object) => {
     if (!(object instanceof Mesh) || !object.geometry.attributes.position) return;
     vertices += object.geometry.attributes.position.count;
     originals.set(object, object.material);
+    if (object.geometry.attributes.uv) nativeUv.add(object);
   });
   if (!originals.size) throw new Error("Missing model geometry");
-  const profile = avatarFaceProfile(size, vertices);
-  if (profile && originals.size === 1) {
-    const [mesh] = originals.keys();
+  // Procedural models without UVs get a front projection for the skin only.
+  addProjectedUv(root, center, size, front, flipY);
+  const knownProfile = avatarFaceProfile(size, vertices);
+  const [first, second] = originals.keys();
+  const preRigged = originals.size === 2 && first.name === "Tripo_P2_face"
+    && second.name === mouthInteriorMeshName && first.morphTargetDictionary?.eyeBlink !== undefined;
+  const profile = preRigged
+    ? avatarFaceProfile(size, first.geometry.attributes.position.count) : knownProfile;
+  const faceMesh = profile && (preRigged || originals.size === 1) ? first : undefined;
+  const faceSupport: AvatarFaceSupport = { iris: !!faceMesh, lips: !!faceMesh };
+  let regionFit: ReturnType<typeof setAvatarFaceRegionCoordinates> | undefined;
+  if (faceMesh && profile) {
     const toPortrait = new Matrix4().makeRotationY(avatarFrontAngles[profile.front])
       .multiply(new Matrix4().makeScale(scale, scale, scale))
       .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z))
-      .multiply(mesh.matrixWorld);
-    const lining = rigAvatarFace(mesh, profile, toPortrait);
-    if (lining) {
-      lining.name = mouthInteriorMeshName;
-      mesh.add(lining);
-      originals.set(lining, lining.material);
+      .multiply(faceMesh.matrixWorld);
+    if (!preRigged) {
+      const lining = rigAvatarFace(faceMesh, profile, toPortrait);
+      if (lining) {
+        lining.name = mouthInteriorMeshName;
+        faceMesh.add(lining);
+        originals.set(lining, lining.material);
+      }
     }
+    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, toPortrait, preRigged);
   }
-  for (const mesh of originals.keys()) morphs.push(...facialMorphs(mesh));
-  function applyMaterial(override?: Material, mouth?: Material) {
+  const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
+  for (const [mesh, original] of originals) {
+    morphs.push(...facialMorphs(mesh));
+    if (mesh === faceMesh || !nativeUv.has(mesh) || mesh.name === mouthInteriorMeshName) continue;
+    const matches = new Map<Material, AvatarFaceRegion>();
+    for (const material of [original].flat()) {
+      const region = nativeFaceRegion(mesh, material);
+      if (!region) continue;
+      matches.set(material, region);
+      faceSupport[region] = true;
+    }
+    if (matches.size) nativeRegions.set(mesh, matches);
+  }
+  function applyMaterial(override?: Material, mouth?: Material, decorate?: FaceMaterial) {
     for (const [mesh, original] of originals) {
-      mesh.material = (mesh.name === mouthInteriorMeshName ? mouth : override) ?? original;
+      const base = (mesh.name === mouthInteriorMeshName ? mouth : override) ?? original;
+      const matches = nativeRegions.get(mesh);
+      if (decorate && matches) {
+        const apply = (material: Material) => {
+          const region = matches.get(material);
+          return region ? decorate(override ?? material, region) : override ?? material;
+        };
+        mesh.material = Array.isArray(original) ? original.map(apply) : apply(original);
+      } else if (decorate && mesh === faceMesh) {
+        mesh.material = Array.isArray(base) ? base.map((material) => decorate(material, "projected"))
+          : decorate(base, "projected");
+      } else {
+        mesh.material = base;
+      }
     }
   }
   root.scale.multiplyScalar(scale);
   root.position.multiplyScalar(scale).addScaledVector(center, -scale);
-  return { root, morphs, applyMaterial, faceFit: fitAvatarFace(size, vertices) };
+  return { root, morphs, applyMaterial, faceSupport, regionFit, faceFit: fitAvatarFace(size, vertices) };
 }

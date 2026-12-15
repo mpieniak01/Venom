@@ -43,6 +43,8 @@ A manual slider value, including 0%, overrides animation for that channel across
 
 **Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.
 
+Under **Eye and lip appearance**, choose **Unchanged**, **Color** or **Texture** separately for **Irises** and **Lips**. Set the intensity to suit the model's material. The panel remembers the previous color and uploaded image when you change modes. Both irises share one image. If a region cannot be identified on an imported model, its controls are disabled.
+
 | Effect in a new library | Visual characteristics |
 | --- | --- |
 | Horizontal pulse / Vertical pulse | Two wave directions with different gradation |
@@ -58,6 +60,7 @@ A manual slider value, including 0%, overrides animation for that channel across
 | Scope | How it persists |
 | --- | --- |
 | Material, color, texture, overlay visibility and strength | Saved automatically for the model |
+| Mode, color, texture and intensity for irises and lips | Saved automatically for the model. **Restore original** selects **Unchanged** for both regions |
 | Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
 | Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
 | Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |

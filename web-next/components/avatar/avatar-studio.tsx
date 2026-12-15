@@ -1,20 +1,25 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AudioLines, Crosshair, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage, type LanguageCode } from "@/lib/i18n";
 import { horizontalAvatarEffect, type AvatarEffectSettings } from "@/lib/avatar/effect-presets";
 import { AvatarComparisonControls, type AvatarComparison } from "./avatar-comparison";
 import { AvatarEffectLibrary, avatarEffectLabel, useAvatarEffects } from "./avatar-effects";
+import { AvatarFaceControls } from "./avatar-face-controls";
 import { AvatarLibraryControls, avatarLibraryModelLabel, useAvatarLibrary } from "./avatar-library";
+import type { AvatarModelSource } from "./avatar-model";
 import { AvatarStage } from "./avatar-stage";
 import { AvatarSkin, useSkinTexture } from "./avatar-skin";
 import { useAvatarOperation } from "./use-avatar-operation";
-import { avatarAppearance, type AvatarAppearance, type AvatarLibraryEntry } from "@/lib/avatar/model-library";
+import {
+  avatarAppearance, avatarFaceAppearance, type AvatarAppearance, type AvatarFaceAppearance,
+  type AvatarFaceRegion, type AvatarLibraryEntry,
+} from "@/lib/avatar/model-library";
 import {
   animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
-  type AvatarBrowserApi, type AvatarFront, type AvatarPose, type AvatarState,
+  type AvatarBrowserApi, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
 const stateNames = Object.keys(avatarStates) as (keyof typeof avatarStates)[];
@@ -113,7 +118,7 @@ function sourceStatus(hasChanged: boolean, hasOrigin: boolean) {
   return hasOrigin ? "avatar.effectSourceSaved" : "avatar.effectSourceAutomatic";
 }
 
-function AvatarFaceControls({ pose, setPose, state, sample }: Readonly<{
+function AvatarPoseControls({ pose, setPose, state, sample }: Readonly<{
   pose: AvatarPose;
   setPose: ReturnType<typeof useAvatarPose>["setPose"];
   state: AvatarState;
@@ -151,6 +156,11 @@ export function AvatarStudio() {
   const operation = useAvatarOperation();
   const library = useAvatarLibrary(resetPreview, operation);
   const selectedModel = library.selection?.entry;
+  const modelSource = library.selection?.source ?? null;
+  const [faceSupport, setFaceSupport] = useState<{ source: AvatarModelSource; regions: AvatarFaceSupport }>();
+  const reportFaceSupport = useCallback((source: AvatarModelSource, regions: AvatarFaceSupport) => {
+    setFaceSupport({ source, regions });
+  }, []);
   const { front, setOrientation } = useAvatarFront(selectedModel);
   const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
   const effects = useAvatarEffects(selectedModel?.id, operation, library.syncError);
@@ -167,8 +177,15 @@ export function AvatarStudio() {
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
   const texture = useSkinTexture(previewMaterial === "texture" ? appearance.texture : undefined);
+  const iris = avatarFaceAppearance(appearance.face, "iris");
+  const lips = avatarFaceAppearance(appearance.face, "lips");
+  const irisTexture = useSkinTexture(iris.mode === "texture" ? iris.texture : undefined);
+  const lipTexture = useSkinTexture(lips.mode === "texture" ? lips.texture : undefined);
   function setAppearance(next: AvatarAppearance) {
     if (selectedModel) library.changeAppearance(selectedModel.id, next);
+  }
+  function setFaceAppearance(region: AvatarFaceRegion, value: AvatarFaceAppearance) {
+    setAppearance({ ...appearance, face: { ...appearance.face, [region]: value } });
   }
   const canEdit = effects.canEdit;
   const canPick = !!selectedModel && !!effect && !comparison && showEffect && !library.busy;
@@ -211,9 +228,13 @@ export function AvatarStudio() {
       </header>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-5">
-          <AvatarStage source={library.selection?.source ?? null} modelName={modelName}
+          <AvatarStage source={modelSource} modelName={modelName} onFaceSupport={reportFaceSupport}
             display={{ ...pose, ...previewSettings, material: previewMaterial, front, state,
               skinColor: appearance.color, skinTexture: texture?.image, overlayStrength,
+              face: {
+                iris: { ...iris, texture: irisTexture?.image },
+                lips: { ...lips, texture: lipTexture?.image },
+              },
               compareEffects: !!comparison, playComparedEffects: comparison?.playing,
               sourcePicking: picking && state !== "OFFLINE" }}
             onSourcePicked={(origin) => {
@@ -288,6 +309,11 @@ export function AvatarStudio() {
               disabled={!!comparison || library.busy}
               failed={!!texture && !texture.image} saveFailed={library.appearanceState[selectedModel.id] === "failed"}
               onChange={setAppearance} operation={operation} />}
+            {selectedModel && <AvatarFaceControls key={`face-${selectedModel.id}`} face={appearance.face}
+              available={faceSupport?.source === modelSource ? faceSupport.regions : undefined}
+              disabled={!!comparison || library.busy || library.storage !== "ready"}
+              failed={{ iris: !!irisTexture && !irisTexture.image, lips: !!lipTexture && !lipTexture.image }}
+              onChange={setFaceAppearance} operation={operation} />}
             {previewMaterial !== "neural" && selectedModel && effect && (
               <fieldset disabled={!canEdit || !!comparison} className="space-y-3 disabled:opacity-60">
                 <label className="block space-y-1 text-sm font-medium">
@@ -325,7 +351,7 @@ export function AvatarStudio() {
               ))}
             </fieldset>}
           </section>
-          <AvatarFaceControls pose={pose} setPose={setPose} state={state} sample={sample} />
+          <AvatarPoseControls pose={pose} setPose={setPose} state={state} sample={sample} />
           {selectedModel && <section aria-label={t("avatar.model")} className="space-y-3 py-4">
             <label className="block space-y-1 text-sm">
               <span>{t("avatar.front")}</span>

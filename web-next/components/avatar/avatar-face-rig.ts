@@ -2,9 +2,9 @@ import {
   BufferGeometry, DoubleSide, Float32BufferAttribute, MathUtils, Matrix3, Mesh, MeshBasicMaterial,
   Vector3, type Matrix4,
 } from "three";
-import type { AvatarFaceProfile } from "./avatar-face-fit";
+import { avatarLipSeam, type AvatarFaceProfile } from "./avatar-face-fit";
 
-const { smoothstep, lerp, clamp } = MathUtils;
+const { smoothstep, lerp } = MathUtils;
 const bell = (v: number) => Math.exp(-v * v);
 
 // Two welded points in Mira's FBX inherit the lower lid normal on the eye.
@@ -28,14 +28,6 @@ function repairMiraEye(points: Vector3[], normals: number[], toPortrait: Matrix4
       direction.fromArray(normals, (start + k) * 3).applyNormalMatrix(toFace).y < 0);
     if (eyeSide) direction.copy(seam.normal).applyNormalMatrix(toMesh).toArray(normals, i * 3);
   }
-}
-
-// Sampled offsets in thousandths of a portrait unit from left corner to right.
-function lipSeam(x: number, face: AvatarFaceProfile) {
-  const { lipX, lipY, halfMouth, lipOffsets } = face;
-  const sample = clamp((x - lipX) / halfMouth + 1, 0, 2) * (lipOffsets.length - 1) / 2;
-  const i = Math.min(Math.floor(sample), lipOffsets.length - 2);
-  return lipY + lerp(lipOffsets[i], lipOffsets[i + 1], sample - i) / 1000;
 }
 
 function eyelidMotion({ x, y, z }: Vector3, face: AvatarFaceProfile) {
@@ -118,7 +110,7 @@ export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: M
   }
   for (let i = 0; i < position.count; i++) {
     const p = new Vector3().fromBufferAttribute(position, i).applyMatrix4(toPortrait);
-    const d = p.y - lipSeam(p.x, face);
+    const d = p.y - avatarLipSeam(p.x, face);
     points.push(p);
     distances.push(d);
     addMotion(p, d, d >= 0);

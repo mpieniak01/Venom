@@ -17,10 +17,13 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
     lamp.position.set(x, y, z);
     return lamp;
   };
-  effects.add(new HemisphereLight(0xd2f5ff, 0x263e48, 1.9),
-    light(0xddfaff, 2.8, -2.5, 3.6, 4), light(0x55e7ed, 2.6, 3.2, 1, -3));
-  studio.add(new HemisphereLight(0xfffaff, 0xffefd9, 0.68),
-    light(0xfff2dc, 2.1, 3, 5, 4), light(0xd4e7ff, 1.05, -3, 1, 3), light(0xffffee, 2.2, -1, 2, -2));
+  const effectLights = [new HemisphereLight(0xd2f5ff, 0x263e48, 1.9),
+    light(0xddfaff, 2.8, -2.5, 3.6, 4), light(0x55e7ed, 2.6, 3.2, 1, -3)];
+  const studioLights = [new HemisphereLight(0xfffaff, 0xffefd9, 0.68),
+    light(0xfff2dc, 2.1, 3, 5, 4), light(0xd4e7ff, 1.05, -3, 1, 3), light(0xffffee, 2.2, -1, 2, -2)];
+  const lamps = [...effectLights, ...studioLights].map((lamp) => ({ lamp, intensity: lamp.intensity }));
+  effects.add(...effectLights);
+  studio.add(...studioLights);
   scene.add(effects, studio);
   const skin = new MeshStandardMaterial({ roughness: 0.68, transparent: true });
   const pearl = new MeshPhysicalMaterial({
@@ -32,6 +35,7 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
   });
   let environment: WebGLRenderTarget | undefined;
   let mode: AvatarDisplay["material"] | undefined;
+  let lightingDimmed = false;
 
   function invalidateLighting() {
     scene.environment = null;
@@ -40,9 +44,12 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
     mode = undefined;
   }
 
-  function updateLighting(nextMode: AvatarDisplay["material"]) {
-    if (mode === nextMode) return;
+  function updateLighting(nextMode: AvatarDisplay["material"], dim: boolean) {
+    if (mode === nextMode && lightingDimmed === dim) return;
     mode = nextMode;
+    lightingDimmed = dim;
+    const lightScale = dim ? 0.76 : 1;
+    for (const { lamp, intensity } of lamps) lamp.intensity = intensity * lightScale;
     const useEnvironment = mode === "original" || mode === "pearl" || mode === "copper";
     studio.visible = useEnvironment || mode === "color" || mode === "texture" || mode === "natural";
     effects.visible = !studio.visible;
@@ -57,13 +64,13 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
       }
     }
     scene.environment = useEnvironment ? environment?.texture ?? null : null;
-    scene.environmentIntensity = 0.76;
+    scene.environmentIntensity = 0.76 * lightScale;
     renderer.toneMapping = useEnvironment ? ACESFilmicToneMapping : NoToneMapping;
     renderer.toneMappingExposure = useEnvironment ? 0.63 : 1;
   }
 
   function update(display: AvatarDisplay, flipY: boolean, opacity: number) {
-    updateLighting(display.material);
+    updateLighting(display.material, display.dimLighting ?? false);
     const image = mode === "texture" ? display.skinTexture : undefined;
     if (skin.map?.image !== image || (skin.map && skin.map.flipY !== flipY)) {
       skin.map?.dispose();

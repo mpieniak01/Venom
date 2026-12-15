@@ -183,59 +183,13 @@ function addProjectedUv(
   });
 }
 
-export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", flipY = true) {
-  root.updateMatrixWorld(true);
-  const box = new Box3().setFromObject(root, true);
-  const center = box.getCenter(new Vector3());
-  const size = box.getSize(new Vector3());
-  const scale = 2.2 / Math.max(size.x, size.y, size.z);
-  if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid model bounds");
-  const originals = new Map<Mesh, Material | Material[]>();
+function collectFaceBindings(
+  originals: ReadonlyMap<Mesh, Material | Material[]>,
+  nativeUv: ReadonlySet<Mesh>,
+  faceMesh: Mesh | undefined,
+  faceSupport: AvatarFaceSupport,
+) {
   const morphs: AvatarMorph[] = [];
-  const nativeUv = new Set<Mesh>();
-  let vertices = 0;
-  root.traverse((object) => {
-    if (!(object instanceof Mesh) || !object.geometry.attributes.position) return;
-    vertices += object.geometry.attributes.position.count;
-    originals.set(object, object.material);
-    if (object.geometry.attributes.uv) nativeUv.add(object);
-  });
-  if (!originals.size) throw new Error("Missing model geometry");
-  // Procedural models without UVs get a front projection for the skin only.
-  addProjectedUv(root, center, size, front, flipY);
-  const knownProfile = avatarFaceProfile(size, vertices);
-  const [first, second] = originals.keys();
-  const preRigged = originals.size === 2 && first.name === "Tripo_P2_face"
-    && second.name === mouthInteriorMeshName && first.morphTargetDictionary?.eyeBlink !== undefined;
-  const profile = preRigged
-    ? avatarFaceProfile(size, first.geometry.attributes.position.count) : knownProfile;
-  const faceMesh = profile && (preRigged || originals.size === 1) ? first : undefined;
-  const faceSupport: AvatarFaceSupport = { iris: !!faceMesh, lips: !!faceMesh, sclera: !!faceMesh };
-  let regionFit: ReturnType<typeof setAvatarFaceRegionCoordinates> | undefined;
-  if (faceMesh && profile) {
-    const toPortrait = new Matrix4().makeRotationY(avatarFrontAngles[profile.front])
-      .multiply(new Matrix4().makeScale(scale, scale, scale))
-      .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
-    const faceToPortrait = toPortrait.clone().multiply(faceMesh.matrixWorld);
-    if (preRigged) {
-      alignTripoBlink(faceMesh, profile, faceToPortrait);
-      // Bind pigment and lining colours to the original vertices before
-      // moving the corners, so the texture follows the sculpted lip border.
-      regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
-      const liningToPortrait = toPortrait.multiply(second.matrixWorld);
-      shadeMouthLining(second.geometry, profile, liningToPortrait, 3);
-      softenTripoJaw(faceMesh, profile, faceToPortrait);
-      softenTripoJaw(second, profile, liningToPortrait);
-    } else {
-      const lining = rigAvatarFace(faceMesh, profile, faceToPortrait);
-      if (lining) {
-        lining.name = mouthInteriorMeshName;
-        faceMesh.add(lining);
-        originals.set(lining, lining.material);
-      }
-      regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
-    }
-  }
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {
     morphs.push(...facialMorphs(mesh));
@@ -249,6 +203,71 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
     }
     if (matches.size) nativeRegions.set(mesh, matches);
   }
+  return { morphs, nativeRegions };
+}
+
+function findTripoRig(meshes: Iterable<Mesh>) {
+  const candidates = Array.from(meshes);
+  if (candidates.length !== 2) return;
+  const face = candidates.find(({ name }) => name === "Tripo_P2_face");
+  const lining = candidates.find(({ name }) => name === mouthInteriorMeshName);
+  if (face && lining && face.morphTargetDictionary?.eyeBlink !== undefined) return { face, lining };
+}
+
+function prepareFaceRig(
+  originals: Map<Mesh, Material | Material[]>, center: Vector3, size: Vector3, scale: number, vertices: number,
+) {
+  const tripoRig = findTripoRig(originals.keys());
+  const profile = avatarFaceProfile(size, tripoRig?.face.geometry.attributes.position.count ?? vertices);
+  const faceMesh = tripoRig?.face ?? (originals.size === 1 ? originals.keys().next().value : undefined);
+  if (!faceMesh || !profile) return {};
+  const toPortrait = new Matrix4().makeRotationY(avatarFrontAngles[profile.front])
+    .multiply(new Matrix4().makeScale(scale, scale, scale))
+    .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+  const faceToPortrait = toPortrait.clone().multiply(faceMesh.matrixWorld);
+  if (tripoRig) {
+    alignTripoBlink(faceMesh, profile, faceToPortrait);
+    // Bind pigment and lining colours to the original vertices before
+    // moving the corners, so the texture follows the sculpted lip border.
+    const regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait);
+    const liningToPortrait = toPortrait.multiply(tripoRig.lining.matrixWorld);
+    shadeMouthLining(tripoRig.lining.geometry, profile, liningToPortrait, 3);
+    softenTripoJaw(faceMesh, profile, faceToPortrait);
+    softenTripoJaw(tripoRig.lining, profile, liningToPortrait);
+    return { faceMesh, regionFit };
+  }
+
+  const lining = rigAvatarFace(faceMesh, profile, faceToPortrait);
+  if (lining) {
+    lining.name = mouthInteriorMeshName;
+    faceMesh.add(lining);
+    originals.set(lining, lining.material);
+  }
+  return { faceMesh, regionFit: setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait) };
+}
+
+export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", flipY = true) {
+  root.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(root, true);
+  const center = box.getCenter(new Vector3());
+  const size = box.getSize(new Vector3());
+  const scale = 2.2 / Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid model bounds");
+  const originals = new Map<Mesh, Material | Material[]>();
+  const nativeUv = new Set<Mesh>();
+  let vertices = 0;
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || !object.geometry.attributes.position) return;
+    vertices += object.geometry.attributes.position.count;
+    originals.set(object, object.material);
+    if (object.geometry.attributes.uv) nativeUv.add(object);
+  });
+  if (!originals.size) throw new Error("Missing model geometry");
+  // Procedural models without UVs get a front projection for the skin only.
+  addProjectedUv(root, center, size, front, flipY);
+  const { faceMesh, regionFit } = prepareFaceRig(originals, center, size, scale, vertices);
+  const faceSupport: AvatarFaceSupport = { iris: !!faceMesh, lips: !!faceMesh, sclera: !!faceMesh };
+  const { morphs, nativeRegions } = collectFaceBindings(originals, nativeUv, faceMesh, faceSupport);
   function applyMaterial(override?: Material, mouth?: Material, decorate?: FaceMaterial) {
     for (const [mesh, original] of originals) {
       const base = (mesh.name === mouthInteriorMeshName ? mouth : override) ?? original;

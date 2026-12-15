@@ -382,7 +382,7 @@ export function mountAvatarScene(
         signal.throwIfAborted();
         flipY = !/\.(glb|gltf)$/i.test(typeof source === "string" ? source : source.name);
         const prepared = prepareAvatarModel(next, getDisplay().front, flipY);
-        faceMaterial = createAvatarFaceMaterial(prepared.faceSupport, prepared.regionFit, material);
+        faceMaterial = createAvatarFaceMaterial(prepared.faceSupport, prepared.regionFit, material, flipY);
         model = prepared;
         turntable.add(prepared.root);
         sourcePicking.setModel(prepared.root);

@@ -4,7 +4,7 @@ export const irisPresets = [
 export type IrisPreset = typeof irisPresets[number];
 
 export function isIrisPreset(value: unknown): value is IrisPreset {
-  return irisPresets.some(id => id === value);
+  return typeof value === "string" && (irisPresets as readonly string[]).includes(value);
 }
 
 export function irisPresetUrl(id: IrisPreset) {

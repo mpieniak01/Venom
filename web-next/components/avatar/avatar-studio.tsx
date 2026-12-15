@@ -22,7 +22,7 @@ import {
 } from "@/lib/avatar/model-library";
 import {
   animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
-  type AvatarBrowserApi, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
+  type AvatarBrowserApi, type AvatarDisplay, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
 const stateNames = Object.keys(avatarStates) as (keyof typeof avatarStates)[];
@@ -169,6 +169,73 @@ function AvatarPoseControls({ pose, setPose, state, sample }: Readonly<{
   );
 }
 
+function useAvatarAppearanceTextures(appearance: AvatarAppearance, material: AvatarDisplay["material"]) {
+  const skinSource = appearance.skinPreset ? skinPresetUrl(appearance.skinPreset) : appearance.texture;
+  const texture = useSkinTexture(material === "texture" ? skinSource : undefined);
+  const face = activeAvatarFace(appearance);
+  const iris = avatarFaceAppearance(face, "iris");
+  const lips = avatarFaceAppearance(face, "lips");
+  const irisSource = iris.irisPreset ? irisPresetUrl(iris.irisPreset) : iris.texture;
+  const lipSource = lips.lipPreset ? lipPresetUrl(lips.lipPreset) : lips.texture;
+  const irisTexture = useSkinTexture(iris.mode === "texture" ? irisSource : undefined);
+  const lipTexture = useSkinTexture(lips.mode === "texture" ? lipSource : undefined);
+  return { texture, face, iris, lips, irisTexture, lipTexture };
+}
+
+function AvatarEffectSettingsControls({
+  overlayEffectId, overlay, overlayStrength, showEffect, effects, settings, overlayDisabled, settingsDisabled,
+  onOverlayChange, onOverlayStrengthChange, onSettingsChange,
+}: Readonly<{
+  overlayEffectId?: string;
+  overlay: boolean;
+  overlayStrength: number;
+  showEffect: boolean;
+  effects: ReturnType<typeof useAvatarEffects>["effects"];
+  settings: AvatarEffectSettings;
+  overlayDisabled: boolean;
+  settingsDisabled: boolean;
+  onOverlayChange: (id: string) => Promise<void>;
+  onOverlayStrengthChange: (strength: number) => void;
+  onSettingsChange: (patch: Partial<AvatarEffectSettings>) => void;
+}>) {
+  const { t } = useLanguage();
+  if (!overlayEffectId && !showEffect) return null;
+  return (
+    <AvatarSettingsSection title={t("avatar.effectSettings")}>
+      {overlayEffectId && (
+        <fieldset disabled={overlayDisabled} className="space-y-3 disabled:opacity-60">
+          <label className="block space-y-1 text-sm font-medium">
+            <span>{t("avatar.overlay")}</span>
+            <select className={selectClass} value={overlay ? overlayEffectId : ""}
+              onChange={(event) => void onOverlayChange(event.currentTarget.value)}>
+              <option value="">{t("avatar.noOverlay")}</option>
+              {effects.map((entry) => (
+                <option key={entry.id} value={entry.id}>{avatarEffectLabel(entry, t)}</option>
+              ))}
+            </select>
+          </label>
+          {overlay && <AvatarSlider label={t("avatar.overlayStrength")} value={overlayStrength}
+            onChange={onOverlayStrengthChange} />}
+        </fieldset>
+      )}
+      {showEffect && <fieldset disabled={settingsDisabled} className="space-y-3 disabled:opacity-50">
+        <label className="block space-y-1 text-sm">
+          <span>{t("avatar.effectDirection")}</span>
+          <select className={selectClass} value={settings.direction}
+            onChange={(event) => onSettingsChange({ direction: event.currentTarget.value === "vertical" ? "vertical" : "horizontal" })}>
+            <option value="horizontal">{t("avatar.effectDirectionHorizontal")}</option>
+            <option value="vertical">{t("avatar.effectDirectionVertical")}</option>
+          </select>
+        </label>
+        {(["gradation", "density", "glow", "speed"] as const).map((key) => (
+          <AvatarSlider key={key} label={t(`avatar.${key}`)} value={settings[key]}
+            onChange={(value) => onSettingsChange({ [key]: value })} />
+        ))}
+      </fieldset>}
+    </AvatarSettingsSection>
+  );
+}
+
 export function AvatarStudio() {
   const { t, language } = useLanguage();
   const { pose, setPose } = useAvatarPose();
@@ -196,17 +263,8 @@ export function AvatarStudio() {
   const appearance = avatarAppearance(selectedModel);
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
-  const skinSource = appearance.skinPreset ? skinPresetUrl(appearance.skinPreset) : appearance.texture;
-  const texture = useSkinTexture(previewMaterial === "texture" ? skinSource : undefined);
-  const face = activeAvatarFace(appearance);
-  const iris = avatarFaceAppearance(face, "iris");
-  const lips = avatarFaceAppearance(face, "lips");
-  const irisTexture = useSkinTexture(iris.mode === "texture"
-    ? iris.irisPreset ? irisPresetUrl(iris.irisPreset) : iris.texture
-    : undefined);
-  const lipTexture = useSkinTexture(lips.mode === "texture"
-    ? lips.lipPreset ? lipPresetUrl(lips.lipPreset) : lips.texture
-    : undefined);
+  const { texture, face, iris, lips, irisTexture, lipTexture } =
+    useAvatarAppearanceTextures(appearance, previewMaterial);
   function setAppearance(next: AvatarAppearance) {
     if (selectedModel) library.changeAppearance(selectedModel.id, next);
   }
@@ -247,7 +305,8 @@ export function AvatarStudio() {
   }
 
   const state = sample.speech === "speaking" ? "SPEAKING" : pose.state;
-  const canShowOverlay = previewMaterial !== "neural" && !!selectedModel && !!effect;
+  const visibleEffect = comparedEffect ?? effect;
+  const overlayEffect = previewMaterial !== "neural" && selectedModel && effect ? visibleEffect : undefined;
 
   return (
     <div className="space-y-5">
@@ -307,6 +366,9 @@ export function AvatarStudio() {
             comparing={!!comparison} onApply={applyEffect} />
         </div>
         <aside className="card-shell divide-y divide-[color:var(--ui-border)] rounded-3xl px-4 sm:px-5">
+          {selectedModel && library.appearanceState[selectedModel.id] === "failed" && (
+            <p role="alert" className="py-3 text-xs text-amber-300">{t("avatar.skinSaveError")}</p>
+          )}
           <AvatarSettingsSection title={t("avatar.state")} open>
             <div className="flex flex-wrap gap-2">
               {stateNames.map((name) => (
@@ -334,7 +396,7 @@ export function AvatarStudio() {
             </div>
             {selectedModel && <AvatarSkin key={selectedModel.id} appearance={appearance}
               disabled={!!comparison || library.busy}
-              failed={!!texture && !texture.image} saveFailed={library.appearanceState[selectedModel.id] === "failed"}
+              failed={!!texture && !texture.image}
               onChange={setAppearance} operation={operation} />}
           </AvatarSettingsSection>
           {selectedModel && <AvatarSettingsSection title={t("avatar.faceAppearance")}>
@@ -344,44 +406,19 @@ export function AvatarStudio() {
               failed={{ iris: !!irisTexture && !irisTexture.image, lips: !!lipTexture && !lipTexture.image }}
               onChange={setFaceAppearance} operation={operation} />
           </AvatarSettingsSection>}
-          {(canShowOverlay || showEffect) && <AvatarSettingsSection title={t("avatar.effectSettings")}>
-            {canShowOverlay && (
-              <fieldset disabled={!canEdit || !!comparison} className="space-y-3 disabled:opacity-60">
-                <label className="block space-y-1 text-sm font-medium">
-                  <span>{t("avatar.overlay")}</span>
-                  <select className={selectClass} value={overlay ? (comparedEffect ?? effect).id : ""}
-                    onChange={async (event) => {
-                      const id = event.currentTarget.value;
-                      if (!id) {
-                        setSourceTarget(undefined);
-                        setAppearance({ ...appearance, overlay: false });
-                      } else if (await effects.assign(id)) applyEffect();
-                    }}>
-                    <option value="">{t("avatar.noOverlay")}</option>
-                    {effects.effects.map((entry) => (
-                      <option key={entry.id} value={entry.id}>{avatarEffectLabel(entry, t)}</option>
-                    ))}
-                  </select>
-                </label>
-                {overlay && <AvatarSlider label={t("avatar.overlayStrength")} value={overlayStrength}
-                  onChange={(value) => setAppearance({ ...appearance, overlayStrength: value })} />}
-              </fieldset>
-            )}
-            {showEffect && <fieldset disabled={!selectedModel || !!comparison || library.busy} className="space-y-3 disabled:opacity-50">
-              <label className="block space-y-1 text-sm">
-                <span>{t("avatar.effectDirection")}</span>
-                <select className={selectClass} value={previewSettings.direction}
-                  onChange={(event) => editEffect({ direction: event.currentTarget.value === "vertical" ? "vertical" : "horizontal" })}>
-                  <option value="horizontal">{t("avatar.effectDirectionHorizontal")}</option>
-                  <option value="vertical">{t("avatar.effectDirectionVertical")}</option>
-                </select>
-              </label>
-              {(["gradation", "density", "glow", "speed"] as const).map((key) => (
-                <AvatarSlider key={key} label={t(`avatar.${key}`)} value={previewSettings[key]}
-                  onChange={(value) => editEffect({ [key]: value })} />
-              ))}
-            </fieldset>}
-          </AvatarSettingsSection>}
+          <AvatarEffectSettingsControls
+            overlayEffectId={overlayEffect?.id}
+            overlay={overlay} overlayStrength={overlayStrength} showEffect={showEffect}
+            effects={effects.effects} settings={previewSettings}
+            overlayDisabled={!canEdit || !!comparison} settingsDisabled={!selectedModel || !!comparison || library.busy}
+            onOverlayChange={async (id) => {
+              if (!id) {
+                setSourceTarget(undefined);
+                setAppearance({ ...appearance, overlay: false });
+              } else if (await effects.assign(id)) applyEffect();
+            }}
+            onOverlayStrengthChange={(value) => setAppearance({ ...appearance, overlayStrength: value })}
+            onSettingsChange={editEffect} />
           <AvatarPoseControls pose={pose} setPose={setPose} state={state} sample={sample} />
           {selectedModel && <AvatarSettingsSection title={t("avatar.model")}>
             <label className="block space-y-1 text-sm">

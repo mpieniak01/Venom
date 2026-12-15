@@ -4,6 +4,7 @@ import { it } from "node:test";
 import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh,
   MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Raycaster, Texture, Vector3,
+  type WebGLRenderer,
 } from "three";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -14,9 +15,40 @@ import {
 } from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
+import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
 import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
+
+it("uses the native texture orientation for glTF and FBX while preserving projected coordinates", () => {
+  const support = { iris: true, lips: true };
+  const shaderSource = "#include <begin_vertex>";
+  const nativeGlTf = createAvatarFaceMaterial(support, undefined, new MeshPhongMaterial(), false);
+  const nativeFbx = createAvatarFaceMaterial(support, undefined, new MeshPhongMaterial(), true);
+  const base = new MeshStandardMaterial();
+  for (const region of ["iris", "lips", "projected"] as const) {
+    const source = (faceMaterial: typeof nativeGlTf) => {
+      const material = faceMaterial.decorate(base, region);
+      const shader = {
+        uniforms: {}, vertexShader: shaderSource, fragmentShader: "#include <map_fragment>",
+      } as Parameters<typeof material.onBeforeCompile>[0];
+      material.onBeforeCompile(shader, {} as WebGLRenderer);
+      return { vertex: shader.vertexShader, key: material.customProgramCacheKey() };
+    };
+    const gltf = source(nativeGlTf);
+    const fbx = source(nativeFbx);
+    if (region === "projected") {
+      assert.equal(gltf.vertex, fbx.vertex);
+      assert.ok(gltf.vertex.includes(`vAvatarFaceRegion = ${avatarFaceRegionAttribute};`));
+    } else {
+      assert.ok(gltf.vertex.includes("vAvatarFaceRegion = vec4(uv.x, 1. - uv.y, 0., 0.);"));
+      assert.ok(fbx.vertex.includes("vAvatarFaceRegion = vec4(uv, 0., 0.);"));
+      assert.notEqual(gltf.key, fbx.key);
+    }
+  }
+  nativeGlTf.dispose();
+  nativeFbx.dispose();
+});
 
 it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {
   for (const reduced of [true, false]) {
@@ -450,6 +482,25 @@ it("clips Tripo 2 irises at the inner rims and follows both lobes of the upper l
     assert.ok(closed.length > 1);
     assert.ok(Math.max(...closed) - Math.min(...closed) < 0.007);
   }
+});
+
+it("preserves Tripo 2's face controls when the lining is loaded before the face", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const parent = face.parent;
+  assert.ok(parent);
+  assert.equal(lining.parent, parent);
+  parent.remove(face);
+  parent.add(face);
+  assert.ok(parent.children.indexOf(lining) < parent.children.indexOf(face));
+  const { faceSupport, morphs, regionFit } = prepareAvatarModel(scene, "+X");
+  assert.deepEqual(faceSupport, { iris: true, lips: true, sclera: true });
+  assert.ok(regionFit);
+  assert.ok(face.geometry.getAttribute(avatarFaceRegionAttribute));
+  assert.ok(lining.geometry.getAttribute("color"));
+  assert.deepEqual(morphs.map(({ channel }) => channel).sort(), ["blink", "jaw", "jaw"]);
 });
 
 it("ships a blinking Tripo 2 GLB without visible movement along the resting lips", async () => {

@@ -87,11 +87,10 @@ export function TextureGallery<Preset extends string>({ presets, selected, onSel
   );
 }
 
-export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange, operation }: Readonly<{
+export function AvatarSkin({ appearance, disabled, failed, onChange, operation }: Readonly<{
   appearance: AvatarAppearance;
   disabled: boolean;
   failed: boolean;
-  saveFailed: boolean;
   onChange: (appearance: AvatarAppearance) => void;
   operation: ReturnType<typeof useAvatarOperation>;
 }>) {
@@ -169,8 +168,8 @@ export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange,
         </div>
       )}
       <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.skinHint")}</p>
-      {(saveFailed || failed || uploadError) && (
-        <p role="alert" className="text-xs text-amber-300">{t(saveFailed ? "avatar.skinSaveError" : "avatar.textureError")}</p>
+      {(failed || uploadError) && (
+        <p role="alert" className="text-xs text-amber-300">{t("avatar.textureError")}</p>
       )}
     </fieldset>
   );

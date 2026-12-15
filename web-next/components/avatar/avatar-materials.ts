@@ -76,7 +76,9 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
       skin.needsUpdate = true;
     }
     skin.color.set(image ? "#ffffff" : display.skinColor ?? "#c78c68");
-    const surface = mode === "pearl" ? pearl : mode === "copper" ? copper : skin;
+    let surface = skin;
+    if (mode === "pearl") surface = pearl;
+    if (mode === "copper") surface = copper;
     surface.opacity = opacity;
     return surface;
   }
@@ -288,17 +290,18 @@ export function scleraStrength(
   return material === "color" || material === "texture" ? MathUtils.smoothstep(setting.strength, 0, 0.7) : 0;
 }
 
+function regionUniforms() {
+  return {
+    mode: { value: 0 },
+    strength: { value: 0 },
+    color: { value: new Color() },
+    map: { value: null as Texture | null },
+  };
+}
+
 export function createAvatarFaceMaterial(
-  support: AvatarFaceSupport, fit: AvatarFaceRegionFit | undefined, neural: Material,
+  support: AvatarFaceSupport, fit: AvatarFaceRegionFit | undefined, neural: Material, nativeFlipY: boolean,
 ) {
-  function regionUniforms() {
-    return {
-      mode: { value: 0 },
-      strength: { value: 0 },
-      color: { value: new Color() },
-      map: { value: null as Texture | null },
-    };
-  }
   const iris = regionUniforms();
   const lips = regionUniforms();
   const eyeOpen = { value: 1 };
@@ -373,12 +376,16 @@ export function createAvatarFaceMaterial(
   function cloneBase(base: Paintable, mapping: Mapping) {
     const painted = base.clone();
     const isProjected = mapping === "projected";
-    const define = isProjected ? "#define AVATAR_PROJECTED_REGIONS\n" : mapping === "iris" ? "#define AVATAR_NATIVE_IRIS\n" : "";
+    let define = "";
+    if (isProjected) define = "#define AVATAR_PROJECTED_REGIONS\n";
+    if (mapping === "iris") define = "#define AVATAR_NATIVE_IRIS\n";
     const attribute = isProjected ? `attribute vec4 ${avatarFaceRegionAttribute};\n` : "";
-    const coordinates = isProjected ? avatarFaceRegionAttribute : "vec4(uv, 0., 0.)";
+    // Face maps share one flipped upload. Adapt native glTF UVs before atlas sampling.
+    const nativeCoordinates = nativeFlipY ? "vec4(uv, 0., 0.)" : "vec4(uv.x, 1. - uv.y, 0., 0.)";
+    const coordinates = isProjected ? avatarFaceRegionAttribute : nativeCoordinates;
     const isNeural = base === neural;
 
-    painted.customProgramCacheKey = () => `${base.customProgramCacheKey()}-avatar-face-v2-${mapping}`;
+    painted.customProgramCacheKey = () => `${base.customProgramCacheKey()}-avatar-face-v2-${mapping}-${nativeFlipY}`;
     painted.onBeforeCompile = (shader, renderer) => {
       base.onBeforeCompile(shader, renderer);
       Object.assign(shader.uniforms, uniforms);

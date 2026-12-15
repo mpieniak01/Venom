@@ -43,6 +43,18 @@ A manual slider value, including 0%, overrides animation for that channel across
 
 **Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.
 
+**Pearl** and **Copper** are full-face materials. Under **Skin tone**, choose **Marble**, **Malachite** or an uploaded texture. Expand the sections on the right to reach material, expression and effect controls.
+
+**Natural** uses an adjustable skin tone and adds subtle skin detail. It starts without an effect overlay. You can enable an overlay or customize the eyes and lips in this mode. Natural has its own eye and lip settings for each model, which the panel restores when you return to it.
+
+Under **Eye and lip appearance**, choose **Unchanged**, **Color** or **Texture** separately for **Irises** and **Lips**. Set the intensity to suit the model's material. The panel remembers the previous color and uploaded image when you change modes. Both irises share one image. If a region cannot be identified on an imported model, its controls are disabled.
+
+Under **Irises → Texture**, pick one of nine [MakeHuman textures](../web-next/public/avatar/irises/README.md). Each model remembers its selection. To switch back to your uploaded texture, click its filename below the presets.
+
+Under **Lips → Texture**, choose **Natural rose**, **Peach** or **Warm brown** from the [built-in lip textures](../web-next/public/avatar/lips/README.md), or upload your own image.
+
+Models with mapped eyelids remember their **Eye whites** setting. **Auto** preserves the previous shading for custom skin with active iris paint. **White** adds eye whites independently of the iris. **None** reveals the underlying material, which may already include white eyes.
+
 | Effect in a new library | Visual characteristics |
 | --- | --- |
 | Horizontal pulse / Vertical pulse | Two wave directions with different gradation |
@@ -58,6 +70,7 @@ A manual slider value, including 0%, overrides animation for that channel across
 | Scope | How it persists |
 | --- | --- |
 | Material, color, texture, overlay visibility and strength | Saved automatically for the model |
+| Mode, color, texture and intensity for irises and lips | Saved automatically for the model. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
 | Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
 | Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
 | Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |
@@ -117,7 +130,10 @@ States are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` and `OF
 ### Storage and extensions
 
 - The [storage layer](../web-next/lib/avatar/model-library.ts) uses IndexedDB `venom-avatar-library` version 8. `models` holds active entries, `files` holds original imports, `model-archive` holds originals and checkpoints, `effects` stores presets, `effect-assignments` stores assignments and `effect-origins` stores points for model and effect pairs. `localStorage` stores `venom:avatar:active-model`. The ID `tripo-p2-open-mouth` preserves compatibility with earlier settings.
-- **New models** should include `jawOpen` or `mouthOpen` and `eyeBlink` or separate left and right blink channels. `avatar-face-fit.ts` recognizes measured models by vertex count and aspect ratios. For new geometry, verify the front axis, eyes, chin and lip seam at 11 points. `avatar-face-rig.ts` separates the lips and adds eyelid motion at load time for compatible meshes without native expressions. The source remains unchanged.
+- **New models** should include `jawOpen` or `mouthOpen` and `eyeBlink` or separate left and right blink channels. `avatar-face-fit.ts` recognizes measured models by vertex count and aspect ratios. For new geometry, verify the front axis, eyes, chin and lip seam at 11 points. `avatar-face-rig.ts` separates the lips and adds eyelid motion at load time for compatible meshes without native expressions. It also corrects Tripo 2's eyelid closure at load time.
+- **Color and texture placement** uses measurements from the resting mesh. For each eye, sample the inner edges of both lids at 21 positions spaced a quarter of an iris radius apart. When iris styling is active over a custom complexion, the exposed sclera uses a neutral shade. With **Auto**, the original material retains its own sclera. **White** adds eye whites over the original material. Sample the outer vermilion border of both lips at 21 positions from corner to corner. Check iris visibility and lip contours at 0%, 50% and 100% movement. The underlying material shows through the lips even at full intensity.
+- **Mouth opening** follows the curved lip seam. The outer 9–18% of each half of the mouth stays in contact, depending on the model. Tripo 2 uses the same adjustment for the skin and the mouth lining at load time. Check the corners at 0%, 15%, 50% and 100% jaw opening.
+- **Tripo 2 mouth width** is about 85% of the pupil spacing after loading. The viewer moves the corners inward after binding colours and textures to the vertices. The central lip shape at rest and the source files stay intact. The preview also reduces vertical jaw travel on the skin and mouth lining, tapering the opening near the corners. Regenerating the GLB from the FBX requires no manual narrowing.
 - **New effects** belong in [effect-presets.ts](../web-next/lib/avatar/effect-presets.ts). For a new surface type, add a `*-surface.ts` shader, register it in `avatar-scene.ts` and integrate it with `avatar-sparks.ts` if needed. Account for the source point, overlay, face profile and blinking. Add a label in `avatar-effects.tsx` and [PL, EN and DE translations](../web-next/lib/i18n/locales/avatar/). To distribute the effect to existing libraries, add an IndexedDB migration in the next version that preserves previous user deletions.
 - **Source picking** uses a raycast against the mesh in `avatar-source-picking.ts`. The point is stored in the model's rest coordinate system. When triangle indices and barycentric coordinates are available, the marker follows deformations.
 

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
 import type { AvatarModelSource } from "./avatar-model";
-import type { AvatarDisplay } from "./avatar-state";
+import type { AvatarDisplay, AvatarFaceSupport } from "./avatar-state";
 import type { mountAvatarScene } from "./avatar-scene";
 
 type Scene = ReturnType<typeof mountAvatarScene>;
@@ -22,11 +22,12 @@ const backgrounds = {
   hologram: "radial-gradient(ellipse at 50% 62%, #101b31, #050710 62%, #020308)",
 };
 
-export function AvatarStage({ source, display, modelName, onSourcePicked }: Readonly<{
+export function AvatarStage({ source, display, modelName, onSourcePicked, onFaceSupport }: Readonly<{
   source: AvatarModelSource | null;
   display: AvatarDisplay;
   modelName?: string;
   onSourcePicked?: (source: AvatarEffectSource) => void;
+  onFaceSupport?: (source: AvatarModelSource, support: AvatarFaceSupport) => void;
 }>) {
   const t = useTranslation();
   const container = useRef<HTMLDivElement>(null);
@@ -64,13 +65,17 @@ export function AvatarStage({ source, display, modelName, onSourcePicked }: Read
     if (!scene) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void scene.replaceModel(request.source, signal).then(() => {
-      if (!signal.aborted) setStatus({ request, error: false });
+    void scene.replaceModel(request.source, signal).then((support) => {
+      if (signal.aborted) return;
+      setStatus({ request, error: false });
+      if (request.source && support) onFaceSupport?.(request.source, support);
     }).catch(() => {
-      if (!signal.aborted) setStatus({ request, error: true });
+      if (signal.aborted) return;
+      setStatus({ request, error: true });
+      if (request.source) onFaceSupport?.(request.source, { iris: false, lips: false });
     });
     return () => controller.abort();
-  }, [scene, request]);
+  }, [scene, request, onFaceSupport]);
 
   const loading = source !== null && (!scene || status?.request !== request);
   const modelError = status?.request === request && status.error;

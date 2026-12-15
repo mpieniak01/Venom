@@ -3,17 +3,52 @@ import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh,
-  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Texture, Vector3,
+  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Raycaster, Texture, Vector3,
+  type WebGLRenderer,
 } from "three";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
-import { fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
+import {
+  avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
+  setAvatarFaceRegionCoordinates,
+} from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
+import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
 import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
+
+it("uses the native texture orientation for glTF and FBX while preserving projected coordinates", () => {
+  const support = { iris: true, lips: true };
+  const shaderSource = "#include <begin_vertex>";
+  const nativeGlTf = createAvatarFaceMaterial(support, undefined, new MeshPhongMaterial(), false);
+  const nativeFbx = createAvatarFaceMaterial(support, undefined, new MeshPhongMaterial(), true);
+  const base = new MeshStandardMaterial();
+  for (const region of ["iris", "lips", "projected"] as const) {
+    const source = (faceMaterial: typeof nativeGlTf) => {
+      const material = faceMaterial.decorate(base, region);
+      const shader = {
+        uniforms: {}, vertexShader: shaderSource, fragmentShader: "#include <map_fragment>",
+      } as Parameters<typeof material.onBeforeCompile>[0];
+      material.onBeforeCompile(shader, {} as WebGLRenderer);
+      return { vertex: shader.vertexShader, key: material.customProgramCacheKey() };
+    };
+    const gltf = source(nativeGlTf);
+    const fbx = source(nativeFbx);
+    if (region === "projected") {
+      assert.equal(gltf.vertex, fbx.vertex);
+      assert.ok(gltf.vertex.includes(`vAvatarFaceRegion = ${avatarFaceRegionAttribute};`));
+    } else {
+      assert.ok(gltf.vertex.includes("vAvatarFaceRegion = vec4(uv.x, 1. - uv.y, 0., 0.);"));
+      assert.ok(fbx.vertex.includes("vAvatarFaceRegion = vec4(uv, 0., 0.);"));
+      assert.notEqual(gltf.key, fbx.key);
+    }
+  }
+  nativeGlTf.dispose();
+  nativeFbx.dispose();
+});
 
 it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {
   for (const reduced of [true, false]) {
@@ -48,6 +83,25 @@ it("registers eye centers, aperture and lip seams from the four imported meshes 
   ];
   for (const { name, size, count, eyes: [left, right, y, z], height, mouth } of samples) {
     const bounds = new Vector3().fromArray(size);
+    const profile = avatarFaceProfile(bounds, count);
+    assert.ok(profile);
+    const { sclera, lids } = setAvatarFaceRegionCoordinates(new Mesh(new PlaneGeometry()), profile, new Matrix4());
+    assert.ok(sclera[0] > 0 && sclera[0] < 0.11);
+    assert.ok(sclera[1] >= 0 && sclera[1] < 0.58);
+    assert.ok(lids.every(rim => rim.x <= rim.y && rim.z <= rim.w));
+    if (name === "Vega") assert.ok(lids[18].y > lids[18].x && lids[2].w > lids[2].z);
+    if (name === "Tutankhamun") assert.ok(lids[2].y > lids[2].x && lids[19].w > lids[19].z);
+    const { lipX, lipY, halfMouth, lipOffsets } = profile;
+    for (let i = 0; i < lipOffsets.length - 1; i++) {
+      const a = lipY + lipOffsets[i] / 1000;
+      const b = lipY + lipOffsets[i + 1] / 1000;
+      for (let k = 0; k <= 10; k++) {
+        const x = lipX + halfMouth * (2 * (i + k / 10) / (lipOffsets.length - 1) - 1);
+        const y = avatarLipSeam(x, profile);
+        assert.ok(y >= Math.min(a, b) - 1e-8 && y <= Math.max(a, b) + 1e-8);
+        if (k === 0) assert.ok(Math.abs(y - a) < 1e-8);
+      }
+    }
     const fit = fitAvatarFace(bounds.clone().multiplyScalar(5), count);
     assert.ok(fit);
     assert.equal(fit.name, name);
@@ -85,6 +139,22 @@ it("loads archived heads without shifting their neutral vertices or separating t
     const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
     for (let i = 0; i < lining.geometry.attributes.position.count; i += 6) {
       assert.ok(lining.getVertexPosition(i, new Vector3()).equals(lining.getVertexPosition(i + 5, new Vector3())));
+    }
+  }
+});
+
+it("keeps the inside of Vega's mouth visible across the left corner as the jaw opens", () => {
+  const file = readFileSync(new URL("../../data/avatar/source/adybemkpPAqaw-QPMMZkV_model.fbx", import.meta.url));
+  const root = new FBXLoader().parse(new Uint8Array(file).buffer, "");
+  const model = prepareAvatarModel(root, "+X");
+  root.updateMatrixWorld(true);
+  const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
+  for (const weight of [0.5, 1]) {
+    for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
+    for (const z of [0.137, 0.145, 0.155]) {
+      // Sample just inside the shortened opening, near the rising crease.
+      const ray = new Raycaster(new Vector3(1, -0.275, z), new Vector3(-1, 0, 0));
+      assert.ok(ray.intersectObject(lining).length > 0);
     }
   }
 });
@@ -189,7 +259,7 @@ it("defaults the mask to its original palette and keeps user choices on renamed 
 });
 
 it("keeps the selected base in overlays and temporary A/B previews, including zero strength", () => {
-  for (const mode of ["original", "color", "texture", "clay"] as const) {
+  for (const mode of ["original", "color", "texture", "clay", "pearl", "copper"] as const) {
     const base = { mode, color: "#cc9876" };
     const plain = { material: mode, overlay: false, overlayStrength: 0, showEffect: false };
     assert.deepEqual(avatarLayers(base, true, false), plain);
@@ -309,6 +379,128 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
       assert.ok(tip.y > (inner.top.y + inner.bottom.y) / 2);
     }
   }
+});
+
+it("narrows Tripo 2's corners while preserving the bow and the pigment coordinates", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const original = face.geometry.attributes.position.clone();
+  const rim = lining.geometry.attributes.position;
+  const width = () => Math.abs(rim.getZ(0) - rim.getZ(rim.count - 11));
+  const before = width();
+  const { regionFit } = prepareAvatarModel(scene, "+X");
+  assert.ok(regionFit);
+  const ratio = width() / (regionFit.right[0] - regionFit.left[0]);
+  assert.ok(ratio > 0.84 && ratio < 0.86);
+  assert.ok(width() / before > 0.90 && width() / before < 0.92);
+  const { position, normal } = face.geometry.attributes;
+  const mask = face.geometry.getAttribute(avatarFaceRegionAttribute);
+  const n = new Vector3();
+  for (let i = 0; i < original.count; i++) {
+    const side = original.getZ(i);
+    assert.ok(Math.abs(mask.getX(i) + side) < 1e-6);
+    assert.equal(position.getY(i), original.getY(i));
+    if (Math.abs(side) < 0.14 || original.getY(i) > -0.29 || original.getX(i) < 0.42) {
+      assert.equal(position.getZ(i), side);
+    } else if (position.getZ(i) !== side) {
+      // Only the lip pads may now extend beyond the raw GLB contour.
+      const onPad = Math.abs(side) < 0.264 && Math.abs(original.getY(i) + 0.502) < 0.11
+        && original.getX(i) > 0.57;
+      const delta = Math.abs(position.getZ(i)) - Math.abs(side);
+      assert.ok(delta < (onPad ? 0.005 : 0));
+      assert.ok(Math.abs(n.fromBufferAttribute(normal, i).length() - 1) < 1e-6);
+    }
+  }
+});
+
+it("keeps Tripo 2's outer lip creases in contact and shades the attached lining", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const model = prepareAvatarModel(scene, "+X");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const { position, color } = lining.geometry.attributes;
+  assert.equal(position.count, color.count);
+  for (const weight of [0, 0.15, 0.5, 1]) {
+    for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
+    // Portrait-space measurements before extending the pads. Sample the
+    // rim at the vertices nearest the midpoint of the lateral pigment fade.
+    const x = (i: number) => -lining.getVertexPosition(i, new Vector3()).z;
+    const right = x(0), left = x(position.count - 11);
+    assert.ok(Math.abs(right - 0.266558) < 1e-6 && Math.abs(left + 0.261865) < 1e-6);
+    assert.ok(Math.abs((right - x(7 * 12)) / 0.055038 - 0.75) < 0.0001);
+    assert.ok(Math.abs((x(30 * 12) - left) / 0.051187 - 0.75) < 0.0001);
+    const skin = visibleLipPositions(face);
+    let gap = 0;
+    const open: number[] = [];
+    // Both endpoints of each quad pair, including the final corner.
+    for (let segment = 0; segment < position.count; segment += 12) {
+      for (const [upper, lower] of [[0, 8], [1, 10]]) {
+        const i = segment + upper;
+        const top = lining.getVertexPosition(i, new Vector3());
+        const bottom = lining.getVertexPosition(segment + lower, new Vector3());
+        assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
+        if (weight === 0 || Math.abs(top.z) > 0.25) assert.ok(top.equals(bottom));
+        if (top.y > bottom.y) open.push(top.z);
+        if (Math.abs(top.z) < 0.02) assert.ok(color.getX(i) < color.getX(segment + lower));
+        gap = Math.max(gap, top.y - bottom.y);
+      }
+    }
+    assert.ok(Math.abs(gap - weight * 0.1706) < 0.0001);
+    if (weight > 0) {
+      const span = Math.max(...open) - Math.min(...open);
+      assert.ok(Math.abs(span - 0.4886) < 0.0001);
+    }
+  }
+});
+
+it("clips Tripo 2 irises at the inner rims and follows both lobes of the upper lip", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const { regionFit } = prepareAvatarModel(scene, "+X");
+  assert.ok(regionFit);
+  const { lips, lids, left, right } = regionFit;
+  assert.deepEqual(regionFit.sclera, [0.11, 0.58]);
+  const eyeNormal = new Vector3(0, 0, 1).applyMatrix3(regionFit.portraitNormalToMesh).normalize();
+  assert.ok(eyeNormal.distanceTo(new Vector3(1, 0, 0)) < 1e-5, "eye highlights follow the +X front of Tripo");
+  assert.ok(lips[8].y > lips[10].y && lips[12].y > lips[10].y);
+  assert.ok(lips[10].x < lips[5].x && lips[10].x < lips[15].x);
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const coords = face.geometry.getAttribute(avatarFaceRegionAttribute);
+  assert.equal(lids.length, 21);
+  for (const [eye, lower, upper] of [[left, lids[10].x, lids[10].y], [right, lids[10].z, lids[10].w]] as const) {
+    const [x, y, radius, depth] = eye;
+    assert.ok(y - radius < lower && lower < y && y < upper && upper < y + radius);
+    const closed: number[] = [];
+    for (let i = 0; i < coords.count; i++) {
+      if (Math.abs(coords.getX(i) - x) > 0.02 || Math.abs(coords.getZ(i) - depth) > 0.03) continue;
+      const restY = coords.getY(i);
+      if (restY >= lower && restY <= upper) closed.push(restY + coords.getW(i));
+    }
+    assert.ok(closed.length > 1);
+    assert.ok(Math.max(...closed) - Math.min(...closed) < 0.007);
+  }
+});
+
+it("preserves Tripo 2's face controls when the lining is loaded before the face", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const lining = scene.getObjectByName(mouthInteriorMeshName) as Mesh;
+  const parent = face.parent;
+  assert.ok(parent);
+  assert.equal(lining.parent, parent);
+  parent.remove(face);
+  parent.add(face);
+  assert.ok(parent.children.indexOf(lining) < parent.children.indexOf(face));
+  const { faceSupport, morphs, regionFit } = prepareAvatarModel(scene, "+X");
+  assert.deepEqual(faceSupport, { iris: true, lips: true, sclera: true });
+  assert.ok(regionFit);
+  assert.ok(face.geometry.getAttribute(avatarFaceRegionAttribute));
+  assert.ok(lining.geometry.getAttribute("color"));
+  assert.deepEqual(morphs.map(({ channel }) => channel).sort(), ["blink", "jaw", "jaw"]);
 });
 
 it("ships a blinking Tripo 2 GLB without visible movement along the resting lips", async () => {

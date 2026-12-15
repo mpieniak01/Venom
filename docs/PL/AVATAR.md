@@ -43,6 +43,18 @@ Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego 
 
 **Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.
 
+**Perła** i **Miedź** to materiały całej twarzy. W sekcji **Karnacja** wybierz **Marmur**, **Malachit** lub własną teksturę. Rozwiń sekcje po prawej, aby przejść do ustawień materiału, mimiki i efektów.
+
+**Naturalna** korzysta z wybranej karnacji i dodaje subtelne detale skóry. Startuje z wyłączoną nakładką efektu. W tym trybie możesz włączyć nakładkę oraz dostosować oczy i usta. Ustawienia oczu i ust w trybie naturalnym są zapisywane osobno dla każdego modelu i wracają po ponownym wybraniu tego trybu.
+
+W sekcji **Wygląd oczu i ust** wybierz osobno dla **Tęczówek** i **Warg** tryb **Bez zmian**, **Kolor** albo **Tekstura**. Ustaw intensywność, aby dopasować wygląd do materiału modelu. Po zmianie trybu panel pamięta poprzedni kolor i wgrany obraz. Tęczówki korzystają z jednego obrazu dla obu oczu. Dla importu bez rozpoznanego obszaru panel wyłączy jego ustawienia.
+
+W sekcji **Tęczówki → Tekstura** wybierz jedną z dziewięciu [tekstur MakeHuman](../../web-next/public/avatar/irises/README.md). Każdy model pamięta własny wybór. Aby wrócić do wgranej tekstury, kliknij nazwę pliku pod galerią.
+
+W sekcji **Wargi → Tekstura** wybierz **Naturalny róż**, **Brzoskwinia** lub **Ciepły brąz** z [wbudowanej biblioteki tekstur ust](../../web-next/public/avatar/lips/README.md) albo wgraj własny obraz.
+
+Na modelach z rozpoznanym konturem powiek ustaw **Białka oczu** osobno dla każdego modelu. **Auto** zachowuje dotychczasowe rozjaśnianie przy własnej karnacji i aktywnych tęczówkach. **Białe** rozjaśnia białka niezależnie od tęczówki. **Brak** wyłącza nakładkę i odsłania materiał bazowy, który może już mieć białe oczy.
+
 | Efekt w nowej bibliotece | Co widać w podglądzie |
 | --- | --- |
 | Impuls poziomy / Impuls pionowy | Dwa kierunki fali z różną gradacją |
@@ -58,6 +70,7 @@ Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego 
 | Zakres | Sposób zapisu |
 | --- | --- |
 | Materiał, kolor, tekstura, włączenie i siła nakładki | Zapis automatyczny dla modelu |
+| Tryb, kolor, tekstura i intensywność tęczówek oraz warg | Zapis automatyczny dla modelu. **Przywróć oryginał** czyści ustawienia obu obszarów, również w wariancie Naturalna. Aby je odzyskać, przywróć wcześniej zapisany stan modelu |
 | Kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
 | Punkt źródłowy | **Zapisz punkt dla modelu** zapisuje punkt dla pary model–efekt. Zapis nowego efektu również przenosi punkt na ten wariant dla bieżącego modelu |
 | Wygląd przed eksperymentem | **Zapisz stan modelu** zachowuje nazwę, wygląd i jeden bieżący efekt wraz z punktem |
@@ -117,7 +130,10 @@ Stany to `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` i `OFFLIN
 ### Dane i rozszerzanie
 
 - [Warstwa zapisu](../../web-next/lib/avatar/model-library.ts) używa IndexedDB `venom-avatar-library` w wersji 8. `models` przechowuje aktywne wpisy, `files` oryginalne pliki importów, `model-archive` oryginały i zapisy, `effects` warianty, `effect-assignments` przypisania, a `effect-origins` punkty dla par model–efekt. `localStorage` przechowuje klucz `venom:avatar:active-model`. Identyfikator `tripo-p2-open-mouth` zachowuje zgodność ze starszymi zapisami.
-- **Nowy model** najlepiej wyeksportować z kanałami `jawOpen` lub `mouthOpen` oraz `eyeBlink` albo osobnymi kanałami mrugania lewej i prawej powieki. `avatar-face-fit.ts` rozpoznaje zmierzone modele po liczbie wierzchołków i proporcjach. Przy nowej geometrii sprawdź oś przodu, położenie oczu, brody i linię warg w 11 punktach. `avatar-face-rig.ts` rozdziela wargi i dodaje ruch powiek podczas wczytywania zgodnych siatek bez własnej mimiki. Źródło pozostaje bez zmian.
+- **Nowy model** najlepiej wyeksportować z kanałami `jawOpen` lub `mouthOpen` oraz `eyeBlink` albo osobnymi kanałami mrugania lewej i prawej powieki. `avatar-face-fit.ts` rozpoznaje zmierzone modele po liczbie wierzchołków i proporcjach. Przy nowej geometrii sprawdź oś przodu, położenie oczu, brody i linię styku warg w 11 punktach. `avatar-face-rig.ts` rozdziela wargi i dodaje ruch powiek podczas wczytywania zgodnych siatek bez własnej mimiki. W Tripo 2 koryguje też domknięcie powiek przy wczytywaniu.
+- **Dopasowanie koloru i tekstury** wymaga pomiaru na siatce w spoczynku. Dla każdego oka zapisz wewnętrzne brzegi obu powiek w 21 przekrojach co ćwierć promienia tęczówki. Gdy włączysz kolor lub teksturę tęczówek przy własnej karnacji, widoczna część białka oka otrzyma neutralny odcień. W trybie **Auto** oryginalny materiał zachowuje własną barwę białka. Tryb **Białe** rozjaśnia je również na oryginalnym materiale. Zewnętrzną granicę czerwieni obu warg zapisz w 21 przekrojach od kącika do kącika. Sprawdź widoczność tęczówki i kontur warg przy 0%, 50% i 100% ruchu. Przy pełnej intensywności warg przez pigment nadal prześwituje materiał modelu.
+- **Otwieranie ust** uwzględnia krzywiznę styku warg. Zależnie od modelu wargi pozostają złączone na ostatnich 9–18% odcinka od środka do kącika. Podczas wczytywania Tripo 2 ta sama korekta obejmuje skórę i wnętrze ust. Sprawdź kąciki przy 0%, 15%, 50% i 100% otwarcia.
+- **Szerokość ust Tripo 2** po wczytaniu wynosi około 85% rozstawu źrenic. Aplikacja przesuwa kąciki do środka po przypisaniu kolorów i tekstur do wierzchołków. Zachowuje kształt środka warg w spoczynku i pliki źródłowe. Podgląd zmniejsza pionowy ruch skóry i wyściółki oraz stopniowo zwęża szczelinę przy kącikach. Ponowne wygenerowanie GLB z FBX nie wymaga ręcznego zwężania ust.
 - **Nowy efekt** zarejestruj w [effect-presets.ts](../../web-next/lib/avatar/effect-presets.ts). Przy nowym typie powierzchni dodaj shader `*-surface.ts`, podłącz go w `avatar-scene.ts` i w razie potrzeby w `avatar-sparks.ts`. Uwzględnij punkt źródłowy, nakładkę, profil twarzy i mruganie. Dodaj etykietę w `avatar-effects.tsx` i [tłumaczenia PL, EN, DE](../../web-next/lib/i18n/locales/avatar/). Aby dostarczyć efekt istniejącym bibliotekom, dodaj migrację IndexedDB w kolejnej wersji, zachowując decyzje użytkownika o usunięciu innych efektów.
 - **Punkt źródłowy** wyznacza `avatar-source-picking.ts` przez przecięcie promienia z siatką. Pozycja jest zapisana w układzie modelu w spoczynku. Gdy dostępne są indeksy trójkąta i współrzędne barycentryczne, znacznik podąża za deformacją.
 

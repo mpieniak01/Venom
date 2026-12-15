@@ -1,4 +1,4 @@
-import { Matrix4, Vector4, type Vector3 } from "three";
+import { Float32BufferAttribute, MathUtils, Matrix3, Matrix4, Vector2, Vector3, Vector4, type Mesh } from "three";
 
 // Dimensions in the centered 2.2-unit rest pose, facing the viewer.
 // The vertex count and aspect ratios identify the mesh independently of its
@@ -47,6 +47,23 @@ export function avatarFaceProfile(size: Vector3, vertices: number) {
   return profiles.find(({ width, depth, front, vertices: count }) =>
     count === vertices && Math.abs((front === "+X" ? size.z : size.x) / size.y - width) < 0.0002
     && Math.abs((front === "+X" ? size.x : size.z) / size.y - depth) < 0.0002);
+}
+
+// Sampled offsets in thousandths of a portrait unit from left corner to right.
+export function avatarLipSeam(x: number, face: {
+  lipX: number; lipY: number; halfMouth: number; lipOffsets: readonly number[];
+}) {
+  const { lipX, lipY, halfMouth, lipOffsets } = face;
+  const sample = MathUtils.clamp((x - lipX) / halfMouth + 1, 0, 2) * (lipOffsets.length - 1) / 2;
+  const i = Math.min(Math.floor(sample), lipOffsets.length - 2);
+  // Follow the measured bow with a cubic tangent at each sample. Keep the
+  // interpolated crease within the two observations, especially at the tips.
+  const a = lipOffsets[i], b = lipOffsets[i + 1];
+  const start = (b - lipOffsets[Math.max(0, i - 1)]) / 2;
+  const end = (lipOffsets[Math.min(lipOffsets.length - 1, i + 2)] - a) / 2;
+  const t = sample - i;
+  const curve = MathUtils.lerp(a, b, t * t * (3 - 2 * t)) + t * (1 - t) * ((1 - t) * start - t * end);
+  return lipY + MathUtils.clamp(curve, Math.min(a, b), Math.max(a, b)) / 1000;
 }
 
 export function fitAvatarFace(size: Vector3, vertices: number) {
@@ -112,3 +129,125 @@ export const faceShader = `
     return vec2(eye.x, (p.y - 0.159) * uFaceShape.w * uEyeShape.x);
   }
 `;
+
+type EyeFit = readonly [x: number, y: number, radius: number, z: number];
+type Contour = readonly [
+  number, number, number, number, number, number, number,
+  number, number, number, number, number, number, number,
+  number, number, number, number, number, number, number,
+];
+
+type RegionFit = {
+  left: EyeFit;
+  right: EyeFit;
+  lidOrigin: number;
+  // Width of the feather at the lid (iris radii), opacity loss at the corners.
+  sclera: readonly [feather: number, cornerFade: number];
+  outerDepth?: number;
+  leftUpper: Contour;
+  leftLower: Contour;
+  rightUpper: Contour;
+  rightLower: Contour;
+  upperLip: Contour;
+  lowerLip: Contour;
+};
+
+// Frontal rest-mesh sections, in thousandths of a portrait unit. Follow the
+// inner lid rims at quarter-radius intervals and the outer vermilion border
+// from corner to corner. Left and right refer to the viewer's perspective.
+const regions: Record<AvatarFaceProfile["name"], RegionFit> = {
+  "Tripo P2": {
+    sclera: [0.11, 0.58],
+    left: [-0.316, 0.163, 0.066, 0.611], right: [0.304, 0.168, 0.066, 0.619], lidOrigin: 0.160,
+    leftUpper: [0, 0, 0, 14, 24, 31, 38, 46, 51, 54, 54, 52, 48, 41, 32, 21, 8, -9, -18, -18, -18],
+    leftLower: [0, 0, 0, -18, -28, -35, -39, -43, -45, -46, -46, -45, -43, -41, -38, -35, -31, -26, -18, -18, -18],
+    rightUpper: [-16, -16, -16, -16, 5, 21, 34, 46, 53, 60, 63, 66, 67, 65, 59, 49, 38, 21, 6, 6, 6],
+    rightLower: [-16, -16, -16, -16, -28, -31, -34, -37, -41, -43, -44, -43, -42, -39, -34, -28, -22, -12, 6, 6, 6],
+    upperLip: [7, 18, 21, 30, 53, 76, 94, 110, 122, 114, 104, 115, 122, 108, 92, 72, 50, 28, 18, 16, 7],
+    lowerLip: [7, 0, -4, -14, -32, -55, -78, -91, -98, -101, -102, -101, -99, -92, -78, -56, -32, -13, -3, 1, 7],
+  },
+  Mira: {
+    sclera: [0.075, 0.29],
+    left: [-0.277, 0.309, 0.053, 0.571], right: [0.263, 0.311, 0.054, 0.575], lidOrigin: 0.305,
+    leftUpper: [0, 11, 23, 32, 38, 42, 45, 47, 47, 47, 46, 44, 42, 38, 33, 27, 18, 8, -5, -11, -11],
+    leftLower: [0, -9, -16, -23, -29, -33, -35, -38, -38, -39, -39, -38, -37, -35, -32, -30, -28, -26, -22, -11, -11],
+    rightUpper: [-17, -17, -10, 8, 19, 29, 35, 40, 45, 47, 48, 48, 48, 45, 42, 38, 35, 30, 20, 8, 0],
+    rightLower: [-17, -17, -25, -29, -32, -34, -36, -38, -39, -40, -41, -40, -39, -38, -35, -31, -29, -25, -17, -7, 0],
+    upperLip: [-12, 4, 24, 42, 58, 71, 80, 84, 80, 71, 70, 77, 82, 81, 72, 58, 43, 25, 9, -5, -12],
+    lowerLip: [-12, -24, -38, -52, -66, -79, -89, -97, -101, -103, -103, -102, -97, -90, -80, -68, -54, -38, -24, -15, -12],
+  },
+  Vega: {
+    outerDepth: 1.4,
+    sclera: [0.045, 0.10],
+    left: [-0.249, 0.297, 0.049, 0.621], right: [0.247, 0.298, 0.051, 0.628], lidOrigin: 0.291,
+    leftUpper: [0, 11, 20, 27, 32, 36, 39, 41, 44, 45, 45, 44, 40, 36, 29, 21, 9, -5, -19, -35, -35],
+    leftLower: [0, -10, -17, -22, -25, -28, -30, -34, -35, -36, -36, -36, -35, -34, -34, -34, -34, -34, -34, -35, -35],
+    rightUpper: [-34, -34, -23, -10, 4, 19, 29, 37, 42, 45, 46, 46, 46, 44, 42, 40, 36, 32, 25, 14, 0],
+    rightLower: [-34, -34, -31, -30, -30, -31, -34, -35, -36, -37, -37, -37, -36, -34, -32, -29, -25, -21, -16, -9, 0],
+    upperLip: [-8, 8, 24, 38, 53, 63, 69, 71, 67, 58, 52, 59, 66, 71, 69, 61, 51, 39, 22, 6, -9],
+    lowerLip: [-8, -15, -33, -46, -60, -72, -80, -85, -88, -89, -89, -88, -87, -83, -79, -71, -59, -44, -30, -15, -9],
+  },
+  Tutankhamun: {
+    sclera: [0.062, 0.22],
+    left: [-0.174, 0.486, 0.039, 0.486], right: [0.163, 0.487, 0.040, 0.491], lidOrigin: 0.483,
+    leftUpper: [-8, -8, 1, 10, 18, 24, 28, 32, 33, 34, 33, 31, 28, 24, 18, 12, 1, -12, -12, -12, -12],
+    leftLower: [-8, -8, -12, -15, -18, -21, -23, -26, -28, -29, -29, -28, -27, -26, -25, -24, -21, -12, -12, -12, -12],
+    rightUpper: [-10, -10, -10, -10, -3, 6, 12, 20, 25, 29, 31, 33, 33, 33, 31, 28, 25, 20, 12, 3, -9],
+    rightLower: [-10, -10, -10, -10, -20, -24, -26, -27, -29, -30, -30, -31, -31, -30, -29, -26, -24, -20, -16, -13, -9],
+    upperLip: [14, 20, 26, 34, 42, 50, 56, 61, 57, 55, 58, 61, 57, 51, 43, 36, 29, 22, 15, 10, -13],
+    lowerLip: [-20, -27, -34, -40, -45, -49, -52, -53, -54, -55, -55, -53, -51, -47, -43, -37, -31, -25, -19, -14, -13],
+  },
+  "Tripo OBJ": {
+    sclera: [0.065, 0.26],
+    left: [-0.223, 0.158, 0.044, 0.548], right: [0.226, 0.157, 0.045, 0.548], lidOrigin: 0.153,
+    leftUpper: [22, 26, 30, 33, 37, 40, 42, 43, 44, 45, 44, 42, 38, 33, 27, 17, 5, -10, -10, -10, -10],
+    leftLower: [6, -7, -13, -22, -33, -35, -36, -34, -33, -32, -31, -30, -27, -25, -22, -18, -14, -10, -10, -10, -10],
+    rightUpper: [-10, -10, -10, -10, 0, 12, 24, 32, 38, 42, 45, 45, 44, 43, 41, 38, 35, 30, 27, 22, 17],
+    rightLower: [-10, -10, -10, -10, -12, -17, -20, -23, -26, -29, -30, -33, -34, -34, -35, -35, -34, -30, -21, -10, 4],
+    upperLip: [-14, 0, 15, 30, 46, 63, 76, 86, 79, 70, 67, 74, 86, 84, 74, 61, 48, 33, 15, 0, -12],
+    lowerLip: [-14, -26, -43, -57, -70, -79, -85, -89, -90, -91, -91, -90, -89, -85, -78, -70, -57, -42, -29, -16, -12],
+  },
+};
+
+export const avatarFaceRegionAttribute = "avatarRegionRestPosition";
+
+export function setAvatarFaceRegionCoordinates(mesh: Mesh, profile: AvatarFaceProfile, toPortrait: Matrix4) {
+  const positions = mesh.geometry.attributes.position;
+  const coordinates = new Float32BufferAttribute(new Float32Array(4 * positions.count), 4);
+  const point = new Vector3();
+  const blinkIndex = mesh.morphTargetDictionary?.eyeBlink;
+  const blink = blinkIndex === undefined ? undefined : mesh.geometry.morphAttributes.position?.[blinkIndex];
+  const delta = new Vector3();
+  const matrix = toPortrait.elements;
+  const vertical = new Vector3(matrix[1], matrix[5], matrix[9]);
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i).applyMatrix4(toPortrait);
+    // Both calibrated rigs use relative morph targets. Keep the rest position
+    // for the skin mask and the moving surface height for the round iris.
+    const blinkY = blink ? delta.fromBufferAttribute(blink, i).dot(vertical) : 0;
+    coordinates.setXYZW(i, point.x, point.y, point.z, blinkY);
+  }
+  mesh.geometry.setAttribute(avatarFaceRegionAttribute, coordinates);
+  const fit = regions[profile.name];
+  const lids = fit.leftUpper.map((_, i) => new Vector4(
+    fit.leftLower[i], fit.leftUpper[i], fit.rightLower[i], fit.rightUpper[i],
+  ).multiplyScalar(0.001).addScalar(fit.lidOrigin));
+  const lips = fit.upperLip.map((upper, i) => new Vector2(fit.lowerLip[i], upper).multiplyScalar(0.001).addScalar(profile.lipY));
+  // Normals transform by inverse transpose. Here we go from portrait back to mesh.
+  const portraitNormalToMesh = new Matrix3().setFromMatrix4(toPortrait).transpose();
+  return {
+    left: fit.left, right: fit.right, lids, lips, sclera: fit.sclera, outerDepth: fit.outerDepth,
+    portraitNormalToMesh, mouth: [profile.lipX, profile.halfMouth] as const,
+  };
+}
+export type AvatarFaceRegionFit = ReturnType<typeof setAvatarFaceRegionCoordinates>;
+
+export function namedAvatarFaceRegion(name: string) {
+  switch (name.toLowerCase().replaceAll(/[^a-z]/g, "")) {
+    case "iris": case "irises": case "leftiris": case "rightiris": case "liris": case "riris":
+    case "irisleft": case "irisright": case "irisl": case "irisr":
+      return "iris";
+    case "lip": case "lips": case "upperlip": case "lowerlip": case "lipupper": case "liplower":
+      return "lips";
+  }
+}

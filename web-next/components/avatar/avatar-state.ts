@@ -1,5 +1,5 @@
 import type { AvatarEffectSettings } from "@/lib/avatar/effect-presets";
-import type { AvatarAppearance } from "@/lib/avatar/model-library";
+import type { AvatarAppearance, AvatarFaceRegion, AvatarFaceRegions } from "@/lib/avatar/model-library";
 
 export const avatarStates = {
   IDLE: { color: 0x47a7a5, activity: 0.24, tempo: 0.25 },
@@ -14,11 +14,13 @@ export const avatarStates = {
 export type AvatarState = keyof typeof avatarStates;
 export type AvatarPose = { state: AvatarState; jaw: number | null; blink: number | null };
 export type AvatarFront = "+Z" | "+X" | "−Z" | "−X";
+export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: boolean };
 export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   front: AvatarFront;
   material: AvatarAppearance["mode"];
   skinColor?: string;
   skinTexture?: HTMLImageElement;
+  face?: AvatarFaceRegions<HTMLImageElement>;
   overlayStrength?: number;
   compareEffects?: boolean;
   playComparedEffects?: boolean;

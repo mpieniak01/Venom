@@ -1,20 +1,28 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { AudioLines, Crosshair, Square } from "lucide-react";
+import { irisPresetUrl } from "@/lib/avatar/iris-presets";
+import { lipPresetUrl } from "@/lib/avatar/lip-presets";
+
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AudioLines, ChevronDown, Crosshair, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage, type LanguageCode } from "@/lib/i18n";
 import { horizontalAvatarEffect, type AvatarEffectSettings } from "@/lib/avatar/effect-presets";
 import { AvatarComparisonControls, type AvatarComparison } from "./avatar-comparison";
 import { AvatarEffectLibrary, avatarEffectLabel, useAvatarEffects } from "./avatar-effects";
+import { AvatarFaceControls } from "./avatar-face-controls";
 import { AvatarLibraryControls, avatarLibraryModelLabel, useAvatarLibrary } from "./avatar-library";
+import type { AvatarModelSource } from "./avatar-model";
 import { AvatarStage } from "./avatar-stage";
 import { AvatarSkin, useSkinTexture } from "./avatar-skin";
 import { useAvatarOperation } from "./use-avatar-operation";
-import { avatarAppearance, type AvatarAppearance, type AvatarLibraryEntry } from "@/lib/avatar/model-library";
+import {
+  activeAvatarFace, avatarAppearance, avatarFaceAppearance, skinPresetUrl, type AvatarAppearance, type AvatarFaceAppearance,
+  type AvatarFaceRegion, type AvatarLibraryEntry,
+} from "@/lib/avatar/model-library";
 import {
   animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
-  type AvatarBrowserApi, type AvatarFront, type AvatarPose, type AvatarState,
+  type AvatarBrowserApi, type AvatarDisplay, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
 const stateNames = Object.keys(avatarStates) as (keyof typeof avatarStates)[];
@@ -113,7 +121,25 @@ function sourceStatus(hasChanged: boolean, hasOrigin: boolean) {
   return hasOrigin ? "avatar.effectSourceSaved" : "avatar.effectSourceAutomatic";
 }
 
-function AvatarFaceControls({ pose, setPose, state, sample }: Readonly<{
+function AvatarSettingsSection({ title, open, children }: Readonly<{
+  title: string;
+  open?: boolean;
+  children: ReactNode;
+}>) {
+  return (
+    <details open={open} className="[&[open]>summary>svg]:rotate-180">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg py-3.5 font-semibold
+        focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--primary)]
+        [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown className="size-4 shrink-0 text-[color:var(--text-secondary)]" aria-hidden="true" />
+      </summary>
+      <div className="space-y-3 pb-4">{children}</div>
+    </details>
+  );
+}
+
+function AvatarPoseControls({ pose, setPose, state, sample }: Readonly<{
   pose: AvatarPose;
   setPose: ReturnType<typeof useAvatarPose>["setPose"];
   state: AvatarState;
@@ -123,9 +149,8 @@ function AvatarFaceControls({ pose, setPose, state, sample }: Readonly<{
   const { speech, speak, stopSpeech } = sample;
   const speaking = speech === "speaking" || speech === "pending";
   return (
-    <section aria-label={t("avatar.face")} className="space-y-3 py-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">{t("avatar.face")}</h2>
+    <AvatarSettingsSection title={t("avatar.face")}>
+      <div className="flex justify-end">
         <Button variant="secondary" size="sm" disabled={pose.jaw === null && pose.blink === null}
           onClick={() => setPose((current) => ({ ...current, jaw: null, blink: null }))}>
           {t("avatar.auto")}
@@ -140,7 +165,78 @@ function AvatarFaceControls({ pose, setPose, state, sample }: Readonly<{
         {t(speaking ? "avatar.stopSpeech" : "avatar.testSpeech")}
       </Button>
       {speech === "error" && <output className="text-sm">{t("avatar.speechError")}</output>}
-    </section>
+    </AvatarSettingsSection>
+  );
+}
+
+function useAvatarAppearanceTextures(appearance: AvatarAppearance, material: AvatarDisplay["material"]) {
+  const skinSource = appearance.skinPreset ? skinPresetUrl(appearance.skinPreset) : appearance.texture;
+  const texture = useSkinTexture(material === "texture" ? skinSource : undefined);
+  const face = activeAvatarFace(appearance);
+  const iris = avatarFaceAppearance(face, "iris");
+  const lips = avatarFaceAppearance(face, "lips");
+  const irisSource = iris.irisPreset ? irisPresetUrl(iris.irisPreset) : iris.texture;
+  const lipSource = lips.lipPreset ? lipPresetUrl(lips.lipPreset) : lips.texture;
+  const irisTexture = useSkinTexture(iris.mode === "texture" ? irisSource : undefined);
+  const lipTexture = useSkinTexture(lips.mode === "texture" ? lipSource : undefined);
+  return {
+    texture, face, iris, lips, irisTexture, lipTexture,
+    skinTextureFailed: !!texture && !texture.image,
+    faceTextureFailed: { iris: !!irisTexture && !irisTexture.image, lips: !!lipTexture && !lipTexture.image },
+  };
+}
+
+function AvatarEffectSettingsControls({
+  overlayEffectId, overlay, overlayStrength, showEffect, effects, settings, overlayDisabled, settingsDisabled,
+  onOverlayChange, onOverlayStrengthChange, onSettingsChange,
+}: Readonly<{
+  overlayEffectId?: string;
+  overlay: boolean;
+  overlayStrength: number;
+  showEffect: boolean;
+  effects: ReturnType<typeof useAvatarEffects>["effects"];
+  settings: AvatarEffectSettings;
+  overlayDisabled: boolean;
+  settingsDisabled: boolean;
+  onOverlayChange: (id: string) => Promise<void>;
+  onOverlayStrengthChange: (strength: number) => void;
+  onSettingsChange: (patch: Partial<AvatarEffectSettings>) => void;
+}>) {
+  const { t } = useLanguage();
+  if (!overlayEffectId && !showEffect) return null;
+  return (
+    <AvatarSettingsSection title={t("avatar.effectSettings")}>
+      {overlayEffectId && (
+        <fieldset disabled={overlayDisabled} className="space-y-3 disabled:opacity-60">
+          <label className="block space-y-1 text-sm font-medium">
+            <span>{t("avatar.overlay")}</span>
+            <select className={selectClass} value={overlay ? overlayEffectId : ""}
+              onChange={(event) => void onOverlayChange(event.currentTarget.value)}>
+              <option value="">{t("avatar.noOverlay")}</option>
+              {effects.map((entry) => (
+                <option key={entry.id} value={entry.id}>{avatarEffectLabel(entry, t)}</option>
+              ))}
+            </select>
+          </label>
+          {overlay && <AvatarSlider label={t("avatar.overlayStrength")} value={overlayStrength}
+            onChange={onOverlayStrengthChange} />}
+        </fieldset>
+      )}
+      {showEffect && <fieldset disabled={settingsDisabled} className="space-y-3 disabled:opacity-50">
+        <label className="block space-y-1 text-sm">
+          <span>{t("avatar.effectDirection")}</span>
+          <select className={selectClass} value={settings.direction}
+            onChange={(event) => onSettingsChange({ direction: event.currentTarget.value === "vertical" ? "vertical" : "horizontal" })}>
+            <option value="horizontal">{t("avatar.effectDirectionHorizontal")}</option>
+            <option value="vertical">{t("avatar.effectDirectionVertical")}</option>
+          </select>
+        </label>
+        {(["gradation", "density", "glow", "speed"] as const).map((key) => (
+          <AvatarSlider key={key} label={t(`avatar.${key}`)} value={settings[key]}
+            onChange={(value) => onSettingsChange({ [key]: value })} />
+        ))}
+      </fieldset>}
+    </AvatarSettingsSection>
   );
 }
 
@@ -151,6 +247,11 @@ export function AvatarStudio() {
   const operation = useAvatarOperation();
   const library = useAvatarLibrary(resetPreview, operation);
   const selectedModel = library.selection?.entry;
+  const modelSource = library.selection?.source ?? null;
+  const [faceSupport, setFaceSupport] = useState<{ source: AvatarModelSource; regions: AvatarFaceSupport }>();
+  const reportFaceSupport = useCallback((source: AvatarModelSource, regions: AvatarFaceSupport) => {
+    setFaceSupport({ source, regions });
+  }, []);
   const { front, setOrientation } = useAvatarFront(selectedModel);
   const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
   const effects = useAvatarEffects(selectedModel?.id, operation, library.syncError);
@@ -166,9 +267,15 @@ export function AvatarStudio() {
   const appearance = avatarAppearance(selectedModel);
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
-  const texture = useSkinTexture(previewMaterial === "texture" ? appearance.texture : undefined);
+  const { texture, face, iris, lips, irisTexture, lipTexture, skinTextureFailed, faceTextureFailed } =
+    useAvatarAppearanceTextures(appearance, previewMaterial);
+  const appearanceReady = library.storage === "ready";
   function setAppearance(next: AvatarAppearance) {
-    if (selectedModel) library.changeAppearance(selectedModel.id, next);
+    if (selectedModel && appearanceReady) library.changeAppearance(selectedModel.id, next);
+  }
+  function setFaceAppearance(region: AvatarFaceRegion, value: AvatarFaceAppearance) {
+    const key = appearance.mode === "natural" ? "naturalFace" : "face";
+    setAppearance({ ...appearance, [key]: { ...face, [region]: value } });
   }
   const canEdit = effects.canEdit;
   const canPick = !!selectedModel && !!effect && !comparison && showEffect && !library.busy;
@@ -203,6 +310,8 @@ export function AvatarStudio() {
   }
 
   const state = sample.speech === "speaking" ? "SPEAKING" : pose.state;
+  const visibleEffect = comparedEffect ?? effect;
+  const overlayEffect = previewMaterial !== "neural" && selectedModel && effect ? visibleEffect : undefined;
 
   return (
     <div className="space-y-5">
@@ -211,9 +320,13 @@ export function AvatarStudio() {
       </header>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-5">
-          <AvatarStage source={library.selection?.source ?? null} modelName={modelName}
+          <AvatarStage source={modelSource} modelName={modelName} onFaceSupport={reportFaceSupport}
             display={{ ...pose, ...previewSettings, material: previewMaterial, front, state,
               skinColor: appearance.color, skinTexture: texture?.image, overlayStrength,
+              face: {
+                iris: { ...iris, texture: irisTexture?.image },
+                lips: { ...lips, texture: lipTexture?.image },
+              },
               compareEffects: !!comparison, playComparedEffects: comparison?.playing,
               sourcePicking: picking && state !== "OFFLINE" }}
             onSourcePicked={(origin) => {
@@ -258,8 +371,10 @@ export function AvatarStudio() {
             comparing={!!comparison} onApply={applyEffect} />
         </div>
         <aside className="card-shell divide-y divide-[color:var(--ui-border)] rounded-3xl px-4 sm:px-5">
-          <section aria-label={t("avatar.state")} className="space-y-3 py-4">
-            <h2 className="font-semibold">{t("avatar.state")}</h2>
+          {selectedModel && library.appearanceState[selectedModel.id] === "failed" && (
+            <p role="alert" className="py-3 text-xs text-amber-300">{t("avatar.skinSaveError")}</p>
+          )}
+          <AvatarSettingsSection title={t("avatar.state")} open>
             <div className="flex flex-wrap gap-2">
               {stateNames.map((name) => (
                 <Button key={name} variant={state === name ? "primary" : "secondary"} size="sm"
@@ -271,62 +386,47 @@ export function AvatarStudio() {
                 </Button>
               ))}
             </div>
-          </section>
-          <section aria-label={t("avatar.material")} className="space-y-3 py-4">
-            <h2 className="font-semibold">{t("avatar.material")}</h2>
+          </AvatarSettingsSection>
+          <AvatarSettingsSection title={t("avatar.material")}>
             <div className="grid grid-cols-2 gap-2">
-              {(["original", "neural", "clay"] as const).map((mode) => (
+              {(["original", "natural", "neural", "clay", "pearl", "copper"] as const).map((mode) => (
                 <Button key={mode} variant={previewMaterial === mode ? "primary" : "secondary"} size="sm"
-                  className={mode === "original" ? "col-span-2 justify-center" : "justify-center"}
-                  aria-pressed={previewMaterial === mode} disabled={!selectedModel || library.busy || !!comparison || (!effect && mode === "neural")}
-                  onClick={() => setAppearance({ ...appearance, mode })}>
+                  className="justify-center"
+                  aria-pressed={previewMaterial === mode}
+                  disabled={!appearanceReady || !selectedModel || library.busy || !!comparison || (!effect && mode === "neural")}
+                  onClick={() => setAppearance(mode === "natural"
+                    ? { ...appearance, mode, overlay: false } : { ...appearance, mode })}>
                   {t(`avatar.${mode}`)}
                 </Button>
               ))}
             </div>
             {selectedModel && <AvatarSkin key={selectedModel.id} appearance={appearance}
-              disabled={!!comparison || library.busy}
-              failed={!!texture && !texture.image} saveFailed={library.appearanceState[selectedModel.id] === "failed"}
+              disabled={!appearanceReady || !!comparison || library.busy}
+              failed={skinTextureFailed}
               onChange={setAppearance} operation={operation} />}
-            {previewMaterial !== "neural" && selectedModel && effect && (
-              <fieldset disabled={!canEdit || !!comparison} className="space-y-3 disabled:opacity-60">
-                <label className="block space-y-1 text-sm font-medium">
-                  <span>{t("avatar.overlay")}</span>
-                  <select className={selectClass} value={overlay ? (comparedEffect ?? effect).id : ""}
-                    onChange={async (event) => {
-                      const id = event.currentTarget.value;
-                      if (!id) {
-                        setSourceTarget(undefined);
-                        setAppearance({ ...appearance, overlay: false });
-                      } else if (await effects.assign(id)) applyEffect();
-                    }}>
-                    <option value="">{t("avatar.noOverlay")}</option>
-                    {effects.effects.map((entry) => (
-                      <option key={entry.id} value={entry.id}>{avatarEffectLabel(entry, t)}</option>
-                    ))}
-                  </select>
-                </label>
-                {overlay && <AvatarSlider label={t("avatar.overlayStrength")} value={overlayStrength}
-                  onChange={(value) => setAppearance({ ...appearance, overlayStrength: value })} />}
-              </fieldset>
-            )}
-            {showEffect && <fieldset disabled={!selectedModel || !!comparison || library.busy} className="space-y-3 disabled:opacity-50">
-              <label className="block space-y-1 text-sm">
-                <span>{t("avatar.effectDirection")}</span>
-                <select className={selectClass} value={previewSettings.direction}
-                  onChange={(event) => editEffect({ direction: event.currentTarget.value === "vertical" ? "vertical" : "horizontal" })}>
-                  <option value="horizontal">{t("avatar.effectDirectionHorizontal")}</option>
-                  <option value="vertical">{t("avatar.effectDirectionVertical")}</option>
-                </select>
-              </label>
-              {(["gradation", "density", "glow", "speed"] as const).map((key) => (
-                <AvatarSlider key={key} label={t(`avatar.${key}`)} value={previewSettings[key]}
-                  onChange={(value) => editEffect({ [key]: value })} />
-              ))}
-            </fieldset>}
-          </section>
-          <AvatarFaceControls pose={pose} setPose={setPose} state={state} sample={sample} />
-          {selectedModel && <section aria-label={t("avatar.model")} className="space-y-3 py-4">
+          </AvatarSettingsSection>
+          {selectedModel && <AvatarSettingsSection title={t("avatar.faceAppearance")}>
+            <AvatarFaceControls key={selectedModel.id} face={face}
+              available={faceSupport?.source === modelSource ? faceSupport.regions : undefined}
+              disabled={!appearanceReady || !!comparison || library.busy}
+              failed={faceTextureFailed}
+              onChange={setFaceAppearance} operation={operation} />
+          </AvatarSettingsSection>}
+          <AvatarEffectSettingsControls
+            overlayEffectId={overlayEffect?.id}
+            overlay={overlay} overlayStrength={overlayStrength} showEffect={showEffect}
+            effects={effects.effects} settings={previewSettings}
+            overlayDisabled={!appearanceReady || !canEdit || !!comparison} settingsDisabled={!selectedModel || !!comparison || library.busy}
+            onOverlayChange={async (id) => {
+              if (!id) {
+                setSourceTarget(undefined);
+                setAppearance({ ...appearance, overlay: false });
+              } else if (await effects.assign(id)) applyEffect();
+            }}
+            onOverlayStrengthChange={(value) => setAppearance({ ...appearance, overlayStrength: value })}
+            onSettingsChange={editEffect} />
+          <AvatarPoseControls pose={pose} setPose={setPose} state={state} sample={sample} />
+          {selectedModel && <AvatarSettingsSection title={t("avatar.model")}>
             <label className="block space-y-1 text-sm">
               <span>{t("avatar.front")}</span>
               <select className={selectClass} value={front}
@@ -334,7 +434,7 @@ export function AvatarStudio() {
                 {["+Z", "+X", "−Z", "−X"].map((direction) => <option key={direction}>{direction}</option>)}
               </select>
             </label>
-          </section>}
+          </AvatarSettingsSection>}
         </aside>
       </div>
     </div>

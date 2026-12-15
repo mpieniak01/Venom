@@ -6,7 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Material, Object3D } from "three";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
 import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarModel, type AvatarModelSource } from "./avatar-model";
-import { createAvatarMaterials } from "./avatar-materials";
+import { createAvatarFaceMaterial, createAvatarMaterials } from "./avatar-materials";
 import { animateAvatarFace, avatarStates, type AvatarDisplay } from "./avatar-state";
 import { sampleAvatarSurface } from "./avatar-sampling";
 import { createAvatarSparks, sparkSurfaceIds } from "./avatar-sparks";
@@ -137,7 +137,7 @@ export function mountAvatarScene(
   const turntable = new Group();
   const { material, uniforms } = createNeuralMaterial();
   const clay = new MeshStandardMaterial({ color: 0xb9bec1, roughness: 0.72, transparent: true });
-  const mouth = new MeshBasicMaterial({ color: 0x09070a, transparent: true, side: DoubleSide });
+  const mouth = new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide });
   const tint = new Color();
   const controls = new OrbitControls(camera, renderer.domElement);
   const sourcePicking = createAvatarSourcePicking(renderer.domElement, camera, turntable, onSourcePicked);
@@ -151,6 +151,8 @@ export function mountAvatarScene(
   const portraitView = (display: AvatarDisplay) => display.material === "neural" ? display.surface : undefined;
   let cameraSurface = portraitView(getDisplay());
   let model: ReturnType<typeof prepareAvatarModel> | undefined;
+  let faceMaterial: ReturnType<typeof createAvatarFaceMaterial> | undefined;
+  let faceActive = false;
   let bloom: ReturnType<typeof createAvatarBloom> | undefined;
   const distance = () => (cameraSurface ? 4.22 : 4.71) * Math.max(1, 0.9 / camera.aspect);
   const framePortrait = () => {
@@ -259,12 +261,15 @@ export function mountAvatarScene(
     // Nova's fixed shoulder lights only belong in its original close-up.
     const showSparks = !!surface && surface in sparkSurfaceIds && !(surface === "nova" && (overlay > 0 || model.faceFit));
     updateSparks(model.root, showSparks);
-    if (display.material !== currentMaterial) {
-      model.applyMaterial(chosenMaterial, mouth);
-      currentMaterial = display.material;
-    }
     const { jaw, blink } = animateAvatarFace(display, elapsed, motion.matches);
-    uniforms.uEyeOpen.value = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
+    const eyeOpen = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
+    uniforms.uEyeOpen.value = eyeOpen;
+    const active = faceMaterial?.update(display.face, eyeOpen, chosenMaterial, display.material) ?? false;
+    if (display.material !== currentMaterial || active !== faceActive) {
+      model.applyMaterial(chosenMaterial, mouth, active ? faceMaterial?.decorate : undefined);
+      currentMaterial = display.material;
+      faceActive = active;
+    }
     for (const morph of model.morphs) morph.weights[morph.index] = morph.channel === "jaw" ? jaw : blink;
   }
 
@@ -293,7 +298,7 @@ export function mountAvatarScene(
     try {
       bloom.render(scene, camera, glow, brackets, overlay);
     } finally {
-      model.applyMaterial(chosenMaterial, mouth);
+      model.applyMaterial(chosenMaterial, mouth, faceActive ? faceMaterial?.decorate : undefined);
     }
   }
 
@@ -359,6 +364,9 @@ export function mountAvatarScene(
     }
     model.applyMaterial();
     disposeAvatarModel(model.root);
+    faceMaterial?.dispose();
+    faceMaterial = undefined;
+    faceActive = false;
     currentMaterial = undefined;
     model = undefined;
   };
@@ -374,11 +382,13 @@ export function mountAvatarScene(
         signal.throwIfAborted();
         flipY = !/\.(glb|gltf)$/i.test(typeof source === "string" ? source : source.name);
         const prepared = prepareAvatarModel(next, getDisplay().front, flipY);
+        faceMaterial = createAvatarFaceMaterial(prepared.faceSupport, prepared.regionFit, material, flipY);
         model = prepared;
         turntable.add(prepared.root);
         sourcePicking.setModel(prepared.root);
         start();
         controls.update();
+        return prepared.faceSupport;
       } catch (error) {
         disposeAvatarModel(next);
         throw error;

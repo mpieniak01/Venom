@@ -53,8 +53,8 @@ export function avatarStageEffects({ material, overlayStrength, visible, compari
     material: !visible && material === "neural" ? "original" as const : material,
     keepNeuralFraming: !visible && material === "neural",
     overlayStrength: visible ? overlayStrength : 0,
-    compareEffects: visible && !!comparison,
-    playComparedEffects: visible && comparison?.playing,
+    compareEffects: !!comparison,
+    playComparedEffects: comparison?.playing,
     sourcePicking: picking && state !== "OFFLINE",
   };
 }

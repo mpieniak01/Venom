@@ -41,6 +41,21 @@ function eyelidMotion({ x, y, z }: Vector3, face: AvatarFaceProfile) {
   return (closure - y) * weight * 0.99;
 }
 
+// The original Tripo blink compresses the eyeball but leaves a visible gap.
+// Align its lid edges to the same closure curve as the procedural rigs.
+export function alignTripoBlink(mesh: Mesh, face: AvatarFaceProfile, toPortrait: Matrix4) {
+  const index = mesh.morphTargetDictionary?.eyeBlink;
+  const blink = index === undefined ? undefined : mesh.geometry.morphAttributes.position?.[index];
+  if (!blink || !mesh.geometry.morphTargetsRelative) return;
+  const up = new Vector3(0, 1, 0).applyMatrix3(new Matrix3().setFromMatrix4(toPortrait.clone().invert()));
+  const point = new Vector3();
+  for (let i = 0; i < blink.count; i++) {
+    point.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(toPortrait);
+    const dy = eyelidMotion(point, face);
+    blink.setXYZ(i, up.x * dy, up.y * dy, up.z * dy);
+  }
+}
+
 function jawMotion(point: Vector3, distance: number, upper: boolean, face: AvatarFaceProfile) {
   const { x, y, z } = point;
   const w = face.halfMouth;
@@ -85,6 +100,30 @@ function splitLipTriangle(
   }
   const [a, b] = edge;
   inside.push(a, b, b + 1, a, b + 1, a + 1);
+}
+
+// Vega already has a slit in the source mesh. No triangle crosses the seam
+// there, so join the two nearest moving strips across each uncovered span.
+function bridgeVegaLining(inside: number[], positions: number[], toPortrait: Matrix4) {
+  const point = new Vector3();
+  const rim = (index: number) => ({
+    index, x: point.fromArray(positions, 3 * index).applyMatrix4(toPortrait).x,
+  });
+  const spans = [];
+  for (let i = 0; i < inside.length; i += 6) {
+    const a = rim(inside[i]);
+    const b = rim(inside[i + 1]);
+    spans.push(a.x < b.x ? { left: a, right: b } : { left: b, right: a });
+  }
+  spans.sort((a, b) => a.left.x - b.left.x);
+  let end = spans[0].right;
+  for (const { left, right } of spans) {
+    if (left.x > end.x + 1e-5) {
+      const a = end.index, b = left.index;
+      inside.push(a, b, b + 1, a, b + 1, a + 1);
+    }
+    if (right.x > end.x) end = right;
+  }
 }
 
 // Split just the triangles crossing the lips. Keep all original vertex IDs so
@@ -142,6 +181,7 @@ export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: M
     splitLipTriangle(triangle, distances, splitEdge, skin, inside);
   }
   if (!inside.length) return;
+  if (face.name === "Vega") bridgeVegaLining(inside, positions, toPortrait);
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
   geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));

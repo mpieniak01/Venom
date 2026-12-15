@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh,
-  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Texture, Vector3,
+  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Raycaster, Texture, Vector3,
 } from "three";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
-import { fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
+import { avatarFaceRegionAttribute, fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
@@ -85,6 +85,21 @@ it("loads archived heads without shifting their neutral vertices or separating t
     const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
     for (let i = 0; i < lining.geometry.attributes.position.count; i += 6) {
       assert.ok(lining.getVertexPosition(i, new Vector3()).equals(lining.getVertexPosition(i + 5, new Vector3())));
+    }
+  }
+});
+
+it("keeps the inside of Vega's mouth visible across the left corner as the jaw opens", () => {
+  const file = readFileSync(new URL("../../data/avatar/source/adybemkpPAqaw-QPMMZkV_model.fbx", import.meta.url));
+  const root = new FBXLoader().parse(new Uint8Array(file).buffer, "");
+  const model = prepareAvatarModel(root, "+X");
+  root.updateMatrixWorld(true);
+  const lining = root.getObjectByName(mouthInteriorMeshName) as Mesh;
+  for (const weight of [0.5, 1]) {
+    for (const m of model.morphs) m.weights[m.index] = m.channel === "jaw" ? weight : 0;
+    for (const z of [0.137, 0.145, 0.155]) {
+      const ray = new Raycaster(new Vector3(1, -0.28, z), new Vector3(-1, 0, 0));
+      assert.ok(ray.intersectObject(lining).length > 0);
     }
   }
 });
@@ -308,6 +323,31 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
       const inner = rim.find(p => Math.abs(p.top.z - Math.sign(tip.z) * 0.22) < 0.005)!;
       assert.ok(tip.y > (inner.top.y + inner.bottom.y) / 2);
     }
+  }
+});
+
+it("clips Tripo 2 irises at the inner rims and follows both lobes of the upper lip", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const { regionFit } = prepareAvatarModel(scene, "+X");
+  assert.ok(regionFit);
+  const { lips, lids, left, right } = regionFit;
+  assert.ok(lips[8].y > lips[10].y && lips[12].y > lips[10].y);
+  assert.ok(lips[10].x < lips[5].x && lips[10].x < lips[15].x);
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const coords = face.geometry.getAttribute(avatarFaceRegionAttribute);
+  assert.equal(lids.length, 21);
+  for (const [eye, lower, upper] of [[left, lids[10].x, lids[10].y], [right, lids[10].z, lids[10].w]] as const) {
+    const [x, y, radius, depth] = eye;
+    assert.ok(y - radius < lower && lower < y && y < upper && upper < y + radius);
+    const closed: number[] = [];
+    for (let i = 0; i < coords.count; i++) {
+      if (Math.abs(coords.getX(i) - x) > 0.02 || Math.abs(coords.getZ(i) - depth) > 0.03) continue;
+      const restY = coords.getY(i);
+      if (restY >= lower && restY <= upper) closed.push(restY + coords.getW(i));
+    }
+    assert.ok(closed.length > 1);
+    assert.ok(Math.max(...closed) - Math.min(...closed) < 0.007);
   }
 });
 

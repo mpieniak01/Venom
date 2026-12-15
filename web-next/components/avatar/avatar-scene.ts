@@ -264,7 +264,7 @@ export function mountAvatarScene(
     const { jaw, blink } = animateAvatarFace(display, elapsed, motion.matches);
     const eyeOpen = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
     uniforms.uEyeOpen.value = eyeOpen;
-    const active = faceMaterial?.update(display.face, eyeOpen, chosenMaterial) ?? false;
+    const active = faceMaterial?.update(display.face, eyeOpen, chosenMaterial, display.material) ?? false;
     if (display.material !== currentMaterial || active !== faceActive) {
       model.applyMaterial(chosenMaterial, mouth, active ? faceMaterial?.decorate : undefined);
       currentMaterial = display.material;

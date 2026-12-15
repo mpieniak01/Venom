@@ -6,7 +6,7 @@ import type { BufferGeometry, Material, Object3D, Texture } from "three";
 import type { AvatarFaceRegion } from "@/lib/avatar/model-library";
 import type { AvatarFaceSupport, AvatarFront } from "./avatar-state";
 import { avatarFaceProfile, fitAvatarFace, namedAvatarFaceRegion, setAvatarFaceRegionCoordinates } from "./avatar-face-fit";
-import { rigAvatarFace } from "./avatar-face-rig";
+import { alignTripoBlink, rigAvatarFace } from "./avatar-face-rig";
 
 export const mouthInteriorMeshName = "Tripo_P2_mouth_interior";
 export const avatarFrontAngles: Record<AvatarFront, number> = {
@@ -217,7 +217,9 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
       .multiply(new Matrix4().makeScale(scale, scale, scale))
       .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z))
       .multiply(faceMesh.matrixWorld);
-    if (!preRigged) {
+    if (preRigged) {
+      alignTripoBlink(faceMesh, profile, toPortrait);
+    } else {
       const lining = rigAvatarFace(faceMesh, profile, toPortrait);
       if (lining) {
         lining.name = mouthInteriorMeshName;
@@ -225,7 +227,7 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
         originals.set(lining, lining.material);
       }
     }
-    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, toPortrait, preRigged);
+    regionFit = setAvatarFaceRegionCoordinates(faceMesh, profile, toPortrait);
   }
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {

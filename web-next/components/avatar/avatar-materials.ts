@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, Material, MeshBasicMaterial,
   MeshPhongMaterial, MeshStandardMaterial, NoToneMapping,
-  PMREMGenerator, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, type Scene, type WebGLRenderer, type WebGLRenderTarget,
+  PMREMGenerator, SRGBColorSpace, Texture, Vector2, Vector4, type Scene, type WebGLRenderer, type WebGLRenderTarget,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { AvatarFaceRegion } from "@/lib/avatar/model-library";
@@ -90,9 +90,11 @@ uniform float uRegionIrisStrength, uRegionLipStrength, uRegionEyeOpen;
 uniform vec3 uRegionIrisColor, uRegionLipColor;
 uniform sampler2D uRegionIrisMap, uRegionLipMap;
 #ifdef AVATAR_PROJECTED_REGIONS
-  uniform vec4 uRegionLeftIris, uRegionRightIris, uRegionLid;
+  uniform vec4 uRegionLeftIris, uRegionRightIris;
+  uniform vec4 uRegionLids[21];
+  uniform bool uRegionSkin;
+  uniform vec2 uRegionLips[21];
   uniform vec2 uRegionMouth;
-  uniform vec3 uRegionLipShape;
 #endif
 
 vec4 avatarIrisLayer(vec2 uv, float edge) {
@@ -103,19 +105,22 @@ vec4 avatarIrisLayer(vec2 uv, float edge) {
   if (uRegionIrisMode == 2) {
     pigment = texture2D(uRegionIrisMap, uv);
   } else {
-    float fiber = 0.5 + 0.5 * sin(61. * atan(centered.y, centered.x + 0.00001) + 10. * radius);
-    pigment.rgb *= (0.66 + 0.34 * fiber) * (1. - 0.60 * smoothstep(0.75, 0.99, radius));
+    float angle = atan(centered.y, centered.x + 0.00001);
+    float fiber = sin(57. * angle + 4. * sin(13. * angle) + 5. * radius);
+    float flecks = sin(31. * angle - 7. * radius) * sin(12. * angle + radius);
+    pigment.rgb *= (0.82 + 0.11 * fiber + 0.19 * flecks) * (1. - 0.65 * smoothstep(0.78, 0.99, radius));
   }
   float pupil = 1. - smoothstep(0.25, 0.38, radius);
   pigment.rgb = mix(pigment.rgb, vec3(0.006, 0.005, 0.004), 0.90 * pupil);
-  pigment.a *= edge * uRegionIrisStrength * smoothstep(0.01, 0.43, uRegionEyeOpen);
+  pigment.a *= edge * uRegionIrisStrength * smoothstep(0., 0.12, uRegionEyeOpen);
   return pigment;
 }
 
 vec4 avatarLipLayer(vec2 uv, float edge) {
   if (uRegionLipMode == 0 || edge <= 0.) return vec4(0.);
   vec4 pigment = uRegionLipMode == 2 ? texture2D(uRegionLipMap, uv) : vec4(uRegionLipColor, 1.);
-  pigment.a *= edge * uRegionLipStrength;
+  // Keep the underlying complexion visible even at full pigment strength.
+  pigment.a *= edge * uRegionLipStrength * 0.82;
   return pigment;
 }
 
@@ -123,27 +128,48 @@ vec4 avatarFaceLayer() {
   vec4 p = vAvatarFaceRegion;
   #ifdef AVATAR_PROJECTED_REGIONS
     if (!gl_FrontFacing) return vec4(0.);
-    vec4 iris = p.x < uRegionLid.x ? uRegionLeftIris : uRegionRightIris;
-    vec2 irisPoint = (p.xy - iris.xy) / iris.z;
-    float irisMask = 1. - smoothstep(0.91, 1., length(irisPoint));
-    float eyeX = (abs(p.x - uRegionLid.x) - uRegionLid.y) / uRegionLid.z;
-    float lidY = iris.y + uRegionLid.w * eyeX * uRegionLid.z;
-    float lidRadius = iris.z * sqrt(max(0., 1. - eyeX * eyeX));
-    float aperture = mix(0.28, 0.86, uRegionEyeOpen);
-    float lidDistance = abs(p.y - lidY + iris.z * 0.05 * (1. - uRegionEyeOpen));
-    irisMask *= 1. - smoothstep(max(0., aperture - 0.10) * lidRadius, aperture * lidRadius + 0.001, lidDistance);
-    irisMask *= smoothstep(iris.w - iris.z * 0.62, iris.w - iris.z * 0.31, p.z);
-    irisMask *= 1. - smoothstep(iris.w + iris.z * 0.10, iris.w + iris.z * 0.27, p.z);
-    if (irisMask > 0.) return avatarIrisLayer(0.5 + 0.5 * irisPoint, irisMask);
+    bool leftEye = p.x < 0.;
+    vec4 iris = leftEye ? uRegionLeftIris : uRegionRightIris;
+    float eyeX = (p.x - iris.x) / iris.z;
+    if (abs(eyeX) < 2.5 && abs(p.y - iris.y) < iris.z && abs(p.z - iris.w) < 2. * iris.z) {
+      if (uRegionIrisMode == 0) return vec4(0.);
+      // The eyelid boundaries stay attached to the rest mesh. Sample the iris
+      // at the deformed height so the pupil stays round behind moving lids.
+      float column = 4. * (eyeX + 2.5);
+      int i = min(19, int(column));
+      vec4 pair = mix(uRegionLids[i], uRegionLids[i + 1], column - float(i));
+      vec2 rim = leftEye ? pair.xy : pair.zw;
+      float clearance = min(p.y - rim.x, rim.y - p.y) / iris.z;
+      if (clearance <= 0.) return vec4(0.);
+      float visible = smoothstep(0., 0.035, clearance);
+      float y = p.y + p.w * (1. - uRegionEyeOpen);
+      vec2 irisPoint = vec2(eyeX, (y - iris.y) / iris.z);
+      float disk = 1. - smoothstep(0.92, 1., length(irisPoint));
+      vec4 pigment = avatarIrisLayer(0.5 + 0.5 * irisPoint, disk * visible);
+      // Only a replacement complexion covers the sclera with skin. Keep
+      // the original eye material intact on textured and metallic models.
+      if (uRegionSkin) {
+        float white = smoothstep(0., 0.7, uRegionIrisStrength) * smoothstep(0., 0.15, uRegionEyeOpen);
+        white *= smoothstep(0., 0.12, clearance) * (1. - smoothstep(1.7, 2.5, abs(eyeX))) * (1. - disk);
+        float alpha = pigment.a + white;
+        pigment.rgb = (pigment.rgb * pigment.a + vec3(0.70, 0.685, 0.64) * white) / max(alpha, 0.00001);
+        pigment.a = alpha;
+      }
+      pigment.rgb *= mix(0.58, 1., smoothstep(0., 0.42, (rim.y - p.y) / iris.z));
+      return pigment;
+    }
 
     float lipU = (p.x - uRegionMouth.x) / uRegionMouth.y;
-    float lipTaper = pow(max(0., 1. - lipU * lipU), 0.68);
-    float height = p.w > 0. ? uRegionLipShape.y : uRegionLipShape.z;
-    float lipV = p.w / max(0.001, height * lipTaper);
-    float lipMask = (1. - smoothstep(0.76, 1., abs(lipV))) * (1. - smoothstep(0.85, 1., abs(lipU)));
-    float lipDepth = uRegionLipShape.x - uRegionMouth.y * 0.48 * lipU * lipU;
-    lipMask *= smoothstep(lipDepth - 0.030, lipDepth - 0.012, p.z);
-    return avatarLipLayer(vec2(0.5 + 0.5 * lipU, 0.5 + 0.5 * lipV), lipMask);
+    if (abs(lipU) >= 1. || p.z < 0.38) return vec4(0.);
+    float column = 10. * (lipU + 1.);
+    int i = min(19, int(column));
+    vec2 border = mix(uRegionLips[i], uRegionLips[i + 1], column - float(i));
+    float height = max(0.001, border.y - border.x);
+    float v = (p.y - border.x) / height;
+    float feather = max(0.14, 0.055 * uRegionMouth.y / height);
+    float borderFade = smoothstep(0., feather, v) * smoothstep(0., 1.25 * feather, 1. - v);
+    float edge = borderFade * (1. - smoothstep(0.63, 1., abs(lipU)));
+    return avatarLipLayer(vec2(0.5 + 0.5 * lipU, v), edge);
   #elif defined(AVATAR_NATIVE_IRIS)
     return avatarIrisLayer(p.xy, 1.);
   #else
@@ -170,11 +196,12 @@ export function createAvatarFaceMaterial(
     uRegionIrisMode: iris.mode, uRegionIrisStrength: iris.strength, uRegionIrisColor: iris.color, uRegionIrisMap: iris.map,
     uRegionLipMode: lips.mode, uRegionLipStrength: lips.strength, uRegionLipColor: lips.color, uRegionLipMap: lips.map,
     uRegionEyeOpen: eyeOpen,
+    uRegionSkin: { value: false },
     uRegionLeftIris: { value: new Vector4(...(fit?.left ?? [])) },
     uRegionRightIris: { value: new Vector4(...(fit?.right ?? [])) },
-    uRegionLid: { value: fit ? new Vector4(fit.eye.center, fit.eye.eyeX, fit.eye.halfWidth, fit.eye.slope) : new Vector4() },
+    uRegionLids: { value: fit?.lids },
+    uRegionLips: { value: fit?.lips },
     uRegionMouth: { value: new Vector2(...(fit?.mouth ?? [])) },
-    uRegionLipShape: { value: new Vector3(...(fit?.lips ?? [])) },
   };
   type Paintable = MeshBasicMaterial | MeshStandardMaterial | MeshPhongMaterial;
   type Mapping = AvatarFaceRegion | "projected";
@@ -202,10 +229,11 @@ export function createAvatarFaceMaterial(
     return base instanceof MeshBasicMaterial || base instanceof MeshStandardMaterial || base instanceof MeshPhongMaterial;
   }
 
-  function update(face: AvatarDisplay["face"], openness: number, base?: Material) {
+  function update(face: AvatarDisplay["face"], openness: number, base?: Material, mode?: AvatarDisplay["material"]) {
     updateRegion("iris", iris, face);
     updateRegion("lips", lips, face);
     eyeOpen.value = openness;
+    uniforms.uRegionSkin.value = mode === "color" || mode === "texture";
     // The skin and the built-in materials change in place without replacing
     // mesh materials. Mirror those changes only for the current base.
     if (paintable(base)) {

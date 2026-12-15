@@ -21,7 +21,7 @@ import {
   type AvatarFaceRegion, type AvatarLibraryEntry,
 } from "@/lib/avatar/model-library";
 import {
-  animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
+  animateAvatarFace, avatarLayers, avatarStageEffects, avatarStates, initialAvatarPose, updateAvatarPose,
   type AvatarBrowserApi, type AvatarDisplay, type AvatarFaceSupport, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
@@ -268,7 +268,6 @@ export function AvatarStudio() {
   const [effectsVisible, setEffectsVisible] = useState(true);
   const { material: previewMaterial, overlay, overlayStrength, showEffect } =
     avatarLayers(appearance, !!effect, !!comparedEffect);
-  const stageMaterial = !effectsVisible && previewMaterial === "neural" ? "original" : previewMaterial;
   const { texture, face, iris, lips, irisTexture, lipTexture, skinTextureFailed, faceTextureFailed } =
     useAvatarAppearanceTextures(appearance, previewMaterial);
   const appearanceReady = library.storage === "ready";
@@ -312,6 +311,9 @@ export function AvatarStudio() {
   }
 
   const state = sample.speech === "speaking" ? "SPEAKING" : pose.state;
+  const stageEffects = avatarStageEffects({
+    material: previewMaterial, overlayStrength, visible: effectsVisible, comparison, picking, state,
+  });
   const visibleEffect = comparedEffect ?? effect;
   const overlayEffect = previewMaterial !== "neural" && selectedModel && effect ? visibleEffect : undefined;
 
@@ -322,16 +324,12 @@ export function AvatarStudio() {
           <AvatarStage source={modelSource} modelName={modelName} onFaceSupport={reportFaceSupport}
             effectsVisible={effectsVisible}
             onToggleEffects={() => setEffectsVisible((visible) => !visible)}
-            display={{ ...pose, ...previewSettings, material: stageMaterial, front, state,
+            display={{ ...pose, ...previewSettings, ...stageEffects, front, state,
               skinColor: appearance.color, skinTexture: texture?.image,
-              overlayStrength: effectsVisible ? overlayStrength : 0,
               face: {
                 iris: { ...iris, texture: irisTexture?.image },
                 lips: { ...lips, texture: lipTexture?.image },
-              },
-              compareEffects: effectsVisible && !!comparison,
-              playComparedEffects: effectsVisible && comparison?.playing,
-              sourcePicking: picking && state !== "OFFLINE" }}
+              } }}
             onSourcePicked={(origin) => {
               if (picking) editEffect({ origin });
             }} />

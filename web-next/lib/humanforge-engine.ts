@@ -225,9 +225,7 @@ async function exportHead(pkg: Awaited<ReturnType<typeof loadHumanPackage>>, par
 
 type ClippedVertex = { a: number; b: number; t: number };
 
-function clipGeometry(geometry: BufferGeometry, minY: number) {
-  const position = geometry.getAttribute("position");
-  const index = geometry.getIndex();
+function clipTriangles(position: BufferAttribute, index: BufferAttribute | null, minY: number) {
   const vertices: ClippedVertex[] = [];
   const triangles: number[] = [];
   const vertexIndices = new Map<string, number>();
@@ -260,6 +258,13 @@ function clipGeometry(geometry: BufferGeometry, minY: number) {
     }
   }
 
+  return { vertices, triangles };
+}
+
+function clipGeometry(geometry: BufferGeometry, minY: number) {
+  const position = geometry.getAttribute("position");
+  if (!(position instanceof BufferAttribute)) throw new Error("Nieobsługiwany format geometrii HumanForge.");
+  const { vertices, triangles } = clipTriangles(position, geometry.getIndex(), minY);
   if (!triangles.length) return false;
   const interpolate = (attribute: BufferAttribute, normalize = false) => {
     const TypedArray = attribute.array.constructor as new (length: number) => BufferAttribute["array"];

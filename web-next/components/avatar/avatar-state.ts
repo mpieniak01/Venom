@@ -40,6 +40,23 @@ export function avatarLayers(appearance: AvatarAppearance, hasEffect: boolean, c
   return { material, overlay, overlayStrength, showEffect: material === "neural" || overlay };
 }
 
+export function avatarStageEffects({ material, overlayStrength, visible, comparison, picking, state }: Readonly<{
+  material: AvatarDisplay["material"];
+  overlayStrength: number;
+  visible: boolean;
+  comparison?: { playing: boolean };
+  picking: boolean;
+  state: AvatarState;
+}>) {
+  return {
+    material: !visible && material === "neural" ? "original" as const : material,
+    overlayStrength: visible ? overlayStrength : 0,
+    compareEffects: visible && !!comparison,
+    playComparedEffects: visible && comparison?.playing,
+    sourcePicking: picking && state !== "OFFLINE",
+  };
+}
+
 function updateWeight(input: unknown, current: number | null) {
   if (input === null) return null;
   return typeof input === "number" && Number.isFinite(input)

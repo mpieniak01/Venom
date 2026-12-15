@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   createHumanForgePreview,
@@ -23,15 +23,16 @@ function CreatorSlider({ label, min, max, step, value, onChange }: Readonly<{
   value: number;
   onChange: (value: number) => void;
 }>) {
+  const id = useId();
   return (
-    <label className="block space-y-1 text-sm">
-      <span className="flex items-center justify-between gap-2">
-        <span>{label}</span>
+    <div className="space-y-1 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id}>{label}</label>
         <span aria-hidden="true" className="tabular-nums text-[color:var(--text-secondary)]">{value}</span>
-      </span>
-      <input className={rangeClass} type="range" min={min} max={max} step={step} value={value}
+      </div>
+      <input id={id} className={rangeClass} type="range" min={min} max={max} step={step} value={value}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
-    </label>
+    </div>
   );
 }
 

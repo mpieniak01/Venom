@@ -172,6 +172,30 @@ async function mergeTripoModels(transaction: IDBTransaction) {
   models.delete(retiredTripoId);
 }
 
+function upgradeEffectStores(db: IDBDatabase, transaction: IDBTransaction, version: number) {
+  if (version < 2) {
+    const effects = db.createObjectStore(effectsStore, { keyPath: "id" });
+    for (const effect of builtInAvatarEffects) effects.add(effect);
+    const assignments = db.createObjectStore(assignmentsStore, { keyPath: "modelId" });
+    assignments.createIndex("effectId", "effectId");
+  } else if (version === 2) {
+    const effects = transaction.objectStore(effectsStore);
+    for (const effect of cinematicAvatarEffects) effects.add(effect);
+  } else if (version < 6) {
+    // Keep earlier preset deletions and user-defined variants intact.
+    const effects = transaction.objectStore(effectsStore);
+    if (version < 5) {
+      for (const effect of portraitAvatarEffects) effects.add(effect);
+    }
+    effects.add(hologramAvatarEffect);
+  }
+  if (version < 4) {
+    const origins = db.createObjectStore(originsStore, { keyPath: ["modelId", "effectId"] });
+    origins.createIndex("modelId", "modelId");
+    origins.createIndex("effectId", "effectId");
+  }
+}
+
 function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 8);
@@ -183,30 +207,11 @@ function openLibrary(): Promise<IDBDatabase> {
         db.createObjectStore(filesStore);
         for (const model of builtInAvatarModels) entries.add(model);
       }
-      if (event.oldVersion < 2) {
-        const effects = db.createObjectStore(effectsStore, { keyPath: "id" });
-        for (const effect of builtInAvatarEffects) effects.add(effect);
-        const assignments = db.createObjectStore(assignmentsStore, { keyPath: "modelId" });
-        assignments.createIndex("effectId", "effectId");
-      } else if (event.oldVersion === 2 && request.transaction) {
-        const effects = request.transaction.objectStore(effectsStore);
-        for (const effect of cinematicAvatarEffects) effects.add(effect);
-      } else if (event.oldVersion < 6 && request.transaction) {
-        // Keep earlier preset deletions and user-defined variants intact.
-        const effects = request.transaction.objectStore(effectsStore);
-        if (event.oldVersion < 5) {
-          for (const effect of portraitAvatarEffects) effects.add(effect);
-        }
-        effects.add(hologramAvatarEffect);
-      }
-      if (event.oldVersion < 4) {
-        const origins = db.createObjectStore(originsStore, { keyPath: ["modelId", "effectId"] });
-        origins.createIndex("modelId", "modelId");
-        origins.createIndex("effectId", "effectId");
-      }
-      if (event.oldVersion < 8 && request.transaction) {
+      const transaction = request.transaction;
+      if (!transaction) throw new Error("Missing avatar library upgrade transaction");
+      upgradeEffectStores(db, transaction, event.oldVersion);
+      if (event.oldVersion < 8) {
         db.createObjectStore(archiveStore, { keyPath: "id" });
-        const transaction = request.transaction;
         void initializeArchive(transaction, event.oldVersion).catch(() => transaction.abort());
       }
     };
@@ -214,7 +219,7 @@ function openLibrary(): Promise<IDBDatabase> {
       blocked = true;
       reject(new Error("Avatar model library is open in another tab"));
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error("Cannot open the avatar library"));
     request.onsuccess = () => {
       const db = request.result;
       if (blocked) {
@@ -230,7 +235,7 @@ function openLibrary(): Promise<IDBDatabase> {
 function readRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error("Avatar library request failed"));
   });
 }
 
@@ -304,7 +309,7 @@ export async function addAvatarModels(files: readonly File[]): Promise<AvatarLib
   return entries;
 }
 
-export async function renameAvatarModel(id: string, name: string): Promise<AvatarLibraryEntry> {
+export async function renameAvatarModel(id: string, name: string): Promise<Extract<AvatarLibraryEntry, { source: "imported" }>> {
   const displayName = name.trim();
   if (!displayName || displayName.length > maxAvatarNameLength) throw new Error("Invalid avatar name");
   return transact(entriesStore, "readwrite", async (transaction) => {
@@ -330,10 +335,14 @@ export function listAvatarArchive() {
     readRequest<AvatarArchive[]>(transaction.objectStore(archiveStore).getAll()));
 }
 
-export function saveAvatarCheckpoint(id: string, effect?: AvatarEffect) {
-  return transact([entriesStore, archiveStore], "readwrite", async transaction => {
-    const entry = await readRequest<AvatarLibraryEntry | undefined>(transaction.objectStore(entriesStore).get(id));
+export function saveAvatarCheckpoint(id: string) {
+  return transact([entriesStore, archiveStore, effectsStore, assignmentsStore, originsStore], "readwrite", async transaction => {
+    const [entry, [effects, assignments, origins]] = await Promise.all([
+      readRequest<AvatarLibraryEntry | undefined>(transaction.objectStore(entriesStore).get(id)),
+      readEffectSnapshot(transaction),
+    ]);
     if (!entry) throw new Error("Missing avatar");
+    const effect = resolveAvatarEffect(effects, assignments, id, origins);
     const checkpoint = { entry, effect, savedAt: Date.now() };
     await readRequest(transaction.objectStore(archiveStore).put({ id, original: originalModel(entry), checkpoint }));
   });
@@ -393,12 +402,16 @@ export async function removeAvatarModel(id: string): Promise<void> {
   });
 }
 
-export function readAvatarEffectLibrary() {
-  return transact([effectsStore, assignmentsStore, originsStore], "readonly", (transaction) => Promise.all([
+function readEffectSnapshot(transaction: IDBTransaction) {
+  return Promise.all([
     readRequest<AvatarEffect[]>(transaction.objectStore(effectsStore).getAll()),
     readRequest<AvatarEffectAssignment[]>(transaction.objectStore(assignmentsStore).getAll()),
     readRequest<AvatarEffectOrigin[]>(transaction.objectStore(originsStore).getAll()),
-  ]));
+  ]);
+}
+
+export function readAvatarEffectLibrary() {
+  return transact([effectsStore, assignmentsStore, originsStore], "readonly", readEffectSnapshot);
 }
 
 // An omitted source keeps the saved one. Null restores the effect's default source for this model.

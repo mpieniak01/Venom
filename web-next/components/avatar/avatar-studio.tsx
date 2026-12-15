@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AudioLines, Crosshair, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useLanguage } from "@/lib/i18n";
+import { useLanguage, type LanguageCode } from "@/lib/i18n";
 import { horizontalAvatarEffect, type AvatarEffectSettings } from "@/lib/avatar/effect-presets";
 import { AvatarComparisonControls, type AvatarComparison } from "./avatar-comparison";
 import { AvatarEffectLibrary, avatarEffectLabel, useAvatarEffects } from "./avatar-effects";
 import { AvatarLibraryControls, avatarLibraryModelLabel, useAvatarLibrary } from "./avatar-library";
 import { AvatarStage } from "./avatar-stage";
 import { AvatarSkin, useSkinTexture } from "./avatar-skin";
-import { avatarAppearance, type AvatarAppearance } from "@/lib/avatar/model-library";
+import { useAvatarOperation } from "./use-avatar-operation";
+import { avatarAppearance, type AvatarAppearance, type AvatarLibraryEntry } from "@/lib/avatar/model-library";
 import {
   animateAvatarFace, avatarLayers, avatarStates, initialAvatarPose, updateAvatarPose,
-  type AvatarBrowserApi, type AvatarFront,
+  type AvatarBrowserApi, type AvatarFront, type AvatarPose, type AvatarState,
 } from "./avatar-state";
 
 const stateNames = Object.keys(avatarStates) as (keyof typeof avatarStates)[];
@@ -25,88 +26,28 @@ function AvatarSlider({ label, value, onChange }: Readonly<{
   value: number;
   onChange: (value: number) => void;
 }>) {
+  const id = useId();
   return (
-    <label className="block space-y-1 text-sm">
-      <span className="flex justify-between gap-2">
-        <span>{label}</span>
-        <span className="tabular-nums text-[color:var(--text-secondary)]">{Math.round(value * 100)}%</span>
-      </span>
-      <input type="range" min={0} max={100} value={Math.round(value * 100)} className={rangeClass}
+    <div className="block space-y-1 text-sm">
+      <div className="flex justify-between gap-2">
+        <label htmlFor={id}>{label}</label>
+        <span aria-hidden="true" className="tabular-nums text-[color:var(--text-secondary)]">{Math.round(value * 100)}%</span>
+      </div>
+      <input id={id} type="range" min={0} max={100} value={Math.round(value * 100)} className={rangeClass}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber / 100)} />
-    </label>
+    </div>
   );
 }
 
-export function AvatarStudio() {
-  const { t, language } = useLanguage();
-  const [pose, setPose] = useState(initialAvatarPose);
-  const library = useAvatarLibrary(resetPreview);
-  const selectedModel = library.selection?.entry;
-  const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
-  const effects = useAvatarEffects(selectedModel?.id);
-  const effect = effects.effect;
-  const [comparisonDraft, setComparison] = useState<AvatarComparison>();
-  const comparison = comparisonDraft?.modelId === selectedModel?.id ? comparisonDraft : undefined;
-  const comparedEffect = comparison && effects.effects.find(({ id }) => id === comparison[comparison.active]);
-  const [sourceTarget, setSourceTarget] = useState<{ modelId: string; effectId: string }>();
-  const [draft, setDraft] = useState<{ modelId: string | undefined; effectId: string | undefined; settings: AvatarEffectSettings }>();
-  const settings = draft && draft.modelId === selectedModel?.id && draft.effectId === effect?.id
-    ? draft.settings : effect ?? horizontalAvatarEffect;
-  const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
-  const appearance = avatarAppearance(selectedModel);
-  const { material: previewMaterial, overlay, overlayStrength, showEffect } =
-    avatarLayers(appearance, !!effect, !!comparedEffect);
-  const texture = useSkinTexture(previewMaterial === "texture" ? appearance.texture : undefined);
-  function setAppearance(next: AvatarAppearance) {
-    if (selectedModel) library.changeAppearance(selectedModel.id, next);
-  }
-  const canEdit = effects.status === "ready" && !effects.busy && !library.busy;
-  const canPick = !!selectedModel && !!effect && !comparison && showEffect;
-  const picking = canPick && sourceTarget?.modelId === selectedModel?.id && sourceTarget?.effectId === effect?.id;
-  const sourceChanged = JSON.stringify(settings.origin) !== JSON.stringify(effect?.origin);
-
-  function editEffect(patch: Partial<AvatarEffectSettings>) {
-    setDraft({ modelId: selectedModel?.id, effectId: effect?.id, settings: { ...settings, ...patch } });
-  }
-
-  function applyEffect() {
-    setDraft(undefined);
-    setSourceTarget(undefined);
-    setComparison(undefined);
-    if (appearance.mode !== "neural" && !appearance.overlay) setAppearance({ ...appearance, overlay: true });
-  }
-
-  function compareEffects() {
-    const first = effect ?? effects.effects[0];
-    const second = effects.effects.find(({ id }) => id !== first?.id);
-    if (!selectedModel || !first || !second) return;
-    setSourceTarget(undefined);
-    setComparison({ modelId: selectedModel.id, A: first.id, B: second.id, active: "A", playing: false });
-  }
-  const [orientation, setOrientation] = useState<{ id: string; front: AvatarFront } | null>(null);
+function useAvatarSpeech(text: string, language: LanguageCode) {
   const [speech, setSpeech] = useState<"idle" | "pending" | "speaking" | "error">("idle");
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
-  const defaultFront = selectedModel?.source === "built-in" || selectedModel?.format === "fbx" ? "+X" : "+Z";
-  const front = orientation && orientation.id === selectedModel?.id ? orientation.front : defaultFront;
 
-  useEffect(() => {
-    const owner: AvatarBrowserApi = { update: (patch) => setPose((current) => updateAvatarPose(current, patch)) };
-    const host = window as Window & { venomAvatar?: AvatarBrowserApi };
-    const previous = host.venomAvatar;
-    const onAvatarEvent = (event: Event) => owner.update((event as CustomEvent).detail);
-    host.venomAvatar = owner;
-    window.addEventListener("venom:avatar", onAvatarEvent);
-    return () => {
-      window.removeEventListener("venom:avatar", onAvatarEvent);
-      if (host.venomAvatar === owner) {
-        if (previous) host.venomAvatar = previous;
-        else delete host.venomAvatar;
-      }
-      if (utterance.current) {
-        utterance.current = null;
-        window.speechSynthesis.cancel();
-      }
-    };
+  useEffect(() => () => {
+    if (utterance.current) {
+      utterance.current = null;
+      window.speechSynthesis.cancel();
+    }
   }, []);
 
   function stopSpeech() {
@@ -116,21 +57,12 @@ export function AvatarStudio() {
     setSpeech("idle");
   }
 
-  function resetPreview() {
-    stopSpeech();
-    setPose(initialAvatarPose);
-    setOrientation(null);
-    setDraft(undefined);
-    setSourceTarget(undefined);
-    setComparison(undefined);
-  }
-
   function speak() {
     if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
       setSpeech("error");
       return;
     }
-    const sample = new SpeechSynthesisUtterance(t("avatar.speechSample"));
+    const sample = new SpeechSynthesisUtterance(text);
     sample.lang = { pl: "pl-PL", en: "en-US", de: "de-DE" }[language];
     utterance.current = sample;
     sample.onstart = () => {
@@ -147,8 +79,130 @@ export function AvatarStudio() {
     window.speechSynthesis.speak(sample);
   }
 
+  return { speech, speak, stopSpeech };
+}
+
+function useAvatarPose() {
+  const [pose, setPose] = useState(initialAvatarPose);
+  useEffect(() => {
+    const owner: AvatarBrowserApi = { update: (patch) => setPose((current) => updateAvatarPose(current, patch)) };
+    const host = window as Window & { venomAvatar?: AvatarBrowserApi };
+    const previous = host.venomAvatar;
+    const onAvatarEvent = (event: Event) => owner.update((event as CustomEvent).detail);
+    host.venomAvatar = owner;
+    window.addEventListener("venom:avatar", onAvatarEvent);
+    return () => {
+      window.removeEventListener("venom:avatar", onAvatarEvent);
+      if (host.venomAvatar !== owner) return;
+      if (previous) host.venomAvatar = previous;
+      else delete host.venomAvatar;
+    };
+  }, []);
+  return { pose, setPose };
+}
+
+function useAvatarFront(model?: AvatarLibraryEntry) {
+  const [orientation, setOrientation] = useState<{ id: string; front: AvatarFront } | null>(null);
+  const defaultFront = model?.source === "built-in" || model?.format === "fbx" ? "+X" : "+Z";
+  const front = orientation && orientation.id === model?.id ? orientation.front : defaultFront;
+  return { front, setOrientation };
+}
+
+function sourceStatus(hasChanged: boolean, hasOrigin: boolean) {
+  if (hasChanged) return "avatar.effectSourceUnsaved";
+  return hasOrigin ? "avatar.effectSourceSaved" : "avatar.effectSourceAutomatic";
+}
+
+function AvatarFaceControls({ pose, setPose, state, sample }: Readonly<{
+  pose: AvatarPose;
+  setPose: ReturnType<typeof useAvatarPose>["setPose"];
+  state: AvatarState;
+  sample: ReturnType<typeof useAvatarSpeech>;
+}>) {
+  const { t } = useLanguage();
+  const { speech, speak, stopSpeech } = sample;
   const speaking = speech === "speaking" || speech === "pending";
-  const state = speech === "speaking" ? "SPEAKING" : pose.state;
+  return (
+    <section aria-label={t("avatar.face")} className="space-y-3 py-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">{t("avatar.face")}</h2>
+        <Button variant="secondary" size="sm" disabled={pose.jaw === null && pose.blink === null}
+          onClick={() => setPose((current) => ({ ...current, jaw: null, blink: null }))}>
+          {t("avatar.auto")}
+        </Button>
+      </div>
+      <AvatarSlider label={t("avatar.jaw")} value={pose.jaw ?? 0}
+        onChange={(jaw) => setPose((current) => ({ ...current, jaw }))} />
+      <AvatarSlider label={t("avatar.blink")} value={animateAvatarFace({ ...pose, state }, 0, true).blink}
+        onChange={(blink) => setPose((current) => ({ ...current, blink }))} />
+      <Button className="w-full" variant="secondary" size="sm" onClick={speaking ? stopSpeech : speak}>
+        {speaking ? <Square className="size-4" aria-hidden="true" /> : <AudioLines className="size-4" aria-hidden="true" />}
+        {t(speaking ? "avatar.stopSpeech" : "avatar.testSpeech")}
+      </Button>
+      {speech === "error" && <output className="text-sm">{t("avatar.speechError")}</output>}
+    </section>
+  );
+}
+
+export function AvatarStudio() {
+  const { t, language } = useLanguage();
+  const { pose, setPose } = useAvatarPose();
+  const sample = useAvatarSpeech(t("avatar.speechSample"), language);
+  const operation = useAvatarOperation();
+  const library = useAvatarLibrary(resetPreview, operation);
+  const selectedModel = library.selection?.entry;
+  const { front, setOrientation } = useAvatarFront(selectedModel);
+  const modelName = selectedModel ? avatarLibraryModelLabel(selectedModel, t) : undefined;
+  const effects = useAvatarEffects(selectedModel?.id, operation, library.syncError);
+  const effect = effects.effect;
+  const [comparisonDraft, setComparisonDraft] = useState<AvatarComparison>();
+  const comparison = comparisonDraft?.modelId === selectedModel?.id ? comparisonDraft : undefined;
+  const comparedEffect = comparison && effects.effects.find(({ id }) => id === comparison[comparison.active]);
+  const [sourceTarget, setSourceTarget] = useState<{ modelId: string; effectId: string }>();
+  const [draft, setDraft] = useState<{ modelId: string | undefined; effectId: string | undefined; settings: AvatarEffectSettings }>();
+  const settings = draft && draft.modelId === selectedModel?.id && draft.effectId === effect?.id
+    ? draft.settings : effect ?? horizontalAvatarEffect;
+  const previewSettings = comparedEffect ? { ...comparedEffect, origin: effects.originFor(comparedEffect.id) } : settings;
+  const appearance = avatarAppearance(selectedModel);
+  const { material: previewMaterial, overlay, overlayStrength, showEffect } =
+    avatarLayers(appearance, !!effect, !!comparedEffect);
+  const texture = useSkinTexture(previewMaterial === "texture" ? appearance.texture : undefined);
+  function setAppearance(next: AvatarAppearance) {
+    if (selectedModel) library.changeAppearance(selectedModel.id, next);
+  }
+  const canEdit = effects.canEdit;
+  const canPick = !!selectedModel && !!effect && !comparison && showEffect && !library.busy;
+  const picking = canPick && sourceTarget?.modelId === selectedModel?.id && sourceTarget?.effectId === effect?.id;
+  const sourceChanged = JSON.stringify(settings.origin) !== JSON.stringify(effect?.origin);
+
+  function editEffect(patch: Partial<AvatarEffectSettings>) {
+    setDraft({ modelId: selectedModel?.id, effectId: effect?.id, settings: { ...settings, ...patch } });
+  }
+
+  function applyEffect() {
+    setDraft(undefined);
+    setSourceTarget(undefined);
+    setComparisonDraft(undefined);
+    if (appearance.mode !== "neural" && !appearance.overlay) setAppearance({ ...appearance, overlay: true });
+  }
+
+  function compareEffects() {
+    const first = effect ?? effects.effects[0];
+    const second = effects.effects.find(({ id }) => id !== first?.id);
+    if (!selectedModel || !first || !second) return;
+    setSourceTarget(undefined);
+    setComparisonDraft({ modelId: selectedModel.id, A: first.id, B: second.id, active: "A", playing: false });
+  }
+  function resetPreview() {
+    sample.stopSpeech();
+    setPose(initialAvatarPose);
+    setOrientation(null);
+    setDraft(undefined);
+    setSourceTarget(undefined);
+    setComparisonDraft(undefined);
+  }
+
+  const state = sample.speech === "speaking" ? "SPEAKING" : pose.state;
 
   return (
     <div className="space-y-5">
@@ -183,22 +237,21 @@ export function AvatarStudio() {
                 onClick={() => void effects.assign(effect.id, settings.origin ?? null)}>
                 {t("avatar.effectSourceSave")}
               </Button>
-              <span className="text-xs text-[color:var(--text-secondary)]" role="status">
-                {t(sourceChanged ? "avatar.effectSourceUnsaved"
-                  : settings.origin ? "avatar.effectSourceSaved" : "avatar.effectSourceAutomatic")}
-              </span>
+              <output className="text-xs text-[color:var(--text-secondary)]">
+                {t(sourceStatus(sourceChanged, !!settings.origin))}
+              </output>
             </section>
           )}
           <AvatarComparisonControls effects={effects.effects} comparison={comparison}
             disabled={!canEdit || !selectedModel}
-            onStart={compareEffects} onChange={setComparison} onClose={() => setComparison(undefined)}
+            onStart={compareEffects} onChange={setComparisonDraft} onClose={() => setComparisonDraft(undefined)}
             onAssign={async (id) => {
               if (await effects.assign(id)) applyEffect();
             }} />
           <section aria-label={t("avatar.library")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
             <h2 className="font-semibold">{t("avatar.library")}</h2>
-            <AvatarLibraryControls library={library} effect={effect} refreshEffects={effects.refresh}
-              effectsReady={effects.status === "ready" && !effects.busy}
+            <AvatarLibraryControls library={library} refreshEffects={effects.refresh}
+              effectsReady={effects.status === "ready"}
               previewOnly={!!comparison || (!!effect && JSON.stringify(settings) !== JSON.stringify(effect))} />
           </section>
           <AvatarEffectLibrary library={effects} modelName={modelName} settings={settings}
@@ -211,7 +264,7 @@ export function AvatarStudio() {
               {stateNames.map((name) => (
                 <Button key={name} variant={state === name ? "primary" : "secondary"} size="sm"
                   aria-pressed={state === name} onClick={() => {
-                    stopSpeech();
+                    sample.stopSpeech();
                     setPose((current) => ({ ...current, state: name }));
                   }}>
                   {t(`avatar.states.${name}`)}
@@ -225,16 +278,16 @@ export function AvatarStudio() {
               {(["original", "neural", "clay"] as const).map((mode) => (
                 <Button key={mode} variant={previewMaterial === mode ? "primary" : "secondary"} size="sm"
                   className={mode === "original" ? "col-span-2 justify-center" : "justify-center"}
-                  aria-pressed={previewMaterial === mode} disabled={!selectedModel || library.busy || effects.busy || !!comparison || (!effect && mode === "neural")}
+                  aria-pressed={previewMaterial === mode} disabled={!selectedModel || library.busy || !!comparison || (!effect && mode === "neural")}
                   onClick={() => setAppearance({ ...appearance, mode })}>
                   {t(`avatar.${mode}`)}
                 </Button>
               ))}
             </div>
             {selectedModel && <AvatarSkin key={selectedModel.id} appearance={appearance}
-              disabled={!!comparison || effects.busy || library.busy}
-              failed={!!texture && !texture.image} saveFailed={library.appearanceError === selectedModel.id}
-              onChange={setAppearance} />}
+              disabled={!!comparison || library.busy}
+              failed={!!texture && !texture.image} saveFailed={library.appearanceState[selectedModel.id] === "failed"}
+              onChange={setAppearance} operation={operation} />}
             {previewMaterial !== "neural" && selectedModel && effect && (
               <fieldset disabled={!canEdit || !!comparison} className="space-y-3 disabled:opacity-60">
                 <label className="block space-y-1 text-sm font-medium">
@@ -257,7 +310,7 @@ export function AvatarStudio() {
                   onChange={(value) => setAppearance({ ...appearance, overlayStrength: value })} />}
               </fieldset>
             )}
-            {showEffect && <fieldset disabled={!selectedModel || !!comparison || effects.busy} className="space-y-3 disabled:opacity-50">
+            {showEffect && <fieldset disabled={!selectedModel || !!comparison || library.busy} className="space-y-3 disabled:opacity-50">
               <label className="block space-y-1 text-sm">
                 <span>{t("avatar.effectDirection")}</span>
                 <select className={selectClass} value={previewSettings.direction}
@@ -272,24 +325,7 @@ export function AvatarStudio() {
               ))}
             </fieldset>}
           </section>
-          <section aria-label={t("avatar.face")} className="space-y-3 py-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold">{t("avatar.face")}</h2>
-              <Button variant="secondary" size="sm" disabled={pose.jaw === null && pose.blink === null}
-                onClick={() => setPose((current) => ({ ...current, jaw: null, blink: null }))}>
-                {t("avatar.auto")}
-              </Button>
-            </div>
-            <AvatarSlider label={t("avatar.jaw")} value={pose.jaw ?? 0}
-              onChange={(jaw) => setPose((current) => ({ ...current, jaw }))} />
-            <AvatarSlider label={t("avatar.blink")} value={animateAvatarFace({ ...pose, state }, 0, true).blink}
-              onChange={(blink) => setPose((current) => ({ ...current, blink }))} />
-            <Button className="w-full" variant="secondary" size="sm" onClick={speaking ? stopSpeech : speak}>
-              {speaking ? <Square className="size-4" aria-hidden="true" /> : <AudioLines className="size-4" aria-hidden="true" />}
-              {t(speaking ? "avatar.stopSpeech" : "avatar.testSpeech")}
-            </Button>
-            {speech === "error" && <p role="status" className="text-sm">{t("avatar.speechError")}</p>}
-          </section>
+          <AvatarFaceControls pose={pose} setPose={setPose} state={state} sample={sample} />
           {selectedModel && <section aria-label={t("avatar.model")} className="space-y-3 py-4">
             <label className="block space-y-1 text-sm">
               <span>{t("avatar.front")}</span>

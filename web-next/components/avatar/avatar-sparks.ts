@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Matrix4, Mesh, Points, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Mesh, Points, ShaderMaterial, Vector3,
   type IUniform, type Object3D,
 } from "three";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
@@ -7,31 +7,73 @@ import { mouthInteriorMeshName } from "./avatar-model";
 
 export const sparkSurfaceIds = { crystal: 1, eclipse: 2, lattice: 4, nova: 5, hologram: 6 };
 
+function areaScale(matrix: Matrix4) {
+  const x = new Vector3(), y = new Vector3(), z = new Vector3();
+  matrix.extractBasis(x, y, z);
+  const xx = x.lengthSq(), yy = y.lengthSq(), zz = z.lengthSq();
+  const tolerance = 1e-6 * Math.max(xx, yy, zz);
+  const distortion = Math.max(Math.abs(xx - yy), Math.abs(xx - zz),
+    Math.abs(x.dot(y)), Math.abs(x.dot(z)), Math.abs(y.dot(z)));
+  return distortion <= tolerance ? xx : undefined;
+}
+
+function scaledSampler(mesh: Mesh, matrix: Matrix4) {
+  const positions = mesh.geometry.attributes.position;
+  const scaled = new BufferAttribute(new Float32Array(positions.count * 3), 3);
+  const linear = matrix.clone().setPosition(0, 0, 0);
+  const vertex = new Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    vertex.fromBufferAttribute(positions, i).applyMatrix4(linear).toArray(scaled.array, i * 3);
+  }
+  const geometry = new BufferGeometry().setAttribute("position", scaled).setIndex(mesh.geometry.index);
+  return new MeshSurfaceSampler(new Mesh(geometry, mesh.material)).build();
+}
+
+function meshTransforms(mesh: Mesh, parentInverse: Matrix4) {
+  const matrix = new Matrix4().multiplyMatrices(parentInverse, mesh.matrixWorld);
+  if (!(mesh instanceof InstancedMesh)) return [matrix];
+  const local = new Matrix4();
+  return Array.from({ length: mesh.count }, (_, index) => {
+    mesh.getMatrixAt(index, local);
+    return matrix.clone().multiply(local);
+  });
+}
+
 // Weight triangles by area so fine topology around the ears doesn't attract more dust.
 export function sampleAvatarSurface(root: Object3D) {
-  const meshes: { sampler: MeshSurfaceSampler; matrix: Matrix4; end: number }[] = [];
+  const surfaces: { mesh: Mesh; sampler?: MeshSurfaceSampler; matrix: Matrix4; end: number }[] = [];
   let total = 0;
   root.updateWorldMatrix(true, true);
   const inverse = root.parent ? root.parent.matrixWorld.clone().invert() : new Matrix4();
   root.traverseVisible((child) => {
     if (!(child instanceof Mesh) || child.name === mouthInteriorMeshName) return;
     if (!child.geometry.attributes.position) return;
-    const sampler = new MeshSurfaceSampler(child).build();
-    const matrix = new Matrix4().multiplyMatrices(inverse, child.matrixWorld);
-    const area = (sampler.distribution?.at(-1) ?? 0) * matrix.getMaxScaleOnAxis() ** 2;
-    if (!Number.isFinite(area) || area <= 0) return;
-    total += area;
-    meshes.push({ sampler, matrix, end: total });
+    let original: MeshSurfaceSampler | undefined;
+    for (const matrix of meshTransforms(child, inverse)) {
+      const factor = areaScale(matrix);
+      const sampler = factor === undefined ? undefined : (original ??= new MeshSurfaceSampler(child).build());
+      const weights = (sampler ?? scaledSampler(child, matrix)).distribution;
+      const area = (weights?.at(-1) ?? 0) * (factor ?? 1);
+      if (!Number.isFinite(area) || area <= 0) continue;
+      total += area;
+      surfaces.push({ mesh: child, sampler, matrix, end: total });
+    }
   });
   const count = total ? 18000 : 0;
   const points = new Float32Array(count * 3);
   const vertex = new Vector3();
   let i = 0;
-  for (const { sampler, matrix, end } of meshes) {
+  for (const { mesh, sampler, matrix, end } of surfaces) {
     const limit = Math.round(count * end / total);
+    if (i === limit) continue;
+    // Keep only the current transformed sampler for nonuniform instances.
+    const weighted = sampler ?? scaledSampler(mesh, matrix);
+    const offset = new Vector3().setFromMatrixPosition(matrix);
     while (i < limit) {
-      sampler.sample(vertex);
-      vertex.applyMatrix4(matrix).toArray(points, i * 3);
+      weighted.sample(vertex);
+      if (sampler) vertex.applyMatrix4(matrix);
+      else vertex.add(offset);
+      vertex.toArray(points, i * 3);
       i++;
     }
   }

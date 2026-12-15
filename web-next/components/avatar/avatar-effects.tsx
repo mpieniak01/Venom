@@ -9,12 +9,15 @@ import {
   type AvatarEffect, type AvatarEffectSettings, type AvatarEffectSource,
 } from "@/lib/avatar/effect-presets";
 import { assignAvatarEffect, readAvatarEffectLibrary, removeAvatarEffect, saveAvatarEffect } from "@/lib/avatar/model-library";
+import type { useAvatarOperation } from "./use-avatar-operation";
 
-export function useAvatarEffects(modelId: string | undefined) {
+export function useAvatarEffects(
+  modelId: string | undefined, operation: ReturnType<typeof useAvatarOperation>, blocked: boolean,
+) {
   const [library, setLibrary] = useState<Awaited<ReturnType<typeof readAvatarEffectLibrary>>>([builtInAvatarEffects, [], []]);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [syncError, setSyncError] = useState(false);
   const [effects, assignments, origins] = library;
   const effect = resolveAvatarEffect(effects, assignments, modelId, origins);
 
@@ -30,24 +33,34 @@ export function useAvatarEffects(modelId: string | undefined) {
     return () => { active = false; };
   }, []);
 
-  async function change(action: () => Promise<unknown>) {
-    setBusy(true);
-    setError(false);
+  async function refresh() {
     try {
-      await action();
       setLibrary(await readAvatarEffectLibrary());
-      return true;
+      setSyncError(false);
     } catch {
-      setError(true);
-      return false;
-    } finally {
-      setBusy(false);
+      setSyncError(true);
+      throw new Error("Could not refresh the effect library");
     }
   }
 
+  function change(action: () => Promise<unknown>) {
+    return operation.run(async () => {
+      if (syncError || blocked) return false;
+      setError(false);
+      try { await action(); }
+      catch {
+        setError(true);
+        return false;
+      }
+      await refresh().catch(() => undefined);
+      return true;
+    });
+  }
+
   return {
-    effects, effect, status, busy, error,
-    refresh: async () => setLibrary(await readAvatarEffectLibrary()),
+    effects, effect, status, busy: operation.busy, error, syncError, refresh,
+    canEdit: status === "ready" && !operation.busy && !syncError && !blocked,
+    retry: () => operation.run(() => refresh().catch(() => undefined)),
     originFor: (id: string) => resolveAvatarEffectOrigin(origins, modelId, id),
     assign: (id: string, origin?: AvatarEffectSource | null) =>
       modelId ? change(() => assignAvatarEffect(modelId, id, origin)) : Promise.resolve(false),
@@ -80,8 +93,8 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
 }>) {
   const t = useTranslation();
   const [name, setName] = useState("");
-  const { effects, effect, status, busy, error } = library;
-  const canEdit = status === "ready" && !busy && !comparing;
+  const { effects, effect, status, busy, error, syncError } = library;
+  const canEdit = library.canEdit && !comparing;
 
   return (
     <section aria-label={t("avatar.effectsLibrary")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
@@ -132,6 +145,10 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
       </form>
       {status === "unavailable" && <p role="alert" className="text-sm">{t("avatar.effectsUnavailable")}</p>}
       {error && <p role="alert" className="text-sm">{t("avatar.effectWriteError")}</p>}
+      {syncError && <p role="alert" className="text-sm">{t("avatar.effectRefreshError")}</p>}
+      {syncError && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void library.retry()}>
+        {t("avatar.retryRefresh")}
+      </Button>}
     </section>
   );
 }

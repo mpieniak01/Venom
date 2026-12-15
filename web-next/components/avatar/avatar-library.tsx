@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Check, Pencil, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,9 +10,9 @@ import {
   listAvatarArchive, purgeArchivedImport, restoreAvatarModel, saveAvatarCheckpoint,
   readAvatarModelFile, removeAvatarModel, AvatarModelImportError, type AvatarLibraryEntry,
 } from "@/lib/avatar/model-library";
-import type { AvatarEffect } from "@/lib/avatar/effect-presets";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { useAvatarOperation } from "./use-avatar-operation";
 
 const activeModelKey = "venom:avatar:active-model";
 type Selection = { entry: AvatarLibraryEntry; source: string | File };
@@ -44,14 +44,33 @@ export function avatarLibraryModelLabel(entry: AvatarLibraryEntry, t: ReturnType
   return entry.source === "imported" ? importedAvatarLabel(entry, t("avatar.tutankhamun")) : entry.name;
 }
 
-export function useAvatarLibrary(resetPreview: () => void) {
+export function useAvatarLibrary(resetPreview: () => void, operation: ReturnType<typeof useAvatarOperation>) {
   const [entries, setEntries] = useState<readonly AvatarLibraryEntry[]>(builtInAvatarModels);
   const [archive, setArchive] = useState<Awaited<ReturnType<typeof listAvatarArchive>>>([]);
   const [selection, setSelection] = useState<Selection | null>(() => builtInSelection(builtInAvatarModels[0]));
   const [storage, setStorage] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
-  const [appearanceError, setAppearanceError] = useState<string>();
+  const [archiveRetry, setArchiveRetry] = useState<(() => Promise<void>) | null>(null);
+  const writes = useRef(new Map<string, Promise<void>>());
+  const [appearanceState, setAppearanceState] = useState<Record<string, "pending" | "failed" | undefined>>({});
+
+  const changeAppearance = useCallback((id: string, appearance: AvatarAppearance) => {
+    setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, appearance } : entry));
+    setSelection((current) => current?.entry.id === id
+      ? { ...current, entry: { ...current.entry, appearance } } : current);
+    setAppearanceState((current) => ({ ...current, [id]: "pending" }));
+    function finish(state?: "failed") {
+      if (writes.current.get(id) !== write) return;
+      writes.current.delete(id);
+      setAppearanceState((current) => ({ ...current, [id]: state }));
+    }
+    const previous = writes.current.get(id) ?? Promise.resolve();
+    const write = previous.then(() => saveAvatarAppearance(id, appearance)).then(
+      () => finish(),
+      () => finish("failed"),
+    );
+    writes.current.set(id, write);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -86,15 +105,7 @@ export function useAvatarLibrary(resetPreview: () => void) {
       setMessage({ key: "avatar.libraryUnavailable", error: true });
     });
     return () => { active = false; };
-  }, []);
-
-  function changeAppearance(id: string, appearance: AvatarAppearance) {
-    setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, appearance } : entry));
-    setSelection((current) => current?.entry.id === id
-      ? { ...current, entry: { ...current.entry, appearance } } : current);
-    setAppearanceError(undefined);
-    void saveAvatarAppearance(id, appearance).catch(() => setAppearanceError(id));
-  }
+  }, [changeAppearance]);
 
   async function activate(entry: AvatarLibraryEntry | undefined) {
     const selected = await openModel(entry);
@@ -103,20 +114,23 @@ export function useAvatarLibrary(resetPreview: () => void) {
     rememberModel(selected?.entry.id);
   }
 
-  async function select(entry: AvatarLibraryEntry) {
+  function select(entry: AvatarLibraryEntry) {
     if (selection?.entry.id === entry.id) return;
-    setBusy(true);
-    if (storage !== "unavailable") setMessage(null);
-    try { await activate(entry); }
-    catch { setMessage({ key: "avatar.libraryModelError", error: true }); }
-    finally { setBusy(false); }
+    return operation.run(async () => {
+      if (storage !== "unavailable") setMessage(null);
+      try { await activate(entry); }
+      catch { setMessage({ key: "avatar.libraryModelError", error: true }); }
+    });
   }
 
-  async function add(event: ChangeEvent<HTMLInputElement>) {
+  function add(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
     if (files.length === 0) return;
-    setBusy(true);
+    return operation.run(() => importFiles(files));
+  }
+
+  async function importFiles(files: File[]) {
     try {
       const imported = await addAvatarModels(files);
       resetPreview();
@@ -129,31 +143,35 @@ export function useAvatarLibrary(resetPreview: () => void) {
       rememberModel(entry.id);
       setMessage({ key: "avatar.libraryImported", args: { count: imported.length } });
     } catch (error) {
-      const key = error instanceof AvatarModelImportError ? "avatar.invalidFile"
-        : error instanceof DOMException && error.name === "QuotaExceededError" ? "avatar.libraryFull"
-          : "avatar.libraryImportError";
+      let key: "avatar.libraryImportError" | "avatar.invalidFile" | "avatar.libraryFull" = "avatar.libraryImportError";
+      if (error instanceof AvatarModelImportError) key = "avatar.invalidFile";
+      else if (error instanceof DOMException && error.name === "QuotaExceededError") key = "avatar.libraryFull";
       setMessage({ key, error: true });
-    } finally { setBusy(false); }
+    }
   }
 
-  async function rename(id: string, name: string) {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const updated = await renameAvatarModel(id, name);
-      setEntries((current) => current.map((entry) => entry.id === id ? updated : entry));
-      setSelection((current) => current?.entry.id === id ? { ...current, entry: updated } : current);
-      return true;
-    } catch {
-      setMessage({ key: "avatar.libraryRenameError", error: true });
-      return false;
-    } finally { setBusy(false); }
+  function rename(id: string, name: string) {
+    return operation.run(async () => {
+      setMessage(null);
+      try {
+        await writes.current.get(id);
+        const updated = await renameAvatarModel(id, name);
+        setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, displayName: updated.displayName } : entry));
+        setSelection((current) => current?.entry.id === id
+          ? { ...current, entry: { ...current.entry, displayName: updated.displayName } } : current);
+        return true;
+      } catch {
+        setMessage({ key: "avatar.libraryRenameError", error: true });
+        return false;
+      }
+    });
   }
 
   async function remove(entry: AvatarLibraryEntry) {
-    setBusy(true);
     try {
+      await writes.current.get(entry.id);
       await removeAvatarModel(entry.id);
+      setAppearanceState((current) => ({ ...current, [entry.id]: undefined }));
       const remaining = entries.filter(({ id }) => id !== entry.id);
       setEntries(remaining);
       if (selection?.entry.id === entry.id) {
@@ -167,38 +185,58 @@ export function useAvatarLibrary(resetPreview: () => void) {
       }
       setMessage({ key: "avatar.libraryRemoved" });
     } catch { setMessage({ key: "avatar.libraryRemoveError", error: true }); }
-    finally { setBusy(false); }
   }
 
-  async function archiveAction(action: () => Promise<void>, success: string) {
-    setBusy(true);
-    setMessage(null);
+  async function syncArchive(refresh: () => Promise<void>, success: string) {
     try {
-      await action();
       setArchive(await listAvatarArchive());
+      await refresh();
+      setArchiveRetry(null);
       setMessage({ key: success });
-    } catch (error) {
-      const key = error instanceof DOMException && error.name === "QuotaExceededError"
-        ? "avatar.libraryFull" : "avatar.archiveError";
-      setMessage({ key, error: true });
-    } finally { setBusy(false); }
+    } catch {
+      setMessage({ key: "avatar.archiveRefreshError", error: true });
+      setArchiveRetry(() => () => syncArchive(refresh, success));
+    }
+  }
+
+  function archiveAction<T>(action: () => Promise<T>, success: string, refresh?: (result: T) => Promise<void>) {
+    return operation.run(async () => {
+      setMessage(null);
+      let result: T;
+      try { result = await action(); }
+      catch (error) {
+        const key = error instanceof DOMException && error.name === "QuotaExceededError"
+          ? "avatar.libraryFull" : "avatar.archiveError";
+        setMessage({ key, error: true });
+        return;
+      }
+      await syncArchive(async () => refresh?.(result), success);
+    });
   }
 
   function restore(id: string, version: "original" | "checkpoint", refreshEffects: () => Promise<void>) {
     return archiveAction(async () => {
-      const entry = await restoreAvatarModel(id, version);
-      setEntries(await listAvatarModels());
-      await refreshEffects();
-      setAppearanceError(undefined);
-      await activate(entry);
-    }, "avatar.archiveRestored");
+      await Promise.all(writes.current.values());
+      return restoreAvatarModel(id, version);
+    }, "avatar.archiveRestored", async (entry) => {
+      const [models] = await Promise.all([listAvatarModels(), refreshEffects()]);
+      await activate(models.find(model => model.id === entry.id));
+      setEntries(models);
+      setAppearanceState({});
+    });
   }
 
   return {
-    entries, selection, storage, busy, message, select, add, remove, rename, changeAppearance, appearanceError,
-    archive, restore,
-    checkpoint: (id: string, effect?: AvatarEffect) =>
-      archiveAction(() => saveAvatarCheckpoint(id, effect), "avatar.archiveSaved"),
+    entries, selection, storage, busy: operation.busy || !!archiveRetry, message, select, add,
+    remove: (entry: AvatarLibraryEntry) => operation.run(() => remove(entry)),
+    rename, changeAppearance, appearanceState,
+    archive, restore, syncError: !!archiveRetry,
+    retry: () => archiveRetry && operation.run(archiveRetry),
+    refreshing: operation.busy,
+    checkpoint: (id: string) => {
+      if (appearanceState[id] || writes.current.has(id)) return;
+      return archiveAction(() => saveAvatarCheckpoint(id), "avatar.archiveSaved");
+    },
     purge: (id: string) => archiveAction(() => purgeArchivedImport(id), "avatar.archivePurged"),
   };
 }
@@ -210,7 +248,7 @@ function selectModelName(input: HTMLInputElement | null) {
 function ImportedModelRow({ label, canEdit, onSave, children }: Readonly<{
   label: string;
   canEdit: boolean;
-  onSave: (name: string) => Promise<boolean>;
+  onSave: (name: string) => Promise<boolean | undefined>;
   children: React.ReactNode;
 }>) {
   const t = useTranslation();
@@ -249,13 +287,12 @@ function ImportedModelRow({ label, canEdit, onSave, children }: Readonly<{
 
 type LibraryProps = Readonly<{
   library: ReturnType<typeof useAvatarLibrary>;
-  effect?: AvatarEffect;
   effectsReady: boolean;
   previewOnly: boolean;
   refreshEffects: () => Promise<void>;
 }>;
 
-function AvatarArchiveControls({ library, effect, refreshEffects, effectsReady, previewOnly }: LibraryProps) {
+function AvatarArchiveControls({ library, refreshEffects, effectsReady, previewOnly }: LibraryProps) {
   const t = useTranslation();
   const { archive, entries, selection, busy } = library;
   const selected = selection?.entry;
@@ -266,9 +303,9 @@ function AvatarArchiveControls({ library, effect, refreshEffects, effectsReady, 
       <summary className="cursor-pointer font-medium">{t("avatar.archive")}</summary>
       <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.archiveHint")}</p>
       {selected && <Button size="sm" variant="secondary" className="max-w-full"
-        disabled={disabled || previewOnly || library.appearanceError === selected.id}
+        disabled={disabled || previewOnly || !!library.appearanceState[selected.id]}
         onClick={() => {
-          if (!saved || window.confirm(t("avatar.archiveOverwrite"))) void library.checkpoint(selected.id, effect);
+          if (!saved || window.confirm(t("avatar.archiveOverwrite"))) void library.checkpoint(selected.id);
         }}>
         <span className="truncate">{t("avatar.archiveSave", { name: avatarLibraryModelLabel(selected, t) })}</span>
       </Button>}
@@ -354,6 +391,8 @@ export function AvatarLibraryControls(props: LibraryProps) {
       <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.libraryFormats")}</p>
       {storage === "ready" && <AvatarArchiveControls {...props} />}
       {message && <p role={message.error ? "alert" : "status"} className="text-sm">{t(message.key, message.args)}</p>}
+      {library.syncError && <Button size="sm" variant="secondary" disabled={library.refreshing}
+        onClick={() => void library.retry()}>{t("avatar.retryRefresh")}</Button>}
     </>
   );
 }

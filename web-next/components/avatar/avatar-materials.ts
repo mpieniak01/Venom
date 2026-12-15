@@ -22,24 +22,30 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
   let environment: WebGLRenderTarget | undefined;
   let mode: AvatarDisplay["material"] | undefined;
 
-  function update(display: AvatarDisplay, flipY: boolean, opacity: number) {
-    if (mode !== display.material) {
-      mode = display.material;
-      const original = mode === "original";
-      studio.visible = original || mode === "color" || mode === "texture";
-      effects.visible = !studio.visible;
-      if (original && !environment) {
-        const room = new RoomEnvironment();
-        const generator = new PMREMGenerator(renderer);
+  function updateLighting(nextMode: AvatarDisplay["material"]) {
+    if (mode === nextMode) return;
+    mode = nextMode;
+    const original = mode === "original";
+    studio.visible = original || mode === "color" || mode === "texture";
+    effects.visible = !studio.visible;
+    if (original && !environment) {
+      const room = new RoomEnvironment();
+      const generator = new PMREMGenerator(renderer);
+      try {
         environment = generator.fromScene(room, 0.03);
+      } finally {
         generator.dispose();
         room.dispose();
       }
-      scene.environment = original && environment ? environment.texture : null;
-      scene.environmentIntensity = 0.76;
-      renderer.toneMapping = original ? ACESFilmicToneMapping : NoToneMapping;
-      renderer.toneMappingExposure = original ? 0.63 : 1;
     }
+    scene.environment = original ? environment?.texture ?? null : null;
+    scene.environmentIntensity = 0.76;
+    renderer.toneMapping = original ? ACESFilmicToneMapping : NoToneMapping;
+    renderer.toneMappingExposure = original ? 0.63 : 1;
+  }
+
+  function update(display: AvatarDisplay, flipY: boolean, opacity: number) {
+    updateLighting(display.material);
     const image = mode === "texture" ? display.skinTexture : undefined;
     if (skin.map?.image !== image || (skin.map && skin.map.flipY !== flipY)) {
       skin.map?.dispose();

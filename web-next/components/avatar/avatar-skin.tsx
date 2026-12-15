@@ -5,6 +5,7 @@ import { Check, ImagePlus, X } from "lucide-react";
 import type { AvatarAppearance } from "@/lib/avatar/model-library";
 import { useTranslation } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import type { useAvatarOperation } from "./use-avatar-operation";
 
 const shades = ["#f7d8c2", "#e7b796", "#c78c68", "#a96c48", "#754530", "#48291f"];
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -47,31 +48,33 @@ export function useSkinTexture(file?: File) {
   return loaded && loaded.file === file ? loaded : undefined;
 }
 
-export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange }: Readonly<{
+export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange, operation }: Readonly<{
   appearance: AvatarAppearance;
   disabled: boolean;
   failed: boolean;
   saveFailed: boolean;
   onChange: (appearance: AvatarAppearance) => void;
+  operation: ReturnType<typeof useAvatarOperation>;
 }>) {
   const t = useTranslation();
-  const [upload, setUpload] = useState<"idle" | "loading" | "error">("idle");
+  const [uploadError, setUploadError] = useState(false);
   const { mode, color, texture } = appearance;
   function choose(value: string) {
-    setUpload("idle");
+    setUploadError(false);
     onChange({ ...appearance, mode: "color", color: value });
   }
-  async function uploadTexture(file: File) {
-    setUpload("loading");
-    try {
-      await loadTexture(file);
-      onChange({ ...appearance, mode: "texture", texture: file });
-      setUpload("idle");
-    } catch { setUpload("error"); }
+  function uploadTexture(file: File) {
+    return operation.run(async () => {
+      setUploadError(false);
+      try {
+        await loadTexture(file);
+        onChange({ ...appearance, mode: "texture", texture: file });
+      } catch { setUploadError(true); }
+    });
   }
 
   return (
-    <fieldset className="space-y-2 disabled:opacity-50" disabled={disabled || upload === "loading"}>
+    <fieldset className="space-y-2 disabled:opacity-50" disabled={disabled}>
       <legend className="mb-2 text-sm font-medium">{t("avatar.skin")}</legend>
       <div className="flex items-center justify-between gap-1">
         {shades.map((shade) => {
@@ -114,7 +117,7 @@ export function AvatarSkin({ appearance, disabled, failed, saveFailed, onChange 
         </div>
       )}
       <p className="text-xs text-[color:var(--text-secondary)]">{t("avatar.skinHint")}</p>
-      {(saveFailed || failed || upload === "error") && (
+      {(saveFailed || failed || uploadError) && (
         <p role="alert" className="text-xs text-amber-300">{t(saveFailed ? "avatar.skinSaveError" : "avatar.textureError")}</p>
       )}
     </fieldset>

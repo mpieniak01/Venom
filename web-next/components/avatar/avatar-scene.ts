@@ -3,6 +3,7 @@ import {
   PerspectiveCamera, Scene, Vector3, Vector4, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { Material } from "three";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
 import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarModel, type AvatarModelSource } from "./avatar-model";
 import { createAvatarMaterials } from "./avatar-materials";
@@ -62,7 +63,12 @@ function createNeuralMaterial() {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = "varying vec3 vAvatarSurface;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nvAvatarSurface = (modelMatrix * vec4(position, 1.0)).xyz;",
+      `#include <begin_vertex>
+      vec4 avatarRestPosition = vec4(position, 1.0);
+      #ifdef USE_INSTANCING
+        avatarRestPosition = instanceMatrix * avatarRestPosition;
+      #endif
+      vAvatarSurface = (modelMatrix * avatarRestPosition).xyz;`,
     );
     shader.fragmentShader = `
       varying vec3 vAvatarSurface;
@@ -121,7 +127,7 @@ function createNeuralMaterial() {
 }
 
 export function mountAvatarScene(
-  container: HTMLElement, getDisplay: () => AvatarDisplay, onContextLost: () => void,
+  container: HTMLElement, getDisplay: () => AvatarDisplay, onContextFailure: (failed: boolean) => void,
   onSourcePicked: (source: AvatarEffectSource) => void,
 ) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
@@ -190,23 +196,21 @@ export function mountAvatarScene(
   let comparisonDuration = 0;
   let currentMaterial: AvatarDisplay["material"] | undefined;
   let flipY = true;
-  renderer.setAnimationLoop((now) => {
-    const delta = Math.min(0.1, (now - lastFrame) / 1000);
-    lastFrame = now;
-    const display = getDisplay();
-    const overlay = display.overlayStrength ?? 0;
-    const view = portraitView(display);
-    const surface = overlay > 0 ? display.surface : view;
-    const portrait = surface && portraits[surface];
+
+  function updateFaceFit(front: AvatarDisplay["front"]) {
     const fit = model?.faceFit;
-    if (fit) {
-      uniforms.uFaceTransform.value.makeRotationY(avatarFrontAngles[fit.front] - avatarFrontAngles[display.front])
-        .premultiply(fit.transform);
-      uniforms.uEyeShape.value.copy(fit.eye);
-      uniforms.uFaceShape.value.copy(fit.shape);
-    } else uniforms.uFaceShape.value.w = 0;
-    uniforms.uOverlay.value = overlay > 0;
-    if (display.compareEffects) {
+    if (!fit) {
+      uniforms.uFaceShape.value.w = 0;
+      return;
+    }
+    uniforms.uFaceTransform.value.makeRotationY(avatarFrontAngles[fit.front] - avatarFrontAngles[front])
+      .premultiply(fit.transform);
+    uniforms.uEyeShape.value.copy(fit.eye);
+    uniforms.uFaceShape.value.copy(fit.shape);
+  }
+
+  function comparisonElapsed(now: number, comparing: boolean, view: AvatarDisplay["surface"]) {
+    if (comparing) {
       comparisonStarted ??= now;
     } else {
       if (comparisonStarted !== undefined) {
@@ -218,7 +222,79 @@ export function mountAvatarScene(
         start();
       }
     }
-    const elapsed = motion.matches ? 0 : ((comparisonStarted ?? now) - clockStart - comparisonDuration) / 1000;
+    return motion.matches ? 0 : ((comparisonStarted ?? now) - clockStart - comparisonDuration) / 1000;
+  }
+
+  function avatarMaterial(display: AvatarDisplay, opacity: number) {
+    const skin = materials.update(display, flipY, opacity);
+    switch (display.material) {
+      case "neural": return material;
+      case "clay": return clay;
+      case "original": return undefined;
+      default: return skin;
+    }
+  }
+
+  function updateModel(
+    display: AvatarDisplay, elapsed: number, surface: AvatarDisplay["surface"],
+    overlay: number, chosenMaterial: Material | undefined,
+  ) {
+    if (!model) return;
+    // Nova's fixed shoulder lights only belong in its original close-up.
+    const showSparks = !!surface && surface in sparkSurfaceIds && !(surface === "nova" && (overlay > 0 || model.faceFit));
+    if (showSparks && !sparks) {
+      sparks = createAvatarSparks(model.root, uniforms);
+      turntable.add(sparks);
+    }
+    if (sparks) sparks.visible = showSparks;
+    if (display.material !== currentMaterial) {
+      model.applyMaterial(chosenMaterial, mouth);
+      currentMaterial = display.material;
+    }
+    const { jaw, blink } = animateAvatarFace(display, elapsed, motion.matches);
+    uniforms.uEyeOpen.value = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
+    for (const morph of model.morphs) morph.weights[morph.index] = morph.channel === "jaw" ? jaw : blink;
+  }
+
+  function renderFrame(
+    surface: AvatarDisplay["surface"], overlay: number, chosenMaterial: Material | undefined, glowStrength: number,
+  ) {
+    const portrait = surface && portraits[surface];
+    const hasOverlay = overlay > 0;
+    if (!model || !turntable.visible || (!portrait && !hasOverlay)) {
+      renderer.render(scene, camera);
+      return;
+    }
+    bloom ??= createAvatarBloom(renderer);
+    const brackets = surface === "cyber" ? glowStrength * uniforms.uDensity.value * material.opacity : 0;
+    const glow = glowStrength * (portrait?.bloom ?? 0);
+    if (!hasOverlay) {
+      bloom.render(scene, camera, glow, brackets);
+      return;
+    }
+    // Keep the native lighting, tone mapping and antialiasing of the base pass.
+    const visible = sparks?.visible;
+    if (sparks) sparks.visible = false;
+    renderer.render(scene, camera);
+    if (sparks) sparks.visible = !!visible;
+    model.applyMaterial(material, mouth);
+    try {
+      bloom.render(scene, camera, glow, brackets, overlay);
+    } finally {
+      model.applyMaterial(chosenMaterial, mouth);
+    }
+  }
+
+  renderer.setAnimationLoop((now) => {
+    const delta = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const display = getDisplay();
+    const overlay = display.overlayStrength ?? 0;
+    const view = portraitView(display);
+    const surface = overlay > 0 ? display.surface : view;
+    updateFaceFit(display.front);
+    uniforms.uOverlay.value = overlay > 0;
+    const elapsed = comparisonElapsed(now, !!display.compareEffects, view);
     uniforms.uSurface.value = surface ? surfaces[surface].id : 0;
     const { color, activity, tempo } = avatarStates[display.state];
     const response = motion.matches || display.compareEffects ? 1 : 1 - Math.exp(-delta * 5);
@@ -243,55 +319,18 @@ export function mountAvatarScene(
     if (display.origin) {
       turntable.localToWorld(uniforms.uOrigin.value.fromArray(display.origin.point));
     }
-    const skin = materials.update(display, flipY, opacity);
-    const chosenMaterial = display.material === "neural" ? material : display.material === "clay" ? clay
-      : display.material === "original" ? undefined : skin;
-    if (model) {
-      // Nova's fixed shoulder lights only belong in its original close-up.
-      const showSparks = !!surface && surface in sparkSurfaceIds && !(surface === "nova" && (overlay > 0 || fit));
-      if (showSparks && !sparks) {
-        sparks = createAvatarSparks(model.root, uniforms);
-        turntable.add(sparks);
-      }
-      if (sparks) sparks.visible = showSparks;
-      if (display.material !== currentMaterial) {
-        model.applyMaterial(chosenMaterial, mouth);
-        currentMaterial = display.material;
-      }
-      const { jaw, blink } = animateAvatarFace(display, elapsed, motion.matches);
-      uniforms.uEyeOpen.value = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
-      for (const morph of model.morphs) morph.weights[morph.index] = morph.channel === "jaw" ? jaw : blink;
-    }
+    const chosenMaterial = avatarMaterial(display, opacity);
+    updateModel(display, elapsed, surface, overlay, chosenMaterial);
     controls.update();
     sourcePicking.update(!!display.sourcePicking && turntable.visible, display.origin);
-    if (model && turntable.visible && (portrait || overlay > 0)) {
-      bloom ??= createAvatarBloom(renderer);
-      const brackets = surface === "cyber" ? display.glow * display.density * opacity : 0;
-      const glow = display.glow * (portrait?.bloom ?? 0);
-      if (overlay > 0) {
-        // Keep the native lighting, tone mapping and antialiasing of the base pass.
-        const visible = sparks?.visible;
-        if (sparks) sparks.visible = false;
-        renderer.render(scene, camera);
-        if (sparks) sparks.visible = !!visible;
-        model.applyMaterial(material, mouth);
-        try {
-          bloom.render(scene, camera, glow, brackets, overlay);
-        } finally {
-          model.applyMaterial(chosenMaterial, mouth);
-        }
-      } else {
-        bloom.render(scene, camera, glow, brackets);
-      }
-    } else {
-      renderer.render(scene, camera);
-    }
+    renderFrame(surface, overlay, chosenMaterial, display.glow);
   });
 
   const onLost = (event: Event) => {
     event.preventDefault();
-    onContextLost();
+    onContextFailure(true);
   };
+  const onRestored = () => onContextFailure(false);
   const clearModel = () => {
     if (!model) return;
     sourcePicking.setModel(null);
@@ -308,6 +347,7 @@ export function mountAvatarScene(
     model = undefined;
   };
   renderer.domElement.addEventListener("webglcontextlost", onLost);
+  renderer.domElement.addEventListener("webglcontextrestored", onRestored);
   return {
     async replaceModel(source: AvatarModelSource | null, signal: AbortSignal) {
       signal.throwIfAborted();
@@ -344,6 +384,7 @@ export function mountAvatarScene(
       material.dispose();
       mouth.dispose();
       renderer.domElement.removeEventListener("webglcontextlost", onLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", onRestored);
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

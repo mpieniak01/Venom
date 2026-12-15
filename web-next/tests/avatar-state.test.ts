@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
-import { Group, Mesh, MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Texture, Vector3 } from "three";
+import {
+  BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh,
+  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Texture, Vector3,
+} from "three";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
-import { mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
+import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sparks";
 import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
@@ -195,6 +198,8 @@ it("keeps the selected base in overlays and temporary A/B previews, including ze
     const mixed = { ...base, overlay: true, overlayStrength: 0.42 };
     assert.equal(avatarLayers(mixed, true, false).overlayStrength, 0.42);
     assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, false).overlayStrength, 0);
+    assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, true).overlayStrength, 0.75);
+    assert.equal(avatarLayers(mixed, true, true).overlayStrength, 0.42);
     assert.deepEqual(avatarLayers(mixed, false, false), plain);
   }
 });
@@ -236,6 +241,39 @@ it("projects missing UVs with the glTF vertical convention and keeps the mouth s
   assert.equal(mouth.material, interior);
 });
 
+it("projects shared meshes independently and releases shared resources once", () => {
+  const geometry = new PlaneGeometry().deleteAttribute("uv");
+  const left = new Mesh(geometry);
+  const right = new Mesh(geometry);
+  left.position.x = -1;
+  right.position.x = 1;
+  const line = new Line(geometry, new LineBasicMaterial());
+  const points = new Points(geometry, new PointsMaterial());
+  const instanced = new InstancedMesh(new PlaneGeometry(), new MeshStandardMaterial(), 1);
+  const root = new Group().add(left, right, line, points, instanced);
+  prepareAvatarModel(root);
+  assert.notEqual(left.geometry, right.geometry);
+  assert.ok(left.geometry.attributes.uv.getX(0) < right.geometry.attributes.uv.getX(0));
+  assert.equal(geometry.attributes.uv, undefined);
+  const released = { geometry: 0, line: 0, points: 0, instance: 0 };
+  geometry.addEventListener("dispose", () => released.geometry++);
+  line.material.addEventListener("dispose", () => released.line++);
+  points.material.addEventListener("dispose", () => released.points++);
+  instanced.addEventListener("dispose", () => released.instance++);
+  disposeAvatarModel(root);
+  assert.deepEqual(released, { geometry: 1, line: 1, points: 1, instance: 1 });
+});
+
+function visibleLipPositions(face: Mesh) {
+  const skin = new Set<string>();
+  const p = new Vector3();
+  for (let i = 0; i < face.geometry.attributes.position.count; i++) {
+    face.getVertexPosition(i, p);
+    if (p.x > 0.55 && p.y < -0.4) skin.add(p.toArray().join(","));
+  }
+  return skin;
+}
+
 it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed lip corners", async () => {
   assert.deepEqual(builtInAvatarModels.map(m => m.name), ["Tripo 2"]);
   const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
@@ -254,12 +292,7 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
       top: vertex(i * 12), bottom: vertex(i * 12 + 8),
     }));
     rim.push({ top: vertex(count - 11), bottom: vertex(count - 2) });
-    const skin = new Set<string>();
-    const p = new Vector3();
-    for (let i = 0; i < face.geometry.attributes.position.count; i++) {
-      face.getVertexPosition(i, p);
-      if (p.x > 0.55 && p.y < -0.4) skin.add(p.toArray().join(","));
-    }
+    const skin = visibleLipPositions(face);
     for (const { top, bottom } of rim) {
       if (weight === 0) assert.ok(top.equals(bottom));
       assert.ok(skin.has(top.toArray().join(",")) && skin.has(bottom.toArray().join(",")));
@@ -276,6 +309,33 @@ it("ships only Tripo 2 with fully closed resting lips and gently rising, sealed 
       assert.ok(tip.y > (inner.top.y + inner.bottom.y) / 2);
     }
   }
+});
+
+it("ships a blinking Tripo 2 GLB without visible movement along the resting lips", async () => {
+  const file = readFileSync(new URL("../public" + builtInAvatarModels[0].url, import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
+  const face = scene.getObjectByName("Tripo_P2_face") as Mesh;
+  const blink = face.morphTargetDictionary!.eyeBlink;
+  const rest = new Vector3();
+  const moved = new Vector3();
+  let left = 0, right = 0, lipMovement = 0, lipVertices = 0;
+  for (let i = 0; i < face.geometry.attributes.position.count; i++) {
+    face.morphTargetInfluences![blink] = 0;
+    face.getVertexPosition(i, rest);
+    if (rest.x < 0.54) continue;
+    face.morphTargetInfluences![blink] = 1;
+    const distance = face.getVertexPosition(i, moved).distanceTo(rest);
+    if (rest.y > 0.06 && rest.y < 0.31 && Math.abs(Math.abs(rest.z) - 0.35) < 0.15) {
+      if (rest.z < 0) left = Math.max(left, distance);
+      else right = Math.max(right, distance);
+    }
+    if (rest.y < -0.43 && rest.y > -0.56 && Math.abs(rest.z) < 0.27) {
+      lipVertices++;
+      lipMovement = Math.max(lipMovement, distance);
+    }
+  }
+  assert.ok(left > 0.02 && right > 0.02, `Lid movement left ${left}, right ${right}`);
+  assert.ok(lipVertices > 0 && lipMovement < 0.00001, `Lip movement ${lipMovement} across ${lipVertices} vertices`);
 });
 
 it("preserves pulse defaults and resolves a saved surface independently of its preset", () => {
@@ -311,4 +371,23 @@ it("distributes dust by area, excluding the mouth and applying the scene rotatio
   assert.ok(depths.length > 0);
   assert.equal(depths.filter(z => z === 0).length, depths.length / 5);
   assert.equal(depths.filter(z => z === 1).length, depths.length * 4 / 5);
+});
+
+it("weights nonuniformly scaled triangles by the area of each visible instance", () => {
+  const triangles = new BufferGeometry().setAttribute("position", new Float32BufferAttribute([
+    0, 0, 0, 1, 0, 0, 0, 1, 0,
+    0, 0, 1, 0, 1, 1, 0, 0, 2,
+  ], 3));
+  const copies = new InstancedMesh(triangles, new MeshStandardMaterial(), 2);
+  copies.setMatrixAt(0, new Matrix4().makeScale(10, 1, 1));
+  copies.setMatrixAt(1, new Matrix4().makeScale(10, 1, 1).setPosition(15, 0, 0));
+  const positions = sampleAvatarSurface(new Group().add(copies));
+  const perCopy = [0, 0], xy = [0, 0];
+  for (let i = 0; i < positions.length; i += 3) {
+    const copy = Number(positions[i] >= 15);
+    perCopy[copy]++;
+    if (positions[i + 2] === 0) xy[copy]++;
+  }
+  assert.deepEqual(perCopy, [9000, 9000]);
+  for (const count of xy) assert.ok(count > 7900 && count < 8450, `XY samples ${count}`);
 });

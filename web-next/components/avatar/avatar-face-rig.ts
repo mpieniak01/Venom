@@ -70,6 +70,31 @@ function target(values: number[], name: string) {
   return attribute;
 }
 
+function splitLipTriangle(
+  triangle: readonly number[], distances: readonly number[], splitEdge: (a: number, b: number) => number,
+  skin: number[], inside: number[],
+) {
+  const top: number[] = [];
+  const bottom: number[] = [];
+  const edge: number[] = [];
+  for (const [index, a] of triangle.entries()) {
+    const b = triangle[(index + 1) % triangle.length];
+    const upper = distances[a] >= 0;
+    (upper ? top : bottom).push(a);
+    if (upper === (distances[b] >= 0)) continue;
+    const rim = splitEdge(a, b);
+    top.push(rim);
+    bottom.push(rim + 1);
+    edge.push(rim);
+  }
+  for (const side of [top, bottom]) {
+    skin.push(side[0], side[1], side[2]);
+    if (side.length === 4) skin.push(side[0], side[2], side[3]);
+  }
+  const [a, b] = edge;
+  inside.push(a, b, b + 1, a, b + 1, a + 1);
+}
+
 // Split just the triangles crossing the lips. Keep all original vertex IDs so
 // previously saved surface anchors and the original texture remain usable.
 export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: Matrix4) {
@@ -122,25 +147,7 @@ export function rigAvatarFace(mesh: Mesh, face: AvatarFaceProfile, toPortrait: M
       skin.push(...triangle);
       continue;
     }
-    const top: number[] = [];
-    const bottom: number[] = [];
-    const edge: number[] = [];
-    for (const a of triangle) {
-      const b = a === i + 2 ? i : a + 1;
-      const upper = distances[a] >= 0;
-      (upper ? top : bottom).push(a);
-      if (upper === (distances[b] >= 0)) continue;
-      const rim = splitEdge(a, b);
-      top.push(rim);
-      bottom.push(rim + 1);
-      edge.push(rim);
-    }
-    for (const side of [top, bottom]) {
-      skin.push(side[0], side[1], side[2]);
-      if (side.length === 4) skin.push(side[0], side[2], side[3]);
-    }
-    const [a, b] = edge;
-    inside.push(a, b, b + 1, a, b + 1, a + 1);
+    splitLipTriangle(triangle, distances, splitEdge, skin, inside);
   }
   if (!inside.length) return;
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));

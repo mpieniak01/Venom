@@ -21,7 +21,9 @@ export const latticeSurface = `
 
   // Integrate small lights over the pixel footprint. At grazing angles a
   // compressed row becomes a fine ribbon instead of aliasing into stripes.
-  vec2 footprint = min(fwidth(grid), vec2(1.0));
+  vec2 longitudeStep = vec2(dFdx(longitude), dFdy(longitude));
+  float longitudeWidth = dot(abs(longitudeStep - round(longitudeStep)), vec2(columns));
+  vec2 footprint = min(vec2(longitudeWidth, fwidth(grid.y)), vec2(1.0));
   vec2 variance = vec2(0.004) + 0.0833 * footprint * footprint;
   vec2 dots = exp(-0.5 * cell * cell / variance) * inversesqrt(variance) * 0.063;
   dots = mix(dots, vec2(0.158), smoothstep(vec2(0.55), vec2(1.0), footprint));
@@ -36,7 +38,9 @@ export const latticeSurface = `
   float nose = front * exp(-42.0 * p.x * p.x - 56.0 * pow(abs(p.y + 0.205), 2.0));
   float ear = smoothstep(0.58, 0.71, abs(p.x)) * exp(-12.0 * p.y * p.y);
   float details = (orbit + lips + nose) * (0.084 + 1.7 * fold) + ear * (0.55 + 1.4 * fold);
-  float seed = avatarHash(vec3(floor(grid + 0.5), 3.0));
+  vec2 index = floor(grid + 0.5);
+  index.x = mod(index.x, columns);
+  float seed = avatarHash(vec3(index, 3.0));
   float silhouette = smoothstep(0.47, 0.86, -p.y) * smoothstep(0.12, 0.33, p.z)
       + smoothstep(0.55, 0.96, p.y);
   float relief = 0.074 + (2.16 + 4.0 * silhouette) * edge + details;

@@ -49,7 +49,7 @@ export function AvatarStage({ source, display, modelName, onSourcePicked }: Read
     let mounted: Scene | undefined;
     void import("./avatar-scene").then(({ mountAvatarScene: mount }) => {
       if (!active) return;
-      mounted = mount(element, () => liveDisplay.current, () => setWebglFailed(true), (point) => liveSourcePicked.current?.(point));
+      mounted = mount(element, () => liveDisplay.current, setWebglFailed, (point) => liveSourcePicked.current?.(point));
       setScene(mounted);
     }).catch(() => {
       if (active) setWebglFailed(true);
@@ -74,19 +74,19 @@ export function AvatarStage({ source, display, modelName, onSourcePicked }: Read
 
   const loading = source !== null && (!scene || status?.request !== request);
   const modelError = status?.request === request && status.error;
-  const statusMessage = webglFailed ? t("avatar.webglError")
-    : loading ? t("avatar.loadingModel") : modelError ? t("avatar.modelError") : "";
+  let statusMessage = "";
+  if (webglFailed) statusMessage = t("avatar.webglError");
+  else if (loading) statusMessage = t("avatar.loadingModel");
+  else if (modelError) statusMessage = t("avatar.modelError");
   const label = modelName ?? (source && typeof source !== "string" ? source.name : t("avatar.defaultModel"));
 
   return (
-    <figure data-testid="avatar-stage" className="relative min-w-0 overflow-hidden rounded-3xl border border-[#2a424a] bg-[#09161d] text-slate-100">
+    <figure data-testid="avatar-stage" aria-label={t("avatar.preview")} aria-busy={loading && !webglFailed}
+      className="relative min-w-0 overflow-hidden rounded-3xl border border-[#2a424a] bg-[#09161d] text-slate-100">
       <div
         ref={container}
         style={display.material === "neural" && display.surface ? { background: backgrounds[display.surface] } : undefined}
         className="relative h-[clamp(23rem,64vh,42rem)] bg-[radial-gradient(ellipse_at_50%_46%,#24434a_0%,#132930_32%,#0a161e_67%,#09131a_100%)]"
-        aria-label={t("avatar.preview")}
-        aria-busy={loading && !webglFailed}
-        role="img"
       />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4 sm:p-5">
         {source !== null && (
@@ -107,9 +107,9 @@ export function AvatarStage({ source, display, modelName, onSourcePicked }: Read
         </Button>
       </div>
       {statusMessage && (
-        <p role="status" className="pointer-events-none absolute inset-x-6 top-1/2 mx-auto w-fit max-w-[85%] -translate-y-1/2 rounded-xl border border-white/10 bg-[#081219]/95 p-3 text-center text-sm">
+        <output className="pointer-events-none absolute inset-x-6 top-1/2 mx-auto w-fit max-w-[85%] -translate-y-1/2 rounded-xl border border-white/10 bg-[#081219]/95 p-3 text-center text-sm">
           {statusMessage}
-        </p>
+        </output>
       )}
       <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-[#081219] to-transparent p-4 pt-12 text-sm text-slate-300 sm:p-5">
         <span className="flex items-center gap-2 font-medium" aria-live="polite">

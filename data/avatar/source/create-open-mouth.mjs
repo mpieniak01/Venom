@@ -1,4 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   Box3, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3,
 } from "../../../web-next/node_modules/three/build/three.module.js";
@@ -286,4 +288,13 @@ const model = new Group();
 model.add(buildMesh(skin, "Tripo_P2_face", 0x879ba6),
   buildMesh(interior, "Tripo_P2_mouth_interior", 0x15141c));
 const result = await new GLTFExporter().parseAsync(model, { binary: true });
-await writeFile(new URL("venom-tripo-p2-open-mouth.glb", assets), Buffer.from(result));
+const target = new URL("venom-tripo-p2-open-mouth.glb", assets);
+const workDir = await mkdtemp(fileURLToPath(new URL(".tripo-build-", assets)));
+const temporary = join(workDir, "model.glb");
+try {
+  await writeFile(temporary, Buffer.from(result));
+  await rename(temporary, target);
+} finally {
+  await rm(temporary, { force: true });
+  await rmdir(workDir);
+}

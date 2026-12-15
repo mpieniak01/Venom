@@ -1,5 +1,8 @@
-import { Box3, Float32BufferAttribute, LoadingManager, Matrix4, Mesh, MeshPhongMaterial, MeshStandardMaterial, Quaternion, TextureLoader, Vector3 } from "three";
-import type { Material, Object3D, Texture } from "three";
+import {
+  Box3, Float32BufferAttribute, InstancedMesh, Line, LoadingManager, Matrix4, Mesh, MeshPhongMaterial,
+  MeshStandardMaterial, Points, Quaternion, TextureLoader, Vector3,
+} from "three";
+import type { BufferGeometry, Material, Object3D, Texture } from "three";
 import type { AvatarFront } from "./avatar-state";
 import { avatarFaceProfile, fitAvatarFace } from "./avatar-face-fit";
 import { rigAvatarFace } from "./avatar-face-rig";
@@ -24,13 +27,16 @@ function facialMorphs(mesh: Mesh): AvatarMorph[] {
 }
 
 export function disposeAvatarModel(root: Object3D) {
+  const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
   const textures = new Set<Texture>();
   root.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
-    object.geometry.dispose();
+    if (object instanceof InstancedMesh) object.dispose();
+    if (!hasModelGeometry(object)) return;
+    geometries.add(object.geometry);
     for (const material of [object.material].flat()) materials.add(material);
   });
+  for (const geometry of geometries) geometry.dispose();
   for (const material of materials) {
     for (const value of Object.values(material)) {
       if (value?.isTexture) textures.add(value);
@@ -38,6 +44,10 @@ export function disposeAvatarModel(root: Object3D) {
     material.dispose();
   }
   for (const texture of textures) texture.dispose();
+}
+
+function hasModelGeometry(object: Object3D): object is Mesh | Line | Points {
+  return object instanceof Mesh || object instanceof Line || object instanceof Points;
 }
 
 // Three loads the embedded Tripo textures but ignores the FBX reflection and shininess slots.
@@ -77,6 +87,25 @@ export function restoreTripoMaps(root: Object3D, textures: Texture[]) {
   });
 }
 
+function parseEmbeddedFbx(parse: () => Object3D, requested: Set<string>) {
+  const created = new Set<string>();
+  const createUrl = URL.createObjectURL;
+  // FBXLoader allocates URLs synchronously, including Video records no Texture references.
+  URL.createObjectURL = (blob) => {
+    const url = createUrl.call(URL, blob);
+    created.add(url);
+    return url;
+  };
+  try {
+    return parse();
+  } finally {
+    URL.createObjectURL = createUrl;
+    for (const url of created) {
+      if (!requested.has(url)) URL.revokeObjectURL(url);
+    }
+  }
+}
+
 export async function loadAvatarModel(source: AvatarModelSource, signal: AbortSignal) {
   const name = typeof source === "string" ? source : source.name;
   const bytes = typeof source === "string"
@@ -92,12 +121,16 @@ export async function loadAvatarModel(source: AvatarModelSource, signal: AbortSi
     // Local imports must be self-contained.
     return /^(data|blob):/i.test(url) ? url : "data:,";
   });
-  manager.onLoad = () => urls.forEach((url) => URL.revokeObjectURL(url));
+  manager.onLoad = () => {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+    urls.clear();
+  };
   if (/\.fbx$/i.test(name)) {
     const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
+    signal.throwIfAborted();
     const textures = new EmbeddedTextures(manager);
     manager.addHandler(/^\.(png|jpe?g|webp)$/i, textures);
-    const root = new FBXLoader(manager).parse(bytes, "");
+    const root = parseEmbeddedFbx(() => new FBXLoader(manager).parse(bytes, ""), urls);
     restoreTripoMaps(root, textures.maps);
     return root;
   }
@@ -107,6 +140,38 @@ export async function loadAvatarModel(source: AvatarModelSource, signal: AbortSi
   }
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   return (await new GLTFLoader(manager).parseAsync(bytes, "")).scene;
+}
+
+function addProjectedUv(
+  root: Object3D, center: Vector3, size: Vector3, front: AvatarFront, flipY: boolean,
+) {
+  const uses = new Map<BufferGeometry, number>();
+  root.traverse((object) => {
+    if (hasModelGeometry(object) && !object.geometry.attributes.uv) {
+      uses.set(object.geometry, (uses.get(object.geometry) ?? 0) + 1);
+    }
+  });
+  const point = new Vector3();
+  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), avatarFrontAngles[front]);
+  const width = Math.max(0.001, front.endsWith("X") ? size.z : size.x);
+  const height = Math.max(0.001, size.y);
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || !object.geometry.attributes.position
+      || object.geometry.attributes.uv || object.name === mouthInteriorMeshName) return;
+    const geometry = object.geometry;
+    const usesLeft = uses.get(geometry) ?? 1;
+    if (usesLeft > 1) {
+      object.geometry = geometry.clone();
+      uses.set(geometry, usesLeft - 1);
+    }
+    const positions = object.geometry.attributes.position;
+    const uv = new Float32BufferAttribute(new Float32Array(2 * positions.count), 2);
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(object.matrixWorld).sub(center).applyQuaternion(rotation);
+      uv.setXY(i, 0.5 + point.x / width, 0.5 + (flipY ? 1 : -1) * point.y / height);
+    }
+    object.geometry.setAttribute("uv", uv);
+  });
 }
 
 export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", flipY = true) {
@@ -119,23 +184,11 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   const originals = new Map<Mesh, Material | Material[]>();
   const morphs: AvatarMorph[] = [];
   let vertices = 0;
-  const point = new Vector3();
-  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), avatarFrontAngles[front]);
-  const width = Math.max(0.001, front.endsWith("X") ? size.z : size.x);
+  // Procedural models without UVs get a front projection in their rest pose.
+  addProjectedUv(root, center, size, front, flipY);
   root.traverse((object) => {
     if (!(object instanceof Mesh) || !object.geometry.attributes.position) return;
     vertices += object.geometry.attributes.position.count;
-    // Procedural models without UVs get a front projection in their rest pose.
-    if (!object.geometry.attributes.uv && object.name !== mouthInteriorMeshName) {
-      const positions = object.geometry.attributes.position;
-      const uv = new Float32BufferAttribute(new Float32Array(2 * positions.count), 2);
-      for (let i = 0; i < positions.count; i++) {
-        point.fromBufferAttribute(positions, i).applyMatrix4(object.matrixWorld).sub(center)
-          .applyQuaternion(rotation);
-        uv.setXY(i, 0.5 + point.x / width, 0.5 + (flipY ? 1 : -1) * point.y / Math.max(0.001, size.y));
-      }
-      object.geometry.setAttribute("uv", uv);
-    }
     originals.set(object, object.material);
   });
   if (!originals.size) throw new Error("Missing model geometry");

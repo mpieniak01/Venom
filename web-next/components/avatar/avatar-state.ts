@@ -33,7 +33,8 @@ export function avatarLayers(appearance: AvatarAppearance, hasEffect: boolean, c
   const available = hasEffect || comparing;
   const material = appearance.mode === "neural" && !available ? "clay" : appearance.mode;
   const overlay = material !== "neural" && available && (comparing || !!appearance.overlay);
-  const overlayStrength = overlay ? appearance.overlayStrength ?? 0.75 : 0;
+  const strength = comparing ? appearance.overlayStrength || 0.75 : appearance.overlayStrength ?? 0.75;
+  const overlayStrength = overlay ? strength : 0;
   return { material, overlay, overlayStrength, showEffect: material === "neural" || overlay };
 }
 

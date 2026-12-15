@@ -99,8 +99,8 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
   const canRetry = status === "unavailable" || syncError;
 
   return (
-    <section aria-label={t("avatar.effectsLibrary")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
-      <h2 className="font-semibold">{t("avatar.effectsLibrary")}</h2>
+    <section aria-label={t("avatar.effectsLibrary")} className="glass-panel space-y-3 p-4 sm:px-6 sm:py-5">
+      <h2 className="heading-h3 leading-tight">{t("avatar.effectsLibrary")}</h2>
       <p className="text-xs text-[color:var(--text-secondary)]">
         {modelName ? t("avatar.effectTarget", { name: modelName }) : t("avatar.effectChooseModel")}
       </p>

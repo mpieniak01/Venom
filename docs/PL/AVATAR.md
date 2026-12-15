@@ -39,6 +39,33 @@ Zachowaj nazwy eksportów FBX przy imporcie. Panel na ich podstawie nadaje nazwy
 
 Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego kanału. Zmiana stanu zachowuje ustawienie. **Tryb automatyczny** oddaje sterowanie oboma kanałami. **Próba mowy** korzysta z syntezy mowy przeglądarki w języku panelu. Ruch żuchwy podczas mówienia jest rytmiczny, bez analizy dźwięku. W spoczynku i stanie **Offline** automatyczne mruganie ustaje. Ustawienie systemowe ograniczające ruch wyłącza automatyczną mimikę i ruch impulsów.
 
+## HumanForge jako eksperymentalne źródło twarzy
+
+HumanForge testujemy jako dodatkowy sposób tworzenia naturalnych twarzy z gotową mimiką. W **Awatar → Kreator twarzy** ustaw rysy, karnację, oczy i włosy na podglądzie 3D. Sprawdź ruch ust i powiek, nadaj nazwę i wybierz **Zapisz w bibliotece**. Przeglądarka tworzy GLB z osadzonymi teksturami i mimiką, a Studio otwiera model z oryginalnym materiałem. Model startuje z zamkniętymi ustami i otwartymi oczami. W bibliotece Studio oddziela modele HumanForge od pozostałych.
+
+Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty. Ponowne włączenie przywraca poprzedni wygląd.
+
+### Wcześniejsza próba z osobnym generatorem
+
+Pierwsze próby korzystały z osobnego generatora. Modele z tych prób dodano lokalnie w jednym profilu przeglądarki. Po otwarciu nowej biblioteki można zaimportować je z zachowanych plików.
+
+1. Próby wykonano na [HumanForge 0.9.0, rewizja b629cbc](https://github.com/abdulrehman043/humanforge/tree/b629cbc9106f0565c909c4fa15cd91e5c98b38cf). W lokalnej kopii HumanForge zainstaluj zależności przez `npm ci` i uruchom demo przeglądarkowe przez `npm run demo`. Eksperyment korzystał z lokalnej strony `demo/venom-export.html` i skryptu `demo/venom-export.ts` w kopii roboczej HumanForge.
+2. Ustaw wygląd postaci przez parametry HumanForge i przygotuj tekstury 1K. Wspólny skrypt eksperymentu przycina popiersie na płaszczyźnie między kośćmi szyi i głowy, interpoluje dane siatki na krawędzi i zachowuje miękką alfę włosów. Eksport `exportHumanGLB` osadza materiały i tekstury. Lokalna wersja eksportu pomija kwantyzację wierzchołków i zachowuje kanały `jawOpen`, `eyeBlinkLeft` i `eyeBlinkRight`.
+3. W **Awatar → Biblioteka modeli → Dodaj modele** wskaż plik GLB. Zostaw kierunek przodu **+Z**, wybierz materiał **Oryginalny** i ustaw **Efekt na materiale → Bez efektu**, aby ocenić wygląd bazowy. Zachowaj GLB i ustawienia generatora poza przeglądarką, aby ponowić import lub eksport.
+4. W **Mimice eksperymentalnej** zacznij w stanie **Spoczynek**. Przesuń osobno każdy suwak z 0% na 100% i z powrotem. Następnie wybierz nakładki w **Ustawienia efektu → Efekt na materiale** z domyślnym źródłem. Sprawdź położenie detali wokół oczu i warg oraz reakcję mimiki przy włączonym efekcie.
+
+| Model w próbie | Plik |
+| --- | --- |
+| HumanForge – Naturalna twarz | `HumanForge - Naturalna twarz v3.glb` |
+| HumanForge – Lena | `HumanForge - Lena.glb` |
+| HumanForge – Marek | `HumanForge - Marek.glb` |
+
+### Wynik próby
+
+- **Mimika.** Na wszystkich trzech modelach działało otwieranie ust i domykanie obu powiek. Lena i Marek korzystają ze wspólnego procesu eksportu bez indywidualnych profili mimiki w Venomie.
+- **Nakładki powierzchniowe.** Na Lenie i Marku sprawdzono wszystkie osiem efektów na oryginalnym materiale. Impulsy poziomy i pionowy, Srebrny pył i Zaćmienie wyglądały poprawnie bez kalibracji. Sprawdzono jednoczesne działanie obu suwaków ze Srebrnym pyłem.
+- **Nakładki dopasowane do rysów.** Cybernetyczna maska, Błękitny hologram, Szafirowa siatka i Supernowa wyświetlały się na obu modelach. Obszary świetlne wypadały za wysoko względem oczu, a linie Błękitnego hologramu miejscami rozmijały się z konturem warg. Dopasowanie tych efektów pozostaje otwarte.
+
 ## Materiały i efekty
 
 **Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.

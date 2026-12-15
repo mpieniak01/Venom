@@ -28,7 +28,7 @@ export function AvatarComparisonControls({ effects, comparison, disabled, onStar
     );
   }
   return (
-    <section aria-label={t("avatar.effectCompare")} className="card-shell space-y-3 rounded-2xl p-4">
+    <section aria-label={t("avatar.effectCompare")} className="glass-panel space-y-3 p-4 sm:px-6 sm:py-5">
       <div className="grid gap-3 sm:grid-cols-2">
         {sides.map((side) => {
           const other = side === "A" ? "B" : "A";

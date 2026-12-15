@@ -3,11 +3,12 @@ import {
   PerspectiveCamera, Scene, Vector3, Vector4, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Material } from "three";
+import type { Material, Object3D } from "three";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
 import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarModel, type AvatarModelSource } from "./avatar-model";
 import { createAvatarMaterials } from "./avatar-materials";
 import { animateAvatarFace, avatarStates, type AvatarDisplay } from "./avatar-state";
+import { sampleAvatarSurface } from "./avatar-sampling";
 import { createAvatarSparks, sparkSurfaceIds } from "./avatar-sparks";
 import { createAvatarSourcePicking } from "./avatar-source-picking";
 import { crystalSurface } from "./crystal-surface";
@@ -189,6 +190,7 @@ export function mountAvatarScene(
   resize.observe(container);
 
   let sparks: ReturnType<typeof createAvatarSparks> | undefined;
+  let sampling: ReturnType<typeof sampleAvatarSurface> | undefined;
   const clockStart = performance.now();
   let lastFrame = clockStart;
   let phase = 0;
@@ -235,6 +237,20 @@ export function mountAvatarScene(
     }
   }
 
+  function updateSparks(root: Object3D, visible: boolean) {
+    if (sparks) {
+      sparks.visible = visible;
+      return;
+    }
+    if (!visible) return;
+    sampling ??= sampleAvatarSurface(root);
+    const batch = sampling.next();
+    if (!batch.done) return;
+    sampling = undefined;
+    sparks = createAvatarSparks(batch.value, uniforms);
+    turntable.add(sparks);
+  }
+
   function updateModel(
     display: AvatarDisplay, elapsed: number, surface: AvatarDisplay["surface"],
     overlay: number, chosenMaterial: Material | undefined,
@@ -242,11 +258,7 @@ export function mountAvatarScene(
     if (!model) return;
     // Nova's fixed shoulder lights only belong in its original close-up.
     const showSparks = !!surface && surface in sparkSurfaceIds && !(surface === "nova" && (overlay > 0 || model.faceFit));
-    if (showSparks && !sparks) {
-      sparks = createAvatarSparks(model.root, uniforms);
-      turntable.add(sparks);
-    }
-    if (sparks) sparks.visible = showSparks;
+    updateSparks(model.root, showSparks);
     if (display.material !== currentMaterial) {
       model.applyMaterial(chosenMaterial, mouth);
       currentMaterial = display.material;
@@ -330,9 +342,13 @@ export function mountAvatarScene(
     event.preventDefault();
     onContextFailure(true);
   };
-  const onRestored = () => onContextFailure(false);
+  const onRestored = () => {
+    materials.invalidateLighting();
+    onContextFailure(false);
+  };
   const clearModel = () => {
     if (!model) return;
+    sampling = undefined;
     sourcePicking.setModel(null);
     turntable.remove(model.root);
     if (sparks) {

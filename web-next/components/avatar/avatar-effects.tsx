@@ -36,6 +36,7 @@ export function useAvatarEffects(
   async function refresh() {
     try {
       setLibrary(await readAvatarEffectLibrary());
+      setStatus("ready");
       setSyncError(false);
     } catch {
       setSyncError(true);
@@ -95,6 +96,7 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
   const [name, setName] = useState("");
   const { effects, effect, status, busy, error, syncError } = library;
   const canEdit = library.canEdit && !comparing;
+  const canRetry = status === "unavailable" || syncError;
 
   return (
     <section aria-label={t("avatar.effectsLibrary")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
@@ -145,8 +147,8 @@ export function AvatarEffectLibrary({ library, modelName, settings, comparing, o
       </form>
       {status === "unavailable" && <p role="alert" className="text-sm">{t("avatar.effectsUnavailable")}</p>}
       {error && <p role="alert" className="text-sm">{t("avatar.effectWriteError")}</p>}
-      {syncError && <p role="alert" className="text-sm">{t("avatar.effectRefreshError")}</p>}
-      {syncError && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void library.retry()}>
+      {status === "ready" && syncError && <p role="alert" className="text-sm">{t("avatar.effectRefreshError")}</p>}
+      {canRetry && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void library.retry()}>
         {t("avatar.retryRefresh")}
       </Button>}
     </section>

@@ -22,6 +22,13 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
   let environment: WebGLRenderTarget | undefined;
   let mode: AvatarDisplay["material"] | undefined;
 
+  function invalidateLighting() {
+    scene.environment = null;
+    environment?.dispose();
+    environment = undefined;
+    mode = undefined;
+  }
+
   function updateLighting(nextMode: AvatarDisplay["material"]) {
     if (mode === nextMode) return;
     mode = nextMode;
@@ -64,8 +71,9 @@ export function createAvatarMaterials(scene: Scene, renderer: WebGLRenderer) {
 
   return {
     update,
+    invalidateLighting,
     dispose() {
-      environment?.dispose();
+      invalidateLighting();
       skin.map?.dispose();
       skin.dispose();
     },

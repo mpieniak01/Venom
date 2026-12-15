@@ -11,7 +11,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { fitAvatarFace, portraitFraming } from "../components/avatar/avatar-face-fit";
 import { animateAvatarFace, avatarLayers, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
-import { sampleAvatarSurface } from "../components/avatar/avatar-sparks";
+import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
 import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
 
@@ -353,6 +353,12 @@ it("preserves pulse defaults and resolves a saved surface independently of its p
   }
 });
 
+function finishSampling(sampling: ReturnType<typeof sampleAvatarSurface>) {
+  let step = sampling.next();
+  while (!step.done) step = sampling.next();
+  return step.value;
+}
+
 it("distributes dust by area, excluding the mouth and applying the scene rotation only once", () => {
   const turntable = new Group();
   turntable.rotation.y = Math.PI / 2;
@@ -366,7 +372,7 @@ it("distributes dust by area, excluding the mouth and applying the scene rotatio
   interior.name = mouthInteriorMeshName;
   interior.position.z = 4;
   root.add(small, large, interior);
-  const points = sampleAvatarSurface(root);
+  const points = finishSampling(sampleAvatarSurface(root));
   const depths = points.filter((_, i) => i % 3 === 2);
   assert.ok(depths.length > 0);
   assert.equal(depths.filter(z => z === 0).length, depths.length / 5);
@@ -381,7 +387,14 @@ it("weights nonuniformly scaled triangles by the area of each visible instance",
   const copies = new InstancedMesh(triangles, new MeshStandardMaterial(), 2);
   copies.setMatrixAt(0, new Matrix4().makeScale(10, 1, 1));
   copies.setMatrixAt(1, new Matrix4().makeScale(10, 1, 1).setPosition(15, 0, 0));
-  const positions = sampleAvatarSurface(new Group().add(copies));
+  const attribute = triangles.getAttribute("position");
+  const readX = attribute.getX.bind(attribute);
+  let reads = 0;
+  attribute.getX = (index) => {
+    reads++;
+    return readX(index);
+  };
+  const positions = finishSampling(sampleAvatarSurface(new Group().add(copies)));
   const perCopy = [0, 0], xy = [0, 0];
   for (let i = 0; i < positions.length; i += 3) {
     const copy = Number(positions[i] >= 15);
@@ -390,4 +403,21 @@ it("weights nonuniformly scaled triangles by the area of each visible instance",
   }
   assert.deepEqual(perCopy, [9000, 9000]);
   for (const count of xy) assert.ok(count > 7900 && count < 8450, `XY samples ${count}`);
+  assert.ok(reads <= positions.length + 2 * attribute.count, "instances sharing the linear transform reuse their distribution");
+});
+
+it("yields before finishing the area scan of a large indexed model", () => {
+  const mesh = new Mesh(new PlaneGeometry(1, 1, 100, 100));
+  assert.ok(mesh.geometry.index);
+  const attribute = mesh.geometry.getAttribute("position");
+  const readX = attribute.getX.bind(attribute);
+  let reads = 0;
+  attribute.getX = (index) => {
+    reads++;
+    return readX(index);
+  };
+  const sampling = sampleAvatarSurface(mesh);
+  assert.equal(sampling.next().done, false);
+  assert.ok(reads > 0 && reads < mesh.geometry.index.count);
+  assert.equal(finishSampling(sampling).length, 54000);
 });

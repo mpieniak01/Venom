@@ -251,7 +251,7 @@ export function AvatarStudio() {
           <section aria-label={t("avatar.library")} className="card-shell space-y-3 rounded-3xl p-4 sm:p-5">
             <h2 className="font-semibold">{t("avatar.library")}</h2>
             <AvatarLibraryControls library={library} refreshEffects={effects.refresh}
-              effectsReady={effects.status === "ready"}
+              effectsReady={effects.status === "ready" && !effects.syncError}
               previewOnly={!!comparison || (!!effect && JSON.stringify(settings) !== JSON.stringify(effect))} />
           </section>
           <AvatarEffectLibrary library={effects} modelName={modelName} settings={settings}

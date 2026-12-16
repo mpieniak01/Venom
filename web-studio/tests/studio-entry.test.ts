@@ -230,6 +230,7 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./studio-thread": { StudioThread: nullComponent },
     "./studio.css": {},
   };
+  imports["./studio-drafts"] = loadTsx(path.join(repositoryRoot, "web-next/components/chat/studio-drafts.tsx"), imports);
   imports["@/components/avatar/avatar-state"] = loadTsx(
     path.join(repositoryRoot, "web-next/components/avatar/avatar-state.ts"),
     { "@/lib/status": loadTsx(path.join(repositoryRoot, "web-next/lib/status.ts"), {}) },

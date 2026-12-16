@@ -485,25 +485,25 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     state = await fixture();
     check(state.micRequests === beforeDictation.micRequests, "opening dictation panel does not request microphone");
     await configure({ denyMicOnce: true });
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
     await page.locator(".studio-voice").getByRole("alert").waitFor({ state: "visible" });
     check((await fixture()).tracksCreated === beforeDictation.tracksCreated, "denied microphone permission creates no capture resource");
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".studio-compose textarea")?.value === "Fixture dictated turn");
     state = await fixture();
     check(state.accepted === beforeDictation.accepted, "dictation does not send a model request");
     check(state.sttCalls === beforeDictation.sttCalls + 1, "dictation uses exactly one host STT request");
     check(state.tracksStopped === state.tracksCreated, "dictation releases microphone tracks after the turn");
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
 
-    await input.fill(""); await configure({ speechText: "Fixture spoken turn" });
+    await input.fill("Fixture spoken turn"); await configure({ speechText: "Fixture spoken turn" });
     const beforeVoice = await fixture();
     await page.getByRole("button", { name: "Rozmowa głosowa", exact: true }).click();
     await page.locator(".studio-voice").waitFor({ state: "visible" });
     check((await fixture()).micRequests === beforeVoice.micRequests, "opening conversation mode does not request microphone");
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Wyślij", exact: true }).click();
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().accepted === expected, beforeVoice.accepted + 1);
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().ttsCalls === expected, beforeVoice.ttsCalls + 1);
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().playbackStarted === expected, beforeVoice.playbackStarted + 1);
@@ -511,7 +511,8 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(state.simplePosts === beforeVoice.simplePosts + 1, "voice submits exactly one request through the shared text chat");
     check(state.lastAcceptedWire.session_id === originalSession && state.lastAcceptedWire.content === "Fixture spoken turn", "voice and text share session and conversation transport");
     check(state.lastAcceptedWire.polish_voice === true, "Polish voice sets the shared request marker");
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+    check(await input.inputValue() === "Fixture spoken turn", "sending a spoken turn never clears an identical typed draft");
+    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
     await page.locator(".studio-voice").waitFor({ state: "hidden" });
     state = await fixture();
     check(state.tracksStopped === state.tracksCreated && state.contextsClosed === state.contextsCreated, "end voice releases all fake microphone and AudioContext resources");
@@ -580,10 +581,10 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
 
     for (let cycle = 0; cycle < 2; cycle++) {
       await page.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
-      await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true }).click();
       await page.waitForFunction(() => document.querySelector(".studio-compose textarea")?.value === "Fixture spoken turn");
-      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
       await input.fill("");
     }
     state = await fixture();
@@ -647,6 +648,32 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await page.setViewportSize({ width: 390, height: 844 });
 
     await composer.fill("Szkic mobilny");
+    const toolbar = page.locator(".studio-compose-actions");
+    for (const name of ["Szkice", "Dyktuj do szkicu", "Rozmowa głosowa"]) {
+      const button = toolbar.getByRole("button", { name, exact: true });
+      check(await button.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+      }), name + " is a direct touch target on mobile");
+    }
+    await toolbar.getByRole("button", { name: "Szkice" }).click();
+    const drafts = page.getByRole("dialog", { name: "Szkice" });
+    await drafts.getByRole("button", { name: /Szkic mobilny/ }).click();
+    await drafts.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.matches(".studio-compose textarea"));
+    check(await composer.inputValue() === "Szkic mobilny", "resuming a mobile draft returns to the editor");
+    const beforeMobileVoice = await fixture();
+    await toolbar.getByRole("button", { name: "Rozmowa głosowa" }).click();
+    const panel = page.locator(".studio-voice");
+    const record = panel.getByRole("button", { name: "Nagraj", exact: true });
+    await record.waitFor({ state: "visible" });
+    check(await record.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), "recording control is immediately reachable without scrolling or opening Options");
+    check((await fixture()).micRequests === beforeMobileVoice.micRequests, "mobile voice opens without activating the microphone");
+    await panel.getByRole("button", { name: "Zakończ głos" }).click();
+    await panel.waitFor({ state: "hidden" });
     const thread = page.getByTestId("chat2-thread");
     const initialThread = await thread.evaluate(node => ({ height: node.clientHeight, scroll: node.scrollTop }));
     await optionsTrigger.click();
@@ -686,6 +713,10 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"
       && document.documentElement.dataset.uiStyle === "compact"), "Studio keeps style independent of the light theme");
     await mobileStyle.selectOption("classic");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "classic");
+    check(await readingThread.locator("[data-conversation-body]").first().evaluate(node =>
+      getComputedStyle(node).color === getComputedStyle(node.closest(".chat2")).color),
+    "classic Studio uses the light theme text color for messages");
     await mobileTheme.click();
     await page.keyboard.press("Escape");
     await optionsDialog.waitFor({ state: "hidden" });
@@ -695,11 +726,10 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       check(!(await fixture()).calls.some(call => call.path.startsWith("/api/v1/smart-home/")), "Smart Life makes no requests before visiting Pilot");
 
       const beforePilotVoice = await fixture();
-      await optionsTrigger.click();
-      await optionsDialog.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
+      await page.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
       const studioVoice = page.locator(".studio-voice");
-      await studioVoice.getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-      await studioVoice.getByRole("button", { name: "Zakończ turę", exact: true }).waitFor({ state: "visible" });
+      await studioVoice.getByRole("button", { name: "Nagraj", exact: true }).click();
+      await studioVoice.getByRole("button", { name: "Do szkicu", exact: true }).waitFor({ state: "visible" });
       check((await fixture()).tracksCreated === beforePilotVoice.tracksCreated + 1, "the fake microphone starts before entering Pilot");
       await pilotLink.click();
       await page.waitForURL("**/chat2/pilot");

@@ -20,6 +20,7 @@ import { useCockpitLayout } from "@/components/cockpit/hooks/use-cockpit-layout"
 import { useConversationController } from "./use-conversation-controller";
 import { useConversationData } from "./use-conversation-data";
 import { useSessionDraft } from "./use-session-draft";
+import { StudioDrafts, materialSelection } from "./studio-drafts";
 import { useChatMaterials } from "./use-chat-materials";
 import { useNativeTextChat, type NativeTextChat } from "./use-native-text-chat";
 import { NativeTextPicker } from "./native-text-picker";
@@ -34,10 +35,6 @@ const ConversationAvatar = dynamic(
   () => import("@/components/avatar/conversation-avatar").then(module => module.ConversationAvatar),
   { ssr: false },
 );
-function materialSelection(value: string): string[] {
-  try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && id.length < 128).slice(0, 4) : []; }
-  catch { return []; }
-}
 function capabilityStatus(enabled: boolean | undefined) {
   if (enabled === undefined) return "chat2.unknown";
   return enabled ? "chat2.ready" : "chat2.unsupported";
@@ -105,7 +102,9 @@ export function StudioShell({
 }: StudioShellProps) {
   const { sessionId } = useSession();
   const native = useNativeTextChat(nativeTextEnabled);
-  return <StudioConversation key={sessionId} showLegacyLink={showLegacyLink} lightNormal={lightNormal}
+  // The drafts sheet restores focus after the keyed conversation has remounted.
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  return <StudioConversation key={sessionId} textarea={textarea} showLegacyLink={showLegacyLink} lightNormal={lightNormal}
     nativeTextEnabled={nativeTextEnabled} operationSimulatorEnabled={operationSimulatorEnabled}
     operationChatProposalsEnabled={operationSimulatorEnabled && operationChatProposalsEnabled} native={native}
     pilotEnabled={pilotEnabled} pilotActive={pilotActive} pilotContent={pilotContent} />;
@@ -248,12 +247,12 @@ function StudioSendAction({ active, disabled, stop }: Readonly<{
 }>) {
   const { t } = useLanguage();
   if (active) {
-    return <button type="button" className="studio-button studio-stop" onClick={() => { void stop(); }}>
-      <Square size={15} />{t("chat2.stop")}
+    return <button type="button" className="studio-button studio-stop" aria-label={t("chat2.stop")} onClick={() => { void stop(); }}>
+      <Square size={16} /><span>{t("chat2.stop")}</span>
     </button>;
   }
-  return <button type="submit" className="studio-button studio-send" disabled={disabled}>
-    <Send size={17} />{t("chat2.send")}
+  return <button type="submit" className="studio-button studio-send" aria-label={t("chat2.send")} disabled={disabled}>
+    <Send size={18} /><span>{t("chat2.send")}</span>
   </button>;
 }
 
@@ -356,8 +355,9 @@ function StudioReadiness({ nativeBlocked, nativeSelected, switchModeDisabled, of
 /** Render the conversation and keep its draft, materials and controls scoped to the session. */
 function StudioConversation({
   showLegacyLink, lightNormal, nativeTextEnabled, operationSimulatorEnabled, operationChatProposalsEnabled, native,
-  pilotEnabled, pilotActive, pilotContent,
+  pilotEnabled, pilotActive, pilotContent, textarea,
 }: Readonly<{
+  textarea: RefObject<HTMLTextAreaElement | null>;
   showLegacyLink: boolean;
   lightNormal: boolean;
   nativeTextEnabled: boolean;
@@ -376,7 +376,6 @@ function StudioConversation({
   const layout = useCockpitLayout();
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null!);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   const operationPanel = useRef<StudioOperationSimulatorHandle>(null);
   const materialButton = useRef<HTMLButtonElement>(null);
   const composerMaterialButton = useRef<HTMLButtonElement>(null);
@@ -446,16 +445,22 @@ function StudioConversation({
   }, [setters, cancelKnownTasks]);
   useEffect(() => { if (pendingStop.current && activeTaskIds.length) void cancelKnownTasks(); }, [taskKey, cancelKnownTasks, activeTaskIds.length]);
   useEffect(() => { if (!active) sendLock.current = false; }, [active]);
-  const send = useCallback(async (text: string, polishVoice = false) => {
+  const send = useCallback(async (text: string, spoken?: { polishVoice: boolean }) => {
     if (sendLock.current || active || blocked || materials.uploading || !text.trim()) return false;
     sendLock.current = true; pendingStop.current = false; stoppedTasks.current.clear();
     try {
-      const accepted = await conversation.chatUi.handleSend(text, notesSelected, polishVoice);
-      if (accepted) { setUseNotes(false); setDraft(current => current === text ? "" : current); setSelectedJson(current => current === selectedJson ? "[]" : current); textarea.current?.focus(); }
-      else sendLock.current = false;
+      const accepted = await conversation.chatUi.handleSend(text, notesSelected, spoken?.polishVoice ?? false);
+      if (accepted) {
+        setUseNotes(false);
+        if (!spoken) {
+          setDraft(current => current === text ? "" : current);
+          textarea.current?.focus();
+        }
+        setSelectedJson(current => current === selectedJson ? "[]" : current);
+      } else sendLock.current = false;
       return accepted;
     } catch { sendLock.current = false; setters.setMessage(t("chat2.error")); return false; }
-  }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t]);
+  }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t, textarea]);
   async function sendDraft() {
     const panel = operationPanel.current;
     const proposal = operationChatProposalsEnabled && panel && selected.length === 0
@@ -511,10 +516,6 @@ function StudioConversation({
   const capabilities = <p className="studio-muted" aria-label={t("chat2.capabilities")}>
     {t("chat2.text")} · {t("chat2.documents")}: {t(documentStatus)} · {t("chat2.images")}: {t(imageStatus)} · {t("chat2.voice")}: {t(voiceStatus)}
   </p>;
-  const voiceActions = <>
-    <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "dictation" ? null : "dictation"); }} disabled={active || !voiceAvailable}><Mic size={17} />{t("chat2.dictate")}</button>
-    <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "conversation" ? null : "conversation"); }} disabled={active || !conversationVoiceAvailable}><Headphones size={17} />{t("chat2.voice")}</button>
-  </>;
   const avatarControl = <StudioAvatarToggle enabled={avatar.enabled} open={avatar.open} compact={!desktop}
     onToggle={() => {
       avatar.setOpen(!avatar.open);
@@ -567,7 +568,9 @@ function StudioConversation({
         multimodalEnabled={multimodalEnabled}
         onAvatarActivity={avatar.onActivity}
         onMultimodalBusy={setMultimodalBusy} onMultimodalCommit={() => { void conversation.sessionHistoryState.refreshSessionHistory(); }}
-        onDraft={text => setDraft(previous => previous ? previous + " " + text : text)} onTurn={send} onStop={stop} onClose={() => setVoice(null)} />}
+        onDraft={text => setDraft(previous => previous ? previous + " " + text : text)}
+        onTurn={(text, polishVoice) => send(text, { polishVoice })} onStop={stop}
+        onClose={() => { setVoice(null); textarea.current?.focus(); }} />}
       {operationSimulatorEnabled && <StudioOperationSimulator ref={operationPanel} />}
       <form className="studio-compose-wrap" onSubmit={event => { event.preventDefault(); void sendDraft(); }}>
         {!!selected.length && <div className="studio-attachments" aria-label={t("chat2.selectedMaterials")}>{selected.map(id => <button type="button" key={id} className="studio-chip" aria-label={t("chat2.detach") + ": " + (materials.items.find(item => item.id === id)?.name || id)} onClick={() => toggleMaterial(id)}><Paperclip size={13} />{materials.items.find(item => item.id === id)?.name || t("chat2.stale")}<X size={12} /></button>)}</div>}
@@ -575,16 +578,27 @@ function StudioConversation({
           onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendDraft(); } }} />
           <div className="studio-compose-actions"><div>
             <button ref={composerMaterialButton} type="button" className="studio-icon" aria-label={t("chat2.chooseFiles")} aria-expanded={materialsOpen} aria-controls="studio-materials" disabled={!!native.state.selection} onClick={() => { setHistoryOpen(false); setMaterialsOverride(true); }}><Paperclip size={19} /></button>
-            {desktop ? voiceActions : <Sheet open={!pilotActive && optionsOpen} onOpenChange={setOptionsOpen}>
+            <StudioDrafts sessionId={sessionId} desktop={desktop} disabled={!sessionId || active || materials.uploading || !!voiceMode}
+              editor={textarea} onSelect={chooseSession} />
+            <button type="button" className="studio-button studio-quiet studio-tool" aria-label={t("chat2.dictate")}
+              title={t("chat2.dictate")} aria-pressed={voiceMode === "dictation"} disabled={active || !voiceAvailable}
+              onClick={() => setVoice(voiceMode === "dictation" ? null : "dictation")}>
+              <Mic size={18} aria-hidden /><span>{t("chat2.dictateShort")}</span>
+            </button>
+            <button type="button" className="studio-button studio-tool studio-voice-trigger" aria-label={t("chat2.voice")}
+              title={t("chat2.voice")} aria-pressed={voiceMode === "conversation"} disabled={active || !conversationVoiceAvailable}
+              onClick={() => setVoice(voiceMode === "conversation" ? null : "conversation")}>
+              <Headphones size={18} aria-hidden /><span>{t("chat2.voiceShort")}</span>
+            </button>
+            {!desktop && <Sheet open={!pilotActive && optionsOpen} onOpenChange={setOptionsOpen}>
               <SheetTrigger asChild>
-                <button type="button" className="studio-button studio-options-trigger"><Settings size={17} />{t("chat2.mobile.options")}</button>
+                <button type="button" className="studio-icon studio-options-trigger" aria-label={t("chat2.mobile.options")}><Settings size={18} /></button>
               </SheetTrigger>
               <SheetContent side="bottom" className="studio-mobile-sheet" aria-describedby={undefined}>
                 <SheetTitle className="studio-mobile-sheet-title">{t("chat2.mobile.options")}</SheetTitle>
                 <div className="studio-mobile-sheet-body">
                   {modelControls}
                   {useNotesControl}
-                  <div className="studio-mobile-voice-actions">{voiceActions}</div>
                   <details className="studio-mobile-advanced">
                     <summary>{t("chat2.mobile.advanced")}</summary>
                     {nativeControls}

@@ -99,6 +99,11 @@ export function VoicePipelinePicker({
     }
   };
   const voice = surface === "voice";
+  // Keep the Studio recording panel short when the current model is the only choice.
+  if (!voice && !failed && !pending && !generationMode && !nativeModes.length
+    && (!gemma || gemma === active) && (!omni || omni === active)) {
+    return active ? <p className="break-all">{t("chat2.voiceActiveModel", { model: active })}</p> : null;
+  }
   return <fieldset disabled={disabled || pending} className={voice ? "min-w-0 space-y-3 rounded-3xl box-muted p-4" : "space-y-2"} aria-busy={pending}>
     <legend className={voice ? "sr-only" : "font-medium"}>{t("chat2.voicePipeline")}</legend>
     {voice && <p className="eyebrow" aria-hidden>{t("chat2.voicePipeline")}</p>}

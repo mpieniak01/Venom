@@ -2,7 +2,7 @@ import "./component-test-setup";
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { VoiceAvatarControlSlot, VoiceAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
+import { ConversationAvatarControlSlot, ConversationAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
 import { VoiceCommandCenter } from "../components/voice/voice-command-center";
 
 class VoiceSocket {
@@ -164,11 +164,11 @@ it("returns the avatar to idle when changing the TTS voice interrupts playback",
 it("keeps the attached image, audio, sources, and follow-up on the Full voice connection", async (test) => {
   installVoiceEnvironment(test);
   await act(async () => render(
-    <VoiceAvatarControlSlots>
-      <VoiceAvatarControlSlot placement="sidebar" />
-      <VoiceAvatarControlSlot placement="mobile" />
+    <ConversationAvatarControlSlots>
+      <ConversationAvatarControlSlot placement="sidebar" />
+      <ConversationAvatarControlSlot placement="mobile" />
       <VoiceCommandCenter />
-    </VoiceAvatarControlSlots>,
+    </ConversationAvatarControlSlots>,
   ));
   const socket = VoiceSocket.instances.at(-1);
   assert.ok(socket);
@@ -217,8 +217,8 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   const windowPanel = await screen.findByTestId("conversation-avatar");
   assert.equal(windowPanel.parentElement, document.body);
   assert.equal(windowPanel.dataset.layout, "float");
-  const sidebar = within(screen.getByTestId("voice-avatar-control-sidebar"));
-  const mobileBar = within(screen.getByTestId("voice-avatar-control-mobile"));
+  const sidebar = within(screen.getByTestId("conversation-avatar-control-sidebar"));
+  const mobileBar = within(screen.getByTestId("conversation-avatar-control-mobile"));
   assert.equal(sidebar.getByRole("button", { name: "Ukryj awatara" }).getAttribute("aria-expanded"), "true");
   fireEvent.click(within(windowPanel).getByRole("button", { name: "Ukryj awatara" }));
   assert.equal(screen.queryByTestId("conversation-avatar"), null);

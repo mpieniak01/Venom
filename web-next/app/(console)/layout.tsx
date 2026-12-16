@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { VoiceAvatarControlSlots } from "@/components/avatar/conversation-avatar-controls";
+import { ConversationAvatarControlSlots } from "@/components/avatar/conversation-avatar-controls";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBarWrapper, TopBarSkeleton } from "@/components/layout/top-bar-wrapper";
 import { SystemStatusBarWrapper, SystemStatusBarSkeleton } from "@/components/layout/system-status-bar-wrapper";
@@ -7,7 +7,7 @@ import { ModelIntrospectionMechanismProvider } from "@/components/inspector/mode
 
 export default function ConsoleLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <ModelIntrospectionMechanismProvider>
-        <VoiceAvatarControlSlots>
+        <ConversationAvatarControlSlots>
           <div data-console-shell className="relative min-h-screen overflow-x-clip bg-[radial-gradient(circle_at_top,var(--app-shell-radial),_transparent_55%)] text-[color:var(--text-primary)]">
             <div className="pointer-events-none absolute inset-0 opacity-60 blur-3xl">
               <div className="absolute -left-10 top-10 h-64 w-64 rounded-full bg-[color:var(--app-orb-left)]" />
@@ -30,6 +30,6 @@ export default function ConsoleLayout({ children }: Readonly<{ children: React.R
               </div>
             </div>
           </div>
-        </VoiceAvatarControlSlots>
+        </ConversationAvatarControlSlots>
   </ModelIntrospectionMechanismProvider>;
 }

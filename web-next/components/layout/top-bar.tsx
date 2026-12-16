@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import dynamic from "next/dynamic";
 import { Sparkles, BellRing, Cpu, Command as CommandIcon, Rows, ServerCog } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { VoiceAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
+import { ConversationAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
 import { Button } from "@/components/ui/button";
 import { MobileNav } from "./mobile-nav";
 import { StatusPills, type StatusPillsInitialData } from "./status-pills";
@@ -57,7 +57,7 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
     <div data-testid="console-top-bar" className="glass-panel allow-overflow sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[color:var(--topbar-bg)] px-4 py-1 backdrop-blur-2xl sm:px-6 lg:py-4">
       <div className="mr-auto flex w-full max-w-[1320px] items-center justify-between gap-2 lg:flex-wrap lg:gap-6 2xl:max-w-[68vw]">
         <MobileNav />
-        <VoiceAvatarControlSlot placement="mobile" />
+        <ConversationAvatarControlSlot placement="mobile" />
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2 lg:flex-wrap lg:gap-4">
           <div className="hidden items-center gap-4 lg:contents">
             <StatusPills initialData={initialStatusData} />

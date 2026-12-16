@@ -61,7 +61,13 @@ NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
 
 All three flags default to enabled. `CHAT` covers classic chat and the cockpit, `CHAT2` controls Chat 2.0 and `ORB` controls the Voice screen. Set a flag to `false` to detach the 3D scene from that screen. After changing a flag, restart the development frontend or rebuild the production frontend. Studio and the saved profile remain available.
 
-The avatar opens in a floating window by default. Drag the model name bar to move it. The current browser tab remembers its position. The chevron collapses the preview and the close button hides the window. On desktop, Voice initially places the avatar below the sidebar navigation when space permits. After closing it, use **Show avatar** above **Settings**, or in the top bar on narrow screens. Classic chat has its own **Show avatar** / **Hide avatar** control. In Chat 2.0, use **Avatar** in the header or **Options → Avatar** on narrow screens. On wide screens, Chat 2.0 also lets you dock the avatar beside the conversation.
+The avatar opens in a floating window by default. Drag the model name bar to move it. The current browser tab remembers its position. The chevron collapses the preview and the close button hides the window. On desktop, Voice initially places the avatar below the sidebar navigation when space permits. After closing it, use **Show avatar** above **Settings**, or in the top bar on narrow screens. Classic chat and the cockpit use the same controls. In full screen, use the chat header instead. In Chat 2.0, use **Avatar** in the header or the face icon next to history on mobile. Wide screens also support docking the avatar beside the conversation.
+
+### Conversation window performance
+
+A visible conversation avatar renders up to 12 frames per second when idle or offline, 15 when thinking, in swarm mode or on error, 20 when listening and 30 when speaking. State changes bypass the limit for the first frame. Hidden tabs skip rendering. Collapsing or closing the window releases the 3D scene.
+
+Conversation windows cap the pixel ratio at 1.25, use 12,000 samples for particle effects and simplify bloom. Studio on `/avatar` retains a pixel ratio up to 1.75, 18,000 samples and full bloom without the conversation frame cap. Both views use the same geometry and facial animation.
 
 
 ### Earlier standalone trial

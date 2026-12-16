@@ -61,7 +61,13 @@ NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
 
 Domyślnie wszystkie trzy flagi są włączone. `CHAT` obejmuje klasyczny czat i kokpit, `CHAT2` dotyczy Chat 2.0, a `ORB` ekranu Głos. `false` odpina scenę 3D od wybranego ekranu. Po zmianie zrestartuj frontend deweloperski lub przebuduj frontend produkcyjny. Studio i zapisany profil pozostają dostępne.
 
-Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z nazwą modelu. Położenie pozostaje zapisane w bieżącej karcie przeglądarki. Strzałka zwija podgląd, a krzyżyk ukrywa okno. Na komputerze ekran Głos otwiera awatara pod nawigacją w bocznym menu, jeśli jest tam dość miejsca. Po zamknięciu wybierz **Pokaż awatara** nad **Konfiguracją**, a na wąskim ekranie w górnym pasku. Klasyczny czat ma własny przycisk **Pokaż awatara** / **Ukryj awatara**. W Chat 2.0 użyj **Awatar** w nagłówku lub **Opcje → Awatar** na małym ekranie. Na szerokim ekranie Chat 2.0 możesz też przypiąć awatara obok rozmowy.
+Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z nazwą modelu. Położenie pozostaje zapisane w bieżącej karcie przeglądarki. Strzałka zwija podgląd, a krzyżyk ukrywa okno. Na komputerze ekran Głos otwiera awatara pod nawigacją w bocznym menu, jeśli jest tam dość miejsca. Po zamknięciu wybierz **Pokaż awatara** nad **Konfiguracją**, a na wąskim ekranie w górnym pasku. W klasycznym czacie i kokpicie przełącznik jest w tych samych miejscach. W trybie pełnoekranowym znajdziesz go w nagłówku czatu. W Chat 2.0 użyj przycisku **Awatar** w nagłówku lub ikony twarzy obok historii na telefonie. Na szerokim ekranie możesz też przypiąć awatara obok rozmowy.
+
+### Wydajność okna rozmowy
+
+Widoczny awatar w rozmowie renderuje do 12 klatek/s w spoczynku i offline, 15 podczas myślenia, pracy roju i błędu, 20 podczas słuchania i 30 podczas mówienia. Zmiana stanu omija limit pierwszej klatki. Ukryta karta pomija renderowanie. Zwinięcie lub zamknięcie okna zwalnia scenę 3D.
+
+Okno rozmowy ogranicza skalę pikseli do 1,25, wykorzystuje 12 000 próbek dla efektów cząsteczkowych i upraszcza poświatę. Studio na stronie `/avatar` zachowuje skalę do 1,75, 18 000 próbek i pełną poświatę bez limitu klatek rozmowy. Oba widoki korzystają z tej samej geometrii i mimiki.
 
 ### Wcześniejsza próba z osobnym generatorem
 

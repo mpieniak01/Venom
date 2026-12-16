@@ -301,18 +301,18 @@ function useStudioConversationAvatar({ desktop, pilotActive, voiceActive, offlin
   };
 }
 
-function StudioAvatarToggle({ enabled, open, onToggle }: Readonly<{
-  enabled: boolean; open: boolean; onToggle: () => void;
+function StudioAvatarToggle({ enabled, open, compact, onToggle }: Readonly<{
+  enabled: boolean; open: boolean; compact: boolean; onToggle: () => void;
 }>) {
   const { t } = useLanguage();
   if (!enabled) return null;
   const label = t(open ? "avatar.conversationHide" : "avatar.conversationExpand");
-  return <button type="button" className="studio-button" aria-expanded={open}
+  return <button type="button" className={compact ? "studio-icon" : "studio-button"} aria-expanded={open}
     title={label}
     aria-label={label}
     aria-controls={open ? "studio-conversation-avatar" : undefined}
     onClick={onToggle}>
-    <ScanFace size={16} aria-hidden="true" />{t("chat2.avatar")}
+    <ScanFace size={compact ? 21 : 16} aria-hidden="true" />{!compact && t("chat2.avatar")}
   </button>;
 }
 
@@ -514,7 +514,7 @@ function StudioConversation({
     <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "dictation" ? null : "dictation"); }} disabled={active || !voiceAvailable}><Mic size={17} />{t("chat2.dictate")}</button>
     <button type="button" className="studio-button studio-quiet" onClick={() => { setOptionsOpen(false); setVoice(voice === "conversation" ? null : "conversation"); }} disabled={active || !conversationVoiceAvailable}><Headphones size={17} />{t("chat2.voice")}</button>
   </>;
-  const avatarControl = <StudioAvatarToggle enabled={avatar.enabled} open={avatar.open}
+  const avatarControl = <StudioAvatarToggle enabled={avatar.enabled} open={avatar.open} compact={!desktop}
     onToggle={() => {
       avatar.setOpen(!avatar.open);
       setOptionsOpen(false);
@@ -528,6 +528,7 @@ function StudioConversation({
         if (!desktop) setMaterialsOverride(false);
       }} />
       {!pilotActive && <>
+        {!desktop && avatarControl}
         <button ref={historyButton} type="button" className="studio-icon" aria-label={t("chat2.history")} aria-expanded={historyOpen} aria-controls="studio-history" onClick={() => {
           if (!desktop) { setMaterialsOverride(false); }
           setHistoryOpen(!historyOpen);
@@ -581,7 +582,7 @@ function StudioConversation({
                 <div className="studio-mobile-sheet-body">
                   {modelControls}
                   {useNotesControl}
-                  <div className="studio-mobile-voice-actions">{voiceActions}{avatarControl}</div>
+                  <div className="studio-mobile-voice-actions">{voiceActions}</div>
                   <details className="studio-mobile-advanced">
                     <summary>{t("chat2.mobile.advanced")}</summary>
                     {nativeControls}

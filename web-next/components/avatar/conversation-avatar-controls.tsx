@@ -13,34 +13,34 @@ export const LazyConversationAvatar = lazy(() => import("./conversation-avatar")
 type ToggleProps = Readonly<{ visible: boolean; onToggle: () => void }>;
 type Placement = "sidebar" | "mobile";
 
-const VoiceAvatarSlots = createContext<{
+const ConversationAvatarSlots = createContext<{
   sidebar: HTMLDivElement | null;
   mobile: HTMLDivElement | null;
   setSidebar: (element: HTMLDivElement | null) => void;
   setMobile: (element: HTMLDivElement | null) => void;
 } | null>(null);
 
-export function VoiceAvatarControlSlots({ children }: Readonly<{ children: ReactNode }>) {
+export function ConversationAvatarControlSlots({ children }: Readonly<{ children: ReactNode }>) {
   const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const [mobile, setMobile] = useState<HTMLDivElement | null>(null);
   const slots = useMemo(() => ({ sidebar, mobile, setSidebar, setMobile }), [sidebar, mobile]);
-  return <VoiceAvatarSlots.Provider value={slots}>{children}</VoiceAvatarSlots.Provider>;
+  return <ConversationAvatarSlots.Provider value={slots}>{children}</ConversationAvatarSlots.Provider>;
 }
 
-export function VoiceAvatarControlSlot({ placement }: Readonly<{ placement: Placement }>) {
-  const slots = useContext(VoiceAvatarSlots);
+export function ConversationAvatarControlSlot({ placement }: Readonly<{ placement: Placement }>) {
+  const slots = useContext(ConversationAvatarSlots);
   if (!slots) return null;
   return (
     <div
       ref={placement === "sidebar" ? slots.setSidebar : slots.setMobile}
       className={placement === "sidebar" ? "empty:hidden" : "shrink-0 empty:hidden lg:hidden"}
-      data-testid={`voice-avatar-control-${placement}`}
+      data-testid={`conversation-avatar-control-${placement}`}
     />
   );
 }
 
-export function VoiceAvatarToggle(props: ToggleProps) {
-  const slots = useContext(VoiceAvatarSlots);
+export function ConsoleAvatarToggle(props: ToggleProps) {
+  const slots = useContext(ConversationAvatarSlots);
   if (!slots) return <ConversationAvatarToggle {...props} />;
 
   return (

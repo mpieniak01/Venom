@@ -27,7 +27,7 @@ import type { VoiceOrbState } from "@/components/voice/voice-orb";
 import { useOrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import { useOrbMetrics } from "@/components/voice/use-orb-metrics";
 import { VoiceCameraButton } from "@/components/voice/voice-camera-button";
-import { VoiceAvatarToggle } from "@/components/avatar/conversation-avatar-controls";
+import { ConsoleAvatarToggle } from "@/components/avatar/conversation-avatar-controls";
 import { OrbZone } from "@/components/voice/orb-zone";
 import { useVoiceImageSelection, VOICE_IMAGE_ACCEPT } from "@/components/voice/use-voice-image-selection";
 import { DevDiagnosticsDrawer } from "@/components/voice/dev-diagnostics-drawer";
@@ -3266,7 +3266,7 @@ function VoiceCommandCenterPanel({
   return (
     <>
       {avatarAvailable && (
-        <VoiceAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+        <ConsoleAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
       )}
       <Panel
         title={t("voice.page.title")}

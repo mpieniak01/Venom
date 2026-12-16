@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { VoiceAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
+import { ConversationAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
 import { cn } from "@/lib/utils";
 import { useLanguage, useTranslation } from "@/lib/i18n";
 import { AuthorSignature } from "./author-signature";
@@ -42,7 +42,7 @@ export function Sidebar() {
       </div>
 
       <footer className="mt-2 shrink-0 space-y-2 border-t border-[color:var(--ui-border)] pt-2">
-        <VoiceAvatarControlSlot placement="sidebar" />
+        <ConversationAvatarControlSlot placement="sidebar" />
         <SettingsLink {...navigationProps} />
         <SidebarStatusDock collapsed={collapsed} systemDetails={<AuthorSignature />} />
       </footer>

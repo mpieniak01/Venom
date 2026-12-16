@@ -727,6 +727,8 @@ const getPlaybackStateLabel = (
   return t("voice.status.playbackIdleShort");
 };
 
+const awaitingTranscription = (signal: string) => signal === "recording:stop" || signal.startsWith("media:");
+
 const deriveOrbState = (
   connected: boolean,
   recording: boolean,
@@ -744,6 +746,8 @@ const deriveOrbState = (
   }
   if (playbackState === "playing") return "tts";
   if (playbackState === "error") return "error";
+  // The recorder can flush a final chunk before the server announces STT.
+  if (awaitingTranscription(lastAudioSignal)) return "stt";
   if (lastAudioSignal === "complete") return "complete";
   return "ready";
 };
@@ -1246,7 +1250,7 @@ function useVoiceCommandCenterCompleteReset(params: {
       return;
     }
     if (
-      lastAudioSignal !== "complete" ||
+      (lastAudioSignal !== "complete" && !awaitingTranscription(lastAudioSignal)) ||
       recording ||
       processingStatus !== null ||
       playbackState !== "idle"
@@ -1255,7 +1259,7 @@ function useVoiceCommandCenterCompleteReset(params: {
     }
 
     const timeoutId = globalThis.setTimeout(() => {
-      setLastAudioSignal((current) => (current === "complete" ? "idle" : current));
+      setLastAudioSignal((current) => (current === lastAudioSignal ? "idle" : current));
     }, COMPLETE_SETTLE_MS);
 
     return () => globalThis.clearTimeout(timeoutId);

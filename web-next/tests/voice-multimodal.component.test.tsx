@@ -199,6 +199,9 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   };
 
   const first = await recordTurn();
+  const listeningAvatar = await screen.findByTestId("conversation-avatar");
+  assert.equal(listeningAvatar.dataset.avatarState, "LISTENING");
+  await waitFor(() => assert.equal(listeningAvatar.dataset.avatarState, "IDLE"), { timeout: 2500 });
   assert.equal(first.command, "start_recording");
   assert.equal(first.multimodal, true);
   assert.equal(first.image, "c2NyZWVu");

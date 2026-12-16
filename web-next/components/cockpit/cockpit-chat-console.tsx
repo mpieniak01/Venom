@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { ConversationAvatarToggle, LazyConversationAvatar } from "@/components/avatar/conversation-avatar-controls";
+import { ConsoleAvatarToggle, ConversationAvatarToggle, LazyConversationAvatar } from "@/components/avatar/conversation-avatar-controls";
 import type { AvatarState } from "@/components/avatar/avatar-state";
 import type { ReactNode, RefObject } from "react";
 import Link from "next/link";
@@ -70,8 +70,9 @@ export function CockpitChatConsole({
   const t = useTranslation();
   const [avatarVisible, setAvatarVisible] = useState(true);
   const avatarEnabled = process.env.NEXT_PUBLIC_CHAT_AVATAR_ENABLED !== "false";
-  const avatarToggle = avatarEnabled && (
-    <ConversationAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+  const toggleAvatar = () => setAvatarVisible((value) => !value);
+  const fullscreenAvatarToggle = avatarEnabled && chatFullscreen && (
+    <ConversationAvatarToggle visible={avatarVisible} onToggle={toggleAvatar} />
   );
   const daemon = useGemma4Daemon(12_000);
   const runtimeStatus = daemon.status;
@@ -161,6 +162,9 @@ export function CockpitChatConsole({
 
   return (
     <div data-cockpit-chat-console className="space-y-6">
+      {avatarEnabled && !chatFullscreen && (
+        <ConsoleAvatarToggle visible={avatarVisible} onToggle={toggleAvatar} />
+      )}
       {avatarEnabled && avatarVisible && (
         <Suspense fallback={null}>
           <LazyConversationAvatar state={avatarState}
@@ -184,7 +188,7 @@ export function CockpitChatConsole({
         />
         <div className="flex items-center justify-between gap-2 border-b border-[color:var(--ui-border)] px-3 py-1 lg:hidden">
           <h1 className="text-sm font-semibold">{t("cockpit.mobile.chat")}</h1>
-          {avatarToggle}
+          {fullscreenAvatarToggle}
           <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={onNewChat}>
             {t("cockpit.newChat")}
           </Button>
@@ -208,7 +212,7 @@ export function CockpitChatConsole({
                     {t("sidebar.nav.voice")}
                   </Link>
                 </Button>
-                {avatarToggle}
+                {fullscreenAvatarToggle}
                 <Button
                   variant="amber"
                   size="xs"

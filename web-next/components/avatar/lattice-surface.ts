@@ -61,7 +61,7 @@ export const latticeSurface = `
     travel = length((p - avatarFace(uOrigin)) * stretch);
     field = 0.47 + 2.5 * (1.0 - smoothstep(0.04, mix(1.3, 0.42, uGradation), travel));
   }
-  float wave = pow(0.5 + 0.5 * cos(9.0 * travel - uTime), 5.0);
+  float wave = pow(0.5 + 0.5 * cos(9.0 * travel - uSweepTime), 5.0);
   float energy = field * (0.19 + uGlow) * (0.75 + (0.42 + 0.46 * uActivity) * wave);
   vec3 blue = mix(vec3(0.13, 0.23, 0.78), uTint, 0.03);
   vec3 light = mix(blue, vec3(0.54, 0.71, 1.0), smoothstep(0.42, 2.2, details));

@@ -60,7 +60,8 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
     let mounted: Scene | undefined;
     void import("./avatar-scene").then(({ mountAvatarScene: mount }) => {
       if (!active) return;
-      mounted = mount(element, () => liveDisplay.current, setWebglFailed, (point) => liveSourcePicked.current?.(point));
+      mounted = mount(element, () => liveDisplay.current, setWebglFailed,
+        (point) => liveSourcePicked.current?.(point), compact);
       setScene(mounted);
     }).catch(() => {
       if (active) setWebglFailed(true);
@@ -69,7 +70,7 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
       active = false;
       mounted?.dispose();
     };
-  }, []);
+  }, [compact]);
 
   useEffect(() => {
     if (!scene) return;

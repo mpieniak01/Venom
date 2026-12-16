@@ -38,7 +38,7 @@ export const eclipseSurface = `
   float field = max(max(side, lower), underJaw) * falloff * (1.0 + 1.35 * smoothstep(0.05, 0.7, -p.y));
   field = field * fill + 2.45 * focus;
   float cloud = 0.71 + 0.29 * sin(13.0 * p.y + 5.0 * p.x) * sin(17.0 * p.z - 7.0 * p.y);
-  float wave = 0.5 + 0.5 * sin(7.0 * axis - uTime);
+  float wave = 0.5 + 0.5 * sin(7.0 * axis - uSweepTime);
   float intensity = field * cloud * energy * (0.8 + (0.2 + 0.36 * uActivity) * wave * wave);
   outgoingLight += mint * uDensity * intensity * (0.012 + 0.055 * rim);
 

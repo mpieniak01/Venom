@@ -47,7 +47,7 @@ Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty.
 
 ## Awatar w rozmowach
 
-W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby zapisać aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Profil jest wspólny dla klasycznego czatu, Chat 2.0 i Orba w tej przeglądarce. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
+W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby opublikować na serwerze Venoma aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Klasyczny czat, Chat 2.0 i Orb używają opublikowanego profilu w przeglądarkach i na telefonach połączonych z tą samą instancją Venoma. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
 
 Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Wyczyść podgląd** przywraca ustawienia modelu z biblioteki i pozycję spoczynkową. Ręczne suwaki mimiki służą do prób w Studio. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
 
@@ -61,7 +61,13 @@ NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
 
 Domyślnie wszystkie trzy flagi są włączone. `CHAT` obejmuje klasyczny czat i kokpit, `CHAT2` dotyczy Chat 2.0, a `ORB` ekranu Głos. `false` odpina scenę 3D od wybranego ekranu. Po zmianie zrestartuj frontend deweloperski lub przebuduj frontend produkcyjny. Studio i zapisany profil pozostają dostępne.
 
-Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z nazwą modelu. Położenie pozostaje zapisane w bieżącej karcie przeglądarki. Strzałka zwija podgląd, a krzyżyk ukrywa okno. Na komputerze ekran Głos otwiera awatara pod nawigacją w bocznym menu, jeśli jest tam dość miejsca. Po zamknięciu wybierz **Pokaż awatara** nad **Konfiguracją**, a na wąskim ekranie w górnym pasku. Klasyczny czat ma własny przycisk **Pokaż awatara** / **Ukryj awatara**. W Chat 2.0 użyj **Awatar** w nagłówku lub **Opcje → Awatar** na małym ekranie. Na szerokim ekranie Chat 2.0 możesz też przypiąć awatara obok rozmowy.
+Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z nazwą modelu. Położenie pozostaje zapisane w bieżącej karcie przeglądarki. Strzałka zwija podgląd, a krzyżyk ukrywa okno. Na komputerze ekran Głos otwiera awatara pod nawigacją w bocznym menu, jeśli jest tam dość miejsca. Po zamknięciu wybierz **Pokaż awatara** nad **Konfiguracją**, a na wąskim ekranie w górnym pasku. W klasycznym czacie i kokpicie przełącznik jest w tych samych miejscach. W trybie pełnoekranowym znajdziesz go w nagłówku czatu. W Chat 2.0 użyj przycisku **Awatar** w nagłówku lub ikony twarzy obok historii na telefonie. Na szerokim ekranie możesz też przypiąć awatara obok rozmowy.
+
+### Wydajność okna rozmowy
+
+Awatar w rozmowie renderuje 8 klatek/s w spoczynku i 4 po 15 sekundach bezczynności. Podczas mrugnięcia tempo chwilowo rośnie do 24 klatek/s, a przy poruszaniu kamerą do 30. Pozostałe wartości bazowe to 12 klatek/s w trybie offline, 15 podczas myślenia, pracy roju i błędu, 20 podczas słuchania i 30 podczas mówienia. Zmiana stanu omija limit pierwszej klatki. Ukryta karta pomija renderowanie. Zwinięcie lub zamknięcie okna zwalnia scenę 3D.
+
+Okno rozmowy ogranicza skalę pikseli do 1,25, wykorzystuje 12 000 próbek dla efektów cząsteczkowych i upraszcza poświatę. Studio na stronie `/avatar` zachowuje skalę do 1,75, 18 000 próbek i pełną poświatę bez limitu klatek rozmowy. Oba widoki korzystają z tej samej geometrii i mimiki.
 
 ### Wcześniejsza próba z osobnym generatorem
 

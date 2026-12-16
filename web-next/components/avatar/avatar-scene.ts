@@ -7,8 +7,10 @@ import type { Material, Object3D } from "three";
 import type { AvatarEffectSource } from "@/lib/avatar/effect-presets";
 import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarModel, type AvatarModelSource } from "./avatar-model";
 import { createAvatarFaceMaterial, createAvatarMaterials } from "./avatar-materials";
-import { animateAvatarFace, avatarStates, type AvatarDisplay } from "./avatar-state";
+import { animateAvatarFace, avatarLighting, type AvatarDisplay } from "./avatar-state";
 import { sampleAvatarSurface } from "./avatar-sampling";
+import { createConversationFrameGate, idleSweepDelta } from "./avatar-frame-rate";
+import { createConversationMotion } from "./conversation-motion";
 import { createAvatarSparks, sparkSurfaceIds } from "./avatar-sparks";
 import { createAvatarSourcePicking } from "./avatar-source-picking";
 import { crystalSurface } from "./crystal-surface";
@@ -39,7 +41,7 @@ const portraits = {
   eclipse: null,
 };
 
-function createNeuralMaterial() {
+function createNeuralMaterial(compact: boolean) {
   const uniforms = {
     uSurface: { value: 0 },
     uOverlay: { value: false },
@@ -49,6 +51,7 @@ function createNeuralMaterial() {
     uHeight: { value: 1 },
     uOpacity: { value: 1 },
     uTime: { value: 0 },
+    uSweepTime: { value: 0 },
     uDensity: { value: 0 },
     uGlow: { value: 0 },
     uVertical: { value: false },
@@ -57,9 +60,10 @@ function createNeuralMaterial() {
     uOrigin: { value: new Vector3() },
     uActivity: { value: 0 },
     uEyeOpen: { value: 1 },
-    uTint: { value: new Color(avatarStates.IDLE.color) },
+    uTint: { value: new Color(avatarLighting("IDLE", compact).color) },
   };
   const material = new MeshStandardMaterial({ color: 0x879ba6, metalness: 0.38, roughness: 0.38, transparent: true });
+  if (compact) material.defines = { ...material.defines, COMPACT_AVATAR: 1 };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = "varying vec3 vAvatarSurface;\n" + shader.vertexShader.replace(
@@ -73,7 +77,7 @@ function createNeuralMaterial() {
     );
     shader.fragmentShader = `
       varying vec3 vAvatarSurface;
-      uniform float uTime, uDensity, uGlow, uActivity, uEyeOpen;
+      uniform float uTime, uSweepTime, uDensity, uGlow, uActivity, uEyeOpen;
       uniform float uGradation;
       uniform bool uVertical;
       uniform bool uOverlay;
@@ -89,19 +93,32 @@ function createNeuralMaterial() {
       #include <emissivemap_fragment>
       if (uSurface == 0) {
         vec3 grid = vAvatarSurface * mix(136.0, 100.0, uGradation);
+        #ifdef COMPACT_AVATAR
+          // Keep the dots resolvable at 192-240 px without another render pass.
+          grid *= 0.40;
+        #endif
         float seed = avatarHash(floor(grid));
         float particle = 1.0 - smoothstep(mix(0.10, 0.15, uGradation), mix(0.47, 0.43, uGradation), length(fract(grid) - 0.5));
         particle *= step(1.0 - uDensity, seed);
         float sweep = uVertical ? vAvatarSurface.y * 19.0 + vAvatarSurface.z * 11.0
           : vAvatarSurface.x * -28.0 + vAvatarSurface.z * 17.0;
-        float pulse = pow(0.5 + 0.5 * sin(sweep - uTime + seed * mix(1.8, 5.0, uGradation)), mix(3.0, 5.0, uGradation));
+        float jitter = seed * mix(1.8, 5.0, uGradation);
+        #ifdef COMPACT_AVATAR
+          sweep *= 0.38;
+          jitter *= 0.22;
+        #endif
+        float pulse = pow(0.5 + 0.5 * sin(sweep - uSweepTime + jitter), mix(3.0, 5.0, uGradation));
         float sourceGlow = 0.0;
         if (uHasOrigin) {
           vec3 fromOrigin = vAvatarSurface - uOrigin;
           // Make the wave travel farther along the selected axis.
           vec3 stretch = uVertical ? vec3(3.4, 1.0, 2.0) : vec3(1.0, 3.4, 2.0);
           float travel = length(fromOrigin * stretch);
-          float wave = 0.5 + 0.5 * cos(travel * 15.0 - uTime);
+          #ifdef COMPACT_AVATAR
+            float wave = 0.5 + 0.5 * cos(travel * 7.0 - uSweepTime);
+          #else
+            float wave = 0.5 + 0.5 * cos(travel * 15.0 - uSweepTime);
+          #endif
           float fade = 1.0 - smoothstep(0.3, mix(1.8, 1.2, uGradation), travel);
           pulse = pow(wave, mix(3.0, 5.0, uGradation)) * fade;
           sourceGlow = (1.0 - smoothstep(0.035, 0.24, length(fromOrigin))) * (0.3 + wave * 0.22);
@@ -111,6 +128,10 @@ function createNeuralMaterial() {
         diffuseColor.rgb = mix(soft, sharp, uGradation);
         float emission = mix(0.035 + pulse * 0.13 + particle * (0.14 + pulse * 3.0),
           particle * (0.13 + pulse * 2.7), uGradation);
+        #ifdef COMPACT_AVATAR
+          float rim = 1.0 - abs(normal.z);
+          emission += uDensity * (0.22 * pulse + rim * rim * (0.32 + 1.15 * pulse));
+        #endif
         totalEmissiveRadiance += uTint * uGlow * uActivity * (emission + sourceGlow);
       }
     `).replace("#include <opaque_fragment>", `
@@ -130,12 +151,13 @@ function createNeuralMaterial() {
 export function mountAvatarScene(
   container: HTMLElement, getDisplay: () => AvatarDisplay, onContextFailure: (failed: boolean) => void,
   onSourcePicked: (source: AvatarEffectSource) => void,
+  compact = false,
 ) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   const scene = new Scene();
   const camera = new PerspectiveCamera(35, 1, 0.05, 32);
   const turntable = new Group();
-  const { material, uniforms } = createNeuralMaterial();
+  const { material, uniforms } = createNeuralMaterial(compact);
   const clay = new MeshStandardMaterial({ color: 0xb9bec1, roughness: 0.72, transparent: true });
   const mouth = new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide });
   const tint = new Color();
@@ -176,13 +198,23 @@ export function mountAvatarScene(
   const materials = createAvatarMaterials(scene, renderer);
   scene.add(turntable);
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.75));
   renderer.domElement.setAttribute("aria-hidden", "true");
   renderer.domElement.className = "absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing";
   container.append(renderer.domElement);
+  let dirty = true;
+  let moving = false;
+  let outside = false;
+  const onCameraChange = () => { moving = true; };
+  if (compact) controls.addEventListener("change", onCameraChange);
+  const visibility = compact && typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver(([entry]) => { outside = !entry.isIntersecting; })
+    : undefined;
+  visibility?.observe(container);
   const resize = new ResizeObserver(() => {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
+    dirty = true;
     camera.aspect = width / height;
     framePortrait();
     camera.position.setLength(distance());
@@ -246,23 +278,26 @@ export function mountAvatarScene(
       return;
     }
     if (!visible) return;
-    sampling ??= sampleAvatarSurface(root);
+    sampling ??= sampleAvatarSurface(root, compact);
     const batch = sampling.next();
     if (!batch.done) return;
     sampling = undefined;
-    sparks = createAvatarSparks(batch.value, uniforms);
+    sparks = createAvatarSparks(batch.value, uniforms, compact);
     turntable.add(sparks);
   }
 
   function updateModel(
     display: AvatarDisplay, elapsed: number, surface: AvatarDisplay["surface"],
-    overlay: number, chosenMaterial: Material | undefined,
+    overlay: number, chosenMaterial: Material | undefined, conversationBlink?: number,
   ) {
     if (!model) return;
     // Nova's fixed shoulder lights only belong in its original close-up.
     const showSparks = !!surface && surface in sparkSurfaceIds && !(surface === "nova" && (overlay > 0 || model.faceFit));
     updateSparks(model.root, showSparks);
-    const { jaw, blink } = animateAvatarFace(display, elapsed, motion.matches);
+    const { jaw, blink } = animateAvatarFace(
+      conversationBlink === undefined ? display : { ...display, blink: display.blink ?? conversationBlink },
+      elapsed, motion.matches,
+    );
     const eyeOpen = model.morphs.some((morph) => morph.channel === "blink") ? 1 - blink : 1;
     uniforms.uEyeOpen.value = eyeOpen;
     const active = faceMaterial?.update(display.face, eyeOpen, chosenMaterial, display.material) ?? false;
@@ -276,37 +311,56 @@ export function mountAvatarScene(
 
   function renderFrame(
     surface: AvatarDisplay["surface"], overlay: number, chosenMaterial: Material | undefined, glowStrength: number,
+    viewCamera: PerspectiveCamera,
   ) {
     const portrait = surface && portraits[surface];
     const hasOverlay = overlay > 0;
     if (!model || !turntable.visible || (!portrait && !hasOverlay)) {
-      renderer.render(scene, camera);
+      renderer.render(scene, viewCamera);
       return;
     }
-    bloom ??= createAvatarBloom(renderer);
+    bloom ??= createAvatarBloom(renderer, compact);
     const brackets = surface === "cyber" ? glowStrength * uniforms.uDensity.value * material.opacity : 0;
     const glow = glowStrength * (portrait?.bloom ?? 0);
     if (!hasOverlay) {
-      bloom.render(scene, camera, glow, brackets);
+      bloom.render(scene, viewCamera, glow, brackets);
       return;
     }
     // Keep the native lighting, tone mapping and antialiasing of the base pass.
     const visible = sparks?.visible;
     if (sparks) sparks.visible = false;
-    renderer.render(scene, camera);
+    renderer.render(scene, viewCamera);
     if (sparks) sparks.visible = !!visible;
     model.applyMaterial(material, mouth);
     try {
-      bloom.render(scene, camera, glow, brackets, overlay);
+      bloom.render(scene, viewCamera, glow, brackets, overlay);
     } finally {
       model.applyMaterial(chosenMaterial, mouth, faceActive ? faceMaterial?.decorate : undefined);
     }
   }
 
+  const shouldRender = compact ? createConversationFrameGate() : undefined;
+  const animateConversation = compact ? createConversationMotion() : undefined;
+  let blinking = false;
+  let previousDisplay: AvatarDisplay | undefined;
+  let previousReduced = motion.matches;
+  function drawConversation(now: number, display: AvatarDisplay) {
+    if (!shouldRender) return true;
+    const settled = motion.matches || (display.state === "OFFLINE" && !turntable.visible);
+    const still = settled && !dirty && !sampling && previousDisplay === display && previousReduced === motion.matches;
+    if (!shouldRender(now, display.state, document.hidden || outside, blinking, still, moving)) return false;
+    dirty = false;
+    moving = false;
+    previousDisplay = display;
+    previousReduced = motion.matches;
+    return true;
+  }
   renderer.setAnimationLoop((now) => {
-    const delta = Math.min(0.1, (now - lastFrame) / 1000);
-    lastFrame = now;
     const display = getDisplay();
+    controls.update();
+    if (!drawConversation(now, display)) return;
+    const delta = Math.min(compact ? 0.3 : 0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
     const overlay = display.overlayStrength ?? 0;
     const view = portraitView(display);
     const surface = overlay > 0 || display.material === "neural" ? display.surface : undefined;
@@ -314,10 +368,14 @@ export function mountAvatarScene(
     uniforms.uOverlay.value = overlay > 0;
     const elapsed = comparisonElapsed(now, !!display.compareEffects, view);
     uniforms.uSurface.value = surface ? surfaces[surface].id : 0;
-    const { color, activity, tempo } = avatarStates[display.state];
+    const { color, activity, tempo } = avatarLighting(display.state, compact);
     const response = motion.matches || display.compareEffects ? 1 : 1 - Math.exp(-delta * 5);
     if (!motion.matches && (!display.compareEffects || display.playComparedEffects)) {
-      phase = (phase + delta * display.speed * tempo * 7) % (2 * Math.PI);
+      const rate = display.speed * tempo * 7;
+      phase = (phase + delta * rate) % (2 * Math.PI);
+      const sweep = uniforms.uSweepTime;
+      const step = compact && display.state === "IDLE" ? idleSweepDelta(delta) : delta;
+      sweep.value = (sweep.value + step * rate) % (2 * Math.PI);
     }
     uniforms.uTime.value = phase;
     uniforms.uDensity.value = display.density;
@@ -338,10 +396,11 @@ export function mountAvatarScene(
       turntable.localToWorld(uniforms.uOrigin.value.fromArray(display.origin.point));
     }
     const chosenMaterial = avatarMaterial(display, opacity);
-    updateModel(display, elapsed, surface, overlay, chosenMaterial);
-    controls.update();
+    const pose = animateConversation?.(camera, display.state, elapsed, delta, motion.matches);
+    blinking = !!pose?.blinking;
+    updateModel(display, elapsed, surface, overlay, chosenMaterial, pose?.blink);
     sourcePicking.update(!!display.sourcePicking && turntable.visible, display.origin);
-    renderFrame(surface, overlay, chosenMaterial, display.glow);
+    renderFrame(surface, overlay, chosenMaterial, display.glow, pose?.camera ?? camera);
   });
 
   const onLost = (event: Event) => {
@@ -349,6 +408,7 @@ export function mountAvatarScene(
     onContextFailure(true);
   };
   const onRestored = () => {
+    dirty = true;
     materials.invalidateLighting();
     onContextFailure(false);
   };
@@ -376,6 +436,7 @@ export function mountAvatarScene(
   return {
     async replaceModel(source: AvatarModelSource | null, signal: AbortSignal) {
       signal.throwIfAborted();
+      dirty = true;
       clearModel();
       if (source === null) return;
       const next = await loadAvatarModel(source, signal);
@@ -385,6 +446,7 @@ export function mountAvatarScene(
         const prepared = prepareAvatarModel(next, getDisplay().front, flipY);
         faceMaterial = createAvatarFaceMaterial(prepared.faceSupport, prepared.regionFit, material, flipY);
         model = prepared;
+        dirty = true;
         turntable.add(prepared.root);
         sourcePicking.setModel(prepared.root);
         start();
@@ -402,6 +464,8 @@ export function mountAvatarScene(
     dispose() {
       renderer.setAnimationLoop(null);
       resize.disconnect();
+      visibility?.disconnect();
+      controls.removeEventListener("change", onCameraChange);
       controls.dispose();
       clearModel();
       sourcePicking.dispose();

@@ -21,7 +21,7 @@ from PIL import Image
 
 from venom_core.api import omni_native_voice
 from venom_core.api.dependencies import get_session_store
-from venom_core.api.routes import avatar_audio
+from venom_core.api.routes import avatar_audio, avatar_profile
 from venom_core.api.studio_routes import include_studio_routes
 from venom_core.services import (
     avatar_speech,
@@ -1343,3 +1343,52 @@ async def test_native_pipeline_choices_only_advertise_configured_local_polish_om
     disabled = await client.get(url, params={"language": "pl"})
     assert "native_dialogue_modes" not in disabled.json()
     assert disabled.json()["omni_model"] == "lfm3-omni:2b"
+
+
+def test_shared_avatar_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setattr(avatar_profile, "_path", lambda: tmp_path / "avatar.zip")
+    app = FastAPI()
+    app.include_router(avatar_profile.router)
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    url = "/api/v1/avatar/profile"
+    assert client.get(url).json() is None
+    profile = {
+        "modelId": "local",
+        "modelName": "Ada",
+        "effectsVisible": False,
+        "appearance": {"mode": "texture", "color": "#badbad", "texture": "invalid"},
+        "effect": {
+            "direction": "vertical",
+            "glow": 1,
+            "speed": 0.1,
+            "gradation": 0,
+            "density": 1,
+        },
+    }
+    data = {"profile": json.dumps(profile)}
+    files = {"model": ("ada.glb", b"glTF"), "skin": ("../skin.jpg", b"image")}
+    assert (
+        client.post(
+            url, data=data, files=files, headers={"origin": "https://example.org"}
+        ).status_code
+        == 403
+    )
+    assert client.post(url, data=data).status_code == 422
+    assert client.post(url, data={"profile": "{}"}).status_code == 422
+    saved = client.post(url, data=data, files=files)
+    assert saved.status_code == 200
+    assert client.get(url).json() == saved.json()
+    assert "texture" not in saved.json()["profile"]["appearance"]
+    revision = saved.json()["revision"]
+    for key, content in (("model", b"glTF"), ("skin", b"image")):
+        assert client.get(f"{url}/assets/{key}?revision={revision}").content == content
+    assert client.get(f"{url}/assets/iris?revision={revision}").status_code == 404
+    assert (
+        client.post(url, data=data, files={"model": ("m.exe", b"x")}).status_code == 422
+    )
+    assert client.get(url).json() == saved.json()
+    profile["modelId"] = avatar_profile.BUILTIN
+    profile["appearance"]["mode"] = "neural"
+    assert client.post(url, data={"profile": json.dumps(profile)}).status_code == 200
+    assert client.get(f"{url}/assets/model?revision={revision}").status_code == 409
+    assert client.get(url).json()["assets"] == {}

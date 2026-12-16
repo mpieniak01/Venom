@@ -618,6 +618,7 @@ class AudioStreamHandler:
         mime_type: str
         audio_config: dict[str, object]
         voice_mode: str
+        detect_empty_input: NotRequired[bool]
         pilot_recording: NotRequired[_PilotRecording]
         pilot_history: NotRequired[list[dict[str, object]]]
         native_task: NotRequired[asyncio.Task[None]]
@@ -814,6 +815,7 @@ class AudioStreamHandler:
         conn["sample_rate"] = _coerce_int(
             data.get("sample_rate") or audio_config.get("sample_rate"), 16000
         )
+        conn["detect_empty_input"] = data.get("detect_empty_input") is True
         conn["speech_detected"] = False
         conn["recording_format"] = _coerce_str(
             data.get("format") or audio_config.get("format"), "pcm16"
@@ -979,6 +981,11 @@ class AudioStreamHandler:
                 mime_type=_coerce_str(conn.get("mime_type"), ""),
             )
             conn["audio_bytes_buffer"] = []
+            return
+        if conn.get("detect_empty_input") and not conn["audio_buffer"]:
+            await self._send_json(
+                connection_id, {"type": "complete", "status": "no_transcript"}
+            )
             return
         if conn["audio_buffer"]:
             await self._process_audio_buffer(
@@ -2771,6 +2778,17 @@ class AudioStreamHandler:
             wav_path = session_dir / VOICE_SESSION_WAV_FILENAME
             normalize_started_at = time.perf_counter()
             audio, sample_rate = self._load_wav_int16(wav_path)
+            # A tap or digital silence should never be amplified and sent to Omni.
+            if self.active_connections.get(connection_id, {}).get(
+                "detect_empty_input"
+            ) and (
+                audio.size < sample_rate * MIN_VOICE_SESSION_DURATION_SEC
+                or np.max(np.abs(audio.astype(np.int32)), initial=0) <= 16
+            ):
+                await self._send_json(
+                    connection_id, {"type": "complete", "status": "no_transcript"}
+                )
+                return
             audio, audio_stats = self._normalize_recorded_audio(audio)
             self._write_wav(wav_path, audio, sample_rate)
             timings_ms["normalize_ms"] = self._elapsed_ms(normalize_started_at)

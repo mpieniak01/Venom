@@ -13,7 +13,10 @@ import {
   avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
   setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
-import { animateAvatarFace, avatarLayers, avatarStageEffects, chatAvatarState, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import {
+  animateAvatarFace, avatarLayers, avatarLighting, avatarStageEffects, avatarStates,
+  chatAvatarState, initialAvatarPose, updateAvatarPose,
+} from "../components/avatar/avatar-state";
 import { avatarSpeechJaw } from "../components/avatar/avatar-speech-timeline";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
@@ -60,6 +63,18 @@ it("follows the current chat turn after a failure without clearing the conversat
   assert.equal(chatAvatarState([failed, retry, completed], false), "IDLE");
   assert.equal(chatAvatarState([failed, retry, { ...completed, policyBlocked: true }], false), "ERROR");
   assert.equal(chatAvatarState([failed, retry, { ...completed, status: "CANCELLED" }], false), "IDLE");
+});
+
+it("boosts idle light only in conversation and preserves alert and offline signals", () => {
+  const idle = avatarLighting("IDLE", true);
+  assert.ok(idle.activity > avatarStates.IDLE.activity && idle.tempo > avatarStates.IDLE.tempo);
+  assert.ok(idle.activity < avatarLighting("LISTENING", true).activity);
+  const states = ["IDLE", "LISTENING", "THINKING", "SPEAKING"] as const;
+  assert.equal(new Set(states.map(state => avatarLighting(state, true).color)).size, states.length);
+  for (const state of states) assert.equal(avatarLighting(state, false), avatarStates[state]);
+  for (const state of ["ERROR", "OFFLINE", "SWARM"] as const) {
+    assert.equal(avatarLighting(state, true), avatarStates[state]);
+  }
 });
 
 it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {
@@ -590,7 +605,10 @@ it("distributes dust by area, excluding the mouth and applying the scene rotatio
   root.add(small, large, interior);
   const points = finishSampling(sampleAvatarSurface(root));
   const depths = points.filter((_, i) => i % 3 === 2);
-  assert.ok(depths.length > 0);
+  assert.equal(depths.length, 18000);
+  const compact = finishSampling(sampleAvatarSurface(root, true));
+  assert.equal(compact.length, 12000 * 3);
+  assert.equal(compact.filter((z, i) => i % 3 === 2 && z === 1).length, 9600);
   assert.equal(depths.filter(z => z === 0).length, depths.length / 5);
   assert.equal(depths.filter(z => z === 1).length, depths.length * 4 / 5);
 });

@@ -97,7 +97,7 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
         }
       />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)]">
         <VoiceCommandCenter
           voiceModePreset={voiceModePreset}
           onStatusUpdate={handleStatusUpdate}
@@ -107,7 +107,7 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
           statusRefreshSignal={statusRefreshSignal}
           isDevMode={isDevMode}
         />
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <VoicePipelinePicker surface="voice" disabled={voiceBusy} onSwitching={setPipelineSwitching}
             refreshKey={statusRefreshSignal} onApplied={() => setStatusRefreshSignal(current => current + 1)}
             nativeDialogueEnabled={voiceModePreset === "direct"} generationMode={generationMode}

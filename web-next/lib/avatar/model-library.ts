@@ -306,15 +306,6 @@ export function readConversationAvatarProfile(): Promise<ConversationAvatarProfi
   );
 }
 
-export async function saveConversationAvatarProfile(profile: ConversationAvatarProfile): Promise<void> {
-  await transact([entriesStore, profileStore], "readwrite", async (transaction) => {
-    const model = await readRequest(transaction.objectStore(entriesStore).getKey(profile.modelId));
-    if (model === undefined) throw new Error("Missing conversation avatar model");
-    await readRequest(transaction.objectStore(profileStore).put(profile, activeProfileKey));
-  });
-  notifyConversationProfileChanged();
-}
-
 function notifyConversationProfileChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(conversationAvatarProfileChangedEvent));
 }

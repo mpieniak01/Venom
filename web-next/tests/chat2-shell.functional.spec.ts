@@ -20,3 +20,22 @@ test.describe("Chat 2.0 Studio — fake API and audio acceptance", () => {
     expect(result.counters.hydrationErrors).toBe(0);
   });
 });
+
+test("mobile Chat 2.0 restores one avatar from the navigation bar after closing it", async ({ page }) => {
+  test.skip(process.env.E2E_CHAT2 !== "1" || process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED === "false",
+    "Requires Chat 2.0 with conversation avatars enabled.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/chat2");
+  const toggle = page.locator(".studio-rail").getByRole("button", { name: /awatar|avatar/i });
+  const panel = page.getByTestId("conversation-avatar");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await panel.getByRole("button", { name: /Ukryj awatara|Hide avatar|Avatar ausblenden/i }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(panel).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+});

@@ -2,7 +2,7 @@ import "./component-test-setup";
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { VoiceAvatarControlSlot, VoiceAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
+import { ConversationAvatarControlSlot, ConversationAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
 import { VoiceCommandCenter } from "../components/voice/voice-command-center";
 
 class VoiceSocket {
@@ -164,11 +164,11 @@ it("returns the avatar to idle when changing the TTS voice interrupts playback",
 it("keeps the attached image, audio, sources, and follow-up on the Full voice connection", async (test) => {
   installVoiceEnvironment(test);
   await act(async () => render(
-    <VoiceAvatarControlSlots>
-      <VoiceAvatarControlSlot placement="sidebar" />
-      <VoiceAvatarControlSlot placement="mobile" />
+    <ConversationAvatarControlSlots>
+      <ConversationAvatarControlSlot placement="sidebar" />
+      <ConversationAvatarControlSlot placement="mobile" />
       <VoiceCommandCenter />
-    </VoiceAvatarControlSlots>,
+    </ConversationAvatarControlSlots>,
   ));
   const socket = VoiceSocket.instances.at(-1);
   assert.ok(socket);
@@ -199,6 +199,9 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   };
 
   const first = await recordTurn();
+  const listeningAvatar = await screen.findByTestId("conversation-avatar");
+  assert.equal(listeningAvatar.dataset.avatarState, "LISTENING");
+  await waitFor(() => assert.equal(listeningAvatar.dataset.avatarState, "IDLE"), { timeout: 2500 });
   assert.equal(first.command, "start_recording");
   assert.equal(first.multimodal, true);
   assert.equal(first.image, "c2NyZWVu");
@@ -214,8 +217,8 @@ it("keeps the attached image, audio, sources, and follow-up on the Full voice co
   const windowPanel = await screen.findByTestId("conversation-avatar");
   assert.equal(windowPanel.parentElement, document.body);
   assert.equal(windowPanel.dataset.layout, "float");
-  const sidebar = within(screen.getByTestId("voice-avatar-control-sidebar"));
-  const mobileBar = within(screen.getByTestId("voice-avatar-control-mobile"));
+  const sidebar = within(screen.getByTestId("conversation-avatar-control-sidebar"));
+  const mobileBar = within(screen.getByTestId("conversation-avatar-control-mobile"));
   assert.equal(sidebar.getByRole("button", { name: "Ukryj awatara" }).getAttribute("aria-expanded"), "true");
   fireEvent.click(within(windowPanel).getByRole("button", { name: "Ukryj awatara" }));
   assert.equal(screen.queryByTestId("conversation-avatar"), null);
@@ -462,4 +465,71 @@ it("Full sends native generation modes, plays audio-only replies and resets the 
   assert.equal(replay.disabled, false);
   await act(async () => fireEvent.click(replay));
   await screen.findByRole("button", { name: "Zatrzymaj odtwarzanie" });
+});
+
+it("plays a local greeting on missing input, replays it and preserves real errors", async (test) => {
+  installVoiceEnvironment(test);
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  let plays = 0;
+  test.after(replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/chat/audio/speak")) return originalFetch(url, init);
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.prefer_native, false);
+    assert.match(body.text, /Tu Venom/);
+    requests++;
+    return new Response(new Uint8Array([1, 2]));
+  }));
+  test.after(replaceProperty(VoiceAudioContext.prototype, "decodeAudioData", async () => ({})));
+  test.after(replaceProperty(VoiceAudioContext.prototype, "createBufferSource", () => ({
+    connect() {}, disconnect() {}, start() { plays++; }, stop() {},
+  })));
+  test.after(replaceProperty(navigator.mediaDevices, "getUserMedia", async () => {
+    throw new DOMException("missing", "NotFoundError");
+  }));
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole("button", { name: /Przytrzymaj i mów/ });
+  await act(async () => { fireEvent.pointerDown(record); });
+  await waitFor(() => assert.equal(plays, 1));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Odtwórz" })); });
+  await waitFor(() => assert.equal(plays, 2));
+  assert.equal(requests, 1);
+  await act(async () => socket.receive({ type: "complete", status: "no_transcript" }));
+  await waitFor(() => assert.equal(plays, 3));
+  await act(async () => socket.receive({ type: "error", message: "runtime unavailable" }));
+  await screen.findByText("runtime unavailable");
+  assert.equal(screen.getByTestId("conversation-avatar").dataset.avatarState, "ERROR");
+  assert.equal(requests, 2);
+  assert.equal(plays, 3);
+});
+
+it("allows recording again after a stalled greeting request expires", async (test) => {
+  installVoiceEnvironment(test);
+  const originalFetch = globalThis.fetch;
+  const schedule = window.setTimeout.bind(window);
+  let expire: (() => void) | undefined;
+  test.after(replaceProperty(window, "setTimeout", (callback: () => void, delay?: number) => {
+    if (delay === 20_000) expire = callback;
+    return schedule(callback, delay);
+  }));
+  test.after(replaceProperty(globalThis, "fetch", (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/chat/audio/speak")) return originalFetch(url, init);
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
+  }));
+
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
+  await act(async () => socket.receive({ type: "complete", status: "no_transcript" }));
+  assert.equal(record.disabled, true);
+  assert.ok(expire);
+  await act(async () => expire?.());
+  assert.equal(record.disabled, false);
 });

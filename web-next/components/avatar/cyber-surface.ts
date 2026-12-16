@@ -56,7 +56,7 @@ export const cyberSurface = `
   vec3 source = uHasOrigin ? avatarFace(uOrigin) : vec3(-0.342, -0.046, 0.62);
   vec3 delta = p - source;
   float reach = length(delta * (uVertical ? vec3(1.65, 1.0, 1.0) : vec3(1.0, 1.65, 1.0)));
-  float pulse = pow(0.5 + 0.5 * cos(13.0 * reach - uTime), 6.0);
+  float pulse = pow(0.5 + 0.5 * cos(13.0 * reach - uSweepTime), 6.0);
   float focus = 1.0 - smoothstep(0.04, mix(0.58, 0.26, uGradation), reach);
   float signal = energy * (0.35 + 0.9 * pulse + 0.9 * focus);
 

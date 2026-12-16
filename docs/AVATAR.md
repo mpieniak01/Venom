@@ -47,7 +47,7 @@ The **Visual effects** switch in the Studio preview temporarily hides the effect
 
 ## Avatar in conversations
 
-In **Avatar → Studio → Conversation profile**, use **Save for conversations** to capture the current model, orientation, material, eye and lip appearance, and effect settings and visibility. Classic chat, Chat 2.0 and Orb share that profile in the current browser. Tripo 2 is the default until you save a profile.
+In **Avatar → Studio → Conversation profile**, use **Save for conversations** to publish the current model, orientation, material, eye and lip appearance, and effect settings and visibility to the Venom server. Classic chat, Chat 2.0 and Orb use the published profile across browsers and phones connected to the same Venom instance. Tripo 2 is the default until you save a profile.
 
 You can try settings in the Studio preview before saving. **Clear preview** restores the model's library settings and resting pose. The facial expression sliders are for Studio preview. During conversations, the chat state and audio playback drive the animation.
 
@@ -61,7 +61,13 @@ NEXT_PUBLIC_ORB_AVATAR_ENABLED=false
 
 All three flags default to enabled. `CHAT` covers classic chat and the cockpit, `CHAT2` controls Chat 2.0 and `ORB` controls the Voice screen. Set a flag to `false` to detach the 3D scene from that screen. After changing a flag, restart the development frontend or rebuild the production frontend. Studio and the saved profile remain available.
 
-The avatar opens in a floating window by default. Drag the model name bar to move it. The current browser tab remembers its position. The chevron collapses the preview and the close button hides the window. On desktop, Voice initially places the avatar below the sidebar navigation when space permits. After closing it, use **Show avatar** above **Settings**, or in the top bar on narrow screens. Classic chat has its own **Show avatar** / **Hide avatar** control. In Chat 2.0, use **Avatar** in the header or **Options → Avatar** on narrow screens. On wide screens, Chat 2.0 also lets you dock the avatar beside the conversation.
+The avatar opens in a floating window by default. Drag the model name bar to move it. The current browser tab remembers its position. The chevron collapses the preview and the close button hides the window. On desktop, Voice initially places the avatar below the sidebar navigation when space permits. After closing it, use **Show avatar** above **Settings**, or in the top bar on narrow screens. Classic chat and the cockpit use the same controls. In full screen, use the chat header instead. In Chat 2.0, use **Avatar** in the header or the face icon next to history on mobile. Wide screens also support docking the avatar beside the conversation.
+
+### Conversation window performance
+
+The conversation avatar targets 8 FPS at rest and 4 FPS after 15 seconds of inactivity. Blinks briefly raise the rate to 24 FPS. Camera interaction raises it to 30 FPS. The base rates are 12 FPS offline, 15 when thinking, in swarm mode or on error, 20 when listening and 30 when speaking. State changes bypass the limit for the first frame. Hidden tabs skip rendering. Collapsing or closing the window releases the 3D scene.
+
+Conversation windows cap the pixel ratio at 1.25, use 12,000 samples for particle effects and simplify bloom. Studio on `/avatar` retains a pixel ratio up to 1.75, 18,000 samples and full bloom without the conversation frame cap. Both views use the same geometry and facial animation.
 
 
 ### Earlier standalone trial

@@ -13,6 +13,21 @@ export const avatarStates = {
 } as const;
 
 export type AvatarState = keyof typeof avatarStates;
+
+// Keep the full-size Studio palette unchanged. At chat scale, distinguish
+// a calm teal sweep, a cyan listening cue and a warmer mint speaking cue.
+const conversationLights = {
+  ...avatarStates,
+  IDLE: { color: 0x54c5c6, activity: 0.46, tempo: 0.42 },
+  LISTENING: { color: 0x29ddff, activity: 0.76, tempo: 0.72 },
+  THINKING: { color: 0x609aff, activity: 1, tempo: 1.2 },
+  SPEAKING: { color: 0x67ffce, activity: 0.95, tempo: 1.5 },
+};
+
+export function avatarLighting(state: AvatarState, compact: boolean) {
+  return compact ? conversationLights[state] : avatarStates[state];
+}
+
 export function chatAvatarState(
   messages: readonly { role: "user" | "assistant"; status?: string | null; policyBlocked?: boolean }[],
   busy: boolean,

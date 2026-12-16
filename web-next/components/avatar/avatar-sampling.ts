@@ -128,8 +128,10 @@ function* writeSamples(
   return sampled;
 }
 
+export const fullSurfaceSamples = 18000;
+
 // Suspend between frames for large meshes while preserving the weighted distribution.
-export function* sampleAvatarSurface(root: Object3D): Generator<void, Float32Array> {
+export function* sampleAvatarSurface(root: Object3D, compact = false): Generator<void, Float32Array> {
   let work = 0;
   const yieldFrame = () => {
     work += 1;
@@ -138,7 +140,7 @@ export function* sampleAvatarSurface(root: Object3D): Generator<void, Float32Arr
   const geometries = yield* collectSurfaces(root, yieldFrame);
   const { surfaces, total } = yield* measureSurfaces(geometries, yieldFrame);
   if (!total) return new Float32Array();
-  const count = 18000;
+  const count = compact ? 12000 : fullSurfaceSamples;
   const points = new Float32Array(count * 3);
   const output = { points, vertex: new Vector3(), scale: count / total };
   let sampled = 0, covered = 0;

@@ -1,14 +1,18 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMaterial, type IUniform } from "three";
 
+import { fullSurfaceSamples } from "./avatar-sampling";
+
 export const sparkSurfaceIds = { crystal: 1, eclipse: 2, lattice: 4, nova: 5, hologram: 6 };
 
-export function createAvatarSparks(points: Float32Array, uniforms: Record<string, IUniform>) {
+export function createAvatarSparks(points: Float32Array, uniforms: Record<string, IUniform>, compact = false) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(points, 3));
   const material = new ShaderMaterial({
-    uniforms, blending: AdditiveBlending, transparent: true, depthWrite: false,
+    // Preserve the expected number of sparse highlights in smaller point clouds.
+    uniforms: { ...uniforms, uSampleRatio: { value: fullSurfaceSamples / Math.max(1, points.length / 3) } },
+    blending: AdditiveBlending, transparent: true, depthWrite: false,
     vertexShader: `
-      uniform float uTime, uDensity, uGlow, uActivity, uHeight, uOpacity, uGradation;
+      uniform float uSampleRatio, uTime, uDensity, uGlow, uActivity, uHeight, uOpacity, uGradation;
       uniform int uSurface;
       uniform bool uHasOrigin;
       uniform vec3 uOrigin;
@@ -22,7 +26,7 @@ export function createAvatarSparks(points: Float32Array, uniforms: Record<string
         bool lattice = uSurface == ${sparkSurfaceIds.lattice};
         bool nova = uSurface == ${sparkSurfaceIds.nova};
         bool hologram = uSurface == ${sparkSurfaceIds.hologram};
-        if (nova && (seed.z < .993 || fract(seed.x * 17.) < 1. - uDensity)) {
+        if (nova && (seed.z < 1. - .007 * uSampleRatio || fract(seed.x * 17.) < 1. - uDensity)) {
           gl_Position = vec4(2., 2., 2., 1.);
           gl_PointSize = 1.;
           return;
@@ -41,7 +45,7 @@ export function createAvatarSparks(points: Float32Array, uniforms: Record<string
           reach = .04 + .36 * side;
         }
         if (hologram) {
-          mask = smoothstep(.43, .69, abs(p.x)) * step(.91, seed.y);
+          mask = smoothstep(.43, .69, abs(p.x)) * step(1. - .09 * uSampleRatio, seed.y);
           reach = .09 + .85 * seed.z;
         }
         vec2 spread = p.xy;
@@ -76,7 +80,7 @@ export function createAvatarSparks(points: Float32Array, uniforms: Record<string
           vBlur = smoothstep(.81, 1., seed.x);
           size = .7 + 2.1 * seed.z + vBlur * (4. + 25. * seed.z * seed.z);
         }
-        gl_PointSize = clamp(size * uHeight / (155. * -p.z), 1., 40.);
+        gl_PointSize = clamp(size * uHeight / (155. * -p.z), ${compact ? "1.35" : "1.0"}, 40.);
         vec3 tint = mix(vec3(.12, .95, .97), ice ? vec3(.86, .96, 1.) : vec3(.58, 1., .89), smoothstep(.4, .7, seed.y));
         float pulse = .78 + (.15 + .07 * uActivity) * sin(drift + 20. * seed.z);
         float opacity = mask * pulse * uGlow * uOpacity * (1. - .76 * vBlur);

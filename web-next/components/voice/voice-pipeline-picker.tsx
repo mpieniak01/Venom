@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { CheckCircle2, ChevronDown, Circle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setActiveLlmServer } from "@/hooks/use-api";
 import { apiFetch } from "@/lib/api-client";
@@ -96,30 +98,51 @@ export function VoicePipelinePicker({
       setReload(current => current + 1);
     }
   };
-  const label = (model: string | undefined | null) => model != null && model === active;
-  return <fieldset disabled={disabled || pending} className="space-y-2" aria-busy={pending}>
-    <legend className="font-medium">{t("chat2.voicePipeline")}</legend>
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className="rounded-lg border px-3 py-1 text-sm disabled:opacity-50" disabled={!gemma || label(gemma)}
-        aria-pressed={label(gemma)} title={gemma} onClick={() => { void apply(gemma); }}>{t("chat2.voiceGemma")}</button>
-      <button type="button" className="rounded-lg border px-3 py-1 text-sm disabled:opacity-50" disabled={!omni || label(omni)}
-        aria-pressed={label(omni)} onClick={() => { void apply(omni); }}>{t("chat2.voiceOmni")}</button>
+  const voice = surface === "voice";
+  return <fieldset disabled={disabled || pending} className={voice ? "min-w-0 space-y-3 rounded-3xl box-muted p-4" : "space-y-2"} aria-busy={pending}>
+    <legend className={voice ? "sr-only" : "font-medium"}>{t("chat2.voicePipeline")}</legend>
+    {voice && <p className="eyebrow" aria-hidden>{t("chat2.voicePipeline")}</p>}
+    <div className={voice ? "grid gap-2 sm:grid-cols-2" : "flex flex-wrap gap-2"}>
+      {([["chat2.voiceGemma", gemma], ["chat2.voiceOmni", omni]] as const).map(([key, model]) => {
+        const selected = model != null && model === active;
+        const Icon = selected ? CheckCircle2 : Circle;
+        const props = {
+          disabled: !model || selected,
+          "aria-pressed": selected,
+          title: model ?? undefined,
+          onClick: () => void apply(model),
+        };
+        return voice ? (
+          <Button key={key} type="button" variant={selected ? "primary" : "outline"} {...props}
+            className="justify-start rounded-2xl px-3 py-3 text-left text-sm font-semibold leading-snug aria-pressed:disabled:cursor-default aria-pressed:disabled:opacity-100">
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{t(key)}</span>
+          </Button>
+        ) : (
+          <button key={key} type="button" className="rounded-lg border px-3 py-1 text-sm disabled:opacity-50" {...props}>{t(key)}</button>
+        );
+      })}
     </div>
-    <p className="text-xs opacity-75">{t(omni ? "chat2.voicePipelineHint" : "chat2.voiceOmniUnavailable")}</p>
-    {active && <p className="text-xs opacity-75">{t("chat2.voiceActiveModel", { model: active })}</p>}
+    <p className={voice ? "text-sm leading-snug text-muted" : "text-xs opacity-75"}>{t(omni ? "chat2.voicePipelineHint" : "chat2.voiceOmniUnavailable")}</p>
+    {active && <p className={voice ? "break-all text-xs text-theme-secondary" : "text-xs opacity-75"}>{t("chat2.voiceActiveModel", { model: active })}</p>}
     {onGenerationModeChange && (nativeModes.length > 0 || generationMode) && (
       <label className="flex flex-col gap-1 text-sm">
         {t("voice.nativeDialogue.mode")}
-        <select className="studio-select rounded-lg border px-2 py-1" value={generationMode ?? ""}
-          onChange={event => {
-            const mode = event.currentTarget.value;
-            if (!mode) onGenerationModeChange(null);
-            else if (isNativeVoiceGenerationMode(mode) && nativeModes.includes(mode)) onGenerationModeChange(mode);
-          }}>
-          <option value="">{t("voice.nativeDialogue.cascade")}</option>
-          {nativeModes.map(mode => <option key={mode} value={mode}>{t("voice.nativeDialogue." + mode)}</option>)}
-          {unavailable && <option value={generationMode} disabled>{t("voice.nativeDialogue." + generationMode)}</option>}
-        </select>
+        <span className="relative min-w-0">
+          <select className={voice
+            ? "h-10 w-full cursor-pointer appearance-none rounded-xl border border-theme bg-theme-overlay-strong pl-3 pr-9 text-sm text-theme-primary focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
+            : "studio-select rounded-lg border px-2 py-1 w-full"} value={generationMode ?? ""}
+            onChange={event => {
+              const mode = event.currentTarget.value;
+              if (!mode) onGenerationModeChange(null);
+              else if (isNativeVoiceGenerationMode(mode) && nativeModes.includes(mode)) onGenerationModeChange(mode);
+            }}>
+            <option value="">{t("voice.nativeDialogue.cascade")}</option>
+            {nativeModes.map(mode => <option key={mode} value={mode}>{t("voice.nativeDialogue." + mode)}</option>)}
+            {unavailable && <option value={generationMode} disabled>{t("voice.nativeDialogue." + generationMode)}</option>}
+          </select>
+          {voice && <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2" aria-hidden />}
+        </span>
       </label>
     )}
     {unavailable && <p role="alert" className="text-xs">{t("voice.nativeDialogue.unavailable")}</p>}

@@ -120,7 +120,14 @@ function createNeuralMaterial(compact: boolean) {
         #endif
         float seed = avatarHash(floor(grid));
         float particle = 1.0 - smoothstep(mix(0.10, 0.15, uGradation), mix(0.47, 0.43, uGradation), length(fract(grid) - 0.5));
-        particle *= step(1.0 - uDensity, seed);
+        float dotDensity = uDensity;
+        #ifdef COMPACT_AVATAR
+          if (uVertical && !uHasOrigin) {
+            dotDensity *= 0.70;
+            particle *= 0.62;
+          }
+        #endif
+        particle *= step(1.0 - dotDensity, seed);
         float sweep = uVertical ? vAvatarSurface.y * ${verticalSweepFrequency.toFixed(1)} + vAvatarSurface.z * 11.0
           : vAvatarSurface.x * -28.0 + vAvatarSurface.z * 17.0;
         float jitter = seed * mix(1.8, 5.0, uGradation);

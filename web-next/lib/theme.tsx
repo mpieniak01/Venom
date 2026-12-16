@@ -107,9 +107,9 @@ const ThemeContext = createContext<ThemeContextValue>({
 });
 
 export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
-  const [uiStyle, setStyleState] = useState<UiStyle>(readUiStyle);
-  const setUiStyle = useCallback((style: UiStyle) => {
-    setStyleState(style);
+  const [uiStyle, setUiStyle] = useState<UiStyle>(readUiStyle);
+  const updateUiStyle = useCallback((style: UiStyle) => {
+    setUiStyle(style);
     try {
       window.localStorage.setItem(UI_STYLE_STORAGE_KEY, style);
     } catch {
@@ -164,7 +164,7 @@ export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
         return;
       }
       if (event.key === UI_STYLE_STORAGE_KEY || event.key === null) {
-        setStyleState(normalizeUiStyle(event.newValue));
+        setUiStyle(normalizeUiStyle(event.newValue));
         return;
       }
       if (event.key !== THEME_STORAGE_KEY) return;
@@ -191,12 +191,12 @@ export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
   const value = useMemo<ThemeContextValue>(
     () => ({
       uiStyle,
-      setUiStyle,
+      setUiStyle: updateUiStyle,
       theme: themeState,
       setTheme,
       availableThemes: THEME_IDS,
     }),
-    [setTheme, themeState, uiStyle, setUiStyle],
+    [setTheme, themeState, uiStyle, updateUiStyle],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

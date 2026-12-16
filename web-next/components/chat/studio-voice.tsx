@@ -64,10 +64,10 @@ export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readon
         </div>
       </div>
       <div className="studio-voice-actions">
-        {canStop ? <button type="button" className="studio-button studio-stop" onClick={() => { void voice.stop(); }}>
+        {canStop ? <button type="button" className="studio-button studio-stop" onClick={voice.stop}>
           <Square size={15} />{t("chat2.stop")}
         </button> : <button ref={recordButton} type="button" className="studio-button studio-record"
-          disabled={!capturing && blocked} onClick={() => { void (capturing ? voice.finish() : voice.start()); }}>
+          disabled={!capturing && blocked} onClick={capturing ? voice.finish : voice.start}>
           {capturing ? <><Square size={15} />{t(dictating ? "chat2.finishDictation" : "chat2.finishTurn")}</>
             : <><Mic size={16} />{t(voice.status === "muted" ? "chat2.unmute" : "chat2.listen")}</>}
         </button>}

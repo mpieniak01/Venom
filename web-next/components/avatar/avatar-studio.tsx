@@ -462,7 +462,7 @@ function StudioEditor({ conversation, initial }: Readonly<{
   const availableEffects = externalEffect ? [externalEffect, ...effects.effects] : effects.effects;
 
   return (
-    <div className="min-w-0">
+    <div className="ui-avatar-studio min-w-0">
       <div className="grid items-start gap-6 @min-[54rem]/avatar:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="contents @min-[54rem]/avatar:block @min-[54rem]/avatar:min-w-0 @min-[54rem]/avatar:space-y-6">
           <AvatarStage ref={setStage} source={modelSource} modelName={modelName} onFaceSupport={reportFaceSupport}

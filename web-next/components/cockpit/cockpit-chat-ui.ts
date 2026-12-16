@@ -226,10 +226,11 @@ export function useCockpitChatUi({
       container.scrollHeight - container.scrollTop - container.clientHeight;
     const isAtBottom = distanceFromBottom <= 12;
     const scrolledUp = container.scrollTop < lastChatScrollTop.current - 2;
-    if (scrolledUp) {
-      autoScrollEnabled.current = false;
-    } else if (isAtBottom) {
+    // A denser thread can reduce scrollTop while still following the stream.
+    if (isAtBottom) {
       autoScrollEnabled.current = true;
+    } else if (scrolledUp) {
+      autoScrollEnabled.current = false;
     }
     lastChatScrollTop.current = container.scrollTop;
   }, [chatScrollRef]);

@@ -1,3 +1,32 @@
+.ui-style-picker {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-control-radius, 10px);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.ui-style-picker:hover { background: var(--ui-surface-hover); }
+.ui-style-picker:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-style-picker select {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  opacity: 0;
+  cursor: pointer;
+}
+@media (pointer: coarse), (width < 64rem) {
+  .ui-style-picker { min-width: 44px; min-height: 44px; }
+}
+
 /* Full and standalone Studio share this root, including portals mounted in body. */
 html[data-ui-style="compact"] {
   --ui-control-radius: 2px;
@@ -6,6 +35,15 @@ html[data-ui-style="compact"] {
   --ui-gap: 8px;
   --ui-shadow: none;
   --ui-blur: none;
+
+  .ui-conversation-avatar { border-radius: 0; box-shadow: none; }
+  .ui-conversation-avatar button { border-radius: var(--ui-control-radius); }
+  .ui-top-bar .status-pill {
+    border-radius: var(--ui-control-radius);
+    padding: 4px 8px;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
 
   :is(.ui-panel, .ui-card, .ui-kpi, .ui-list-card, .ui-empty, .ui-accordion,
       .ui-top-bar, .ui-status-bar, .ui-menu, .ui-dialog, .ui-sheet, .ui-commands,

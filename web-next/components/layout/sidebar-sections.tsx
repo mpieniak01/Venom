@@ -34,7 +34,7 @@ export function BrandSection({
     return (
         <div className={cn("flex shrink-0 items-center", collapsed ? "flex-col gap-2" : "justify-between gap-2")}>
             <div className="flex items-center">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-hover)] text-xl">
+                <div className="ui-nav-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-hover)] text-xl">
                     🐍
                 </div>
                 <div className={cn(
@@ -97,7 +97,7 @@ function NavigationLink({
             aria-label={label}
             aria-current={active ? "page" : undefined}
             className={cn(
-                "flex w-full items-center rounded-2xl border text-sm font-medium",
+                "ui-nav-item flex w-full items-center rounded-2xl border text-sm font-medium",
                 isSynced && "motion-safe:transition-all duration-300 ease-in-out",
                 mobile ? "min-h-11" : "min-h-9",
                 collapsed ? "justify-center px-0" : "gap-3 px-3 py-1.5",
@@ -134,7 +134,7 @@ export function NavigationSection({ pathname, language, ...props }: SidebarNavPr
                             <Accordion.Header>
                                 <Accordion.Trigger
                                     className={cn(
-                                        "group flex w-full items-center gap-2.5 rounded-xl border border-transparent px-3 py-1.5 text-left text-sm font-semibold hover:bg-[color:var(--ui-surface-hover)] motion-safe:transition-colors",
+                                        "ui-nav-item group flex w-full items-center gap-2.5 rounded-xl border border-transparent px-3 py-1.5 text-left text-sm font-semibold hover:bg-[color:var(--ui-surface-hover)] motion-safe:transition-colors",
                                         props.mobile ? "min-h-11" : "min-h-9",
                                         activeGroup === id && "data-[state=closed]:border-[color:var(--primary)]/30 data-[state=closed]:text-[color:var(--primary)]",
                                     )}

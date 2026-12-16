@@ -1,6 +1,26 @@
 import { expect, test } from "@playwright/test";
 import runChat2Acceptance from "./chat2-acceptance.mjs";
 
+test("Studio restores style before hydration and keeps the editor on a live change", async ({ page }) => {
+  test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chat2");
+  const picker = page.getByTestId("ui-style-picker");
+  const draft = page.locator(".studio-compose textarea");
+  await draft.fill("Unsent draft");
+  await picker.selectOption("compact");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+  await expect(draft).toHaveValue("Unsent draft");
+  await page.route("**/_next/**/*.js*", route => route.abort());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+  await page.unroute("**/_next/**/*.js*");
+  await page.reload();
+  await expect(picker).toHaveValue("compact");
+  await picker.selectOption("classic");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "classic");
+});
+
 test.describe("Chat 2.0 Studio — fake API and audio acceptance", () => {
   test.skip(process.env.E2E_CHAT2 !== "1", "Opt in with E2E_CHAT2=1 and NEXT_PUBLIC_FEATURE_CHAT2=true on the tested UI.");
 

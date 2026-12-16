@@ -34,6 +34,9 @@ function collectLeafKeys(value: unknown, prefix = ""): string[] {
 const REQUIRED_THEME_KEYS = [
   "common.switchTheme",
   "theme.label",
+  "theme.style.label",
+  "theme.style.classic",
+  "theme.style.compact",
   "theme.options.venomDark.short",
   "theme.options.venomDark.name",
   "theme.options.venomDark.description",

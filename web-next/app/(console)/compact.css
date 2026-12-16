@@ -1,5 +1,25 @@
 /* Only first-party screens opt in. Module pages own their layout and geometry. */
 html[data-ui-style="compact"] {
+  .ui-sidebar, .ui-avatar-studio .glass-panel {
+    border-radius: 0;
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: var(--ui-blur);
+  }
+  .ui-sidebar { padding-block: var(--ui-panel-padding); }
+  .ui-sidebar::after, .ui-avatar-studio .glass-panel::after { display: none; }
+  .ui-sidebar button, .ui-nav-item,
+  .ui-avatar-studio :is(button, summary, select, input:not([type="range"], [type="radio"], [type="checkbox"]), details, label:has(input[type="file"])) {
+    border-radius: var(--ui-control-radius);
+    box-shadow: var(--ui-shadow);
+  }
+  .ui-sidebar .ui-nav-item, .ui-avatar-studio :is(summary, select) {
+    min-height: var(--ui-control-height);
+    padding-block: 4px;
+  }
+  .ui-nav-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .ui-avatar-studio > .grid { gap: var(--ui-panel-padding); }
+  .ui-avatar-studio .glass-panel:not(figure) { padding-inline: var(--ui-panel-padding); }
+
   .console-screen > :not(:last-child) { margin-block-end: var(--ui-panel-padding); }
   .console-screen > .grid, .console-grid { gap: var(--ui-panel-padding); }
   .console-screen .grid > :has(.console-chart) { min-width: 0; }

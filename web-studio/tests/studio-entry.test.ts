@@ -96,6 +96,24 @@ test("preparation copies real worklet bytes, refreshes changed source and omits 
   } finally { rmSync(item.repository, { recursive: true, force: true }); }
 });
 
+test("preparation refreshes the shared avatar model and presets without copying other public files", () => {
+  const item = fixture();
+  try {
+    installFixtureTree(item.shared);
+    const shared = path.join(path.dirname(item.shared), "public", "avatar");
+    const target = path.join(item.app, "public", "avatar");
+    mkdirSync(path.join(shared, "skin"), { recursive: true });
+    writeFileSync(path.join(shared, "skin", "sample.webp"), "sample");
+    const model = "venom-tripo-p2-open-mouth.glb";
+    for (const version of ["first", "second"]) {
+      writeFileSync(path.join(shared, model), version);
+      prepareStudio(item.app);
+      assert.equal(readFileSync(path.join(target, model), "utf8"), version);
+      assert.equal(readFileSync(path.join(target, "skin", "sample.webp"), "utf8"), "sample");
+    }
+  } finally { rmSync(item.repository, { recursive: true, force: true }); }
+});
+
 test("preparation fails before writes when the required shared worklet is absent", () => {
   const item = fixture();
   try {
@@ -178,6 +196,7 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "lucide-react": new Proxy({}, { get: () => nullComponent }),
     "@/lib/i18n": { useLanguage: () => ({ t: (key: string) => key, language: "pl", setLanguage: noCall }) },
     "@/lib/theme": { useTheme: () => ({ theme: "venom-dark", setTheme: noCall }) },
+    "@/components/ui/ui-style-picker": { UiStylePicker: nullComponent },
     "@/lib/session": { useSession: () => ({ sessionId: "fixture-session", setSessionId: noCall }) },
     "@/lib/api-client": { apiFetch: noCall },
     "@/hooks/use-api": { cancelSimpleChatStream: noCall },

@@ -5,6 +5,7 @@ import { loadLocale } from "@/lib/i18n/load-locale";
 import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "./providers";
+import { UI_STYLE_STORAGE_KEY } from "@/lib/ui-style";
 import {
   DEFAULT_THEME,
   LEGACY_THEME_ALIASES,
@@ -57,6 +58,12 @@ export default async function RootLayout({
       var validThemes = ${serializedThemeIds};
       var legacyAliases = ${serializedThemeAliases};
       try {
+        var style = globalThis.localStorage.getItem("${UI_STYLE_STORAGE_KEY}");
+        globalThis.document.documentElement.dataset.uiStyle = style === "compact" ? "compact" : "classic";
+      } catch {
+        globalThis.document.documentElement.dataset.uiStyle = "classic";
+      }
+      try {
         var stored = globalThis.localStorage.getItem("${THEME_STORAGE_KEY}");
         var resolved = typeof stored === "string" && validThemes.includes(stored)
           ? stored
@@ -86,7 +93,7 @@ export default async function RootLayout({
   `;
 
   return (
-    <html lang={initialLanguage} data-theme={DEFAULT_THEME} suppressHydrationWarning>
+    <html lang={initialLanguage} data-theme={DEFAULT_THEME} data-ui-style="classic" suppressHydrationWarning>
       <head>
         <script
           id="venom-theme-bootstrap"

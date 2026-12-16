@@ -45,7 +45,8 @@ export const de = {
     loading: "Laden...",
   },
   theme: {
-    label: "Stil",
+    label: "Farbschema",
+    style: { label: "Oberflächenstil", classic: "Klassisch", compact: "Kompakt" },
     options: {
       venomDark: {
         short: "Dark",

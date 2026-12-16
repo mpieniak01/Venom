@@ -64,25 +64,27 @@ async function captureStyles(page: Page) {
 test("compact permissions table saves space and restores the classic row height", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/config?tab=permissions");
+  await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
   const table = page.locator("#config-panel-permissions table");
   const header = table.locator("th").first();
   await expect(header).toBeVisible();
   const classic = await header.evaluate((cell) => cell.clientHeight);
-  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "venom-ui-style", newValue: "compact" })));
   await expect(header).toHaveCSS("padding-top", "5px");
   expect(await header.evaluate((cell) => cell.clientHeight)).toBeLessThan(classic);
   expect(await table.evaluate((element) => {
     const scroller = element.parentElement!;
     return scroller.scrollWidth > scroller.clientWidth && scroller.getBoundingClientRect().right <= innerWidth;
   })).toBe(true);
-  await page.evaluate(() => { delete document.documentElement.dataset.uiStyle; });
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "venom-ui-style", newValue: "classic" })));
   await expect.poll(() => header.evaluate((cell) => cell.clientHeight)).toBe(classic);
 });
 
 test("compact Brain keeps the filters and actions below the mobile canvas", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("venom-ui-style", "compact"));
   await page.goto("/brain");
-  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
   const graph = page.getByTestId("brain-graph-panel");
   await expect(graph).toHaveCSS("border-radius", "0px");
   const tools = graph.locator(".brain-tools");
@@ -112,7 +114,7 @@ test("compact workflow keeps edge endpoints aligned with the handles", async ({ 
   const edges = page.locator(".react-flow__edge");
   await expect(edges.nth(1)).toBeAttached();
   const classic = await node.evaluate((el) => [el.clientWidth, el.clientHeight]);
-  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  await page.getByTestId("console-top-bar").getByTestId("ui-style-picker").selectOption("compact");
   await expect(node).toHaveCSS("border-radius", "0px");
   expect(await node.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(classic);
   await expect.poll(() => edges.evaluateAll((elements) => elements.length >= 2 && elements.every((edge) => {
@@ -131,6 +133,7 @@ test("compact workflow keeps edge endpoints aligned with the handles", async ({ 
 for (const theme of ["venom-dark", "venom-light"]) {
   test(`keeps compact controls and portals keyboard accessible in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route("**/api/v1/config/runtime", route => route.fulfill({ json: { status: "success", config: {} } }));
     await page.goto("/");
     const bar = page.getByTestId("console-top-bar");
     const trigger = bar.getByTestId("topbar-theme-switcher");
@@ -139,7 +142,10 @@ for (const theme of ["venom-dark", "venom-light"]) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const classicRadius = await trigger.evaluate((node) => getComputedStyle(node).borderRadius);
 
-    await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+    const stylePicker = bar.getByTestId("ui-style-picker");
+    await stylePicker.focus();
+    await expect(stylePicker.locator("..")).toHaveCSS("outline-style", "solid");
+    await stylePicker.selectOption("compact");
     await expect(trigger).toHaveCSS("border-radius", "2px");
     await expect(bar).toHaveCSS("backdrop-filter", "none");
     await trigger.press("ArrowDown");
@@ -156,7 +162,10 @@ for (const theme of ["venom-dark", "venom-light"]) {
     const search = dialog.getByRole("textbox");
     await expect(search).toBeFocused();
     await search.fill("Venom");
-    await page.evaluate(() => { document.documentElement.dataset.uiStyle = "classic"; });
+    await page.evaluate(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "venom-ui-style", newValue: "classic" }));
+    });
+    await expect(stylePicker).toHaveValue("classic");
     await expect(search).toHaveValue("Venom");
     await expect(search).toBeFocused();
     await page.keyboard.press("Escape");

@@ -19,7 +19,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "group/sidebar glass-panel fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-[color:var(--ui-border)] bg-[color:var(--bg-sidebar)] text-[color:var(--text-primary)] shadow-card lg:flex",
+        "ui-sidebar group/sidebar glass-panel fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-[color:var(--ui-border)] bg-[color:var(--bg-sidebar)] text-[color:var(--text-primary)] shadow-card lg:flex",
         isSynced && "motion-safe:transition-[width,padding] duration-300 ease-in-out",
         collapsed ? "w-24 px-3 py-4" : "w-72 px-5 py-4",
       )}

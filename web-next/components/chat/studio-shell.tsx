@@ -6,6 +6,7 @@ import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperc
 import { chatAvatarState, type AvatarState } from "@/components/avatar/avatar-state";
 import { useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
+import { UiStylePicker } from "@/components/ui/ui-style-picker";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useSession } from "@/lib/session";
 import { apiFetch } from "@/lib/api-client";
@@ -537,6 +538,7 @@ function StudioConversation({
       </>}
       {showLegacyLink && <Link className="studio-icon studio-back" href="/chat" prefetch={false} aria-label={t("chat2.back")}><ArrowLeft size={21} /></Link>}
       <button type="button" className={"studio-icon studio-theme" + (showLegacyLink ? "" : " studio-back")} aria-label={t("chat2.theme")} onClick={toggleTheme}><Moon size={20} /></button>
+      {desktop && <UiStylePicker />}
     </nav>
     <div className="studio-areas">
       <div className="studio-chat-stage" inert={pilotActive}>
@@ -589,6 +591,7 @@ function StudioConversation({
                     <div className="studio-top-actions">
                       {languagePicker}
                       <button type="button" className="studio-icon" aria-label={t("chat2.theme")} onClick={toggleTheme}><Moon size={20} /></button>
+                      <UiStylePicker showLabel />
                     </div>
                     {capabilities}
                   </details>

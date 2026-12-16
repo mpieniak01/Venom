@@ -417,6 +417,12 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       const rows = document.querySelectorAll('[data-testid="chat2-message-assistant"]');
       return rows.length && rows[rows.length - 1].textContent.includes("Fixture partial " + number);
     }, beforePartial.accepted + 1);
+    const stylePicker = page.getByTestId("ui-style-picker");
+    await stylePicker.selectOption("compact");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
+    check(await page.locator(".studio-stop").isVisible() && (await fixture()).streamAborts === beforePartial.streamAborts,
+      "switching style keeps the active stream running");
+    await stylePicker.selectOption("classic");
     await page.locator(".studio-stop").click();
     await waitFixture(() => globalThis.__CHAT2_B07__.read().streamAborts >= 1);
     await sendButton.waitFor({ state: "visible" });
@@ -599,6 +605,19 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(await page.locator(".studio-message").count() === 60, "long conversation initially mounts only 60 recent messages");
     await page.getByRole("button", { name: "Pokaż wcześniejsze wiadomości", exact: true }).click();
     check(await page.locator(".studio-message").count() === 120, "earlier history is available explicitly without eagerly mounting the whole thread");
+    const readingThread = page.getByTestId("chat2-thread");
+    const anchorOffset = node => {
+      const message = node.querySelectorAll("[data-conversation-message]")[35];
+      return message.getBoundingClientRect().top - node.getBoundingClientRect().top;
+    };
+    await readingThread.locator("[data-conversation-message]").nth(35).evaluate(node => node.scrollIntoView({ block: "start" }));
+    const offset = await readingThread.evaluate(anchorOffset);
+    for (const style of ["compact", "classic"]) {
+      await stylePicker.selectOption(style);
+      await page.waitForFunction(value => document.documentElement.dataset.uiStyle === value, style);
+      check(Math.abs(await readingThread.evaluate(anchorOffset) - offset) <= 1,
+        "style change preserves the reading position in a long thread: " + style);
+    }
 
     for (const [code, label] of [["en", "Send message"], ["de", "Nachricht senden"], ["pl", "Wyślij wiadomość"]]) {
       await page.locator(".studio-language select").selectOption(code);
@@ -658,8 +677,15 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await optionsTrigger.click();
     await optionsDialog.getByText("Zaawansowane", { exact: true }).click();
     const mobileTheme = optionsDialog.getByRole("button", { name: "Zmień motyw", exact: true });
+    const mobileStyle = optionsDialog.getByRole("combobox", { name: "Styl interfejsu" });
+    await mobileStyle.selectOption("compact");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
+    check(await optionsDialog.isVisible() && await input.inputValue() === "Szkic mobilny",
+      "mobile style change preserves the open options sheet and draft");
     await mobileTheme.click();
-    check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"), "Studio uses the existing light theme contract");
+    check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"
+      && document.documentElement.dataset.uiStyle === "compact"), "Studio keeps style independent of the light theme");
+    await mobileStyle.selectOption("classic");
     await mobileTheme.click();
     await page.keyboard.press("Escape");
     await optionsDialog.waitFor({ state: "hidden" });

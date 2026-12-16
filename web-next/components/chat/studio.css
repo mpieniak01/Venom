@@ -111,6 +111,7 @@
   }
 
   .studio-rail .studio-back { margin-top: 0; }
+  .studio-mobile-advanced .studio-top-actions { flex-wrap: wrap; }
 
   .studio-area-links {
     display: grid;

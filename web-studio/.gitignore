@@ -3,6 +3,7 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 public/meta.json
+/public/avatar/
 public/chat2-capture-worklet.js
 
 /optional-modules/

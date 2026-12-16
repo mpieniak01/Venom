@@ -9,6 +9,7 @@ import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarMo
 import { createAvatarFaceMaterial, createAvatarMaterials } from "./avatar-materials";
 import { animateAvatarFace, avatarStates, type AvatarDisplay } from "./avatar-state";
 import { sampleAvatarSurface } from "./avatar-sampling";
+import { createConversationFrameGate } from "./avatar-frame-rate";
 import { createAvatarSparks, sparkSurfaceIds } from "./avatar-sparks";
 import { createAvatarSourcePicking } from "./avatar-source-picking";
 import { crystalSurface } from "./crystal-surface";
@@ -130,6 +131,7 @@ function createNeuralMaterial() {
 export function mountAvatarScene(
   container: HTMLElement, getDisplay: () => AvatarDisplay, onContextFailure: (failed: boolean) => void,
   onSourcePicked: (source: AvatarEffectSource) => void,
+  compact = false,
 ) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   const scene = new Scene();
@@ -303,10 +305,12 @@ export function mountAvatarScene(
     }
   }
 
+  const shouldRender = compact ? createConversationFrameGate() : undefined;
   renderer.setAnimationLoop((now) => {
+    const display = getDisplay();
+    if (shouldRender && !shouldRender(now, display.state, document.hidden)) return;
     const delta = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
-    const display = getDisplay();
     const overlay = display.overlayStrength ?? 0;
     const view = portraitView(display);
     const surface = overlay > 0 || display.material === "neural" ? display.surface : undefined;

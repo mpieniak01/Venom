@@ -95,19 +95,30 @@ Changing a model does not delete materials. Returning to `/chat` or disabling
 Chat 2.0 does not delete them either. Deleting a file does remove that material;
 old history references can then be unavailable. This is separate from rollback.
 
+## Style and drafts
+
+Use **Interface style** on the desktop sidebar or **Options → Advanced** on
+mobile to switch from the default **Classic** style to **Compact**. The browser
+remembers the style independently of the color theme for each origin.
+
+Choose **Drafts** next to the message field to find unsent text or attachments
+from the current conversation and up to 100 recent chats stored in this browser.
+Selecting a draft opens its conversation and focuses the editor. Escape closes
+the list and returns focus to **Drafts**. You can open the list while the voice
+panel is idle. Draft switching is disabled during recording and turn processing.
+
 ## Dictation and voice
 
-Voice uses the existing **STT → the same conversation controller → TTS** path.
-It is not native model audio, so a text model can still be used with configured
-speech recognition and synthesis. Browser microphone permission and a secure
-browser context are required. Service readiness and errors remain visible.
+Both controls sit next to the message field. The standard voice pipeline uses
+speech recognition, the shared conversation controller and speech synthesis.
+Recording requires a secure browser context and microphone permission. After
+60 seconds Venom ends recording and completes the selected action automatically.
 
-- **Dictate a draft**: explicitly record a segment, then finish it. Its transcript
-  becomes editable text; dictation never sends the message automatically.
-- **Voice conversation**: explicitly choose **Record a turn**, then **Finish turn**.
-  The transcript is sent through the same conversation controller, and an eligible
-  completed answer is read aloud. Record the next turn explicitly; the microphone
-  does not restart automatically after playback.
+- **Dictate → Record → Add to draft** puts the transcript in the editor for
+  review before you send it.
+- **Voice → Record → Send** sends your question. Venom reads the completed
+  reply aloud when speech synthesis is available. Choose **Record** to start
+  another turn.
 - **Mute microphone**, **Stop response** and **End voice** have separate effects.
   Ending voice releases capture/playback and invalidates pending callbacks. Stop
   prevents a late transcript, answer or audio response from reviving an old turn.

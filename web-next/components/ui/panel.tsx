@@ -11,7 +11,7 @@ type PanelProps = Readonly<{
 
 export function Panel({ eyebrow, title, description, action, children, className }: PanelProps) {
   return (
-    <section className={`glass-panel w-full rounded-panel shadow-card px-6 py-5 ${className ?? ""}`}>
+    <section className={`ui-panel glass-panel w-full rounded-panel shadow-card px-6 py-5 ${className ?? ""}`}>
       {(title || description || action) && (
         <header className="mb-4 flex items-start justify-between gap-3">
           <div>
@@ -52,7 +52,7 @@ export function StatCard({ label, value, hint, accent = "purple", suppressHydrat
 
   return (
     <div
-      className={`rounded-xl border bg-[color:var(--surface-overlay-soft)] bg-gradient-to-br ${accentColor} px-4 py-3 shadow-[inset_0_1px_0_var(--ui-border)] backdrop-blur-md`}
+      className={`ui-kpi rounded-xl border bg-[color:var(--surface-overlay-soft)] bg-gradient-to-br ${accentColor} px-4 py-3 shadow-[inset_0_1px_0_var(--ui-border)] backdrop-blur-md`}
     >
       <p className="text-xs uppercase tracking-wide text-theme-muted">
         {label}

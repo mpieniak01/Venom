@@ -53,7 +53,7 @@ export function TaskStatusBreakdown({
 
       <div className="mt-4 space-y-3">
         {safeEntries.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
+          <p className="console-box rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
             {emptyMessage}
           </p>
         ) : (

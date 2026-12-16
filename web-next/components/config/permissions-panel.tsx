@@ -207,12 +207,12 @@ export function PermissionsPanel() {
         <p className="text-sm text-theme-muted">{t("config.permissions.description")}</p>
 
         {message ? (
-          <div className="mt-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
+          <div className="console-box mt-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
             {message}
           </div>
         ) : null}
         {error ? (
-          <div className="mt-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          <div className="console-box mt-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
             {error}
           </div>
         ) : null}
@@ -221,7 +221,7 @@ export function PermissionsPanel() {
       {current ? (
         <div className="glass-panel rounded-2xl border border-theme p-4">
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+            <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
               <div className="text-xs text-theme-muted">{t("config.permissions.currentLevel")}</div>
               <div className="mt-1 flex items-center gap-2">
                 <Badge tone="neutral">{current.current_level_name}</Badge>
@@ -230,7 +230,7 @@ export function PermissionsPanel() {
               <p className="mt-2 text-sm text-theme-secondary">{current.description}</p>
             </div>
 
-            <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+            <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
               <label htmlFor="permissions-level-select" className="text-xs text-theme-muted">
                 {t("config.permissions.setLevel")}
               </label>
@@ -325,18 +325,18 @@ export function PermissionsPanel() {
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-3">
-          <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+          <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
             <div className="text-xs uppercase tracking-wide text-theme-muted">{t("config.permissions.observability.labels.blocked")}</div>
             <div className="mt-2 text-2xl font-semibold text-theme-primary">{observability?.blocked_count ?? 0}</div>
           </div>
-          <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+          <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
             <div className="text-xs uppercase tracking-wide text-theme-muted">{t("config.permissions.observability.labels.reviewQueue")}</div>
             <div className="mt-2 text-2xl font-semibold text-theme-primary">{observability?.false_positive_triage?.candidate_count ?? 0}</div>
             <div className="mt-1 text-xs text-theme-muted">
               {`${(observability?.false_positive_triage?.candidate_rate ?? 0).toFixed(2)}% ${t("config.permissions.observability.labels.ofBlocks")}`}
             </div>
           </div>
-          <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+          <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
             <div className="text-xs uppercase tracking-wide text-theme-muted">{t("config.permissions.observability.labels.primaryReason")}</div>
             <div className="mt-2 text-sm font-semibold text-theme-primary">
               {observability?.top_reason_codes?.[0]?.reason_code ?? t("common.noData")}
@@ -350,12 +350,12 @@ export function PermissionsPanel() {
         </div>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+          <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
             <div className="mb-3 text-sm font-semibold text-theme-primary">{t("config.permissions.observability.topReasonsTitle")}</div>
             {hasTopReasonCodes ? (
               <div className="space-y-2">
                 {topReasonCodes.map((item) => (
-                  <div key={item.reason_code} className="flex items-center justify-between rounded-xl border border-white/10 px-3 py-2">
+                  <div key={item.reason_code} className="console-box flex items-center justify-between rounded-xl border border-white/10 px-3 py-2">
                     <div>
                       <div className="text-sm font-medium text-theme-primary">{item.reason_code}</div>
                       <div className="text-xs text-theme-muted">{`${item.count} ${t("config.permissions.observability.labels.blocks")}`}</div>
@@ -369,7 +369,7 @@ export function PermissionsPanel() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+          <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
             <div className="mb-3 text-sm font-semibold text-theme-primary">{t("config.permissions.observability.triageTitle")}</div>
             <p className="mb-3 text-xs text-theme-muted">
               {t("config.permissions.observability.triageFallback")}
@@ -377,7 +377,7 @@ export function PermissionsPanel() {
             {hasTopTriageCandidates ? (
               <div className="space-y-2">
                 {topTriageCandidates.map((item) => (
-                  <div key={item.reason_code} className="flex items-center justify-between rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
+                  <div key={item.reason_code} className="console-box flex items-center justify-between rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
                     <div>
                       <div className="text-sm font-medium text-theme-primary">{item.reason_code}</div>
                       <div className="text-xs text-theme-muted">{`${item.count} ${t("config.permissions.observability.labels.reviewCandidates")}`}</div>
@@ -406,7 +406,7 @@ export function PermissionsPanel() {
         ) : (
           <div className="space-y-2 max-h-56 overflow-auto pr-1">
             {events.map((event) => (
-              <div key={event.id} className="rounded-md border border-theme bg-theme-overlay-strong p-3">
+              <div key={event.id} className="console-box rounded-md border border-theme bg-theme-overlay-strong p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-mono text-xs text-theme-muted">{event.action}</div>
                   <Badge tone={event.status === "success" ? "success" : "neutral"}>{event.status}</Badge>

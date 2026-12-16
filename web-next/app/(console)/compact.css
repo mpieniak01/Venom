@@ -1,0 +1,109 @@
+/* Only first-party screens opt in. Module pages own their layout and geometry. */
+html[data-ui-style="compact"] {
+  .ui-sidebar, .ui-avatar-studio .glass-panel {
+    border-radius: 0;
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: var(--ui-blur);
+  }
+  .ui-sidebar { padding-block: var(--ui-panel-padding); }
+  .ui-sidebar::after, .ui-avatar-studio .glass-panel::after { display: none; }
+  .ui-sidebar button, .ui-nav-item,
+  .ui-avatar-studio :is(button, summary, select, input:not([type="range"], [type="radio"], [type="checkbox"]), details, label:has(input[type="file"])) {
+    border-radius: var(--ui-control-radius);
+    box-shadow: var(--ui-shadow);
+  }
+  .ui-sidebar .ui-nav-item, .ui-avatar-studio :is(summary, select) {
+    min-height: var(--ui-control-height);
+    padding-block: 4px;
+  }
+  .ui-nav-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .ui-avatar-studio > .grid { gap: var(--ui-panel-padding); }
+  .ui-avatar-studio .glass-panel:not(figure) { padding-inline: var(--ui-panel-padding); }
+
+  .console-screen > :not(:last-child) { margin-block-end: var(--ui-panel-padding); }
+  .console-screen > .grid, .console-grid { gap: var(--ui-panel-padding); }
+  .console-screen .grid > :has(.console-chart) { min-width: 0; }
+  /* Chart.js paints light labels directly on transparent canvases in both palettes. */
+  .console-chart { max-width: 100%; background-color: #0f172a; }
+  .console-tabs { max-width: 100%; flex-wrap: wrap; }
+
+  :is(.console-panel, .console-box, .console-row, .console-graph-node, .console-graph-outline, .console-diagram > svg),
+  :is(.console-screen, [data-cockpit-mobile]) :is(.glass-panel, .card-shell, .box-base, .box-muted, .box-subtle) {
+    border-radius: 0;
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: var(--ui-blur);
+  }
+
+  :is(.console-screen, [data-cockpit-mobile]) .glass-panel::after { display: none; }
+  .console-panel, .console-screen .glass-panel:not(.ui-panel, .animate-pulse),
+  :is(.console-screen, [data-cockpit-mobile]) .card-shell:not(.ui-empty),
+  [data-cockpit-mobile] .kpi-panel {
+    padding: var(--ui-panel-padding);
+  }
+
+  .console-row { padding: 6px 10px; }
+  .console-action, .console-chip, .console-screen [role="tablist"],
+  :is(.console-screen, [data-cockpit-mobile]) :is(.pill-badge, .status-pill) {
+    border-radius: var(--ui-control-radius);
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: var(--ui-blur);
+  }
+  .console-action { padding: 4px 8px; }
+
+  /* Keep existing table scroll containers and column widths. */
+  .console-screen table :is(th, td) { padding: 5px 8px; }
+  .console-screen :is(input:not([type="range"], [type="radio"], [type="checkbox"], [type="file"], [type="color"]), select, textarea):not(.border-none) {
+    border-radius: var(--ui-control-radius);
+    padding: 4px 8px;
+    &:not(textarea) { min-height: var(--ui-control-height); }
+  }
+
+  .console-search {
+    min-height: var(--ui-control-height);
+    padding: 0 8px;
+    border-radius: var(--ui-control-radius);
+  }
+  .console-action:focus-visible, .console-search:focus-within,
+  .console-screen :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
+  .console-docs :is(ol, ul), .console-fallback :is(p, dl, dt) { color: var(--text-secondary); }
+  .console-fallback h1 { color: var(--text-heading); }
+  .console-workflow { padding: var(--ui-panel-padding); }
+  .console-workflow > :not(:last-child) { margin-block-end: var(--ui-panel-padding); }
+
+  .brain-tools > :is(.console-box, .console-row), .brain-legend .console-box {
+    background: var(--bg-panel);
+    border-color: var(--ui-border);
+    color: var(--text-primary);
+  }
+  .brain-legend .console-box { flex-wrap: wrap; }
+  .brain-legend :is(.text-zinc-400, .text-zinc-200) { color: var(--text-secondary); }
+  .brain-overlay { background: var(--surface-muted); }
+  /* The loading/empty state covers the canvas only. Keep both toolbars accessible. */
+  @media (width < 64rem) {
+    .brain-graph { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-gap); }
+    .brain-canvas, .brain-overlay { grid-area: 1 / 1; }
+    .brain-tools { position: static; gap: var(--ui-gap); }
+  }
+
+  @media (pointer: coarse) {
+    .console-action { min-height: var(--ui-control-height); min-width: var(--ui-control-height); }
+  }
+}
+
+html[data-ui-style="compact"][data-theme="venom-light"] {
+  .console-introspection :is(.console-panel, .console-row, .console-box):is(.border-white\/10, .border-white\/5),
+  .console-introspection textarea {
+    background-color: var(--ui-surface);
+    border-color: var(--ui-border-strong);
+  }
+  :is(.console-introspection, .console-voice, .console-screen .card-shell, [data-cockpit-mobile] .card-shell) {
+    :is(p, span, li, textarea, label):is(.text-white, .text-zinc-100, .text-zinc-200, .text-zinc-300) {
+      color: var(--text-primary);
+    }
+    :is(p, span, label):is(.text-zinc-400, .text-zinc-500) { color: var(--text-secondary); }
+  }
+}

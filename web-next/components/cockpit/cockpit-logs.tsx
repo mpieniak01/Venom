@@ -59,7 +59,7 @@ export function CockpitLogs({
             value={logFilter}
             onChange={(event) => onLogFilterChange(event.target.value)}
           />
-          <div className="terminal internal-scroll h-64 overflow-y-auto rounded-2xl border border-emerald-500/15 p-4 text-xs shadow-inner shadow-emerald-400/10">
+          <div className="console-panel terminal internal-scroll h-64 overflow-y-auto rounded-2xl border border-emerald-500/15 p-4 text-xs shadow-inner shadow-emerald-400/10">
             {logEntries.length === 0 && (
               <p className="text-emerald-200/70">{t("logs.waiting")}</p>
             )}

@@ -11,7 +11,7 @@ export function ParametersMessage(input: Readonly<{
   if (!message) return null;
   return (
     <div
-      className={`rounded-xl border p-4 ${message.type === "success" ? "border-emerald-500/30 bg-emerald-500/10 text-[color:var(--badge-success-text)]" : "border-red-500/30 bg-red-500/10 text-[color:var(--badge-danger-text)]"}`}
+      className={`console-panel rounded-xl border p-4 ${message.type === "success" ? "border-emerald-500/30 bg-emerald-500/10 text-[color:var(--badge-success-text)]" : "border-red-500/30 bg-red-500/10 text-[color:var(--badge-danger-text)]"}`}
     >
       {message.text}
     </div>
@@ -25,7 +25,7 @@ export function RestartRequiredNotice(input: Readonly<{
   const { t, restartRequired } = input;
   if (restartRequired.length === 0) return null;
   return (
-    <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4">
+    <div className="console-panel rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4">
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-5 w-5 text-yellow-400" />
         <div>

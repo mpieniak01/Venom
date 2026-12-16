@@ -21,7 +21,7 @@ export function ModelResourcesControl({ releasing, memory, result, entries = res
     groups.set(row.runtime, { ...row, verified: row.verified && (previous?.verified ?? true) });
     return groups;
   }, new Map<string, ModelResourcesResult["runtimes"][number]>()).values()];
-  return <section data-testid="global-model-resources" className="rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+  return <section data-testid="global-model-resources" className="console-panel rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="font-semibold">{t("models.resources.title")}</h2>

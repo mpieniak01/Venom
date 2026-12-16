@@ -13,7 +13,7 @@ export function LessonStats({ entries }: LessonStatsProps) {
 
   if (!entries.length) {
     return (
-      <p className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
+      <p className="console-box rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
         {t("brain.lessons.noStats")}
       </p>
     );

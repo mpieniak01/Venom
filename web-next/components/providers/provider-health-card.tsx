@@ -85,7 +85,7 @@ export function ProviderHealthCard({ provider, health }: Readonly<ProviderHealth
       </div>
 
       {/* Health status and score */}
-      <div className={`rounded-2xl bg-gradient-to-br ${getHealthBgColor(health.health_status)} p-4`}>
+      <div className={`console-box rounded-2xl bg-gradient-to-br ${getHealthBgColor(health.health_status)} p-4`}>
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs uppercase tracking-[0.35em] text-theme-muted">
@@ -146,14 +146,14 @@ export function ProviderHealthCard({ provider, health }: Readonly<ProviderHealth
           </p>
           <div className="space-y-1">
             {health.slo_breaches.map((breach) => (
-              <div key={breach} className="rounded-2xl bg-red-500/10 border border-red-500/20 px-3 py-2">
+              <div key={breach} className="console-box rounded-2xl bg-red-500/10 border border-red-500/20 px-3 py-2">
                 <p className="text-xs text-red-400">{breach}</p>
               </div>
             ))}
           </div>
         </div>
       ) : (
-        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-center">
+        <div className="console-box rounded-2xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-center">
           <p className="text-xs text-emerald-400">{t("providers.health.noBreaches")}</p>
         </div>
       )}

@@ -21,7 +21,7 @@ export function RecentRequestList({
     <div className="card-shell card-base p-4 text-sm">
       <p className="text-caption">Ostatnie requesty</p>
       {items.length === 0 ? (
-        <p className="mt-3 rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
+        <p className="console-box mt-3 rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
           {emptyMessage}
         </p>
       ) : (

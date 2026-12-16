@@ -223,7 +223,7 @@ export function ConversationAvatar({ state, getSpeechJaw, layout = "float", pref
   const windowContent = (
     <aside ref={panel} id={id} aria-label={t("avatar.conversationPreview")} data-testid="conversation-avatar"
       data-model={avatar.profile.modelName} data-avatar-state={state} data-layout={layout}
-      className={`overflow-hidden rounded-2xl border border-cyan-200/20 bg-[#0b1722] font-sans text-slate-100 ${floating
+      className={`ui-conversation-avatar overflow-hidden rounded-2xl border border-cyan-200/20 bg-[#0b1722] font-sans text-slate-100 ${floating
         ? "fixed right-4 bottom-[min(18dvh,11rem)] z-40 w-[min(15rem,calc(100vw-2rem))] shadow-[0_12px_42px_#0009] max-sm:w-[min(12rem,calc(100vw-2rem))]"
         : "sticky top-4 min-w-0"}`}
       style={floating && floatingPosition ? { left: floatingPosition.x, top: floatingPosition.y, right: "auto", bottom: "auto" } : undefined}>

@@ -74,7 +74,7 @@ export function BenchmarkResults({ currentResults }: BenchmarkResultsProps) {
       {safeResults.length > 0 && (
         <div className="space-y-3">
           <h4 className="heading-h4 text-[color:var(--text-heading)]">Bieżący wynik</h4>
-          <div className="overflow-x-auto rounded-xl bg-[color:var(--surface-muted)]">
+          <div className="console-box overflow-x-auto rounded-xl bg-[color:var(--surface-muted)]">
             <ResultsTable results={safeResults} />
           </div>
         </div>
@@ -90,7 +90,7 @@ export function BenchmarkResults({ currentResults }: BenchmarkResultsProps) {
           <div className="flex gap-2">
             <button
               onClick={fetchHistory}
-              className="p-2 rounded-lg hover:bg-[color:var(--ui-surface-hover)] text-[color:var(--ui-muted)] hover:text-[color:var(--text-primary)] transition-colors"
+              className="console-action p-2 rounded-lg hover:bg-[color:var(--ui-surface-hover)] text-[color:var(--ui-muted)] hover:text-[color:var(--text-primary)] transition-colors"
               title="Odśwież"
             >
               <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
@@ -98,7 +98,7 @@ export function BenchmarkResults({ currentResults }: BenchmarkResultsProps) {
             {history.length > 0 && (
               <button
                 onClick={handleClearAll}
-                className="p-2 rounded-lg hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 transition-colors flex items-center gap-2 text-xs font-medium"
+                className="console-action p-2 rounded-lg hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 transition-colors flex items-center gap-2 text-xs font-medium"
               >
                 <Trash2 className="w-4 h-4" />
                 Wyczyść wszystko
@@ -114,7 +114,7 @@ export function BenchmarkResults({ currentResults }: BenchmarkResultsProps) {
         ) : (
           <div className="grid gap-4">
             {history.map((item) => (
-              <div key={item.benchmark_id} className="rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 relative group">
+              <div key={item.benchmark_id} className="console-panel rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 relative group">
                 <div className="flex justify-between items-start mb-3">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
@@ -179,7 +179,7 @@ function ResultsTable({ results, mini = false }: Readonly<{ results: ReadonlyArr
             {!mini && (
               <td className="py-2 text-center">
                 <span className={cn(
-                  "px-2 py-0.5 rounded-full text-[10px]",
+                  "console-chip px-2 py-0.5 rounded-full text-[10px]",
                   resolveResultStatusColor(r.status)
                 )}>
                   {r.status}

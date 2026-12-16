@@ -13,7 +13,7 @@ const AccordionItem = forwardRef<
 >(({ className, ...props }, ref) => (
   <AccordionPrimitive.Item
     ref={ref}
-    className={cn("rounded-2xl border border-white/5 bg-white/5 px-4", className)}
+    className={cn("ui-accordion rounded-2xl border border-white/5 bg-white/5 px-4", className)}
     {...props}
   />
 ));
@@ -27,7 +27,7 @@ const AccordionTrigger = forwardRef<
     <AccordionPrimitive.Trigger
       ref={ref}
       className={cn(
-        "flex flex-1 items-center justify-between py-4 text-left text-sm font-medium transition hover:text-white [&[data-state=open]>svg]:rotate-180",
+        "ui-accordion-trigger flex flex-1 items-center justify-between py-4 text-left text-sm font-medium transition hover:text-white [&[data-state=open]>svg]:rotate-180",
         className,
       )}
       {...props}
@@ -46,7 +46,7 @@ const AccordionContent = forwardRef<
   <AccordionPrimitive.Content
     ref={ref}
     className={cn(
-      "pb-6 text-sm text-zinc-400 data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down",
+      "ui-accordion-content pb-6 text-sm text-zinc-400 data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down",
       className,
     )}
     {...props}

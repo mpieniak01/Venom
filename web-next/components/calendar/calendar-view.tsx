@@ -37,7 +37,7 @@ export function CalendarView({ events, onRefresh }: CalendarViewProps) {
 
   if (events.length === 0) {
     return (
-      <div className="rounded-lg box-muted p-12 text-center">
+      <div className="console-panel rounded-lg box-muted p-12 text-center">
         <div className="text-6xl mb-4">📭</div>
         <p className="text-muted text-lg mb-4">Brak wydarzeń w wybranym zakresie</p>
         <Button

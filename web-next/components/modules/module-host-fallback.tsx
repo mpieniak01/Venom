@@ -11,7 +11,7 @@ type ModuleHostFallbackProps = {
 export function ModuleHostFallback({ moduleName, moduleId, modulePath }: Readonly<ModuleHostFallbackProps>) {
   const t = useTranslation();
   return (
-    <section className="card-shell p-6">
+    <section className="console-panel console-fallback card-shell p-6">
       <p className="eyebrow">{t("moduleHost.eyebrow")}</p>
       <h1 className="mt-2 text-3xl font-semibold text-white">{moduleName}</h1>
       <p className="mt-2 text-sm text-zinc-300">{t("moduleHost.noFrontend")}</p>

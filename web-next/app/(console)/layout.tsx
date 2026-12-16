@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import "./compact.css";
 import { ConversationAvatarControlSlots } from "@/components/avatar/conversation-avatar-controls";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBarWrapper, TopBarSkeleton } from "@/components/layout/top-bar-wrapper";

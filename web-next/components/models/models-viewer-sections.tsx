@@ -52,7 +52,7 @@ export function RuntimeSection({
     t
 }: RuntimeSectionProps) {
     return (
-        <div className="w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
+        <div className="console-panel w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <p className="text-xs uppercase tracking-[0.35em] text-[color:var(--ui-muted)]">{t("models.runtime.title")}</p>
@@ -60,7 +60,7 @@ export function RuntimeSection({
                 </div>
                 {installed.error && <Badge tone="warning">{installed.error}</Badge>}
             </div>
-            <div className="mt-4 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+            <div className="console-panel mt-4 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                 <div className="flex w-full flex-nowrap items-center gap-3 overflow-x-auto">
                     <span className="whitespace-nowrap text-[11px] uppercase tracking-[0.3em] text-[color:var(--ui-muted)]">
                         {t("models.runtime.server")}
@@ -138,7 +138,7 @@ export function SearchSection({
 }: SearchSectionProps) {
     return (
         <section className="grid gap-10">
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
                 <SectionHeader
                     title={t("models.search.title")}
                     subtitle={t("models.search.subtitle")}
@@ -147,9 +147,9 @@ export function SearchSection({
                 />
                 {!searchCollapsed && (
                     <div className="mt-5">
-                        <div className="rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                        <div className="console-panel rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                                <div className="flex h-9 min-w-[200px] flex-1 items-center gap-3 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-4 mr-4">
+                                <div className="console-box console-search flex h-9 min-w-[200px] flex-1 items-center gap-3 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-4 mr-4">
                                     <Search className="h-4 w-4 shrink-0 text-[color:var(--ui-muted)]" />
                                     <input
                                         type="text"
@@ -243,7 +243,7 @@ export function NewsSection({
                         <p className="line-clamp-2 min-w-0 break-words text-sm font-medium text-[color:var(--text-primary)] sm:line-clamp-1 sm:flex-1">{item.title || "Nowa publikacja"}</p>
                         <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:gap-4">
                             <span className="text-[10px] tabular-nums text-[color:var(--ui-muted)] whitespace-nowrap">{formatDateTime(item.published_at, language, "news")}</span>
-                            {item.url && <a className="rounded-full border border-[color:var(--ui-border)] px-2.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-[color:var(--ui-muted)] hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]" href={item.url} target="_blank" rel="noreferrer">{t("models.ui.view")}</a>}
+                            {item.url && <a className="console-action rounded-full border border-[color:var(--ui-border)] px-2.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-[color:var(--ui-muted)] hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]" href={item.url} target="_blank" rel="noreferrer">{t("models.ui.view")}</a>}
                         </div>
                     </div>
                 ))}
@@ -262,12 +262,12 @@ export function NewsSection({
             return <p className="col-span-full text-xs text-[color:var(--ui-muted)]">{t("models.ui.noData")}</p>;
         }
         return sortedPapers.slice(0, 3).map((item: NewsItem) => (
-            <div key={buildNewsItemKey(item, "paper")} className="flex h-full flex-col rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 text-sm">
+            <div key={buildNewsItemKey(item, "paper")} className="console-panel flex h-full flex-col rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 text-sm">
                 <p className="text-sm font-semibold text-[color:var(--text-primary)] line-clamp-2">{item.title || t("models.sections.papers.defaultTitle")}</p>
                 <p className="mt-2 text-[11px] text-[color:var(--ui-muted)] line-clamp-3 leading-relaxed">{item.summary || t("models.sections.papers.noPreview")}</p>
                 <div className="mt-auto pt-4 flex items-center justify-between text-[10px] text-[color:var(--ui-muted)]">
                     <span>{formatDateTime(item.published_at, language, "news")}</span>
-                    {item.url && <a className="rounded-full border border-[color:var(--ui-border)] px-3 py-1 text-[9px] uppercase tracking-[0.1em] text-[color:var(--ui-muted)] hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]" href={item.url} target="_blank" rel="noreferrer">{t("models.ui.view")}</a>}
+                    {item.url && <a className="console-action rounded-full border border-[color:var(--ui-border)] px-3 py-1 text-[9px] uppercase tracking-[0.1em] text-[color:var(--ui-muted)] hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]" href={item.url} target="_blank" rel="noreferrer">{t("models.ui.view")}</a>}
                 </div>
             </div>
         ));
@@ -275,7 +275,7 @@ export function NewsSection({
 
     return (
         <section className="grid min-w-0 grid-cols-1 gap-10">
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
                 <SectionHeader
                     title={t("models.sections.news.title")}
                     subtitle={t("models.sections.news.subtitle")}
@@ -306,13 +306,13 @@ export function NewsSection({
                     <output className="mt-2 block text-xs text-amber-200/70">{newsHf.error}</output>
                 )}
                 {!newsCollapsed && (
-                    <div className="mt-5 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                    <div className="console-panel mt-5 rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                         {renderNewsBody()}
                     </div>
                 )}
             </div>
 
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4 shadow-card sm:p-6">
                 <SectionHeader
                     title={t("models.sections.papers.title")}
                     subtitle={t("models.sections.papers.subtitle")}
@@ -364,7 +364,7 @@ export function RecommendedAndCatalog({
 }: RecommendedAndCatalogProps) {
     return (
         <div className="flex flex-col gap-10">
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
                 <SectionHeader
                     title={t("models.sections.recommended.title")}
                     subtitle={t("models.sections.recommended.subtitle")}
@@ -405,7 +405,7 @@ export function RecommendedAndCatalog({
                 )}
             </div>
 
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
                 <SectionHeader
                     title={t("models.sections.catalog.title")}
                     subtitle={t("models.sections.catalog.subtitle")}
@@ -495,7 +495,7 @@ export function InstalledAndOperations({
 
     return (
         <div className="flex flex-col gap-10">
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
                 <SectionHeader
                     title={t("models.sections.installed.title")}
                     subtitle={t("models.sections.installed.subtitle")}
@@ -516,7 +516,7 @@ export function InstalledAndOperations({
                                 )}
                                 <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
                                     {providerSections.map(p => (
-                                        <div key={p.label} className="rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-3">
+                                        <div key={p.label} className="console-box rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-3">
                                             <div className="mb-2 flex items-center justify-between">
                                                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[color:var(--text-primary)]">{p.label}</p>
                                                 <div className="flex items-center gap-2">
@@ -545,7 +545,7 @@ export function InstalledAndOperations({
                 )}
             </div>
 
-            <div className="rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
+            <div className="console-panel rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 shadow-card">
                 <SectionHeader
                     title={t("models.sections.operations.title")}
                     subtitle={t("models.sections.operations.subtitle")}
@@ -602,7 +602,7 @@ export function RemoteModelsSection(props: Readonly<ModelsViewerLogic>) {
     return (
         <div className="space-y-10">
             {/* Provider Status Section */}
-            <div className="w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
+            <div className="console-panel w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
                 <SectionHeader
                     title={t("models.sections.remote.providerStatus.title")}
                     subtitle={t("models.sections.remote.providerStatus.subtitle")}
@@ -626,7 +626,7 @@ export function RemoteModelsSection(props: Readonly<ModelsViewerLogic>) {
             </div>
 
             {/* Remote Models Catalog Section */}
-            <div className="w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
+            <div className="console-panel w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
                 <SectionHeader
                     title={t("models.sections.remote.catalog.title")}
                     subtitle={t("models.sections.remote.catalog.subtitle")}
@@ -661,7 +661,7 @@ export function RemoteModelsSection(props: Readonly<ModelsViewerLogic>) {
                         <p className="text-xs text-[color:var(--ui-muted)]">{t("models.sections.remote.catalog.noModels")}</p>
                     )}
                     {remoteCatalog.map((model) => (
-                        <div key={model.id} className="flex items-start justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                        <div key={model.id} className="console-panel flex items-start justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                             <div className="flex-1">
                                 <div className="flex items-center gap-3">
                                     <span className="text-sm font-medium">{chatModelLabel(model.name, undefined, model.provider, t("models.status.unresolvedVariant"))}</span>
@@ -703,7 +703,7 @@ export function RemoteModelsSection(props: Readonly<ModelsViewerLogic>) {
             </div>
 
             {/* Connectivity Map Section */}
-            <div className="w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
+            <div className="console-panel w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
                 <SectionHeader
                     title={t("models.sections.remote.connectivity.title")}
                     subtitle={t("models.sections.remote.connectivity.subtitle")}
@@ -785,21 +785,21 @@ export function RemoteModelsSection(props: Readonly<ModelsViewerLogic>) {
             </div>
 
             {/* Policy/Runtime Section */}
-            <div className="w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
+            <div className="console-panel w-full rounded-[24px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-6 text-sm text-[color:var(--text-primary)] shadow-card">
                 <SectionHeader
                     title={t("models.sections.remote.policy.title")}
                     subtitle={t("models.sections.remote.policy.subtitle")}
                 />
                 <div className="mt-5 space-y-3">
-                    <div className="flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                    <div className="console-panel flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                         <span className="text-sm">{t("models.sections.remote.policy.localFirst")}</span>
                         <Badge tone="success">Enabled</Badge>
                     </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                    <div className="console-panel flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                         <span className="text-sm">{t("models.sections.remote.policy.fallback")}</span>
                         <span className="text-xs text-[color:var(--ui-muted)]">ollama → vllm → openai → google</span>
                     </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+                    <div className="console-panel flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
                         <span className="text-sm">{t("models.sections.remote.policy.rateClass")}</span>
                         <Badge tone="neutral">Standard</Badge>
                     </div>

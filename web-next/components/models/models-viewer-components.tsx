@@ -62,7 +62,7 @@ export const SectionHeader = ({
                     {onToggle && (
                         <button
                             type="button"
-                            className="inline-flex h-7 items-center rounded-full border border-[color:var(--ui-border)] px-3 text-[10px] uppercase tracking-[0.15em] text-[color:var(--ui-muted)] transition hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]"
+                            className="console-action inline-flex h-7 items-center rounded-full border border-[color:var(--ui-border)] px-3 text-[10px] uppercase tracking-[0.15em] text-[color:var(--ui-muted)] transition hover:border-[color:var(--ui-border-strong)] hover:text-[color:var(--text-primary)]"
                             onClick={onToggle}
                             aria-expanded={!isCollapsed}
                         >

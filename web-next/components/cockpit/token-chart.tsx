@@ -144,5 +144,5 @@ export function TokenChart({ history, height = 220, loadChart = loadChartModule 
     );
   }
 
-  return <canvas ref={canvasRef} className="w-full" style={{ height }} />;
+  return <canvas ref={canvasRef} className="console-chart w-full" style={{ height }} />;
 }

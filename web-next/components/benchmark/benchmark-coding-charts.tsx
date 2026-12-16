@@ -280,7 +280,7 @@ function ChartPanel({
       <p className="text-xs font-medium text-[color:var(--text-secondary)] uppercase tracking-wider">
         {title}
       </p>
-      <div className="relative h-[292px] rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-3">
+      <div className="console-box console-chart relative h-[292px] rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-3">
         {children}
       </div>
     </div>

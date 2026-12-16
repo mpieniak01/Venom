@@ -29,6 +29,12 @@ function chooseGemma(options: VoicePipelines): string | undefined {
   return options.gemma_models.find(model => model === gemmaFallback) ?? options.gemma_models[0];
 }
 
+function getNativeModes(options: VoicePipelines | null, enabled: boolean): NativeVoiceGenerationMode[] {
+  if (!enabled || !options?.active_model || options.active_model !== options.omni_model) return [];
+  const modes = options.native_dialogue_modes;
+  return Array.isArray(modes) ? modes.filter(isNativeVoiceGenerationMode) : [];
+}
+
 /** Offer only installed voice pipelines from the capability catalog for the current surface. */
 export function VoicePipelinePicker({
   surface, disabled, onApplied, onSwitching, refreshKey,
@@ -64,9 +70,7 @@ export function VoicePipelinePicker({
   const gemma = options ? chooseGemma(options) : undefined;
   const omni = options?.omni_model;
   const active = options?.active_model;
-  const advertisedModes = options?.native_dialogue_modes;
-  const nativeModes = nativeDialogueEnabled && active && active === omni
-    && Array.isArray(advertisedModes) ? advertisedModes.filter(isNativeVoiceGenerationMode) : [];
+  const nativeModes = getNativeModes(options, nativeDialogueEnabled);
   const unavailable = generationMode !== null && !nativeModes.includes(generationMode);
 
   /** Serialize switches and keep the previous Gemma available when returning from Omni. */
@@ -99,6 +103,12 @@ export function VoicePipelinePicker({
     }
   };
   const voice = surface === "voice";
+  const hasAlternativePipeline = [gemma, omni].some(model => Boolean(model) && model !== active);
+  // Keep the Studio recording panel short when the current model is the only choice.
+  if (!voice && !failed && !pending && !generationMode && !nativeModes.length
+    && !hasAlternativePipeline) {
+    return active ? <p className="break-all">{t("chat2.voiceActiveModel", { model: active })}</p> : null;
+  }
   return <fieldset disabled={disabled || pending} className={voice ? "min-w-0 space-y-3 rounded-3xl box-muted p-4" : "space-y-2"} aria-busy={pending}>
     <legend className={voice ? "sr-only" : "font-medium"}>{t("chat2.voicePipeline")}</legend>
     {voice && <p className="eyebrow" aria-hidden>{t("chat2.voicePipeline")}</p>}
@@ -119,7 +129,7 @@ export function VoicePipelinePicker({
             <span className="min-w-0 [overflow-wrap:anywhere]">{t(key)}</span>
           </Button>
         ) : (
-          <button key={key} type="button" className="rounded-lg border px-3 py-1 text-sm disabled:opacity-50" {...props}>{t(key)}</button>
+          <button key={key} type="button" className="console-action rounded-lg border px-3 py-1 text-sm disabled:opacity-50" {...props}>{t(key)}</button>
         );
       })}
     </div>

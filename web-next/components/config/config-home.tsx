@@ -47,7 +47,7 @@ export function ConfigHome() {
     }
   };
 
-  return <div className="space-y-6 pb-48 sm:pb-12">
+  return <div className="console-screen space-y-6 pb-48 sm:pb-12">
     <SectionHeading eyebrow={t("config.title")} title={t("config.title")} description={t("config.description")} as="h1" size="lg" rightSlot={<Settings className="page-heading-icon" />} />
     {navigation.invalidTab && <output className="text-sm text-theme-muted">{t("config.navigation.unknownTab")}</output>}
     <div role="tablist" aria-label={t("config.title")} className={cn(THEME_TAB_BAR_CLASS, "flex-wrap")}>

@@ -46,6 +46,7 @@ export const en = {
   },
   theme: {
     label: "Theme",
+    style: { label: "Interface style", classic: "Classic", compact: "Compact" },
     options: {
       venomDark: {
         short: "Dark",

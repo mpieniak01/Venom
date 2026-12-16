@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { getLocalAdminApiUrl } from "./env";
+import { applyUiStyle, normalizeUiStyle, readUiStyle, UI_STYLE_STORAGE_KEY, type UiStyle } from "./ui-style";
 import {
   DEFAULT_THEME,
   THEME_IDS,
@@ -90,18 +91,36 @@ async function syncBackendThemePreference(theme: ThemeId): Promise<void> {
 }
 
 type ThemeContextValue = {
+  uiStyle: UiStyle;
+  setUiStyle: (style: UiStyle) => void;
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
   availableThemes: ThemeId[];
 };
 
 const ThemeContext = createContext<ThemeContextValue>({
+  uiStyle: "classic",
+  setUiStyle: () => {},
   theme: DEFAULT_THEME,
   setTheme: () => {},
   availableThemes: THEME_IDS,
 });
 
 export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
+  const [uiStyle, setUiStyle] = useState<UiStyle>(readUiStyle);
+  const updateUiStyle = useCallback((style: UiStyle) => {
+    setUiStyle(style);
+    try {
+      window.localStorage.setItem(UI_STYLE_STORAGE_KEY, style);
+    } catch {
+      // The current tab still supports style changes without storage.
+    }
+  }, []);
+
+  useEffect(() => {
+    applyUiStyle(uiStyle);
+  }, [uiStyle]);
+
   const [themeState, setThemeState] = useState<ThemeId>(() => resolveInitialTheme());
   const [hasLocalOverride, setHasLocalOverride] = useState<boolean>(
     () => resolveStoredTheme() !== null,
@@ -139,6 +158,15 @@ export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
   useEffect(() => {
     if (globalThis.window === undefined) return;
     const onStorage = (event: StorageEvent) => {
+      try {
+        if (event.storageArea && event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      if (event.key === UI_STYLE_STORAGE_KEY || event.key === null) {
+        setUiStyle(normalizeUiStyle(event.newValue));
+        return;
+      }
       if (event.key !== THEME_STORAGE_KEY) return;
       const next = normalizeTheme(event.newValue);
       setThemeState(next);
@@ -162,11 +190,13 @@ export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
 
   const value = useMemo<ThemeContextValue>(
     () => ({
+      uiStyle,
+      setUiStyle: updateUiStyle,
       theme: themeState,
       setTheme,
       availableThemes: THEME_IDS,
     }),
-    [setTheme, themeState],
+    [setTheme, themeState, uiStyle, updateUiStyle],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

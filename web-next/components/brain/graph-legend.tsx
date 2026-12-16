@@ -8,8 +8,8 @@ interface GraphLegendProps {
 export function GraphLegend({ activeTab, showEdgeLabels }: GraphLegendProps) {
     const t = useTranslation();
     return (
-        <div className="flex flex-wrap gap-3 text-xs text-white">
-            <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/60 px-3 py-2">
+        <div className="brain-legend flex flex-wrap gap-3 text-xs text-white">
+            <div className="console-box flex items-center gap-2 rounded-2xl border border-white/10 bg-black/60 px-3 py-2">
                 <span className="text-zinc-400">{t("brain.controls.legend")}</span>
                 {activeTab === "repo" ? (
                     <span className="flex items-center gap-1">
@@ -42,7 +42,7 @@ export function GraphLegend({ activeTab, showEdgeLabels }: GraphLegendProps) {
                 </span>
             </div>
             {activeTab === "memory" && (
-                <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/60 px-3 py-2">
+                <div className="console-box flex items-center gap-2 rounded-2xl border border-white/10 bg-black/60 px-3 py-2">
                     <span className="text-zinc-400">{t("brain.controls.edgeLabels")}:</span>
                     <span className="text-zinc-200">
                         {showEdgeLabels ? t("brain.controls.edgeLabels") : t("brain.controls.defaultHidden")}

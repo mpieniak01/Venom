@@ -305,6 +305,14 @@ test.describe("Venom Next Cockpit Smoke", () => {
     const menuButton = topBar.getByRole("button", { name: /nawig|nav|menü/i });
     await menuButton.click();
     await expect(preferences.getByTestId("topbar-theme-switcher")).toBeVisible();
+    const mobileStyle = preferences.getByTestId("ui-style-picker");
+    await expect(mobileStyle).toBeInViewport({ ratio: 1 });
+    const target = await mobileStyle.boundingBox();
+    expect(target?.width).toBeGreaterThanOrEqual(44);
+    expect(target?.height).toBeGreaterThanOrEqual(44);
+    await mobileStyle.selectOption("compact");
+    await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+    await mobileStyle.selectOption("classic");
 
     const drawer = page.getByRole("dialog");
     const groups = drawer.getByRole("navigation").getByRole("button");
@@ -342,6 +350,7 @@ test.describe("Venom Next Cockpit Smoke", () => {
   });
 
   test("Theme selector persists selection after reload", async ({ page }) => {
+    await page.route("**/api/v1/config/runtime", route => route.fulfill({ json: { status: "success", config: {} } }));
     await page.goto("/");
     const switcher = page.getByTestId("topbar-theme-switcher");
     await expect(switcher).toBeVisible();

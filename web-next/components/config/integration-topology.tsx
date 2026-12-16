@@ -16,7 +16,7 @@ import { stateColor } from "./integration-connections";
 const TopologyCard = memo(function TopologyCard({ data }: NodeProps<Node<TopologyNode["data"]>>) {
   const t = useTranslation();
   const { entry, resource, coreCount } = data;
-  return <div className="h-[150px] w-[260px] overflow-hidden rounded-xl border border-theme bg-theme-overlay-strong p-3 text-theme-primary">
+  return <div className="console-box h-[150px] w-[260px] overflow-hidden rounded-xl border border-theme bg-theme-overlay-strong p-3 text-theme-primary">
     {(entry || coreCount != null) && <Handle type="target" position={entry?.location === "cloud" ? Position.Left : Position.Right} isConnectable={false} />}
     <strong className="line-clamp-2 break-words">{resource?.label ?? entry?.label ?? (coreCount == null ? "Venom" : `${t("config.topology.core")} · ${coreCount}`)}</strong>
     {entry && <div className="mt-2 space-y-1 text-xs">
@@ -77,7 +77,7 @@ export function IntegrationTopology({ navigation }: Readonly<{ navigation: Retur
     {!data && <p>{t(loading ? "config.integrations.loading" : "config.apiMap.noResults")}</p>}
     {missing && <output className="block">{t("config.topology.missing")}</output>}
     <div className={selected ? "grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]" : "min-w-0"}>
-      <div className="h-[560px] min-w-0 overflow-hidden rounded-xl border border-theme" data-testid="integration-topology-canvas" onKeyDownCapture={(event) => {
+      <div className="console-box h-[560px] min-w-0 overflow-hidden rounded-xl border border-theme" data-testid="integration-topology-canvas" onKeyDownCapture={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         const element = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node");
         const node = hierarchy.nodes.find((item) => item.id === element?.dataset.id);
@@ -87,7 +87,7 @@ export function IntegrationTopology({ navigation }: Readonly<{ navigation: Retur
           <Background /><Controls showInteractive={false} className="[&>button]:border-theme [&>button]:bg-theme-overlay-strong [&>button]:text-theme-primary" />
         </ReactFlow>
       </div>
-      {selected && <aside className="min-w-0 space-y-3 rounded-xl border border-theme p-4">
+      {selected && <aside className="console-panel min-w-0 space-y-3 rounded-xl border border-theme p-4">
         <h3 className="break-words text-lg font-semibold">{resource?.label ?? selected.label}</h3>
         <IntegrationStatusDetails entry={selected} resource={resource} generatedAt={data?.generated_at} />
         <p>{t("config.integrations.resources")}: {countKey ? t(countKey) : selected.resource_count}</p>
@@ -98,7 +98,7 @@ export function IntegrationTopology({ navigation }: Readonly<{ navigation: Retur
         {(selected.configuration_keys ?? []).map((key) => <Link className="block break-all underline" key={key} href={configHref({ tab: "parameters", parameter: key, query: "" }, navigation.search)}>{key}</Link>)}
       </aside>}
     </div>
-    <details className="rounded-xl border border-theme p-3" open>
+    <details className="console-box rounded-xl border border-theme p-3" open>
       <summary>{t("config.topology.tree")}</summary>
       <ul className="space-y-3 pt-3">{entries.filter((entry) => coreExpanded || !isCoreApi(entry)).map((entry) => <li key={entry.id} data-testid={`topology-entry-${entry.id}`} className="min-w-0 break-words">
         <button className="text-left underline" aria-pressed={selected?.id === entry.id && !resource} onClick={() => navigation.navigate({ integration: entry.id, resource: null })}>{entry.label} · {t(`config.apiMap.filters.status.${entry.connectivity}`)}</button>

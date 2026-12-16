@@ -51,9 +51,9 @@ export function VastEnvironmentsSection({ t, onChanged }: Readonly<Props>) {
       void api.search(Number(duration));
     }}>
       <div className="space-y-2"><h2 className={styles.heading}>{text("title")}</h2><p className={styles.hint}>{text("description")}</p></div>
-      {api.error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">{text("operationError")}: <code>{api.error}</code></p>}
+      {api.error && <p role="alert" className="console-box rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">{text("operationError")}: <code>{api.error}</code></p>}
       {api.loading && <output className="block">{text("loading")}</output>}
-      {api.state && !ready && <output className="block rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-400">{text(!api.state.enabled ? "disabled" : "notConfigured")}{api.state.reason && <> <code>{api.state.reason}</code></>}</output>}
+      {api.state && !ready && <output className="console-box block rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-400">{text(!api.state.enabled ? "disabled" : "notConfigured")}{api.state.reason && <> <code>{api.state.reason}</code></>}</output>}
       <p className={styles.card + " break-words text-xs leading-relaxed"}>{text("model")}: <strong>{api.state?.model ?? text("unknown")}</strong></p>
       <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,20rem)_auto] sm:justify-start">
         <label className={styles.label}>{text("duration")}<input type="number" min={1} max={1440} step={1} disabled={api.pending} value={duration} className={inputClass} onChange={event => { setDurationInput(event.target.value); resetSelection(); api.clearOffers(); }} /></label>
@@ -76,7 +76,7 @@ export function VastEnvironmentsSection({ t, onChanged }: Readonly<Props>) {
         </div>
       </div>}
     </div>}
-    {api.draft && <div className="min-w-0 space-y-4 rounded-[24px] border border-amber-500/40 bg-[color:var(--ui-surface)] p-4 text-sm text-[color:var(--text-primary)] shadow-card sm:p-6" aria-label={text("orderReview")}>
+    {api.draft && <div className="console-panel min-w-0 space-y-4 rounded-[24px] border border-amber-500/40 bg-[color:var(--ui-surface)] p-4 text-sm text-[color:var(--text-primary)] shadow-card sm:p-6" aria-label={text("orderReview")}>
       <h3 className={styles.heading}>{text("orderReview")}</h3>
       <p className="text-sm break-all">{api.draft.model}</p>
       <p className="text-sm">{text("hourly")}: {formatVastUsd(api.draft.hourly_usd, text("unknown"))} · {text("estimate")}: {formatVastUsd(api.draft.total_usd, text("unknown"))} · {text("duration")}: {api.draft.duration_minutes}</p>

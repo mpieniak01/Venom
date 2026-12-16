@@ -1,22 +1,39 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ThemeSwitcher } from "../components/layout/theme-switcher";
 import { ThemeProvider } from "../lib/theme";
 import { LanguageProvider } from "../lib/i18n";
 import { THEME_STORAGE_KEY } from "../lib/theme-registry";
+import { UI_STYLE_STORAGE_KEY } from "../lib/ui-style";
 
 const LANGUAGE_STORAGE_KEY = "venom-language";
 
 afterEach(() => {
   cleanup();
   window.localStorage.removeItem(THEME_STORAGE_KEY);
+  window.localStorage.removeItem(UI_STYLE_STORAGE_KEY);
+  delete document.documentElement.dataset.uiStyle;
   window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
   delete document.documentElement.dataset.theme;
 });
 
 describe("ThemeSwitcher", () => {
+  it("persists both styles without changing the palette", () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "venom-light");
+    window.localStorage.setItem(UI_STYLE_STORAGE_KEY, "invalid");
+    render(<ThemeProvider><LanguageProvider><ThemeSwitcher /></LanguageProvider></ThemeProvider>);
+    const picker = screen.getByRole("combobox", { name: "Styl interfejsu" }) as HTMLSelectElement;
+    assert.equal(picker.value, "classic");
+    for (const value of ["compact", "classic"]) {
+      fireEvent.change(picker, { target: { value } });
+      assert.equal(document.documentElement.dataset.uiStyle, value);
+      assert.equal(window.localStorage.getItem(UI_STYLE_STORAGE_KEY), value);
+      assert.equal(window.localStorage.getItem(THEME_STORAGE_KEY), "venom-light");
+    }
+  });
+
   it("renders selector and both theme options", async () => {
     render(
       <ThemeProvider>

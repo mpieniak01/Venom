@@ -75,7 +75,7 @@ export function HistoryList({
   return (
     <div
       className={cn(
-        "rounded-3xl p-4",
+        "console-panel rounded-3xl p-4",
         variant === "preview"
           ? "card-shell bg-gradient-to-b from-[color:var(--primary-dim)] via-[color:var(--ui-surface)] to-transparent"
           : "box-muted",
@@ -134,7 +134,7 @@ export function HistoryList({
       {remaining > 0 && viewAllHref && (
         <Link
           href={viewAllHref}
-          className="mt-4 flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--primary-dim)] px-3 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-[color:var(--accent)] transition hover:border-[color:var(--ui-border-strong)] hover:bg-[color:var(--primary-glow)]"
+          className="console-action mt-4 flex items-center justify-between rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--primary-dim)] px-3 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-[color:var(--accent)] transition hover:border-[color:var(--ui-border-strong)] hover:bg-[color:var(--primary-glow)]"
         >
           <span>+{remaining} w Inspectorze</span>
           <span className="text-hint">Zobacz wszystko ↗</span>

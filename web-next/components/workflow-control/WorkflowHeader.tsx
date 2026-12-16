@@ -37,7 +37,7 @@ type ContextChipProps = {
 function ContextChip({ label, value, tone = "neutral" }: Readonly<ContextChipProps>) {
   if (!value) return null;
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2">
+    <div className="console-box rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2">
       <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
         {label}
       </div>
@@ -52,7 +52,7 @@ function ContextChip({ label, value, tone = "neutral" }: Readonly<ContextChipPro
 
 function StatusRailItem({ label, value, tone }: Readonly<StatusRailItemProps>) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-950/60 px-3 py-2">
+    <div className="console-box rounded-2xl border border-white/10 bg-slate-950/60 px-3 py-2">
       <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
         {label}
       </div>
@@ -200,7 +200,7 @@ export function WorkflowHeader({
         )}
 
         {hasPendingPlan && (
-          <div className="flex items-start justify-between gap-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
+          <div className="console-row flex items-start justify-between gap-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
             <div>
               <div className="text-sm font-semibold text-emerald-100">
                 {t("workflowControl.actions.planReady")}
@@ -216,7 +216,7 @@ export function WorkflowHeader({
         )}
 
         {compatibilityIssues.length > 0 && (
-          <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3">
+          <div className="console-row rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="text-sm font-semibold text-amber-100">
@@ -232,7 +232,7 @@ export function WorkflowHeader({
             </div>
             <div className="mt-3 space-y-1 text-sm text-amber-100">
               {compatibilityIssues.slice(0, 3).map((issue) => (
-                <div key={issue} className="rounded-xl border border-amber-400/15 bg-slate-950/30 px-3 py-2">
+                <div key={issue} className="console-box rounded-xl border border-amber-400/15 bg-slate-950/30 px-3 py-2">
                   {issue}
                 </div>
               ))}

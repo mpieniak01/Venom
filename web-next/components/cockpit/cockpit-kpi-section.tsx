@@ -174,7 +174,7 @@ export function CockpitQueueKpi({
       {(() => {
         if (metricsLoading && !metrics) {
           return (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
+            <div className="console-row rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
               {t("cockpit.insights.queue.loading")}
             </div>
           );
@@ -221,7 +221,7 @@ export function CockpitTokenMetrics({
       className="kpi-panel"
     >
       {tokenMetricsLoading ? (
-        <div className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
+        <div className="console-row rounded-2xl border border-dashed border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-400">
           {t("cockpit.insights.tokens.loading")}
         </div>
       ) : (
@@ -237,7 +237,7 @@ export function CockpitTokenMetrics({
                 </Badge>
               </div>
               {tokenHistory.length < 2 ? (
-                <p className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
+                <p className="console-box rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-hint">
                   {t("cockpit.insights.tokens.insufficientData")}
                 </p>
               ) : (

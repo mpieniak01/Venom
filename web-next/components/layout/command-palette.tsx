@@ -10,6 +10,7 @@ import { useLanguage, useTranslation } from "@/lib/i18n";
 
 type CommandPaletteProps = Readonly<{
   open: boolean;
+  openerRef?: React.RefObject<HTMLElement | null>;
   onOpenChange: (open: boolean) => void;
   onOpenQuickActions: () => void;
 }>;
@@ -22,7 +23,7 @@ type PaletteAction = {
   run: () => Promise<void> | void;
 };
 
-export function CommandPalette({ open, onOpenChange, onOpenQuickActions }: CommandPaletteProps) {
+export function CommandPalette({ open, openerRef, onOpenChange, onOpenQuickActions }: CommandPaletteProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [running, setRunning] = useState<string | null>(null);
@@ -101,10 +102,12 @@ export function CommandPalette({ open, onOpenChange, onOpenQuickActions }: Comma
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-theme-overlay-strong backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in data-[state=closed]:fade-out" />
+        <Dialog.Overlay className="ui-overlay fixed inset-0 z-40 bg-theme-overlay-strong backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in data-[state=closed]:fade-out" />
         <Dialog.Content
           onOpenAutoFocus={() => {
-            returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            // The lazy import can finish after the invoking control has blurred.
+            returnFocusRef.current = openerRef?.current ??
+              (document.activeElement instanceof HTMLElement ? document.activeElement : null);
           }}
           onCloseAutoFocus={(event) => {
             if (returnFocusRef.current?.isConnected) {
@@ -112,9 +115,9 @@ export function CommandPalette({ open, onOpenChange, onOpenQuickActions }: Comma
               returnFocusRef.current.focus();
             }
           }}
-          className="card-shell fixed left-1/2 top-24 z-50 w-full max-w-3xl -translate-x-1/2 bg-theme-overlay-strong p-6 shadow-2xl focus:outline-none">
+          className="ui-commands card-shell fixed left-1/2 top-24 z-50 w-full max-w-3xl -translate-x-1/2 bg-theme-overlay-strong p-6 shadow-2xl focus:outline-none">
           <div className="mb-4 flex items-center gap-3">
-            <div className="rounded-2xl bg-theme-overlay p-2 text-violet-200">
+            <div className="ui-command-icon rounded-2xl bg-theme-overlay p-2 text-violet-200">
               <Command className="h-5 w-5" />
             </div>
             <div>

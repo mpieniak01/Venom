@@ -161,7 +161,7 @@ export function ParametersPanel({ active = true, navigation }: { active?: boolea
         <span>{t("config.navigation.searchParameters")}</span>
         <input type="search" maxLength={120} value={query} onChange={(event) => navigation ? navigation.navigate({ query: event.target.value, parameter: null }, true) : setLocalQuery(event.target.value)} className="w-full rounded-lg border border-theme bg-theme-overlay p-3 sm:max-w-lg" />
       </label>
-      {focusedKey && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-theme p-3 text-sm">
+      {focusedKey && <div className="console-box flex flex-wrap items-center gap-3 rounded-xl border border-theme p-3 text-sm">
         <span>{focusedKey}</span>
         {!Object.hasOwn(config, focusedKey) && <output>{t("config.navigation.missingParameter")}</output>}
         <button className="underline" onClick={() => navigation?.navigate({ parameter: null })}>{t("config.navigation.allParameters")}</button>
@@ -180,7 +180,7 @@ export function ParametersPanel({ active = true, navigation }: { active?: boolea
         if (sectionKeys.length === 0) return null;
         return (
           <ConfigSection key={section.title} title={section.title} description={section.description} forceOpen={Boolean(focusedKey || query.trim())}>
-            {section.keys.includes("ENABLE_IOT_BRIDGE") && <p className="mb-4 rounded-lg border border-theme p-3 text-sm text-theme-muted">{t("config.navigation.legacyIotExplanation")}</p>}
+            {section.keys.includes("ENABLE_IOT_BRIDGE") && <p className="console-box mb-4 rounded-lg border border-theme p-3 text-sm text-theme-muted">{t("config.navigation.legacyIotExplanation")}</p>}
             {sectionKeys.map((key) => {
               const secret = isSecret(key);
               const showValue = !secret || !!showSecrets[key];

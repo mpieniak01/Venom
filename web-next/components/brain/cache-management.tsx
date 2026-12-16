@@ -66,7 +66,7 @@ export function CacheManagement() {
     };
 
     return (
-        <div className="bg-black/20 border border-white/10 rounded-2xl p-4">
+        <div className="console-panel bg-black/20 border border-white/10 rounded-2xl p-4">
             <div className="mb-4">
                 <h3 className="text-sm font-medium text-zinc-400">Pamięć i Cache</h3>
                 <p className="text-xs text-zinc-500">Zarządzanie pamięcią operacyjną i długoterminową</p>
@@ -74,7 +74,7 @@ export function CacheManagement() {
 
             <div className="space-y-4">
                 {/* Semantic Cache */}
-                <div className="flex items-center justify-between p-3 border border-indigo-500/10 rounded-lg bg-indigo-500/5">
+                <div className="console-box flex items-center justify-between p-3 border border-indigo-500/10 rounded-lg bg-indigo-500/5">
                     <div className="flex items-center gap-3">
                         <div className="h-8 w-8 rounded-full bg-indigo-500/10 flex items-center justify-center text-indigo-400">
                             <Database className="h-4 w-4" />
@@ -94,7 +94,7 @@ export function CacheManagement() {
                 </div>
 
                 {/* Global Memory */}
-                <div className="flex items-center justify-between p-3 border border-red-500/10 rounded-lg bg-red-500/5">
+                <div className="console-box flex items-center justify-between p-3 border border-red-500/10 rounded-lg bg-red-500/5">
                     <div className="flex items-center gap-3">
                         <div className="h-8 w-8 rounded-full bg-red-500/10 flex items-center justify-center text-red-400">
                             <Eraser className="h-4 w-4" />

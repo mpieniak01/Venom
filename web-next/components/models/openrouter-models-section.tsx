@@ -14,7 +14,7 @@ export function OpenRouterModelsSection({ t, onChanged }: Readonly<Props>) {
     <OpenRouterBillingPanel t={t} />
     <div className={styles.panel + " space-y-4"}>
       <div className="space-y-2"><h2 className={styles.heading}>OpenRouter</h2><p className={styles.hint}>{text("description")}</p></div>
-      {catalog.error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">{text("error")}: {catalog.error}</p>}
+      {catalog.error && <p role="alert" className="console-box rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">{text("error")}: {catalog.error}</p>}
       <h3 className="font-semibold">{text("connectedTitle")} ({catalog.connected.length})</h3>
       <p className="text-xs text-[color:var(--ui-muted)]">{text("connectedHint")}</p>
       {catalog.connectedLoading && <output className="block">{text("loading")}</output>}

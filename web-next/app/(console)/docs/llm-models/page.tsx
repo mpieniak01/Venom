@@ -8,7 +8,7 @@ export default function LlmModelsDocsPage() {
   const t = useTranslation();
 
   return (
-    <div className="space-y-6">
+    <div className="console-screen console-docs space-y-6">
       <SectionHeading
         eyebrow={t("docs.models.eyebrow")}
         title={t("docs.models.title")}

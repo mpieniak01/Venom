@@ -49,7 +49,7 @@ export function SourceTypeBadge({ sourceType, label, className }: Readonly<Sourc
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+        "console-chip inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
         styles[sourceType],
         className
       )}
@@ -71,7 +71,7 @@ export function ModelRoleBadge({ role, label, className }: Readonly<ModelRoleBad
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+        "console-chip inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
         styles[role],
         className
       )}
@@ -99,7 +99,7 @@ export function TrainabilityBadge({
   const badge = (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+        "console-chip inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
         styles[status],
         className
       )}

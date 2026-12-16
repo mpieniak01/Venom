@@ -12,12 +12,12 @@ export function EmptyState({ icon, title, description, className }: EmptyStatePr
   return (
     <div
       className={cn(
-        "flex flex-col items-start gap-1 rounded-2xl box-base px-4 py-3 text-sm text-muted",
+        "ui-empty flex flex-col items-start gap-1 rounded-2xl box-base px-4 py-3 text-sm text-muted",
         className,
       )}
     >
       {icon && <div className="text-white">{icon}</div>}
-      <p className="font-semibold text-white">{title}</p>
+      <p className="ui-empty-title font-semibold text-white">{title}</p>
       {description && <p className="text-hint">{description}</p>}
     </div>
   );

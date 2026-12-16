@@ -58,7 +58,7 @@ export function BenchmarkConsole({ logs, isRunning = false }: BenchmarkConsolePr
 
       <div
         ref={consoleRef}
-        className="h-64 overflow-y-auto rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--terminal)] text-[color:var(--text-primary)] p-4 font-mono text-xs"
+        className="console-panel h-64 overflow-y-auto rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--terminal)] text-[color:var(--text-primary)] p-4 font-mono text-xs"
       >
         {logs.length === 0 ? (
           <p className="text-[color:var(--ui-muted)]">Brak logów. Uruchom benchmark, aby zobaczyć postęp.</p>

@@ -133,6 +133,7 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       state.calls.push({ path, method }); state.calls = state.calls.slice(-600); save();
       const body = await bodyOf(input, init);
       if (path === "/api/v1/system/status") return json({ status: "ok", boot_id: "chat2-b07-boot", version: "fixture" });
+      if (path === "/api/v1/avatar/profile" && method === "GET") return json(null);
       if (path === "/api/v1/config/runtime") return json({ status: "success", config: { UI_THEME_DEFAULT: "venom-dark" } });
       if (path === "/api/v1/llm/native-text/state") return json({ selection: null, previous: null, persistent: false });
       if (path === "/api/v1/llm/native-text/catalog") return json({ adapters: [] });
@@ -354,6 +355,7 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       "/api/v1/system/llm-servers/active", "/api/v1/chat/materials", "/api/v1/chat/materials/capabilities",
       "/api/v1/memory/session/chat2-b07-session-a",
       "/api/v1/llm/native-text/state", "/api/v1/llm/native-text/catalog",
+      "/api/v1/avatar/profile",
     ]);
     const startupPaths = state.calls.filter(call => call.method === "GET").map(call => call.path);
     const startupCount = startupPaths.length;
@@ -371,6 +373,36 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(state.lastAcceptedWire.history.some(turn => turn.content === "B07 synthetic turn one"), "second turn carries the same conversation history");
     check(state.lastAcceptedWire.session_id === originalSession, "text turns retain their session identity");
     check(state.notes.length === 0, "Direct never automatically indexes the answer");
+    const density = await page.getByTestId("chat2-thread").evaluate(async thread => {
+      await document.fonts.ready;
+      const root = document.documentElement;
+      const previous = root.dataset.uiStyle;
+      const messages = thread.querySelectorAll("[data-conversation-message]");
+      const editor = document.querySelector(".studio-compose");
+      const measure = () => ({
+        height: messages[messages.length - 1].getBoundingClientRect().bottom - messages[0].getBoundingClientRect().top,
+        radius: getComputedStyle(messages[0]).borderRadius,
+        editorRadius: getComputedStyle(editor).borderRadius,
+        font: getComputedStyle(thread.querySelector("[data-conversation-body]")).fontSize,
+      });
+      try {
+        delete root.dataset.uiStyle;
+        const baseline = measure();
+        root.dataset.uiStyle = "compact";
+        const compact = measure();
+        root.dataset.uiStyle = "classic";
+        return { baseline, compact, classic: measure() };
+      } finally {
+        if (previous === undefined) delete root.dataset.uiStyle;
+        else root.dataset.uiStyle = previous;
+      }
+    });
+    check(density.compact.radius === "0px" && density.compact.editorRadius === "0px",
+      "compact messages and editor have square corners");
+    check(density.compact.height <= density.baseline.height * 0.85 && density.compact.font === density.baseline.font,
+      "compact thread saves at least 15% height without shrinking message text");
+    check(JSON.stringify(density.classic) === JSON.stringify(density.baseline),
+      "classic restores original thread and editor geometry");
     await lastAssistant.getByRole("button", { name: "Zapisz jako notatkę" }).click();
     await lastAssistant.getByRole("button", { name: "Zapisano notatkę" }).waitFor();
     const savedNote = (await fixture()).notes[0];
@@ -385,6 +417,12 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       const rows = document.querySelectorAll('[data-testid="chat2-message-assistant"]');
       return rows.length && rows[rows.length - 1].textContent.includes("Fixture partial " + number);
     }, beforePartial.accepted + 1);
+    const stylePicker = page.getByTestId("ui-style-picker");
+    await stylePicker.selectOption("compact");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
+    check(await page.locator(".studio-stop").isVisible() && (await fixture()).streamAborts === beforePartial.streamAborts,
+      "switching style keeps the active stream running");
+    await stylePicker.selectOption("classic");
     await page.locator(".studio-stop").click();
     await waitFixture(() => globalThis.__CHAT2_B07__.read().streamAborts >= 1);
     await sendButton.waitFor({ state: "visible" });
@@ -447,25 +485,30 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     state = await fixture();
     check(state.micRequests === beforeDictation.micRequests, "opening dictation panel does not request microphone");
     await configure({ denyMicOnce: true });
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
     await page.locator(".studio-voice").getByRole("alert").waitFor({ state: "visible" });
     check((await fixture()).tracksCreated === beforeDictation.tracksCreated, "denied microphone permission creates no capture resource");
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+    const finishDictation = page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true });
+    await finishDictation.waitFor({ state: "visible" });
+    const draftTrigger = page.locator(".studio-compose-actions").getByRole("button", { name: "Szkice" });
+    check(await draftTrigger.isDisabled(), "recording locks draft switching");
+    await finishDictation.click();
     await page.waitForFunction(() => document.querySelector(".studio-compose textarea")?.value === "Fixture dictated turn");
+    check(await draftTrigger.isEnabled(), "completed dictation unlocks drafts without closing voice");
     state = await fixture();
     check(state.accepted === beforeDictation.accepted, "dictation does not send a model request");
     check(state.sttCalls === beforeDictation.sttCalls + 1, "dictation uses exactly one host STT request");
     check(state.tracksStopped === state.tracksCreated, "dictation releases microphone tracks after the turn");
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
 
-    await input.fill(""); await configure({ speechText: "Fixture spoken turn" });
+    await input.fill("Fixture spoken turn"); await configure({ speechText: "Fixture spoken turn" });
     const beforeVoice = await fixture();
     await page.getByRole("button", { name: "Rozmowa głosowa", exact: true }).click();
     await page.locator(".studio-voice").waitFor({ state: "visible" });
     check((await fixture()).micRequests === beforeVoice.micRequests, "opening conversation mode does not request microphone");
-    await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+    await page.locator(".studio-voice").getByRole("button", { name: "Wyślij", exact: true }).click();
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().accepted === expected, beforeVoice.accepted + 1);
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().ttsCalls === expected, beforeVoice.ttsCalls + 1);
     await page.waitForFunction(expected => globalThis.__CHAT2_B07__.read().playbackStarted === expected, beforeVoice.playbackStarted + 1);
@@ -473,7 +516,8 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(state.simplePosts === beforeVoice.simplePosts + 1, "voice submits exactly one request through the shared text chat");
     check(state.lastAcceptedWire.session_id === originalSession && state.lastAcceptedWire.content === "Fixture spoken turn", "voice and text share session and conversation transport");
     check(state.lastAcceptedWire.polish_voice === true, "Polish voice sets the shared request marker");
-    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+    check(await input.inputValue() === "Fixture spoken turn", "sending a spoken turn never clears an identical typed draft");
+    await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
     await page.locator(".studio-voice").waitFor({ state: "hidden" });
     state = await fixture();
     check(state.tracksStopped === state.tracksCreated && state.contextsClosed === state.contextsCreated, "end voice releases all fake microphone and AudioContext resources");
@@ -542,10 +586,10 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
 
     for (let cycle = 0; cycle < 2; cycle++) {
       await page.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
-      await page.locator(".studio-voice").getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ turę", exact: true }).click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true }).click();
       await page.waitForFunction(() => document.querySelector(".studio-compose textarea")?.value === "Fixture spoken turn");
-      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).last().click();
+      await page.locator(".studio-voice").getByRole("button", { name: "Zakończ głos", exact: true }).click();
       await input.fill("");
     }
     state = await fixture();
@@ -567,6 +611,19 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(await page.locator(".studio-message").count() === 60, "long conversation initially mounts only 60 recent messages");
     await page.getByRole("button", { name: "Pokaż wcześniejsze wiadomości", exact: true }).click();
     check(await page.locator(".studio-message").count() === 120, "earlier history is available explicitly without eagerly mounting the whole thread");
+    const readingThread = page.getByTestId("chat2-thread");
+    const anchorOffset = node => {
+      const message = node.querySelectorAll("[data-conversation-message]")[35];
+      return message.getBoundingClientRect().top - node.getBoundingClientRect().top;
+    };
+    await readingThread.locator("[data-conversation-message]").nth(35).evaluate(node => node.scrollIntoView({ block: "start" }));
+    const offset = await readingThread.evaluate(anchorOffset);
+    for (const style of ["compact", "classic"]) {
+      await stylePicker.selectOption(style);
+      await page.waitForFunction(value => document.documentElement.dataset.uiStyle === value, style);
+      check(Math.abs(await readingThread.evaluate(anchorOffset) - offset) <= 1,
+        "style change preserves the reading position in a long thread: " + style);
+    }
 
     for (const [code, label] of [["en", "Send message"], ["de", "Nachricht senden"], ["pl", "Wyślij wiadomość"]]) {
       await page.locator(".studio-language select").selectOption(code);
@@ -596,6 +653,61 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await page.setViewportSize({ width: 390, height: 844 });
 
     await composer.fill("Szkic mobilny");
+    const toolbar = page.locator(".studio-compose-actions");
+    for (const name of ["Szkice", "Dyktuj do szkicu", "Rozmowa głosowa"]) {
+      const button = toolbar.getByRole("button", { name, exact: true });
+      check(await button.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+      }), name + " is a direct touch target on mobile");
+    }
+    await toolbar.getByRole("button", { name: "Szkice" }).click();
+    const drafts = page.getByRole("dialog", { name: "Szkice" });
+    await drafts.getByRole("button", { name: /Szkic mobilny/ }).click();
+    await drafts.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.matches(".studio-compose textarea"));
+    check(await composer.inputValue() === "Szkic mobilny", "resuming a mobile draft returns to the editor");
+    const beforeMobileVoice = await fixture();
+    await toolbar.getByRole("button", { name: "Rozmowa głosowa" }).click();
+    const panel = page.locator(".studio-voice");
+    const record = panel.getByRole("button", { name: "Nagraj", exact: true });
+    await record.waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.activeElement?.matches(".studio-record"));
+    await draftTrigger.focus();
+    await page.keyboard.press("Enter");
+    await drafts.getByRole("button", { name: /Szkic mobilny/ }).waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await drafts.waitFor({ state: "hidden" });
+    check(await draftTrigger.evaluate(node => document.activeElement === node) && await panel.isVisible(),
+      "closing drafts returns focus to the trigger and keeps idle voice open");
+
+    await composer.fill("Pierwsza linia\nDruga linia\nTrzecia linia\nOstatnia linia");
+    for (const viewport of [{ width: 390, height: 340 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => document.querySelector(".chat2")?.clientHeight === innerHeight);
+      for (const style of ["compact", "classic"]) {
+        const reachable = await page.evaluate(value => {
+          document.documentElement.dataset.uiStyle = value;
+          const buttons = document.querySelectorAll(".studio-compose-actions button, .studio-record");
+          return buttons.length >= 7 && [...buttons].every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.width >= 44 && rect.height >= 44 && rect.top >= 0 && rect.bottom <= innerHeight
+              && rect.left >= 0 && rect.right <= innerWidth
+              && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          });
+        }, style);
+        check(reachable, style + " keeps voice and composer controls reachable at " + viewport.width + "×" + viewport.height);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await composer.fill("Szkic mobilny");
+    check(await record.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), "recording control is immediately reachable without scrolling or opening Options");
+    check((await fixture()).micRequests === beforeMobileVoice.micRequests, "mobile voice opens without activating the microphone");
+    await panel.getByRole("button", { name: "Zakończ głos" }).click();
+    await panel.waitFor({ state: "hidden" });
     const thread = page.getByTestId("chat2-thread");
     const initialThread = await thread.evaluate(node => ({ height: node.clientHeight, scroll: node.scrollTop }));
     await optionsTrigger.click();
@@ -626,8 +738,19 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await optionsTrigger.click();
     await optionsDialog.getByText("Zaawansowane", { exact: true }).click();
     const mobileTheme = optionsDialog.getByRole("button", { name: "Zmień motyw", exact: true });
+    const mobileStyle = optionsDialog.getByRole("combobox", { name: "Styl interfejsu" });
+    await mobileStyle.selectOption("compact");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
+    check(await optionsDialog.isVisible() && await input.inputValue() === "Szkic mobilny",
+      "mobile style change preserves the open options sheet and draft");
     await mobileTheme.click();
-    check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"), "Studio uses the existing light theme contract");
+    check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"
+      && document.documentElement.dataset.uiStyle === "compact"), "Studio keeps style independent of the light theme");
+    await mobileStyle.selectOption("classic");
+    await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "classic");
+    check(await readingThread.locator("[data-conversation-body]").first().evaluate(node =>
+      getComputedStyle(node).color === getComputedStyle(node.closest(".chat2")).color),
+    "classic Studio uses the light theme text color for messages");
     await mobileTheme.click();
     await page.keyboard.press("Escape");
     await optionsDialog.waitFor({ state: "hidden" });
@@ -637,11 +760,10 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       check(!(await fixture()).calls.some(call => call.path.startsWith("/api/v1/smart-home/")), "Smart Life makes no requests before visiting Pilot");
 
       const beforePilotVoice = await fixture();
-      await optionsTrigger.click();
-      await optionsDialog.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
+      await page.getByRole("button", { name: "Dyktuj do szkicu", exact: true }).click();
       const studioVoice = page.locator(".studio-voice");
-      await studioVoice.getByRole("button", { name: "Nagrywaj turę", exact: true }).click();
-      await studioVoice.getByRole("button", { name: "Zakończ turę", exact: true }).waitFor({ state: "visible" });
+      await studioVoice.getByRole("button", { name: "Nagraj", exact: true }).click();
+      await studioVoice.getByRole("button", { name: "Do szkicu", exact: true }).waitFor({ state: "visible" });
       check((await fixture()).tracksCreated === beforePilotVoice.tracksCreated + 1, "the fake microphone starts before entering Pilot");
       await pilotLink.click();
       await page.waitForURL("**/chat2/pilot");

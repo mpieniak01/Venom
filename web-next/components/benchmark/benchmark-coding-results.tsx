@@ -155,7 +155,7 @@ export function BenchmarkCodingResults({
       <BenchmarkCodingCharts jobs={selectedRun?.jobs ?? []} />
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <div className="space-y-3 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 xl:order-2">
+        <div className="console-panel space-y-3 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 xl:order-2">
           <div className="flex items-center justify-between">
             <h4 className="heading-h4 text-[color:var(--text-heading)]">
               {t("benchmark.coding.results.selectedRun")}
@@ -167,12 +167,12 @@ export function BenchmarkCodingResults({
 
           {selectedRun ? (
             <>
-              <div className="rounded-lg border border-[color:var(--ui-border)] bg-[color:var(--terminal)] p-3 text-xs">
+              <div className="console-box rounded-lg border border-[color:var(--ui-border)] bg-[color:var(--terminal)] p-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-[color:var(--ui-muted)]">{selectedRun.run_id}</span>
                   <span
                     className={cn(
-                      "rounded-full px-2 py-0.5 text-[10px] font-medium",
+                      "console-chip rounded-full px-2 py-0.5 text-[10px] font-medium",
                       selectedRun.status === "completed" && "bg-emerald-500/20 text-emerald-300",
                       selectedRun.status === "completed_with_failures" && "bg-amber-500/20 text-amber-300",
                       selectedRun.status === "failed" && "bg-rose-500/20 text-rose-300",
@@ -209,7 +209,7 @@ export function BenchmarkCodingResults({
           )}
         </div>
 
-        <div className="space-y-3 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 xl:order-1">
+        <div className="console-panel space-y-3 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] p-4 xl:order-1">
           <div className="flex items-center justify-between">
             <h4 className="heading-h4 text-[color:var(--text-heading)]">
               {t("benchmark.coding.results.runHistory")}
@@ -217,7 +217,7 @@ export function BenchmarkCodingResults({
             <div className="flex gap-2">
               <button
                 onClick={fetchHistory}
-                className="rounded-lg p-2 text-[color:var(--ui-muted)] transition-colors hover:bg-[color:var(--ui-surface-hover)] hover:text-[color:var(--text-primary)]"
+                className="console-action rounded-lg p-2 text-[color:var(--ui-muted)] transition-colors hover:bg-[color:var(--ui-surface-hover)] hover:text-[color:var(--text-primary)]"
                 title={t("benchmark.coding.results.refresh")}
               >
                 <RefreshCw className={cn("h-4 w-4", loadingHistory && "animate-spin")} />
@@ -225,7 +225,7 @@ export function BenchmarkCodingResults({
               {history.length > 0 && (
                 <button
                   onClick={handleClearAll}
-                  className="flex items-center gap-2 rounded-lg p-2 text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300"
+                  className="console-action flex items-center gap-2 rounded-lg p-2 text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300"
                 >
                   <Trash2 className="h-4 w-4" />
                   {t("benchmark.coding.results.clearAll")}
@@ -244,7 +244,7 @@ export function BenchmarkCodingResults({
                 <div
                   key={item.run_id}
                   className={cn(
-                    "group relative rounded-xl border p-3 transition-colors",
+                    "console-box group relative rounded-xl border p-3 transition-colors",
                     selectedRunId === item.run_id
                       ? "border-violet-500/50 bg-violet-500/10"
                       : "border-[color:var(--ui-border)] bg-[color:var(--terminal)] hover:border-[color:var(--ui-border-strong)]",
@@ -329,7 +329,7 @@ function JobsTable({
     value == null ? "-" : value.toFixed(1);
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)]">
+    <div className="console-box overflow-x-auto rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--surface-muted)]">
       <table className="w-full text-left text-xs">
         <thead>
           <tr className="border-b border-[color:var(--ui-border)] text-[color:var(--text-secondary)]">

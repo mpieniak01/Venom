@@ -284,9 +284,9 @@ function SectionCard({
   children: ReactNode;
 }>) {
   return (
-    <div className={`rounded-[24px] border p-4 shadow-[0_12px_40px_rgba(2,6,23,0.28)] ${SECTION_STYLES[type]}`}>
+    <div className={`console-panel rounded-[24px] border p-4 shadow-[0_12px_40px_rgba(2,6,23,0.28)] ${SECTION_STYLES[type]}`}>
       <div className="mb-4 flex items-center gap-3 border-b border-white/10 pb-3">
-        <div className={`p-2 rounded-lg ${SECTION_ICON_STYLES[type]}`}>
+        <div className={`console-box p-2 rounded-lg ${SECTION_ICON_STYLES[type]}`}>
           <Icon className="w-4 h-4" />
         </div>
         <div>
@@ -309,7 +309,7 @@ function GuardNotice({
   return (
     <div
       className={[
-        "mt-3 flex items-start gap-2 rounded-2xl border px-3 py-2 text-xs",
+        "console-box mt-3 flex items-start gap-2 rounded-2xl border px-3 py-2 text-xs",
         tone === "warning"
           ? "border-amber-400/20 bg-amber-500/10 text-amber-100"
           : "border-white/10 bg-slate-950/60 text-slate-400",
@@ -351,7 +351,7 @@ function OptionRail({
               type="button"
               onClick={() => onChange(option)}
               className={[
-                "rounded-full border px-3 py-1.5 text-xs transition",
+                "console-action rounded-full border px-3 py-1.5 text-xs transition",
                 isActive
                   ? `${toneClass} border-current shadow-[0_0_20px_rgba(15,23,42,0.18)]`
                   : "border-white/10 bg-slate-950/70 text-slate-400 hover:border-white/20 hover:text-slate-200",
@@ -552,7 +552,7 @@ function RuntimeEditor({ data, t }: Readonly<{ data: Record<string, unknown>; t:
       <div id="runtime-services" className="flex flex-wrap gap-2">
         {services.length > 0 ? (
           services.map((svc: RuntimeService, index: number) => (
-            <span key={`${formatRuntimeService(svc)}-${index}`} className="rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs font-mono text-slate-300">
+            <span key={`${formatRuntimeService(svc)}-${index}`} className="console-chip rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs font-mono text-slate-300">
               {formatRuntimeService(svc)}
             </span>
           ))
@@ -835,7 +835,7 @@ export function PropertyPanel({
 
   if (!selectedNode) {
     return (
-      <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-6 text-center text-sm text-slate-400 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+      <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-6 text-center text-sm text-slate-400 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
         {t("workflowControl.messages.selectNode")}
       </div>
     );
@@ -891,7 +891,7 @@ export function PropertyPanel({
   })();
 
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+    <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
       <div className="px-1 py-1">
         <h2 className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
           <Settings2 className="w-3.5 h-3.5" />
@@ -900,7 +900,7 @@ export function PropertyPanel({
         <div className="mb-6 h-px w-full bg-white/10" />
 
         <div className="mb-5 flex items-center gap-4 px-1">
-          <div className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${visual.headerBgClass} ${visual.iconColorClass}`}>
+          <div className={`console-box flex h-12 w-12 items-center justify-center rounded-2xl border ${visual.headerBgClass} ${visual.iconColorClass}`}>
             <IconComponent className="w-6 h-6" />
           </div>
           <div>
@@ -911,18 +911,18 @@ export function PropertyPanel({
           </div>
         </div>
 
-        <div className="mb-4 rounded-2xl border border-white/10 bg-slate-950/50 px-4 py-3 text-xs text-slate-400">
+        <div className="console-row mb-4 rounded-2xl border border-white/10 bg-slate-950/50 px-4 py-3 text-xs text-slate-400">
           {t("workflowControl.messages.stepComposerHint")}
         </div>
 
         <div className="space-y-3">
           {editor}
           {!editor && (
-            <div className="rounded-[24px] border border-white/10 bg-slate-900/80 p-4">
+            <div className="console-panel rounded-[24px] border border-white/10 bg-slate-900/80 p-4">
               <Label htmlFor="raw-data" className="text-slate-400 mb-2 block">
                 {t("workflowControl.labels.rawData")}
               </Label>
-              <pre id="raw-data" className="max-h-60 overflow-auto rounded-2xl border border-white/10 bg-slate-950/80 p-3 text-xs font-mono text-slate-300">
+              <pre id="raw-data" className="console-box max-h-60 overflow-auto rounded-2xl border border-white/10 bg-slate-950/80 p-3 text-xs font-mono text-slate-300">
                 {JSON.stringify(data, null, 2)}
               </pre>
             </div>

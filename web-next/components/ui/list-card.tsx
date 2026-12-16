@@ -27,7 +27,7 @@ export function ListCard({
   return (
     <Component
       className={cn(
-        "w-full rounded-2xl border px-3 py-3 text-left transition",
+        "ui-list-card w-full rounded-2xl border px-3 py-3 text-left transition",
         onClick ? "cursor-pointer hover:bg-white/10" : "cursor-default",
         selected ? "border-violet-500/40 bg-violet-500/10" : "border-white/5 bg-white/5",
       )}
@@ -37,7 +37,7 @@ export function ListCard({
       <div className="flex items-start justify-between gap-2">
         {icon && <div className="text-white">{icon}</div>}
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-white">{title}</p>
+          <p className="ui-list-title truncate text-sm font-semibold text-white">{title}</p>
           {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
         </div>
         {badge}

@@ -114,7 +114,7 @@ export function AlertsList({ alerts, providerFilter, severityFilter }: Readonly<
       {filteredAlerts.map((alert) => (
         <div
           key={alert.id}
-          className={`rounded-2xl border p-4 ${getSeverityColor(alert.severity)}`}
+          className={`console-panel rounded-2xl border p-4 ${getSeverityColor(alert.severity)}`}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1">

@@ -133,7 +133,7 @@ export function PersonalityPanel({ active, parameter }: Readonly<{ active: boole
         {t("config.personality.openMemory")}
       </Link>
     </p>
-    {notice && <div className="rounded-lg border border-theme p-3 text-sm">
+    {notice && <div className="console-box rounded-lg border border-theme p-3 text-sm">
       {notice === "saved" || notice === "savedRestart"
         ? <output>{t("config.personality." + notice)}</output>
         : <p role="alert">{t("config.personality." + notice)}</p>}

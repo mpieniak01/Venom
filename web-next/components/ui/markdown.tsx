@@ -95,7 +95,7 @@ export function MarkdownPreview({
   if (!html) return <p className="text-sm text-[--color-muted]">{emptyState || t("cockpit.chatLabels.emptyContent")}</p>;
 
   return <div
-    className={`prose prose-invert max-w-none break-words text-sm leading-relaxed [&_a]:break-all [&_code]:break-words [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre_code]:whitespace-pre-wrap [&_.chat-sources-label]:text-xs ${hasSources ? "[&_a]:text-xs [&_a]:italic" : ""}`}
+    className={`ui-markdown prose prose-invert max-w-none break-words text-sm leading-relaxed [&_a]:break-all [&_code]:break-words [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre_code]:whitespace-pre-wrap [&_.chat-sources-label]:text-xs ${hasSources ? "[&_a]:text-xs [&_a]:italic" : ""}`}
     dangerouslySetInnerHTML={{ __html: html }}
   />;
 }

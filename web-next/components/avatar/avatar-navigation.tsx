@@ -35,7 +35,7 @@ export function AvatarNavigation() {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={cn("inline-flex items-center font-sans transition-colors", getThemeTabClass(active))}
+              className={cn("ui-nav-item inline-flex items-center font-sans transition-colors", getThemeTabClass(active))}
             >
               <Icon className="size-4 shrink-0" aria-hidden="true" />
               {t(label)}

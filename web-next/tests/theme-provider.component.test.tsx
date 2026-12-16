@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 
 import { ThemeProvider, useTheme } from "../lib/theme";
 import { THEME_STORAGE_KEY } from "../lib/theme-registry";
+import { UI_STYLE_STORAGE_KEY } from "../lib/ui-style";
 
 const originalFetch = globalThis.fetch;
 
@@ -14,11 +15,12 @@ async function flushEffects() {
 }
 
 function ThemeHarness() {
-  const { theme, setTheme, availableThemes } = useTheme();
+  const { theme, setTheme, availableThemes, uiStyle, setUiStyle } = useTheme();
 
   return (
     <div>
       <output data-testid="active-theme">{theme}</output>
+      <button type="button" onClick={() => setUiStyle(uiStyle === "compact" ? "classic" : "compact")}>{uiStyle}</button>
       <output data-testid="theme-options">{availableThemes.join(",")}</output>
       <button type="button" onClick={() => setTheme("venom-light")}>
         set-light
@@ -34,10 +36,50 @@ afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
   window.localStorage.removeItem(THEME_STORAGE_KEY);
+  window.localStorage.removeItem(UI_STYLE_STORAGE_KEY);
+  delete document.documentElement.dataset.uiStyle;
   delete document.documentElement.dataset.theme;
 });
 
 describe("ThemeProvider", () => {
+  it("hydrates style independently of the palette and follows changes from another tab", () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "venom-light");
+    window.localStorage.setItem(UI_STYLE_STORAGE_KEY, "compact");
+    render(<ThemeProvider><ThemeHarness /></ThemeProvider>);
+    const root = document.documentElement;
+    assert.equal(root.dataset.uiStyle, "compact");
+    act(() => {
+      window.dispatchEvent(new window.StorageEvent("storage", {
+        key: null, storageArea: window.sessionStorage,
+      }));
+    });
+    assert.equal(root.dataset.uiStyle, "compact");
+    for (const value of ["invalid", "compact", null]) {
+      act(() => { window.dispatchEvent(new window.StorageEvent("storage", {
+        key: UI_STYLE_STORAGE_KEY, newValue: value,
+      })); });
+      assert.equal(root.dataset.uiStyle, value === "compact" ? "compact" : "classic");
+      assert.equal(root.dataset.theme, "venom-light");
+    }
+  });
+
+  it("falls back to classic and still switches in memory when storage is blocked", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    Object.defineProperty(window, "localStorage", {
+      configurable: true, get() { throw new Error("blocked"); },
+    });
+    try {
+      render(<ThemeProvider><ThemeHarness /></ThemeProvider>);
+      assert.equal(document.documentElement.dataset.uiStyle, "classic");
+      act(() => screen.getByRole("button", { name: "classic" }).click());
+      assert.equal(document.documentElement.dataset.uiStyle, "compact");
+      act(() => screen.getByRole("button", { name: "compact" }).click());
+      assert.equal(document.documentElement.dataset.uiStyle, "classic");
+    } finally {
+      Object.defineProperty(window, "localStorage", descriptor);
+    }
+  });
+
   it("hydrates from localStorage and applies matching data-theme", async () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, "venom-light");
 

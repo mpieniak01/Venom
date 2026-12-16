@@ -147,7 +147,7 @@ export function DiagnosticsSection({
                 {simpleResponse && (
                     <div>
                         <p className="text-theme-muted">{t("cockpit.requestDetails.simpleResponse")}</p>
-                        <div className="mt-2 rounded-xl border border-theme bg-theme-overlay px-3 py-2">
+                        <div className="console-box mt-2 rounded-xl border border-theme bg-theme-overlay px-3 py-2">
                             <MarkdownPreview
                                 content={simpleResponse.text}
                                 emptyState={t("cockpit.requestDetails.responseEmpty")}
@@ -453,7 +453,7 @@ export function LogsSection({ logs, t }: Readonly<{ logs: string[]; t: (key: str
             </div>
             <div className="mt-3 max-h-[180px] space-y-2 overflow-y-auto pr-2 text-xs text-theme-secondary">
                 {keyedLogs.map((entry) => (
-                    <p key={entry.key} className="rounded-xl border border-theme bg-theme-overlay px-3 py-2">
+                    <p key={entry.key} className="console-box rounded-xl border border-theme bg-theme-overlay px-3 py-2">
                         {entry.value}
                     </p>
                 ))}
@@ -491,7 +491,7 @@ export function StepsSection({
             <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-2">
                 {steps.length === 0 && <p className="text-hint">{t("cockpit.requestDetails.noSteps")}</p>}
                 {steps.map((step) => (
-                    <div key={`${requestId ?? "request"}-${step.timestamp ?? "no-time"}-${step.component ?? "component"}-${step.action ?? "action"}-${step.status ?? "status"}`} className="rounded-xl border border-theme bg-theme-overlay px-3 py-2 text-sm">
+                    <div key={`${requestId ?? "request"}-${step.timestamp ?? "no-time"}-${step.component ?? "component"}-${step.action ?? "action"}-${step.status ?? "status"}`} className="console-box rounded-xl border border-theme bg-theme-overlay px-3 py-2 text-sm">
                         <div className="flex items-center justify-between">
                             <span className="font-semibold text-theme-primary">
                                 {step.component || t("cockpit.requestDetails.stepFallback")}

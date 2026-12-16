@@ -50,7 +50,7 @@ export function ProviderList({ providers, onActivate, isActivating }: Readonly<P
         <div
           key={provider.name}
           className={cn(
-            "rounded-lg border p-4",
+            "console-panel rounded-lg border p-4",
             provider.is_active
               ? "border-[color:var(--primary)] bg-[color:var(--primary-dim)]"
               : "border-theme bg-theme-overlay",
@@ -63,7 +63,7 @@ export function ProviderList({ providers, onActivate, isActivating }: Readonly<P
                   {provider.display_name}
                 </h3>
                 {provider.is_active && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-primary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-primary bg-theme-overlay">
                     {t("providers.labels.active")}
                   </span>
                 )}
@@ -83,27 +83,27 @@ export function ProviderList({ providers, onActivate, isActivating }: Readonly<P
 
               <div className="mt-3 flex flex-wrap gap-2">
                 {provider.capabilities.search && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
                     {t("providers.capabilities.search")}
                   </span>
                 )}
                 {provider.capabilities.install && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
                     {t("providers.capabilities.install")}
                   </span>
                 )}
                 {provider.capabilities.activate && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
                     {t("providers.capabilities.activate")}
                   </span>
                 )}
                 {provider.capabilities.inference && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
                     {t("providers.capabilities.inference")}
                   </span>
                 )}
                 {provider.capabilities.trainable && (
-                  <span className="rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
+                  <span className="console-chip rounded border border-theme px-2 py-1 text-xs text-theme-secondary bg-theme-overlay">
                     {t("providers.capabilities.trainable")}
                   </span>
                 )}
@@ -122,7 +122,7 @@ export function ProviderList({ providers, onActivate, isActivating }: Readonly<P
                   <button
                     onClick={() => onActivate?.(provider.name)}
                     disabled={isActivating}
-                    className="rounded border border-[color:var(--button-secondary-border)] bg-[color:var(--button-secondary-bg)] px-4 py-2 text-[color:var(--button-secondary-text)] hover:bg-[color:var(--button-secondary-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="console-action rounded border border-[color:var(--button-secondary-border)] bg-[color:var(--button-secondary-bg)] px-4 py-2 text-[color:var(--button-secondary-text)] hover:bg-[color:var(--button-secondary-hover)] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {isActivating ? t("providers.labels.activating") : t("providers.labels.activate")}
                   </button>

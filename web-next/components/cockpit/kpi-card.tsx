@@ -53,7 +53,7 @@ export function CockpitTokenCard({ totalValue, splits, chartSlot }: CockpitToken
       </div>
       <div className="mt-4 space-y-2">
         {splits.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-xs text-zinc-500">
+          <p className="console-box rounded-2xl border border-dashed border-white/10 bg-black/20 px-3 py-2 text-xs text-zinc-500">
             Brak danych o tokenach.
           </p>
         ) : (

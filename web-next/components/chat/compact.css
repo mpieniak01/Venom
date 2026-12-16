@@ -1,0 +1,108 @@
+/* Shared by Full and standalone Studio. Keep the existing cascade for classic. */
+html[data-ui-style="compact"] {
+  --ui-message-radius: 0px;
+  --ui-thread-gap: 8px;
+}
+
+[data-ui-style="compact"] [data-conversation-message] {
+  border-radius: var(--ui-message-radius);
+  padding: 8px 12px;
+  background: var(--s-panel, var(--bg-panel));
+  border-color: var(--s-line, var(--ui-border));
+  color: var(--s-ink, var(--text-primary));
+  /* Keep Tailwind's selection ring while removing the decorative shadow. */
+  --tw-shadow: 0 0 #0000;
+}
+
+[data-ui-style="compact"] [data-conversation-message="user"] {
+  background: var(--s-soft, var(--surface-muted));
+  border-inline-start: 3px solid var(--s-accent, var(--primary));
+  padding-inline-start: 10px;
+}
+
+[data-ui-style="compact"] [data-conversation-header] {
+  letter-spacing: 0.1em;
+  color: var(--s-muted, var(--text-secondary));
+}
+
+[data-ui-style="compact"] [data-conversation-body] {
+  margin-top: 4px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+[data-ui-style="compact"] [data-conversation-notice] {
+  margin-top: 6px;
+  border-radius: var(--ui-message-radius);
+  padding: 8px;
+  color: var(--tone-danger-text);
+  background: var(--tone-danger-bg);
+  border-color: var(--tone-danger-border);
+}
+
+[data-ui-style="compact"] [data-conversation-notice] p {
+  color: inherit;
+}
+
+[data-ui-style="compact"] [data-conversation-footer] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-color: var(--s-line, var(--ui-border));
+}
+
+[data-ui-style="compact"] [data-conversation-footer] > div {
+  color: var(--s-muted, var(--text-secondary));
+  gap: 4px 8px;
+}
+
+[data-ui-style="compact"] [data-conversation-actions] {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+[data-ui-style="compact"] [data-conversation-footer] :is(button, textarea) {
+  border-radius: var(--ui-control-radius);
+}
+
+[data-ui-style="compact"] [data-conversation-footer] .text-caption button,
+[data-ui-style="compact"] [data-conversation-body] [aria-live] {
+  color: var(--s-muted, var(--text-secondary));
+}
+
+/* The Full console already has an edge-to-edge mobile layout. */
+@media (width >= 64rem) {
+  [data-ui-style="compact"] [data-cockpit-conversation-panel] {
+    padding: var(--ui-panel-padding);
+  }
+
+  [data-ui-style="compact"] [data-cockpit-conversation] {
+    margin-top: 8px;
+    padding: var(--ui-panel-padding);
+  }
+
+  [data-ui-style="compact"] [data-cockpit-composer] {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+}
+
+[data-ui-style="compact"] :is([data-cockpit-conversation-panel], [data-cockpit-conversation]) {
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+[data-ui-style="compact"] .chat-history-scroll > :not(:last-child) {
+  margin-block-end: var(--ui-thread-gap);
+}
+
+[data-ui-style="compact"] [data-cockpit-composer] :is(textarea, button, select) {
+  border-radius: var(--ui-control-radius);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+[data-ui-style="compact"] [data-cockpit-composer] :is(textarea, button, select):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

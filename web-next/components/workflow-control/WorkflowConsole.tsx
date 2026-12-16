@@ -69,7 +69,7 @@ export function WorkflowConsole({
     }
 
     return (
-        <div className="border border-white/10 bg-slate-900/50 backdrop-blur-xl p-6 flex flex-col gap-6 rounded-xl shadow-2xl">
+        <div className="console-panel border border-white/10 bg-slate-900/50 backdrop-blur-xl p-6 flex flex-col gap-6 rounded-xl shadow-2xl">
             {/* Console Header */}
             <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs font-bold text-slate-300 uppercase tracking-widest flex items-center gap-2">
@@ -92,7 +92,7 @@ export function WorkflowConsole({
                         <Cpu className="w-3 h-3" />
                         {t("workflowControl.labels.runtimeContext")}
                     </span>
-                    <div className="bg-slate-800/60 rounded-lg p-2.5 space-y-1">
+                    <div className="console-box bg-slate-800/60 rounded-lg p-2.5 space-y-1">
                         {activeRequestId && (
                             <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-500">{t("workflowControl.labels.requestId")}</span>

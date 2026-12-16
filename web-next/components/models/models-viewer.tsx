@@ -39,7 +39,7 @@ export const ModelsViewer = () => {
   const { t } = logic;
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="console-screen space-y-6 pb-10">
       <SectionHeading
         eyebrow={t("models.page.eyebrow")}
         title={t("models.page.title")}

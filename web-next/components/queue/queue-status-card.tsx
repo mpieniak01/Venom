@@ -81,7 +81,7 @@ export function QueueStatusCard({
         ))}
       </div>
       {loading && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[24px] bg-black/60 text-xs text-zinc-300">
+        <div className="console-box pointer-events-none absolute inset-0 flex items-center justify-center rounded-[24px] bg-black/60 text-xs text-zinc-300">
           Ładuję status kolejki…
         </div>
       )}

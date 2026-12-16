@@ -2,6 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { Palette } from "lucide-react";
+import { UiStylePicker } from "@/components/ui/ui-style-picker";
 import { SelectMenu, type SelectMenuOption } from "@/components/ui/select-menu";
 import { useTheme } from "@/lib/theme";
 import { useTranslation } from "@/lib/i18n";
@@ -42,7 +43,7 @@ export function ThemeSwitcher({
     return options.find((option) => option.value === target) ?? options[0];
   }, [mounted, options, theme]);
 
-  return (
+  const palette = (
     <SelectMenu
       value={theme}
       options={options}
@@ -79,4 +80,6 @@ export function ThemeSwitcher({
       )}
     />
   );
+
+  return <>{palette}<UiStylePicker /></>;
 }

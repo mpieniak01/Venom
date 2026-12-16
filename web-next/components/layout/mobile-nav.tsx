@@ -64,12 +64,12 @@ export function MobileNav() {
             event.preventDefault();
           }
         }}
-        className="glass-panel flex min-h-0 flex-col overflow-hidden overscroll-contain border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] !px-4 !pt-[max(0.75rem,env(safe-area-inset-top))] !pb-[max(1rem,env(safe-area-inset-bottom))] text-[color:var(--text-primary)]"
+        className="ui-mobile-nav glass-panel flex min-h-0 flex-col overflow-hidden overscroll-contain border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] !px-4 !pt-[max(0.75rem,env(safe-area-inset-top))] !pb-[max(1rem,env(safe-area-inset-bottom))] text-[color:var(--text-primary)]"
         closeClassName="right-2 top-[max(0.75rem,env(safe-area-inset-top))] grid size-11 place-items-center"
       >
         <SheetHeader className="mb-2 flex shrink-0 items-center justify-between gap-2 space-y-0 pr-10">
           <SheetTitle className="flex min-w-0 items-center gap-2 !text-base !leading-tight text-[color:var(--text-heading)]">
-            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-hover)] text-lg">
+            <span aria-hidden="true" className="ui-nav-icon grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-hover)] text-lg">
               🐍
             </span>
             {t("mobileNav.navTitle")}
@@ -144,7 +144,7 @@ function MobileSystemDetails() {
           </div>
           <Badge tone={telemetryContent.badge.tone}>{telemetryContent.badge.text}</Badge>
         </div>
-        <div className="mt-3 flex rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] text-xs">
+        <div className="ui-nav-tabs mt-3 flex rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] text-xs">
           {(["queue", "tasks", "ws"] as TelemetryTab[]).map((tab) => (
             <Button
               key={tab}
@@ -182,7 +182,7 @@ function MobileSystemDetails() {
             </p>
           )}
           {latestLogs.map((entry) => (
-            <p key={entry.id} className="mb-2 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] px-3 py-2">
+            <p key={entry.id} className="ui-nav-entry mb-2 rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] px-3 py-2">
               <span className="text-[color:var(--primary)]">{new Date(entry.ts).toLocaleTimeString()}</span>{" "}
               <span className="text-[color:var(--text-primary)]">
                 {typeof entry.payload === "string"

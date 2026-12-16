@@ -1,6 +1,86 @@
 import { expect, test } from "@playwright/test";
 import runChat2Acceptance from "./chat2-acceptance.mjs";
 
+test("Studio restores style before hydration and keeps the editor on a live change", async ({ page }) => {
+  test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chat2");
+  const picker = page.getByTestId("ui-style-picker");
+  const draft = page.locator(".studio-compose textarea");
+  await draft.fill("Unsent draft");
+  await picker.selectOption("compact");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+  await expect(draft).toHaveValue("Unsent draft");
+  await page.route("**/_next/**/*.js*", route => route.abort());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+  await page.unroute("**/_next/**/*.js*");
+  await page.reload();
+  await expect(picker).toHaveValue("compact");
+  await picker.selectOption("classic");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-style", "classic");
+});
+
+test("Studio resumes drafts with their own attachments and keeps other chats intact", async ({ page }) => {
+  test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem("venom-session-id", "draft-first");
+    localStorage.setItem("venom-chat-sessions", JSON.stringify([
+      { id: "draft-second", title: "Budget", updatedAt: "2026-01-01" },
+      { id: "draft-empty", title: "Empty", updatedAt: "2026-01-01" },
+    ]));
+    localStorage.setItem("venom-chat-draft:draft-empty", "   ");
+    localStorage.setItem("venom-chat-draft:materials:draft-second", JSON.stringify(["file-7"]));
+  });
+  await page.goto("/chat2");
+  const editor = page.locator(".studio-compose textarea");
+  const open = page.locator(".studio-compose").getByRole("button", { name: /Szkice|Drafts|Entwürfe/ });
+  const rows = page.locator(".studio-draft-row");
+  await editor.fill("First draft");
+  await open.click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator(".studio-drafts-empty")).toBeHidden();
+  await rows.filter({ hasText: "Budget" }).click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("");
+  const attachment = page.locator(".studio-attachments button");
+  await expect(attachment).toHaveAttribute("aria-label", /file-7/);
+  await attachment.click();
+  await open.click();
+  await expect(rows).toHaveCount(1);
+  await rows.filter({ hasText: "First draft" }).click();
+  await expect(editor).toHaveValue("First draft");
+  await expect(attachment).toHaveCount(0);
+  await editor.clear();
+  await open.click();
+  await expect(page.locator(".studio-drafts-empty")).toBeVisible();
+});
+
+test.describe("Studio touch controls", () => {
+  test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } });
+
+  test("wide touch screens retain full-size draft and voice controls in both styles", async ({ page }) => {
+    test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+    await page.route("**/api/v1/chat/materials/capabilities*", route =>
+      route.fulfill({ json: { text: true, voice: true } }));
+    await page.goto("/chat2");
+    const picker = page.getByTestId("ui-style-picker");
+    await page.locator(".studio-voice-trigger").tap();
+    await expect(page.locator(".studio-record")).toBeVisible();
+    const actions = page.locator(".studio-compose-actions button, .studio-voice-actions button");
+    for (const style of ["classic", "compact"]) {
+      await picker.selectOption(style);
+      await expect(page.locator("html")).toHaveAttribute("data-ui-style", style);
+      await expect(actions).toHaveCount(7);
+      expect(await actions.evaluateAll(buttons => buttons.every(button => {
+        const { width, height } = button.getBoundingClientRect();
+        return width >= 44 && height >= 44;
+      }))).toBe(true);
+    }
+  });
+});
+
 test.describe("Chat 2.0 Studio — fake API and audio acceptance", () => {
   test.skip(process.env.E2E_CHAT2 !== "1", "Opt in with E2E_CHAT2=1 and NEXT_PUBLIC_FEATURE_CHAT2=true on the tested UI.");
 

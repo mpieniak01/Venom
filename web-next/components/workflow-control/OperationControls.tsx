@@ -40,7 +40,7 @@ export function OperationControls({
         <div className="text-sm font-medium">{t("workflowControl.operations.currentStatus")}:</div>
         <div className="text-xs text-muted-foreground">
           <span
-            className={`inline-block px-2 py-1 rounded ${statusMeta.colorClass}`}
+            className={`console-chip inline-block px-2 py-1 rounded ${statusMeta.colorClass}`}
           >
             {t(`workflowControl.status.${statusMeta.statusKey}`)}
           </span>

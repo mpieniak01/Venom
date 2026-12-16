@@ -127,7 +127,7 @@ function ServiceCard(input: Readonly<{
       </div>
 
       {service.error_message ? (
-        <div className="mb-3 rounded-lg bg-red-500/10 p-2">
+        <div className="console-box mb-3 rounded-lg bg-red-500/10 p-2">
           <p className="text-[11px] text-red-400">{service.error_message}</p>
         </div>
       ) : null}
@@ -166,7 +166,7 @@ function ServiceCard(input: Readonly<{
           </Button>
         </div>
       ) : (
-        <div className="rounded-lg bg-blue-500/10 p-2 border border-blue-500/30">
+        <div className="console-box rounded-lg bg-blue-500/10 p-2 border border-blue-500/30">
           <p className="text-[11px] text-blue-300 text-center">{t("config.services.managedByConfig")}</p>
         </div>
       )}
@@ -271,7 +271,7 @@ export function ServicesStorageCard(input: Readonly<{
         </p>
       ) : null}
       {itemsToRender.length > 0 ? (
-        <div className="mt-4 overflow-hidden rounded-xl border border-theme bg-gradient-to-br from-emerald-500/5 via-cyan-500/5 to-transparent">
+        <div className="console-box mt-4 overflow-hidden rounded-xl border border-theme bg-gradient-to-br from-emerald-500/5 via-cyan-500/5 to-transparent">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 bg-theme-overlay-strong px-3 py-2">
             <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-theme-muted">
               {t("config.services.storage.breakdown")}
@@ -292,7 +292,7 @@ export function ServicesStorageCard(input: Readonly<{
               return (
                 <div
                   key={`${item.name}-${item.path}`}
-                  className="rounded-md bg-theme-overlay/25 px-3 py-2 transition-colors hover:bg-theme-overlay-strong/40"
+                  className="console-box rounded-md bg-theme-overlay/25 px-3 py-2 transition-colors hover:bg-theme-overlay-strong/40"
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                     <div className="flex min-w-0 items-center gap-2" title={`${itemLabel} • ${item.path}`}>
@@ -334,7 +334,7 @@ export function ServicesHistoryCard(input: Readonly<{
           history.map((entry) => (
             <div
               key={`${entry.timestamp}-${entry.service}-${entry.action}-${entry.message}`}
-              className="flex items-center justify-between rounded-lg border border-theme bg-theme-overlay-strong p-3"
+              className="console-box flex items-center justify-between rounded-lg border border-theme bg-theme-overlay-strong p-3"
             >
               <div className="flex items-center gap-3">
                 <span className={`inline-block h-2 w-2 rounded-full ${entry.success ? "bg-emerald-400" : "bg-red-400"}`} />

@@ -20,7 +20,7 @@ export function IntegrationStatusDetails({ entry, resource, generatedAt }: Reado
       <dt>{t("config.integrations.evidence")}</dt><dd>{t(`config.integrations.sources.${resource?.source ?? entry.source}`)}</dd>
       <dt>{t("config.integrations.observedAt")}</dt><dd>{date && Number.isFinite(date.getTime()) ? <><time dateTime={observedAt!}>{date.toLocaleString()}</time>{minutes != null && <> · {minutes} {t("config.topology.ageMinutes")}</>}</> : t("config.integrations.unknown")}</dd>
     </dl>
-    <p className="rounded-lg bg-theme-overlay p-3 text-sm">{t(`config.integrations.reasons.${resource?.reason_code ?? entry.reason_code}`)}</p>
+    <p className="console-box rounded-lg bg-theme-overlay p-3 text-sm">{t(`config.integrations.reasons.${resource?.reason_code ?? entry.reason_code}`)}</p>
     {resource && <div className="space-y-2 text-sm">{(["supported", "reported", "available"] as const).map((kind) => <p key={kind}>{t(`config.navigation.${kind}Capabilities`)}: {resource[`${kind}_capabilities`] == null ? t("config.integrations.unknown") : resource[`${kind}_capabilities`]!.map((capability) => t(`config.integrations.capabilities.${capability}`)).join(" · ") || t("config.navigation.noCapabilities")}</p>)}</div>}
   </>;
 }

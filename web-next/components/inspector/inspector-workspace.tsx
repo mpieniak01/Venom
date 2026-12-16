@@ -132,14 +132,14 @@ export function InspectorWorkspace({
 
                 <div className="relative rounded-[28px] box-muted p-4">
                   {diagramLoading && (
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-[28px] bg-black/70 text-sm text-white">
+                    <div className="console-box absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-[28px] bg-black/70 text-sm text-white">
                       <Loader2 className="h-5 w-5 animate-spin text-emerald-300" />
                       {t("inspector.panels.diagram.loading")}
                     </div>
                   )}
 
                   {mermaidError && (
-                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-[28px] bg-black/80 px-6 text-center text-sm text-rose-200">
+                    <div className="console-row absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-[28px] bg-black/80 px-6 text-center text-sm text-rose-200">
                       <p>{mermaidError}</p>
                       <Button variant="outline" size="sm" onClick={reloadMermaid}>
                         {t("inspector.actions.tryAgain")}
@@ -154,7 +154,7 @@ export function InspectorWorkspace({
                     <div className="relative min-h-[700px] w-full">
                       <div
                         ref={svgRef}
-                        className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:rounded-[20px] [&>svg]:bg-[#020617] [&>svg]:p-4 [&>svg_path]:stroke-[#38bdf8]"
+                        className="console-diagram h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:rounded-[20px] [&>svg]:bg-[#020617] [&>svg]:p-4 [&>svg_path]:stroke-[#38bdf8]"
                       />
 
                       {!selectedId && !diagramLoading && (
@@ -164,7 +164,7 @@ export function InspectorWorkspace({
                       )}
 
                       {!diagramLoading && (detailError || mermaidError || steps.length === 0) && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[28px] bg-black/70 text-center text-sm text-zinc-300">
+                        <div className="console-box absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[28px] bg-black/70 text-center text-sm text-zinc-300">
                           <p>{detailError || mermaidError || t("inspector.panels.diagram.noSteps")}</p>
                           {detailError && (
                             <Button

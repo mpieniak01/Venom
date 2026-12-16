@@ -29,7 +29,7 @@ test("switches through the shared runtime control and restores the previous Gemm
     return Response.json({ active_server: "ollama", active_model: active });
   };
   const first = render(<LanguageProvider><VoicePipelinePicker surface="chat2" onApplied={model => applied.push(model)} /></LanguageProvider>);
-  const gemmaButton = screen.getByRole("button", { name: /Gemma \+ / });
+  const gemmaButton = await screen.findByRole("button", { name: /Gemma \+ / });
   const omniButton = screen.getByRole("button", { name: /LFM3-Omni/ });
   await waitFor(() => assert.equal(gemmaButton.getAttribute("aria-pressed"), "true"));
   assert.ok(screen.getByText("Active model: " + gemma));
@@ -45,6 +45,13 @@ test("switches through the shared runtime control and restores the previous Gemm
   fireEvent.click(back);
   await waitFor(() => assert.deepEqual(applied, [omni, gemma]));
   assert.deepEqual(changes, [omni, gemma]);
+});
+
+test("Studio shows just the active model when there is no pipeline to switch to", async () => {
+  globalThis.fetch = async () => Response.json({ active_model: gemma, gemma_models: [gemma], omni_model: null });
+  render(<LanguageProvider><VoicePipelinePicker surface="chat2" /></LanguageProvider>);
+  assert.ok(await screen.findByText("Active model: " + gemma));
+  assert.equal(screen.queryAllByRole("button").length, 0);
 });
 
 test("keeps Omni disabled if the local runtime does not provide both audio capabilities", async () => {
@@ -65,7 +72,7 @@ for (const surface of ["chat2", "voice"] as const) {
       return Response.json({ active_server: "ollama", active_model: gemma });
     };
     render(<LanguageProvider><VoicePipelinePicker surface={surface} onApplied={model => applied.push(model)} /></LanguageProvider>);
-    const button = screen.getByRole("button", { name: /LFM3-Omni/ });
+    const button = await screen.findByRole("button", { name: /LFM3-Omni/ });
     await waitFor(() => assert.equal((button as HTMLButtonElement).disabled, false));
     fireEvent.click(button);
     await screen.findByRole("alert");

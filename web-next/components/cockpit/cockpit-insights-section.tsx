@@ -195,7 +195,7 @@ export function CockpitInsightsSection({
           <section className="grid gap-6 xl:grid-cols-[minmax(0,320px)]">
             <div className="glass-panel flex flex-col gap-4">
               <header className="flex items-center gap-3">
-                <div className="rounded-2xl bg-violet-600/30 p-3 text-violet-100 shadow-neon">
+                <div className="console-box rounded-2xl bg-violet-600/30 p-3 text-violet-100 shadow-neon">
                   <Bot className="h-5 w-5" />
                 </div>
                 <div>
@@ -213,7 +213,7 @@ export function CockpitInsightsSection({
                 {agentDeck.map((svc) => (
                   <div
                     key={svc.name}
-                    className="flex items-center justify-between rounded-xl border border-white/5 bg-white/5 px-3 py-2 text-sm"
+                    className="console-box flex items-center justify-between rounded-xl border border-white/5 bg-white/5 px-3 py-2 text-sm"
                   >
                     <div>
                       <p className="font-semibold text-white">{svc.name}</p>

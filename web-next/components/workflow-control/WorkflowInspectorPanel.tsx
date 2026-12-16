@@ -70,7 +70,7 @@ function InspectorUnavailable({
   message,
 }: Readonly<{ message: string }>) {
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-6 text-sm text-slate-400">
+    <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-6 text-sm text-slate-400">
       {message}
     </div>
   );
@@ -94,7 +94,7 @@ function RuntimeServiceInspector({
   const allowedActions = service.allowed_actions ?? [];
 
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+    <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
@@ -108,7 +108,7 @@ function RuntimeServiceInspector({
         <Badge tone={getStatusTone(service.status)}>{service.status}</Badge>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-white/10 bg-slate-900/80 p-4">
+      <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-slate-900/80 p-4">
         <DetailRow label={t("workflowControl.labels.serviceKind")} value={service.kind} />
         <DetailRow label="PID" value={service.pid} />
         <DetailRow label="Port" value={service.port} />
@@ -129,7 +129,7 @@ function RuntimeServiceInspector({
             dependencies.map((dependency) => (
               <span
                 key={dependency}
-                className="rounded-full border border-white/10 px-2 py-1 text-xs text-slate-300"
+                className="console-chip rounded-full border border-white/10 px-2 py-1 text-xs text-slate-300"
               >
                 {dependency}
               </span>
@@ -201,7 +201,7 @@ function ExecutionStepGroupSection({
     return null;
   }
   return (
-    <div className="mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-3">
+    <div className="console-box mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-3">
       <div className="flex items-center justify-between gap-3">
         <div className="text-xs text-cyan-100">
           {groupSize} {t("workflowControl.labels.branches")}
@@ -392,7 +392,7 @@ function ExecutionStepInspector({
     .filter((groupStep): groupStep is OperatorExecutionStep => Boolean(groupStep));
 
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+    <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
@@ -424,7 +424,7 @@ function ExecutionStepInspector({
         t={t}
       />
 
-      <div className="mt-4 rounded-2xl border border-white/10 bg-slate-900/80 p-4">
+      <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-slate-900/80 p-4">
         <DetailRow label="ID" value={step.id} />
         <DetailRow label={t("workflowControl.labels.stage")} value={step.stage} />
         <DetailRow label={t("workflowControl.labels.component")} value={step.component} />
@@ -458,7 +458,7 @@ function ExecutionStepInspector({
           <Database className="h-4 w-4" />
           {t("workflowControl.actions.details")}
         </div>
-        <pre className="max-h-[420px] overflow-auto rounded-2xl border border-white/10 bg-slate-900/80 p-4 text-xs text-slate-200">
+        <pre className="console-panel max-h-[420px] overflow-auto rounded-2xl border border-white/10 bg-slate-900/80 p-4 text-xs text-slate-200">
           {step.details ?? t("workflowControl.common.na")}
         </pre>
         <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -472,7 +472,7 @@ function ExecutionStepInspector({
 
 function InspectorEmptyState({ t }: Readonly<{ t: (path: string) => string }>) {
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-950/90 p-6 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+    <div className="console-panel rounded-[28px] border border-white/10 bg-slate-950/90 p-6 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
       <div className="flex items-center gap-3">
         <Cpu className="h-5 w-5 text-cyan-400" />
         <div>

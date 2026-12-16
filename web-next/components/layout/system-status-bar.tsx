@@ -104,7 +104,7 @@ export function SystemStatusBar({ initialData }: Readonly<{ initialData?: System
       data-testid="bottom-status-bar"
       className="pointer-events-none mt-auto px-4 pb-3 sm:px-8 lg:absolute lg:inset-x-0 lg:bottom-6 lg:z-30 lg:px-10 lg:pb-0 lg:pl-[calc(var(--sidebar-width)+2.5rem)] xl:px-12 xl:pl-[calc(var(--sidebar-width)+3rem)]"
     >
-      <div className="pointer-events-auto mr-auto w-full max-w-[1320px] xl:max-w-[1536px] 2xl:max-w-[85vw] glass-panel px-3 py-1 text-xs text-left lg:px-5 lg:py-4 shadow-2xl backdrop-blur-2xl">
+      <div className="ui-status-bar pointer-events-auto mr-auto w-full max-w-[1320px] xl:max-w-[1536px] 2xl:max-w-[85vw] glass-panel px-3 py-1 text-xs text-left lg:px-5 lg:py-4 shadow-2xl backdrop-blur-2xl">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div
             className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-hint lg:flex"

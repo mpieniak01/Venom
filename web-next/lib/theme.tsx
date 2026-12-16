@@ -158,6 +158,11 @@ export function ThemeProvider({ children }: Readonly<{ children: ReactNode }>) {
   useEffect(() => {
     if (globalThis.window === undefined) return;
     const onStorage = (event: StorageEvent) => {
+      try {
+        if (event.storageArea && event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
       if (event.key === UI_STYLE_STORAGE_KEY || event.key === null) {
         setStyleState(normalizeUiStyle(event.newValue));
         return;

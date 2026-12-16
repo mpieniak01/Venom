@@ -50,8 +50,10 @@ export function prepareStudio(appRoot = defaultRoot) {
   writeFileSync(path.join(publicDir, "chat2-capture-worklet.js"), captureWorklet);
   // Conversation avatars use the same local GLB and appearance presets as Full.
   const avatar = path.join(repositoryRoot, "web-next", "public", "avatar");
+  const generatedAvatar = path.join(publicDir, "avatar");
+  rmSync(generatedAvatar, { recursive: true, force: true });
   if (existsSync(avatar)) {
-    cpSync(avatar, path.join(publicDir, "avatar"), { recursive: true });
+    cpSync(avatar, generatedAvatar, { recursive: true });
   }
   writeFileSync(path.join(publicDir, "meta.json"), JSON.stringify(metadata, null, 2) + "\n");
   preparePilot(appRoot, repositoryRoot);

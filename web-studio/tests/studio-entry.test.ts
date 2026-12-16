@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, lstatSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, lstatSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -111,6 +111,9 @@ test("preparation refreshes the shared avatar model and presets without copying 
       assert.equal(readFileSync(path.join(target, model), "utf8"), version);
       assert.equal(readFileSync(path.join(target, "skin", "sample.webp"), "utf8"), "sample");
     }
+    rmSync(path.join(shared, "skin", "sample.webp"));
+    prepareStudio(item.app);
+    assert.equal(existsSync(path.join(target, "skin", "sample.webp")), false);
   } finally { rmSync(item.repository, { recursive: true, force: true }); }
 });
 

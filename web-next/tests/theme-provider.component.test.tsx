@@ -48,6 +48,12 @@ describe("ThemeProvider", () => {
     render(<ThemeProvider><ThemeHarness /></ThemeProvider>);
     const root = document.documentElement;
     assert.equal(root.dataset.uiStyle, "compact");
+    act(() => {
+      window.dispatchEvent(new window.StorageEvent("storage", {
+        key: null, storageArea: window.sessionStorage,
+      }));
+    });
+    assert.equal(root.dataset.uiStyle, "compact");
     for (const value of ["invalid", "compact", null]) {
       act(() => { window.dispatchEvent(new window.StorageEvent("storage", {
         key: UI_STYLE_STORAGE_KEY, newValue: value,

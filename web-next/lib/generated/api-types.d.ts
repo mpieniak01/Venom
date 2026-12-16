@@ -5316,6 +5316,8 @@ export interface components {
             color: string;
             /** Skinpreset */
             skinPreset?: ("marble" | "malachite") | null;
+            /** Effectmode */
+            effectMode?: ("overlay" | "full" | "legacy") | null;
             /** Overlay */
             overlay?: boolean | null;
             /** Overlaystrength */
@@ -5629,6 +5631,13 @@ export interface components {
             mime_type: "audio/wav";
             /** Cues */
             cues: components["schemas"]["JawCue"][];
+        };
+        /** AvatarView */
+        AvatarView: {
+            /** Azimuth */
+            azimuth: number;
+            /** Polar */
+            polar: number;
         };
         /**
          * BenchmarkDeleteResponse
@@ -6495,6 +6504,11 @@ export interface components {
             effectsVisible: boolean;
             /** Haseffect */
             hasEffect?: boolean | null;
+            view?: components["schemas"]["AvatarView"] | null;
+            /** Jaw */
+            jaw?: number | null;
+            /** Blink */
+            blink?: number | null;
             /** Front */
             front?: ("+Z" | "+X" | "−Z" | "−X") | null;
         };
@@ -6577,6 +6591,12 @@ export interface components {
         };
         /** Effect */
         Effect: {
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Tint */
+            tint?: string | null;
             /** Surface */
             surface?: ("crystal" | "eclipse" | "cyber" | "lattice" | "nova" | "hologram") | null;
             origin?: components["schemas"]["Origin"] | null;

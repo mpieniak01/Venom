@@ -9,8 +9,8 @@ Choose **Avatar** below **Voice chat** in the sidebar or open `/avatar` on the r
 ## First experiment with Tutankhamun
 
 1. Select **Tutankhamun**. If only **Tripo 2** appears, use **Add models** and select `COi-dxl7ccOKYhCDBLQDr_model.fbx` from `data/avatar/source/`.
-2. Under **Material**, select **Original** and set **Effect overlay** to **No effect**. Check the gold and colored details of the mask. Drag to see the profile. **Reset view** restores the framing.
-3. Choose **Blue hologram** under **Effect overlay**. Try **35%** strength to keep the texture visible. The default overlay strength is 75%.
+2. Under **Material**, select **Original** and set **Effect** to **No effect**. Check the gold and colored details of the mask. Drag to see the profile. **Reset camera** restores the framing.
+3. Select **Overlay** mode and choose **Blue hologram** under **Effect**. Try **35%** strength to keep the texture visible. The default overlay strength is 75%.
 4. Choose **Set source point**, click a cheek and select **Save point for this model**. Dragging rotates the model. **Finish selecting point** exits picking mode.
 5. Adjust glow and pulse speed. Under **Effect library**, enter a name such as “Soft hologram” and choose **Save as a new effect**. Compare it with the original hologram in A/B mode.
 6. To return to the previous appearance, close the comparison and choose **Restore checkpoint** in the archive. Keep the earlier checkpoint until the experiment is complete.
@@ -47,9 +47,11 @@ The **Visual effects** switch in the Studio preview temporarily hides the effect
 
 ## Avatar in conversations
 
-In **Avatar → Studio → Conversation profile**, use **Save for conversations** to publish the current model, orientation, material, eye and lip appearance, and effect settings and visibility to the Venom server. Classic chat, Chat 2.0 and Orb use the published profile across browsers and phones connected to the same Venom instance. Tripo 2 is the default until you save a profile.
+In **Avatar → Studio → 3D preview**, use **Save for conversations** to publish the current model, orientation, material, eye and lip appearance, and effect settings and visibility to the Venom server. Classic chat, Chat 2.0 and Orb use the published profile across browsers and phones connected to the same Venom instance. Tripo 2 is the default until you save a profile.
 
-You can try settings in the Studio preview before saving. **Clear preview** restores the model's library settings and resting pose. The facial expression sliders are for Studio preview. During conversations, the chat state and audio playback drive the animation.
+Studio opens the conversation profile with its model, textures, camera angles and slider values. Background updates preserve the current draft. Without a published profile, Studio uses the local library.
+
+You can try settings in the Studio preview before saving. **Reset camera** restores the default framing and keeps your edits. Reopen Studio to reload the published profile. The conversation profile also includes resting jaw and eyelid positions. During conversations, the chat state and audio playback drive the animation.
 
 Set avatar availability independently for each screen in the frontend environment file, such as `.env.dev` for the local Venom stack.
 
@@ -76,8 +78,8 @@ The initial experiments used a standalone generator. Their models were added loc
 
 1. The trial used [HumanForge 0.9.0, revision b629cbc](https://github.com/abdulrehman043/humanforge/tree/b629cbc9106f0565c909c4fa15cd91e5c98b38cf). Install dependencies in a local HumanForge checkout with `npm ci` and start the browser demo with `npm run demo`. The trial used a local `demo/venom-export.html` page and `demo/venom-export.ts` script in the HumanForge checkout.
 2. Set the character's appearance using HumanForge parameters and prepare 1K textures. The shared trial script crops the bust at a plane between the neck and head bones, interpolates mesh data at the cut and preserves soft hair alpha. `exportHumanGLB` embeds the materials and textures. The local exporter skips vertex quantization and retains the `jawOpen`, `eyeBlinkLeft` and `eyeBlinkRight` channels.
-3. In **Avatar → Model library → Add models**, select the GLB. Keep the **+Z** front axis, choose **Original**, and set **Effect overlay → No effect** to inspect the base appearance. Keep the GLB and generator settings outside the browser for reimport or re-export.
-4. Start in **Idle** and test each expression slider separately from 0% to 100% and back. Then choose overlays under **Effect settings → Effect overlay** with the default source point. Check alignment around the eyes and lips, and test the expressions while an effect is active.
+3. In **Avatar → Model library → Add models**, select the GLB. Keep the **+Z** front axis, choose **Original**, and set **Effect → No effect** to inspect the base appearance. Keep the GLB and generator settings outside the browser for reimport or re-export.
+4. Start in **Idle** and test each expression slider separately from 0% to 100% and back. Then choose overlays under **Effect settings → Effect** with the default source point. Check alignment around the eyes and lips, and test the expressions while an effect is active.
 
 | Trial model | File |
 | --- | --- |
@@ -93,11 +95,19 @@ The initial experiments used a standalone generator. Their models were added loc
 
 ## Materials and effects
 
-**Neural** uses the effect as the surface. To keep a visible base, choose **Original**, **Clay**, a **Skin tone** swatch, a custom color or a texture. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**. Selecting a library effect enables the overlay on that base. **No effect** hides the overlay and keeps the assignment.
+Choose the base under **Material**. **Neural** can serve as a standalone metallic finish. **Add texture** accepts PNG, JPEG and WebP up to **12 MiB** and **4096 × 4096 px**.
+
+Choose an effect and its **Effect mode** under **Effect settings**.
+
+- **Overlay** keeps the base, framing, eyes and lips. At 0% strength only the base is visible, including in A/B comparisons.
+- **Full styling** lets the effect take over the surface and framing. Turn **Visual effects** off to reveal the selected base.
+- **No effect** keeps the assignment. Choose a custom effect color or reset it to automatic.
+
+Profiles without `appearance.effectMode` retain their previous rendering. Choosing a new base in such a profile switches the preview to independent overlay mode while preserving whether the effect was enabled. Select **Save for conversations** to publish the result.
 
 **Pearl** and **Copper** are full-face materials. Under **Skin tone**, choose **Marble**, **Malachite** or an uploaded texture. Expand the sections on the right to reach material, expression and effect controls.
 
-**Natural** uses an adjustable skin tone and adds subtle skin detail. It starts without an effect overlay. You can enable an overlay or customize the eyes and lips in this mode. Natural has its own eye and lip settings for each model, which the panel restores when you return to it.
+**Natural** uses an adjustable skin tone and adds subtle skin detail. Changing skin tone preserves the effect state. Natural has its own eye and lip settings for each model, which the panel restores when you return to it.
 
 Under **Eye and lip appearance**, choose **Unchanged**, **Color** or **Texture** separately for **Irises** and **Lips**. Set the intensity to suit the model's material. The panel remembers the previous color and uploaded image when you change modes. Both irises share one image. If a region cannot be identified on an imported model, its controls are disabled.
 
@@ -121,18 +131,18 @@ Models with mapped eyelids remember their **Eye whites** setting. **Auto** prese
 
 | Scope | How it persists |
 | --- | --- |
-| Material, color, texture, overlay visibility and strength | **Save model appearance** |
+| Material, color, texture, effect mode, overlay visibility and strength | **Save model appearance** |
 | Mode, color, texture and intensity for irises and lips | **Save model appearance**. **Restore original** clears both regions' custom settings, including the Natural variant. Restore a previously saved checkpoint to recover them |
-| Pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
+| Effect color, pulse direction and gradation, particle density, glow and speed | **Save as a new effect** creates a shared variant with a name up to 70 characters and assigns it to the current model |
 | Source point | **Save point for this model** stores a point for the model and effect pair. Saving a new effect also carries the point over to that variant on this model |
 | Appearance before an experiment | **Save checkpoint** captures the name, appearance and one current effect with its source point |
-| Pose, rotation, framing, front axis and unsaved effect edits | Preview only |
+| Pose, rotation, framing, front axis and unsaved effect edits | **Save for conversations** publishes rotation, front axis, resting jaw and eyelid positions and effect |
 
 To move the source, enable the effect, exit comparison and select a state other than **Offline**. The point controls the part of the effect that depends on the source. In **Supernova**, moving it shifts the star field while the irises stay on the eyes. To remove the custom point, choose **Restore default source** and then **Save point for this model**.
 
 **Compare effects A/B** requires two distinct saved effects. Animation starts paused. Use **Show A** and **Show B** to alternate between effects on the same model, material and overlay strength. Optionally select **Play animations**. **Assign A to model** or **Assign B to model** applies the visible variant. **Close comparison** keeps the previous assignment.
 
-**Deleting an effect** removes its assignments and source points across all models in this library. The panel falls back to Horizontal pulse or the first available effect. An empty library makes the neural material fall back to clay.
+**Deleting an effect** removes its assignments and source points across all models in this library. The panel falls back to Horizontal pulse or the first available effect. An empty library keeps the base. Legacy neural profiles retain the clay fallback.
 
 ## Archive and recovery
 
@@ -161,7 +171,7 @@ To inspect the historical slightly open lips, import `tripo-2-rest-gap.glb` sepa
 
 ## Developer reference
 
-The [avatar components](../web-next/components/avatar/) run in the browser. `AvatarStudio` connects the libraries and state, `AvatarStage` initializes the Three.js scene, `avatar-model.ts` loads and normalizes meshes, and `avatar-scene.ts` controls materials, animation and effects. Chat 2.0 and Orb render the shared `ConversationAvatar` component with a profile stored in IndexedDB. In conversations, the current audio level drives the jaw. The separate Studio sample supports Piper phoneme timing.
+The [avatar components](../web-next/components/avatar/) run in the browser. `AvatarStudio` connects the libraries and state, `AvatarStage` initializes the Three.js scene, `avatar-model.ts` loads and normalizes meshes, and `avatar-scene.ts` controls materials, animation and effects. Chat 2.0 and Orb render the shared `ConversationAvatar` component with a profile published via `/api/v1/avatar/profile`. In conversations, the current audio level drives the jaw. The separate Studio sample supports Piper phoneme timing.
 
 ### Polish lip sync
 
@@ -200,7 +210,7 @@ States are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` and `OF
 
 ### Storage and extensions
 
-- The [storage layer](../web-next/lib/avatar/model-library.ts) uses IndexedDB `venom-avatar-library` version 8. `models` holds active entries, `files` holds original imports, `model-archive` holds originals and checkpoints, `effects` stores presets, `effect-assignments` stores assignments and `effect-origins` stores points for model and effect pairs. `localStorage` stores `venom:avatar:active-model`. The ID `tripo-p2-open-mouth` preserves compatibility with earlier settings.
+- The [storage layer](../web-next/lib/avatar/model-library.ts) uses IndexedDB `venom-avatar-library` version 9. `models` holds active entries, `files` holds original imports, `model-archive` holds originals and checkpoints, `effects` stores presets, `effect-assignments` stores assignments and `effect-origins` stores points for model and effect pairs. `localStorage` stores `venom:avatar:active-model`. The ID `tripo-p2-open-mouth` preserves compatibility with earlier settings.
 - **New models** should include `jawOpen` or `mouthOpen` and `eyeBlink` or separate left and right blink channels. `avatar-face-fit.ts` recognizes measured models by vertex count and aspect ratios. For new geometry, verify the front axis, eyes, chin and lip seam at 11 points. `avatar-face-rig.ts` separates the lips and adds eyelid motion at load time for compatible meshes without native expressions. It also corrects Tripo 2's eyelid closure at load time.
 - **Color and texture placement** uses measurements from the resting mesh. For each eye, sample the inner edges of both lids at 21 positions spaced a quarter of an iris radius apart. When iris styling is active over a custom complexion, the exposed sclera uses a neutral shade. With **Auto**, the original material retains its own sclera. **White** adds eye whites over the original material. Sample the outer vermilion border of both lips at 21 positions from corner to corner. Check iris visibility and lip contours at 0%, 50% and 100% movement. The underlying material shows through the lips even at full intensity.
 - **Mouth opening** follows the curved lip seam. The outer 9–18% of each half of the mouth stays in contact, depending on the model. Tripo 2 uses the same adjustment for the skin and the mouth lining at load time. Check the corners at 0%, 15%, 50% and 100% jaw opening.

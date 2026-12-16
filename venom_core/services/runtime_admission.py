@@ -14,8 +14,16 @@ import sqlite3
 import stat
 import sys
 import threading
+import time
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import aclosing, closing, contextmanager, nullcontext
+from contextlib import (
+    aclosing,
+    asynccontextmanager,
+    closing,
+    contextmanager,
+    nullcontext,
+    suppress,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
@@ -23,10 +31,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import HTTPException
-
 from venom_core.config import SETTINGS
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
+from venom_core.services.runtime_queue import RuntimeAdmissionError, RuntimeQueue
 
 RUNTIME_ADMISSION_API_VERSION = 1
 ACADEMY_TRAINING_OWNER = "academy-experiment"
@@ -34,6 +41,8 @@ ACADEMY_TRAINING_OWNER = "academy-experiment"
 REJECTED_BEFORE_WORK_HTTP_STATUSES = frozenset({400, 401, 403, 404, 405, 413, 415, 422})
 _MAX_OPERATIONS = 128
 _CLEANUP_KINDS = frozenset({"cleanup", "llm_cleanup"})
+_BACKGROUND_WORKERS = frozenset({"benchmark_worker", "coding_benchmark_worker"})
+_BACKGROUND_RESERVATIONS = frozenset(f"{kind}_reserved" for kind in _BACKGROUND_WORKERS)
 _SELECT_LEASE = "SELECT * FROM lease"
 _CURRENT_OPERATION: ContextVar[str | None] = ContextVar(
     "runtime_operation", default=None
@@ -115,6 +124,40 @@ def process_instance_identity(pid: int) -> str | None:
     return hashlib.sha256(f"{boot}\0{namespace}\0{before}".encode()).hexdigest()
 
 
+_SELECT_OPERATIONS = "SELECT * FROM operation"
+
+
+def _current_owner(row: sqlite3.Row) -> bool:
+    record = dict(row)
+    if record["pid"] != os.getpid():
+        return False
+    identity = record.get("process_identity")
+    return not identity or identity == process_instance_identity(os.getpid())
+
+
+def _is_pending_background(row: sqlite3.Row) -> bool:
+    record = dict(row)
+    return (
+        record["kind"] in _BACKGROUND_RESERVATIONS
+        and not record["uncertain"]
+        and _current_owner(row)
+    )
+
+
+def _targets_verified(
+    rows, verified_ids: frozenset[str], unidentified: frozenset[str]
+) -> bool:
+    for row in rows:
+        if row["lease_token"] is not None or row["kind"] in _CLEANUP_KINDS:
+            continue
+        identity = row["runtime_identity"]
+        if identity not in verified_ids and not (
+            identity is None and row["kind"] in unidentified
+        ):
+            return False
+    return True
+
+
 def _execution_identity() -> tuple[int, int]:
     try:
         task = asyncio.current_task()
@@ -153,14 +196,6 @@ def _operation_outcome_uncertain(
     ):
         return False
     return confirm_quiescent is None or not confirm_quiescent()
-
-
-class RuntimeAdmissionError(HTTPException):
-    """Stable error code; presentation/translation belongs to the caller."""
-
-    def __init__(self, code: str = "runtime_busy") -> None:
-        self.code = code
-        super().__init__(status_code=409, detail={"code": code})
 
 
 def _assert_safe_ledger_path(database: Path) -> None:
@@ -207,6 +242,9 @@ class RuntimeAdmission:
     """
 
     def __init__(self, database: Path, *, enabled: bool = True) -> None:
+        self._live_operations: set[str] = set()
+        self.queue = RuntimeQueue()
+        self.recovery_status = "idle"
         self.database = database
         self.enabled = enabled
         self._standalone_training_worker = False
@@ -253,14 +291,19 @@ class RuntimeAdmission:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS operation (token TEXT PRIMARY KEY, "
                 "lease_token TEXT, kind TEXT, pid INTEGER, uncertain INTEGER DEFAULT 0, "
-                "runtime_identity TEXT)"
+                "runtime_identity TEXT, process_identity TEXT)"
             )
-            if not any(
-                row["name"] == "runtime_identity"
+            columns = {
+                row["name"]
                 for row in connection.execute("PRAGMA table_info(operation)")
-            ):
+            }
+            if "runtime_identity" not in columns:
                 connection.execute(
                     "ALTER TABLE operation ADD COLUMN runtime_identity TEXT"
+                )
+            if "process_identity" not in columns:
+                connection.execute(
+                    "ALTER TABLE operation ADD COLUMN process_identity TEXT"
                 )
             yield connection
             connection.commit()
@@ -285,6 +328,10 @@ class RuntimeAdmission:
             for value in fields
         ):
             raise RuntimeAdmissionError("runtime_identity_invalid")
+        # A standalone Academy worker may arrive mid-answer. Only that external
+        # supervisor can sleep here; an API caller must never block the loop.
+        if self._standalone_training_worker and owner == ACADEMY_TRAINING_OWNER:
+            self._wait_for_host_drain()
         with self._transaction() as db:
             if (
                 db.execute("SELECT 1 FROM lease").fetchone()
@@ -306,6 +353,25 @@ class RuntimeAdmission:
                 ),
             )
         return RuntimeLease(self, token)
+
+    def _wait_for_host_drain(self, timeout: float = 30) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._transaction() as db:
+                if db.execute(_SELECT_LEASE).fetchone():
+                    raise RuntimeAdmissionError()
+                rows = db.execute(_SELECT_OPERATIONS).fetchall()
+                if not rows:
+                    return
+                if any(
+                    row["uncertain"]
+                    or _owner_has_exited(row["pid"], row["process_identity"])
+                    for row in rows
+                ):
+                    raise RuntimeAdmissionError("runtime_recovery_required")
+            if time.monotonic() >= deadline:
+                raise RuntimeAdmissionError("runtime_queue_timeout")
+            time.sleep(0.1)
 
     def claim_host(self) -> None:
         """Establish that this API owns the runtime namespace before model startup."""
@@ -389,7 +455,7 @@ class RuntimeAdmission:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # A consistent read-only snapshot, never DDL.
                 lease = db.execute(_SELECT_LEASE).fetchone()
-                operations = db.execute("SELECT * FROM operation").fetchall()
+                operations = db.execute(_SELECT_OPERATIONS).fetchall()
         except sqlite3.Error:
             result.update(status="quarantined", code="runtime_ledger_unavailable")
             return result
@@ -410,7 +476,7 @@ class RuntimeAdmission:
         with self._transaction() as db:
             runtime = self._snapshot_rows(
                 db.execute(_SELECT_LEASE).fetchone(),
-                db.execute("SELECT * FROM operation").fetchall(),
+                db.execute(_SELECT_OPERATIONS).fetchall(),
             )
             if (
                 runtime["status"] != "quarantined"
@@ -444,7 +510,7 @@ class RuntimeAdmission:
             "status": "busy" if operations else "available",
             "active_operations": len(operations),
         }
-        if any(row["uncertain"] or row["pid"] != os.getpid() for row in operations):
+        if any(row["uncertain"] or not _current_owner(row) for row in operations):
             result["status"] = "quarantined"
         if lease is not None:
             result.update(
@@ -540,11 +606,17 @@ class RuntimeAdmission:
             if ancestor is not None and ancestor["kind"] in _CLEANUP_KINDS
             else ""
         )
-        if db.execute(
-            "SELECT 1 FROM operation WHERE kind IN ('cleanup','llm_cleanup') AND token<>? AND uncertain=0",
+        barriers = db.execute(
+            "SELECT pid,process_identity FROM operation WHERE kind IN ('cleanup','llm_cleanup') AND token<>? AND uncertain=0",
             (own_cleanup,),
-        ).fetchone():
-            raise RuntimeAdmissionError()
+        )
+        for barrier in barriers:
+            if not (
+                cleanup
+                and token is None
+                and _owner_has_exited(barrier["pid"], barrier["process_identity"])
+            ):
+                raise RuntimeAdmissionError()
         if ancestor is not None and ancestor["kind"] in _CLEANUP_KINDS and not cleanup:
             raise RuntimeAdmissionError()  # Cleanup cannot start new generation.
 
@@ -558,17 +630,27 @@ class RuntimeAdmission:
         cleanup: bool,
     ) -> None:
         own_token = ancestor["token"] if nested and ancestor is not None else ""
-        query = "SELECT pid,uncertain FROM operation WHERE token<>?"
+        query = (
+            "SELECT kind,pid,process_identity,uncertain FROM operation WHERE token<>?"
+        )
         if cleanup and token is None:
             # A trusted host cleanup may verify uncertain daemon work.
             # It cannot erase or interrupt a live host operation or lease.
             query += " AND (uncertain=0 OR lease_token IS NOT NULL)"
         conflicts = db.execute(query, (own_token,)).fetchall()
+        if not cleanup:
+            # Queued workers still block leases, but only active work blocks a
+            # mutation that already owns the FIFO slot.
+            conflicts = [row for row in conflicts if not _is_pending_background(row)]
         conflict = next(
             (
                 row
                 for row in conflicts
-                if not (cleanup and token is None and _owner_has_exited(row["pid"]))
+                if not (
+                    cleanup
+                    and token is None
+                    and _owner_has_exited(row["pid"], row["process_identity"])
+                )
             ),
             None,
         )
@@ -577,6 +659,22 @@ class RuntimeAdmission:
             if conflict["uncertain"] or conflict["pid"] != os.getpid():
                 code = "runtime_recovery_required"
             raise RuntimeAdmissionError(code)
+
+    @staticmethod
+    def _record_voice_target(db, ancestor, kind, runtime_identity):
+        # The legacy voice operator chooses its transport after preflight.
+        # Only trust the actual generation, never a UI selection. An empty
+        # identity permanently marks an ambiguous/missing target for review.
+        if ancestor["kind"] != "voice_fallback_llm" or kind not in _QUEUED_GENERATIONS:
+            return
+        previous = ancestor["runtime_identity"]
+        identity = (
+            runtime_identity if previous is None or previous == runtime_identity else ""
+        )
+        db.execute(
+            "UPDATE operation SET runtime_identity=? WHERE token=?",
+            (identity or "", ancestor["token"]),
+        )
 
     def _enter(
         self,
@@ -598,6 +696,7 @@ class RuntimeAdmission:
             nested = (
                 ancestor is not None
                 and ancestor["kind"] != "lifecycle"
+                and ancestor["kind"] not in _BACKGROUND_RESERVATIONS
                 and _CURRENT_EXECUTION.get() == _execution_identity()
                 and not detached
             )
@@ -618,23 +717,32 @@ class RuntimeAdmission:
                 and ancestor is not None
                 and (kind not in _CLEANUP_KINDS or ancestor["kind"] in _CLEANUP_KINDS)
             ):
+                self._record_voice_target(db, ancestor, kind, runtime_identity)
                 return None
-            if (
-                db.execute("SELECT COUNT(*) FROM operation").fetchone()[0]
-                >= _MAX_OPERATIONS
-            ):
+            if db.execute("SELECT COUNT(*) FROM operation").fetchone()[
+                0
+            ] >= _MAX_OPERATIONS + int(cleanup):
                 raise RuntimeAdmissionError("runtime_recovery_required")
             operation = uuid4().hex
             db.execute(
-                "INSERT INTO operation (token,lease_token,kind,pid,runtime_identity) VALUES (?,?,?,?,?)",
-                (operation, token, kind, os.getpid(), runtime_identity),
+                "INSERT INTO operation (token,lease_token,kind,pid,runtime_identity,process_identity) VALUES (?,?,?,?,?,?)",
+                (
+                    operation,
+                    token,
+                    kind,
+                    os.getpid(),
+                    runtime_identity,
+                    process_instance_identity(os.getpid()),
+                ),
             )
+            self._live_operations.add(operation)
             return operation
 
     def _finish(self, operation: str | None, *, uncertain: bool) -> None:
         if operation is None:
             return
         with self._transaction() as db:
+            self._live_operations.discard(operation)
             row = db.execute(
                 "SELECT * FROM operation WHERE token=?", (operation,)
             ).fetchone()
@@ -715,10 +823,13 @@ class RuntimeAdmission:
             self._operation_tasks.pop(task_key, None)
             if uncertain and operation is None:
                 self.mark_current_uncertain()
-            _CURRENT_EXECUTION.reset(execution_context)
-            _CURRENT_LEASE.reset(lease_context)
-            _CURRENT_OPERATION.reset(context)
-            _CURRENT_EVIDENCE.reset(evidence_context)
+            # A streaming response may be finalized in a different context.
+            # In that case none of these tokens belong to the closing task.
+            with suppress(ValueError):
+                _CURRENT_EXECUTION.reset(execution_context)
+                _CURRENT_LEASE.reset(lease_context)
+                _CURRENT_OPERATION.reset(context)
+                _CURRENT_EVIDENCE.reset(evidence_context)
             self._finish(operation, uncertain=uncertain)
 
     async def cancel_host_operations(
@@ -759,7 +870,8 @@ class RuntimeAdmission:
         Only host scheduling code uses this. The reservation survives the
         caller returning and is removed when the real worker terminates.
         """
-        operation = self._enter(kind, detached=True)
+        reservation_kind = f"{kind}_reserved" if kind in _BACKGROUND_WORKERS else kind
+        operation = self._enter(reservation_kind, detached=True)
 
         def execute(function: Callable[[], Any]) -> Any:
             context = _CURRENT_OPERATION.set(operation)
@@ -797,6 +909,61 @@ class RuntimeAdmission:
             db.execute("DELETE FROM lease WHERE token=?", (token,))
             return True
 
+    @staticmethod
+    def _selection():
+        return (
+            SETTINGS.ACTIVE_LLM_SERVER,
+            SETTINGS.LLM_LOCAL_ENDPOINT,
+            SETTINGS.LLM_MODEL_NAME,
+        )
+
+    @asynccontextmanager
+    async def queued(self, kind: str, *, generation: bool = True):
+        """Queue before writing a durable operation, recheck after waiting."""
+        if not self.enabled or _CURRENT_LEASE.get() is not None:
+            yield
+            return
+        selection = self._selection() if generation else None
+        async with self.queue.slot(kind) as outer:
+            if outer:
+                self.assert_host_available()
+                if generation and selection != self._selection():
+                    raise RuntimeAdmissionError("runtime_changed_while_waiting")
+            # Cancellation unwinds the actual operation first. A deadline alone
+            # never removes evidence of work dispatched to a daemon.
+            async with asyncio.timeout(300 if outer and generation else None):
+                yield
+
+    def recovery_targets(self, allowed: frozenset[str]) -> frozenset[str]:
+        """Only reconcile known interrupted generations inside our cleanup barrier."""
+        with self._transaction() as db:
+            ancestor = self._ancestor(db)
+            if (
+                ancestor is None
+                or ancestor["kind"] != "llm_cleanup"
+                or db.execute(_SELECT_LEASE).fetchone()
+            ):
+                return frozenset()
+            rows = db.execute(
+                "SELECT * FROM operation WHERE token<>?", (ancestor["token"],)
+            )
+            targets = set()
+            for row in rows:
+                if (
+                    row["lease_token"]
+                    or row["kind"] not in allowed
+                    or not row["runtime_identity"]
+                    or row["token"] in self._live_operations
+                ):
+                    return frozenset()
+                if _current_owner(row):
+                    if not row["uncertain"]:
+                        return frozenset()
+                elif not _owner_has_exited(row["pid"], row["process_identity"]):
+                    return frozenset()
+                targets.add(row["runtime_identity"])
+            return frozenset(targets)
+
     def pending_host_runtime_ids(self) -> frozenset[str]:
         """Targets of interrupted or orphaned unleased operations."""
         if not self.enabled:
@@ -812,6 +979,21 @@ class RuntimeAdmission:
                     (os.getpid(),),
                 )
             )
+
+    def _recovery_cleanup_token(self, db: sqlite3.Connection) -> str:
+        ancestor = self._ancestor(db)
+        if (
+            ancestor is not None
+            and ancestor["kind"] in _CLEANUP_KINDS
+            and ancestor["lease_token"] is None
+        ):
+            return ancestor["token"]
+        return ""
+
+    def _operation_is_live(self, row) -> bool:
+        return row["token"] in self._live_operations or (
+            _current_owner(row) and not row["uncertain"]
+        )
 
     def recover(
         self,
@@ -837,40 +1019,19 @@ class RuntimeAdmission:
                 and current["token"] != expected_token
             ):
                 raise RuntimeAdmissionError("runtime_lease_invalid")
-            ancestor = self._ancestor(db)
-            cleanup_token = (
-                ancestor["token"]
-                if ancestor is not None
-                and ancestor["kind"] in _CLEANUP_KINDS
-                and ancestor["lease_token"] is None
-                else ""
-            )
-            if db.execute(
-                "SELECT 1 FROM operation WHERE uncertain=0 AND pid=? AND token<>?",
-                (os.getpid(), cleanup_token),
-            ).fetchone():
+            cleanup_token = self._recovery_cleanup_token(db)
+            rows = db.execute(
+                f"{_SELECT_OPERATIONS} WHERE token<>?", (cleanup_token,)
+            ).fetchall()
+            if any(self._operation_is_live(row) for row in rows):
                 return False
-            if allowed_operation_kinds is not None:
-                if current is not None:
-                    return False
-                operations = db.execute(
-                    "SELECT kind FROM operation WHERE token<>?", (cleanup_token,)
-                ).fetchall()
-                if any(
-                    row["kind"] not in allowed_operation_kinds for row in operations
-                ):
-                    return False
-            if verified_runtime_ids is not None and any(
-                row["runtime_identity"] not in verified_runtime_ids
-                and not (
-                    row["runtime_identity"] is None
-                    and row["kind"] in verified_unidentified_kinds
-                )
-                for row in db.execute(
-                    "SELECT kind, runtime_identity FROM operation WHERE token<>? "
-                    "AND lease_token IS NULL AND kind NOT IN ('cleanup', 'llm_cleanup')",
-                    (cleanup_token,),
-                )
+            if allowed_operation_kinds is not None and (
+                current is not None
+                or any(row["kind"] not in allowed_operation_kinds for row in rows)
+            ):
+                return False
+            if verified_runtime_ids is not None and not _targets_verified(
+                rows, verified_runtime_ids, verified_unidentified_kinds
             ):
                 return False
             if not confirm_quiescent():
@@ -1010,6 +1171,35 @@ def get_runtime_admission() -> RuntimeAdmission:
     return _ADMISSION
 
 
+_QUEUED_GENERATIONS = frozenset(
+    {
+        "runtime_http",
+        "maf_generation",
+        "maf_stream",
+        "ollama_fallback",
+        "ollama_agent_generation",
+        "onnx_generation",
+    }
+)
+
+
+@contextmanager
+def _sync_admission_slot(kind: str, *, serialized: bool, mutation: bool):
+    admission = get_runtime_admission()
+    if not serialized or not admission.enabled or _CURRENT_LEASE.get() is not None:
+        yield
+        return
+
+    compare_selection = not mutation and kind not in _BACKGROUND_WORKERS
+    selection = admission._selection() if compare_selection else None
+    with admission.queue.sync_slot(kind) as outer:
+        if outer:
+            admission.assert_host_available()
+            if compare_selection and selection != admission._selection():
+                raise RuntimeAdmissionError("runtime_changed_while_waiting")
+        yield
+
+
 def admitted_operation(
     kind: str,
     *,
@@ -1020,9 +1210,10 @@ def admitted_operation(
 ) -> Callable[[Any], Any]:
     """Guard sync, async and streaming host entrypoints without changing results."""
 
-    def scope(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-        if when is not None and not when(*args, **kwargs):
-            return nullcontext()
+    background = kind in _BACKGROUND_WORKERS
+    serialized = not cleanup and (mutation or background or kind in _QUEUED_GENERATIONS)
+
+    def operation(args, kwargs):
         return get_runtime_admission().operation(
             kind=kind,
             mutation=mutation,
@@ -1032,41 +1223,74 @@ def admitted_operation(
             else None,
         )
 
+    @contextmanager
+    def scope(args, kwargs):
+        if when is not None and not when(*args, **kwargs):
+            yield
+            return
+        with (
+            _sync_admission_slot(kind, serialized=serialized, mutation=mutation),
+            operation(args, kwargs),
+        ):
+            yield
+
+    @asynccontextmanager
+    async def async_scope(args, kwargs):
+        if when is not None and not when(*args, **kwargs):
+            yield
+            return
+        wait = (
+            get_runtime_admission().queued(
+                kind, generation=not mutation and not background
+            )
+            if serialized
+            else nullcontext()
+        )
+        async with wait:
+            with operation(args, kwargs):
+                yield
+
     def decorate(function: Any) -> Any:
-        import inspect
-
-        if inspect.isasyncgenfunction(function):
-
-            @wraps(function)
-            async def stream(*args: Any, **kwargs: Any) -> Any:
-                with scope(args, kwargs):
-                    async with aclosing(function(*args, **kwargs)) as iterator:
-                        async for item in iterator:
-                            yield item
-
-            return stream
-        if inspect.iscoroutinefunction(function):
-
-            @wraps(function)
-            async def asynchronous(*args: Any, **kwargs: Any) -> Any:
-                with scope(args, kwargs):
-                    return await function(*args, **kwargs)
-
-            return asynchronous
-        if inspect.isgeneratorfunction(function):
-
-            @wraps(function)
-            def generator(*args: Any, **kwargs: Any) -> Any:
-                with scope(args, kwargs):
-                    yield from function(*args, **kwargs)
-
-            return generator
-
-        @wraps(function)
-        def synchronous(*args: Any, **kwargs: Any) -> Any:
-            with scope(args, kwargs):
-                return function(*args, **kwargs)
-
-        return synchronous
+        return _wrap_admitted(function, scope, async_scope)
 
     return decorate
+
+
+def _wrap_admitted(function: Any, scope, async_scope) -> Any:
+    import inspect
+
+    if inspect.isasyncgenfunction(function):
+
+        @wraps(function)
+        async def stream(*args: Any, **kwargs: Any) -> Any:
+            async with (
+                async_scope(args, kwargs),
+                aclosing(function(*args, **kwargs)) as iterator,
+            ):
+                async for item in iterator:
+                    yield item
+
+        return stream
+    if inspect.iscoroutinefunction(function):
+
+        @wraps(function)
+        async def asynchronous(*args: Any, **kwargs: Any) -> Any:
+            async with async_scope(args, kwargs):
+                return await function(*args, **kwargs)
+
+        return asynchronous
+    if inspect.isgeneratorfunction(function):
+
+        @wraps(function)
+        def generator(*args: Any, **kwargs: Any) -> Any:
+            with scope(args, kwargs):
+                yield from function(*args, **kwargs)
+
+        return generator
+
+    @wraps(function)
+    def synchronous(*args: Any, **kwargs: Any) -> Any:
+        with scope(args, kwargs):
+            return function(*args, **kwargs)
+
+    return synchronous

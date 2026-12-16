@@ -22,7 +22,7 @@ function uploadTexture(data: FormData, key: Exclude<Asset, "model">, file: File)
   data.set(key, file, extension ? `${key}.${extension}` : file.name);
 }
 
-export async function publishAvatar(profile: ConversationAvatarProfile) {
+export async function publishAvatar(profile: ConversationAvatarProfile, model?: File) {
   const data = new FormData();
   const { appearance, modelId } = profile;
   const face = faceOf(profile);
@@ -31,7 +31,7 @@ export async function publishAvatar(profile: ConversationAvatarProfile) {
   data.set("profile", JSON.stringify({ ...profile, appearance: active },
     (key, value) => key === "texture" ? undefined : value));
   if (!builtInAvatarModels.some(entry => entry.id === modelId)) {
-    data.set("model", await readAvatarModelFile(modelId));
+    data.set("model", model ?? await readAvatarModelFile(modelId));
   }
   if (appearance.mode === "texture" && appearance.texture) uploadTexture(data, "skin", appearance.texture);
   for (const key of ["iris", "lips"] as const) {
@@ -66,8 +66,8 @@ async function resolveSnapshot(snapshot: Snapshot): Promise<SharedAvatar> {
   return { profile, model };
 }
 
-// Studio needs only the published name. Never replace its working copy.
-export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAssets: boolean,
+// Studio only needs the asset payload on first load.
+export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAssets: boolean | "initial",
                             onFailure: () => void) {
   let revision: string | null | undefined;
   let generation = 0;
@@ -83,7 +83,8 @@ export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAs
       const snapshot: Snapshot | null = await response.json();
       const next = snapshot?.revision ?? null;
       if (current !== generation || (revision === next && !offline)) return;
-      const avatar = snapshot && includeAssets ? await resolveSnapshot(snapshot) : snapshot;
+      const downloadAssets = includeAssets === true || (includeAssets === "initial" && revision === undefined);
+      const avatar = snapshot && downloadAssets ? await resolveSnapshot(snapshot) : snapshot;
       if (current !== generation) return;
       revision = next;
       offline = false;

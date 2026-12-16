@@ -2236,6 +2236,8 @@ async def get_model_resources():
         "memory": await asyncio.to_thread(memory_snapshot),
         "resources": resource_snapshot(),
         "runtime": get_runtime_admission().snapshot(),
+        "runtime_queue": get_runtime_admission().queue.snapshot(),
+        "runtime_recovery": get_runtime_admission().recovery_status,
     }
 
 

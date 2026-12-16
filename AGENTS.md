@@ -2,6 +2,10 @@
 
 Venom to aplikacja AI z backendem FastAPI, frontendami Next.js i niezależnymi modułami. To instrukcja dla agentów kodujących. Katalog agentów uruchamianych przez aplikację jest w [docs/SYSTEM_AGENTS_CATALOG.md](docs/SYSTEM_AGENTS_CATALOG.md) ([PL](docs/PL/SYSTEM_AGENTS_CATALOG.md)).
 
+## Academy i polski czat
+
+Dla zadań Academy zacznij od [instrukcji modułu](modules/venom-module-academy/AGENTS.md), jeśli moduł jest zainstalowany. To osobne repozytorium. Ustal jego stan niezależnie od hosta. Nazwa wtyczki Venom/Rider nie rozszerza zakresu na robota. Testy Academy korzystają wyłącznie z zaślepek.
+
 ## Kolejność pracy
 
 1. Ustal właściwe repozytorium i worktree. Sprawdź `git rev-parse --show-toplevel`, `git status --short --branch` i zakres zadania. Na lokalnej instalacji z Windows używaj `wsl.exe -d Ubuntu-Venom -u ubuntu --cd /home/ubuntu/venom --exec <polecenie>`, podstawiając sprawdzony katalog worktree. W powłoce WSL sprawdź `id -un` przed zmianami w działającym stosie.

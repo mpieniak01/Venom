@@ -7270,14 +7270,14 @@
           "403": {
             "description": "Access denied for non-localhost administrative operation."
           },
-          "503": {
-            "description": "The model manager or runtime is unavailable."
-          },
           "400": {
             "description": "Invalid request payload or incompatible adapter."
           },
           "404": {
             "description": "Adapter not found."
+          },
+          "503": {
+            "description": "The model manager or runtime is unavailable."
           },
           "422": {
             "description": "Validation Error",
@@ -11609,6 +11609,22 @@
             ],
             "title": "Skinpreset"
           },
+          "effectMode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "overlay",
+                  "full",
+                  "legacy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectmode"
+          },
           "overlay": {
             "anyOf": [
               {
@@ -12337,6 +12353,28 @@
           "cues"
         ],
         "title": "AvatarSpeechResponse"
+      },
+      "AvatarView": {
+        "properties": {
+          "azimuth": {
+            "type": "number",
+            "maximum": 3.141592653589793,
+            "minimum": -3.141592653589793,
+            "title": "Azimuth"
+          },
+          "polar": {
+            "type": "number",
+            "maximum": 2.670353755551324,
+            "minimum": 0.47123889803846897,
+            "title": "Polar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "azimuth",
+          "polar"
+        ],
+        "title": "AvatarView"
       },
       "BenchmarkDeleteResponse": {
         "properties": {
@@ -14277,6 +14315,42 @@
             ],
             "title": "Haseffect"
           },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AvatarView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "jaw": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jaw"
+          },
+          "blink": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blink"
+          },
           "front": {
             "anyOf": [
               {
@@ -14456,6 +14530,43 @@
       },
       "Effect": {
         "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tint"
+          },
           "surface": {
             "anyOf": [
               {

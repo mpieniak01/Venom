@@ -41,6 +41,10 @@ export const crystalSurface = `
   float cyan = step(0.76 - 0.16 * cluster + 0.12 * lit, hue) * detail;
   vec3 base = vec3(0.12, 0.17, 0.21) * relief + teal * rim * 0.085;
   vec3 facets = mix(silver * relief, teal * (0.14 + 0.58 * relief), cyan);
+  if (uDetailStrength > 0.0) {
+    base = vec3(0.);
+    grain = facet * step(1.0 - glowDensity, seed) * seed * detail;
+  }
   base += facets * grain * (0.48 + uGlow * (0.76 + pulse));
 
   // Larger inclusions catch light independently of the fine pixel lattice.

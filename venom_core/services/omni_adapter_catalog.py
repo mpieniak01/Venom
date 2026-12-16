@@ -153,6 +153,25 @@ def resolve_registered_artifact(
     return operator_path(base / entry.artifact_path, roots=(base,))
 
 
+def _verify_artifact_hashes(
+    entry: AdapterEntry | ReferencedAdapterEntry,
+    hashes: Path,
+    paths: dict[str, Path],
+) -> None:
+    expected = {
+        ADAPTER_CONFIG: entry.config_sha256,
+        ADAPTER_WEIGHTS: entry.weights_sha256,
+    }
+    try:
+        unchanged = read_json(hashes) == expected and all(
+            digest(paths[name]) == checksum for name, checksum in expected.items()
+        )
+    except ValueError as exc:
+        raise ValueError(_CHANGED) from exc
+    if not unchanged:
+        raise ValueError(_CHANGED)
+
+
 def read_entry(
     root: Path, adapter_id: str, *, artifact_root: Path | None = None
 ) -> tuple[Path, dict]:
@@ -184,18 +203,7 @@ def read_entry(
         raise ValueError(_INVALID) from exc
     if entry.adapter_id != adapter_id:
         raise ValueError(_INVALID)
-    expected = {
-        ADAPTER_CONFIG: entry.config_sha256,
-        ADAPTER_WEIGHTS: entry.weights_sha256,
-    }
-    try:
-        unchanged = read_json(hashes) == expected and all(
-            digest(paths[name]) == checksum for name, checksum in expected.items()
-        )
-    except ValueError as exc:
-        raise ValueError(_CHANGED) from exc
-    if not unchanged:
-        raise ValueError(_CHANGED)
+    _verify_artifact_hashes(entry, hashes, paths)
     pin = read_json(SNAPSHOT_PIN)
     if (
         entry.model != pin["repo"]

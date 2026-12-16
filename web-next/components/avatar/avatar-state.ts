@@ -1,6 +1,6 @@
 import { statusTone } from "@/lib/status";
 import type { AvatarEffectSettings } from "@/lib/avatar/effect-presets";
-import type { AvatarAppearance, AvatarFaceRegion, AvatarFaceRegions } from "@/lib/avatar/model-library";
+import type { AvatarAppearance, AvatarFaceRegion, AvatarFaceRegions, AvatarView } from "@/lib/avatar/model-library";
 
 export const avatarStates = {
   IDLE: { color: 0x47a7a5, activity: 0.24, tempo: 0.25 },
@@ -46,7 +46,9 @@ export type AvatarFront = "+Z" | "+X" | "−Z" | "−X";
 export type AvatarFaceSupport = Record<AvatarFaceRegion, boolean> & { sclera?: boolean };
 export type AvatarDisplay = AvatarPose & AvatarEffectSettings & {
   front: AvatarFront;
+  view?: AvatarView;
   material: AvatarAppearance["mode"];
+  effectMode?: NonNullable<AvatarAppearance["effectMode"]> | "off";
   dimLighting?: boolean;
   keepNeuralFraming?: boolean;
   skinColor?: string;
@@ -62,33 +64,54 @@ export type AvatarBrowserApi = { update: (patch: Partial<AvatarPose>) => void };
 
 export const initialAvatarPose: AvatarPose = { state: "IDLE", jaw: null, blink: null };
 
-// A/B previews share the same base and strength, without changing the saved appearance.
-export function avatarLayers(appearance: AvatarAppearance, hasEffect: boolean, comparing: boolean) {
-  const available = hasEffect || comparing;
-  const material = appearance.mode === "neural" && !available ? "clay" : appearance.mode;
-  const overlay = material !== "neural" && available && (comparing || !!appearance.overlay);
-  const strength = comparing ? appearance.overlayStrength || 0.75 : appearance.overlayStrength ?? 0.75;
-  const overlayStrength = overlay ? strength : 0;
-  return { material, overlay, overlayStrength, showEffect: material === "neural" || overlay };
+// Profiles created before independent layers keep the original shading and lighting.
+export function avatarEffectMode(appearance: AvatarAppearance) {
+  return appearance.effectMode ?? "legacy";
 }
 
-export function avatarStageEffects({ material, overlayStrength, visible, comparison, picking, state }: Readonly<{
+export function avatarLayers(appearance: AvatarAppearance, hasEffect: boolean, comparing: boolean) {
+  const mode = avatarEffectMode(appearance);
+  const legacyNeural = mode === "legacy" && appearance.mode === "neural";
+  const available = hasEffect || comparing;
+  const showEffect = available && (comparing || legacyNeural || !!appearance.overlay);
+  const full = showEffect && (legacyNeural || mode === "full");
+  const overlay = showEffect && !full;
+  const base = legacyNeural && !available ? "clay" : appearance.mode;
+  return {
+    material: full ? "neural" : base,
+    effectMode: showEffect || mode === "legacy" ? mode : "off",
+    overlay,
+    overlayStrength: overlay ? appearance.overlayStrength ?? 0.75 : 0,
+    showEffect,
+  } as const;
+}
+
+export function avatarStageEffects({
+  material, baseMaterial, effectMode = "legacy", overlayStrength, visible, comparison, picking, state,
+}: Readonly<{
   material: AvatarDisplay["material"];
+  baseMaterial?: AvatarDisplay["material"];
+  effectMode?: NonNullable<AvatarDisplay["effectMode"]>;
   overlayStrength: number;
   visible: boolean;
   comparison?: { playing: boolean };
   picking: boolean;
   state: AvatarState;
 }>) {
+  const legacy = effectMode === "legacy";
+  const hidePortrait = !visible && (legacy || effectMode === "full") && material === "neural";
+  const hiddenMaterial = legacy ? "original" : baseMaterial ?? material;
+  const activeMode = visible && (effectMode !== "overlay" || overlayStrength > 0) ? effectMode : "off";
   return {
-    material: !visible && material === "neural" ? "original" as const : material,
-    dimLighting: !visible,
-    keepNeuralFraming: !visible && material === "neural",
+    material: hidePortrait ? hiddenMaterial : material,
+    effectMode: activeMode,
+    dimLighting: !visible || (!legacy && effectMode !== "full"),
+    keepNeuralFraming: hidePortrait,
     overlayStrength: visible ? overlayStrength : 0,
     compareEffects: !!comparison,
     playComparedEffects: comparison?.playing,
-    sourcePicking: picking && state !== "OFFLINE",
-  };
+    sourcePicking: picking && activeMode !== "off" && state !== "OFFLINE",
+  } as const;
 }
 
 function updateWeight(input: unknown, current: number | null) {
@@ -110,11 +133,26 @@ export function updateAvatarPose(current: AvatarPose, patch: unknown): AvatarPos
   };
 }
 
-export function animateAvatarFace(display: AvatarPose & Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number, reducedMotion: boolean) {
+function speechJaw(display: Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number) {
+  return display.getSpeechJaw?.() ?? (0.5 + 0.5 * Math.sin(elapsed * 21)) * 0.8;
+}
+
+export function animateAvatarFace(
+  display: AvatarPose & Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number, reducedMotion: boolean,
+  conversationBlink?: number,
+) {
+  // Studio sliders are absolute. In chat they define the pose between speech and blinks.
+  if (conversationBlink !== undefined) {
+    const lids = display.blink ?? 0;
+    return {
+      jaw: display.state === "SPEAKING" && !reducedMotion ? speechJaw(display, elapsed) : display.jaw ?? 0,
+      blink: lids + (1 - lids) * conversationBlink,
+    };
+  }
   const resting = display.state === "IDLE" || display.state === "OFFLINE";
   return {
     jaw: display.jaw ?? (display.state === "SPEAKING" && !reducedMotion
-      ? display.getSpeechJaw?.() ?? (0.5 + 0.5 * Math.sin(elapsed * 21)) * 0.8
+      ? speechJaw(display, elapsed)
       : 0),
     blink: display.blink ?? (resting || reducedMotion ? 0 : Math.max(0, 1 - Math.abs(elapsed % 5.1 - 4.8) / 0.12)),
   };

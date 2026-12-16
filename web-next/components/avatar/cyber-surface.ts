@@ -27,6 +27,7 @@ export const cyberSurface = `
     + vec3(1.0, 0.58, 0.31) * (0.40 * pow(reflection, 51.0)
       + 0.11 * warmLight * warmLight + 0.41 * rim * warmLight));
 
+  if (uDetailStrength > 0.0) outgoingLight = vec3(0.);
   // Amber light fills the left aperture. The opposite iris remains in shadow.
   vec2 eye = avatarEye(p, 0.085);
   float lens = 1.0 - smoothstep(0.77, 1.05, abs(eye.y) / 0.056 + pow(abs(eye.x) / 0.136, 2.0));

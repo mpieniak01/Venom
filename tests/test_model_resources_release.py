@@ -190,7 +190,9 @@ async def test_ollama_recovery_probes_the_ledger_alias(
                 ("orphaned-chat", kind, exited_pid, identity),
             )
         monkeypatch.setattr(
-            admission_module, "_owner_has_exited", lambda pid: pid == exited_pid
+            admission_module,
+            "_owner_has_exited",
+            lambda pid, identity=None: pid == exited_pid,
         )
     else:
         operation = world.operation(kind=kind, runtime_identity=identity)
@@ -1360,7 +1362,9 @@ async def test_verified_catalog_cannot_release_legacy_maf_without_an_endpoint(
             [(kind, kind, dead_pid) for kind in ("maf_generation", "maf_stream")],
         )
     monkeypatch.setattr(
-        admission_module, "_owner_has_exited", lambda pid: pid == dead_pid
+        admission_module,
+        "_owner_has_exited",
+        lambda pid, identity=None: pid == dead_pid,
     )
     ollama = "http://127.0.0.1:11434"
     vllm = "http://127.0.0.1:8001/v1"

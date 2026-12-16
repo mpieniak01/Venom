@@ -21,7 +21,29 @@ udostępnia `tts_device`, `tts_execution_providers` i `tts_error_code`.
 nie tylko brak samego pakietu Piper. Nie zastępuj lokalnej instalacji GPU CPU
 w celu usunięcia błędu loadera.
 
-## HTTP 409 i kontrolowane recovery
+## Kolejka i automatyczne odzyskiwanie
+
+Przy `RUNTIME_ADMISSION_ENABLED=true` sprawdź `GET /api/v1/system/models/resources`.
+Pole `runtime_queue` pokazuje bieżącą pracę, czas trwania, liczbę oczekujących
+i przekroczenia czasu. Pole `runtime` opisuje trwałe operacje i wyłącznego
+właściciela. Samo czekanie w kolejce nie tworzy trwałego wpisu.
+
+Czat, głos, agenci, benchmarki i zmiany silnika dzielą kolejkę FIFO. Mieści
+32 oczekujących przez maksymalnie 60 s. Limit zewnętrznej asynchronicznej
+generacji wynosi 300 s. Zmiana modelu podczas oczekiwania wymaga ponownego
+wysłania pytania. Proces treningowy Academy może czekać do 30 s przed próbą
+uzyskania wyłączności. Aktywnego treningu nie wolno przerwać w celu obsługi czatu.
+
+Po restarcie i podczas pracy API nadzorca sprawdza przerwane generacje hosta.
+Dla rozpoznanej lokalnej Ollamy sprawdza wyładowanie modeli i brak procesu
+runnera. Dla vLLM i multi_runtime wymaga zatrzymanego serwera i braku procesu
+roboczego. Nie uruchamia ponownie treningu ani przerwanych pytań.
+`runtime_recovery` pokazuje m.in. `exclusive_owner`, `busy`, `worker_not_idle`,
+`recovered` i `idle`. Przy `unknown_target`, `manual_verification_required`
+lub powtarzającym się `verification_failed` ustal konkretny proces i adres
+silnika. Nie usuwaj blokady na podstawie czasu oczekiwania.
+
+## HTTP 409 i ręczne odzyskiwanie poza API
 
 `runtime_busy` może oznaczać trwałą kwarantannę po niepewnym zakończeniu pracy.
 Odczytaj snapshot admission, proces właściciela oraz ledger w trybie read-only.

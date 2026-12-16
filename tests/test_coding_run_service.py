@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -221,6 +222,26 @@ def test_delete_run(service):
         run_id = service.start_run(models=["m1"], tasks=["python_sanity"])
     assert service.delete_run(run_id) is True
     assert service.get_run_status(run_id) is None
+
+
+def test_deleted_coding_run_is_not_restored_after_queue_failure(service):
+    from venom_core.services.runtime_admission import RuntimeAdmissionError
+
+    scheduled = threading.Event()
+    with patch.object(service, "_schedule_run", side_effect=lambda _: scheduled.set()):
+        run_id = service.start_run(models=["m1"], tasks=["python_sanity"])
+        assert scheduled.wait(timeout=5)
+    run = service._runs[run_id]
+    assert service.delete_run(run_id)
+    with patch.object(
+        service,
+        "_run_scheduler_thread",
+        side_effect=RuntimeAdmissionError("runtime_queue_timeout"),
+    ):
+        service._schedule_run(run)
+
+    assert service.get_run_status(run_id) is None
+    assert not service._run_dir(run_id).exists()
 
 
 def test_delete_run_not_found(service):

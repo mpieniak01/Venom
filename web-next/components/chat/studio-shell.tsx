@@ -67,7 +67,7 @@ function unsupportedNativeFeatures(native: boolean, direct: boolean, selectedCou
   return native && (!direct || selectedCount > 0 || voice != null);
 }
 
-const compactQuery = "(max-width: 800px)";
+const compactQuery = "(width <= 800px), (height < 600px)";
 function subscribeCompact(onChange: () => void) {
   const query = window.matchMedia(compactQuery);
   query.addEventListener("change", onChange);
@@ -391,6 +391,7 @@ function StudioConversation({
   const [useNotes, setUseNotes] = useState(false);
   const [voice, setVoice] = useState<"dictation" | "conversation" | null>(null);
   if (pilotActive && voice !== null) setVoice(null);
+  const [voiceBusy, setVoiceBusy] = useState(false);
   const [multimodalBusy, setMultimodalBusy] = useState(false);
   const conversation = useConversationController({
     data: source.data, interactive: interaction, layout, chatScrollRef: scrollRef,
@@ -558,6 +559,7 @@ function StudioConversation({
       <StudioThread key={sessionId} messages={conversation.historyMessages} details={interaction.optimistic.simpleRequestDetails} scrollRef={scrollRef} onScroll={conversation.chatUi.handleChatScroll} loading={source.loading || !sessionId} onError={setters.setMessage} noteSession={notesAvailable ? sessionId : undefined} />
       {voiceMode && <StudioVoice
         key={sessionId + voiceMode} session={sessionId} mode={voiceMode}
+        onBusyChange={setVoiceBusy}
         recordingAvailable={voiceMode === "dictation" ? voiceAvailable : conversationVoiceAvailable}
         stopRevision={stopRevision} busy={chatActive} messages={conversation.historyMessages}
         activeModel={activeServer?.active_model} onModelApplied={model => {
@@ -578,7 +580,7 @@ function StudioConversation({
           onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendDraft(); } }} />
           <div className="studio-compose-actions"><div>
             <button ref={composerMaterialButton} type="button" className="studio-icon" aria-label={t("chat2.chooseFiles")} aria-expanded={materialsOpen} aria-controls="studio-materials" disabled={!!native.state.selection} onClick={() => { setHistoryOpen(false); setMaterialsOverride(true); }}><Paperclip size={19} /></button>
-            <StudioDrafts sessionId={sessionId} desktop={desktop} disabled={!sessionId || active || materials.uploading || !!voiceMode}
+            <StudioDrafts sessionId={sessionId} desktop={desktop} disabled={!sessionId || active || materials.uploading || voiceBusy}
               editor={textarea} onSelect={chooseSession} />
             <button type="button" className="studio-button studio-quiet studio-tool" aria-label={t("chat2.dictate")}
               title={t("chat2.dictate")} aria-pressed={voiceMode === "dictation"} disabled={active || !voiceAvailable}

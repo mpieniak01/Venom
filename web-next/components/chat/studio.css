@@ -95,7 +95,7 @@
   background: var(--s-panel);
 }
 .studio-drafts .studio-mobile-sheet-body { overflow-y: auto; }
-@media (width > 800px) {
+@media (width > 800px) and (height >= 600px) {
   .studio-drafts .studio-mobile-sheet-title { margin-bottom: 16px; color: var(--s-ink); }
 }
 .studio-drafts-empty { color: var(--s-muted); }
@@ -132,7 +132,7 @@
   padding: 14px 12px 0 0;
 }
 
-@media (max-width: 800px) {
+@media (width <= 800px), (height < 600px) {
   /* The development badge sits over the first control in the bottom bar. */
   :root:has(.chat2) nextjs-portal { display: none; }
 
@@ -200,6 +200,7 @@
     overflow: hidden;
   }
 
+  .studio-conversation { container: studio-conversation / size; }
   .studio-with-materials { grid-template-columns: minmax(0, 1fr); }
 
   .studio-thread {
@@ -352,12 +353,10 @@
   }
   .studio-compose-actions > :is(.studio-send, .studio-stop) span { display: none; }
   .studio-rail .studio-icon,
-  .studio-compose-actions :is(.studio-icon, .studio-button),
   .studio-mobile-sheet .studio-button {
     min-height: 44px;
   }
-  .studio-rail .studio-icon,
-  .studio-compose-actions .studio-icon { min-width: 44px; }
+  .studio-rail .studio-icon { min-width: 44px; }
 
   .studio-compose-footer > span { display: none; }
 
@@ -375,7 +374,6 @@
   .studio-compose-wrap > .studio-error { max-height: 70px; overflow-y: auto; }
   .studio-voice { max-height: max(150px, 30dvh); margin: 0 10px 6px; padding: 8px; }
   .studio-voice-state > svg { display: none; }
-  .studio-voice-actions :is(.studio-button, .studio-icon) { min-width: 44px; min-height: 44px; }
 
   .studio-message [data-conversation-footer],
   .studio-message-meta { display: none; }
@@ -497,7 +495,7 @@
   padding: var(--ui-panel-padding);
 }
 
-@media (width > 800px) {
+@media (width > 800px) and (height >= 600px) {
   [data-ui-style="compact"] .studio-rail {
     padding-top: 12px;
     gap: 8px;
@@ -521,7 +519,8 @@
   }
 }
 
-@media (width <= 800px), (pointer: coarse) {
+@media (width <= 800px), (height < 600px), (pointer: coarse) {
+  :is(.studio-compose-actions, .studio-voice-actions) :is(.studio-button, .studio-icon),
   [data-ui-style="compact"] :is(
     .studio-button, .studio-icon, .studio-chip, .studio-session, .studio-copy,
     .studio-model-line select, .studio-language select
@@ -529,4 +528,19 @@
     min-height: 44px;
     min-width: 44px;
   }
+}
+
+/* A software keyboard can shrink the visible conversation without a media query change. */
+@container studio-conversation (height < 380px) {
+  .chat2 .studio-thread { padding-block: 0; }
+  .chat2 .studio-compose textarea { max-height: 48px; }
+  .studio-attachments { max-height: 44px; }
+  .chat2 .studio-voice {
+    padding: 4px 8px;
+    flex-shrink: 1;
+    max-height: clamp(80px, 100cqh - 170px, 124px);
+  }
+  .studio-voice-bar { flex: none; flex-wrap: nowrap; }
+  .studio-voice-state { min-width: 0; overflow-wrap: anywhere; }
+  .studio-voice-actions { flex: none; }
 }

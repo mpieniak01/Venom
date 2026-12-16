@@ -97,19 +97,32 @@ Zmiana modelu, powrót do `/chat` i wyłączenie Chat 2.0 nie kasują materiał�
 Usunięcie pliku rzeczywiście usuwa materiał, więc stare referencje historii mogą
 stać się niedostępne. To osobna operacja od wycofania powłoki.
 
+## Styl i szkice
+
+Domyślny styl **Klasyczny** możesz zmienić na **Kompaktowy** bez zmiany palety.
+Na komputerze użyj przełącznika **Styl interfejsu** na bocznym pasku.
+Na telefonie znajdziesz go w **Opcje → Zaawansowane**. Przeglądarka pamięta
+wybór osobno dla każdego adresu i portu.
+
+Wybierz **Szkice** obok pola wiadomości, by wrócić do niewysłanego tekstu lub
+załączników z bieżącej rozmowy i maksymalnie 100 ostatnich rozmów zapisanych
+w tej przeglądarce. Wybranie szkicu otwiera jego rozmowę i ustawia kursor
+w edytorze. Klawisz Esc zamyka listę i przywraca fokus na przycisku **Szkice**.
+Możesz otworzyć listę przy bezczynnym panelu głosowym. Podczas nagrywania
+i przetwarzania tury przycisk jest zablokowany.
+
 ## Dyktowanie i głos
 
-Głos korzysta z istniejącej ścieżki **STT → wspólny kontroler rozmowy → TTS**.
-Nie jest natywnym audio modelu; model tekstowy może współpracować ze
-skonfigurowanym rozpoznawaniem i syntezą mowy. Przeglądarka wymaga zgody na
-mikrofon i bezpiecznego kontekstu. Gotowość usług i błędy są widoczne.
+Oba przyciski są obok pola wiadomości. W standardowym trybie głosowym Venom
+rozpoznaje mowę, wysyła tekst przez wspólny kontroler rozmowy i odczytuje
+odpowiedź syntezatorem. Nagrywanie wymaga bezpiecznego kontekstu i zgody
+na mikrofon. Po 60 sekundach Venom automatycznie kończy nagranie i wykonuje
+akcję wybranego trybu.
 
-- **Dyktuj szkic**: świadomie nagraj fragment i zakończ go. Transkrypcja staje się
-  edytowalnym tekstem; dyktowanie nie wysyła wiadomości automatycznie.
-- **Rozmowa głosowa**: wybierz **Nagraj turę**, potem **Zakończ turę**. Transkrypcja
-  jest wysyłana tym samym kontrolerem rozmowy, a kwalifikująca się zakończona
-  odpowiedź jest odczytywana. Kolejną turę nagraj świadomie; mikrofon nie włącza
-  się ponownie po odtwarzaniu.
+- **Dyktuj → Nagraj → Do szkicu** wstawia transkrypcję do edytora. Możesz ją
+  poprawić przed wysłaniem.
+- **Głos → Nagraj → Wyślij** wysyła pytanie. Jeśli synteza jest dostępna,
+  Venom odczyta gotową odpowiedź. Aby rozpocząć kolejną turę, wybierz **Nagraj**.
 - **Wycisz mikrofon**, **Stop odpowiedzi** i **Zakończ głos** mają różne skutki.
   Koniec trybu zwalnia nagrywanie i odtwarzanie oraz unieważnia oczekujące
   callbacki. Stop nie pozwala, by spóźniona transkrypcja, odpowiedź lub dźwięk

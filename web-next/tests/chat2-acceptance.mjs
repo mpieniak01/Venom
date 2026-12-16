@@ -489,8 +489,13 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await page.locator(".studio-voice").getByRole("alert").waitFor({ state: "visible" });
     check((await fixture()).tracksCreated === beforeDictation.tracksCreated, "denied microphone permission creates no capture resource");
     await page.locator(".studio-voice").getByRole("button", { name: "Nagraj", exact: true }).click();
-    await page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true }).click();
+    const finishDictation = page.locator(".studio-voice").getByRole("button", { name: "Do szkicu", exact: true });
+    await finishDictation.waitFor({ state: "visible" });
+    const draftTrigger = page.locator(".studio-compose-actions").getByRole("button", { name: "Szkice" });
+    check(await draftTrigger.isDisabled(), "recording locks draft switching");
+    await finishDictation.click();
     await page.waitForFunction(() => document.querySelector(".studio-compose textarea")?.value === "Fixture dictated turn");
+    check(await draftTrigger.isEnabled(), "completed dictation unlocks drafts without closing voice");
     state = await fixture();
     check(state.accepted === beforeDictation.accepted, "dictation does not send a model request");
     check(state.sttCalls === beforeDictation.sttCalls + 1, "dictation uses exactly one host STT request");
@@ -667,6 +672,35 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     const panel = page.locator(".studio-voice");
     const record = panel.getByRole("button", { name: "Nagraj", exact: true });
     await record.waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.activeElement?.matches(".studio-record"));
+    await draftTrigger.focus();
+    await page.keyboard.press("Enter");
+    await drafts.getByRole("button", { name: /Szkic mobilny/ }).waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await drafts.waitFor({ state: "hidden" });
+    check(await draftTrigger.evaluate(node => document.activeElement === node) && await panel.isVisible(),
+      "closing drafts returns focus to the trigger and keeps idle voice open");
+
+    await composer.fill("Pierwsza linia\nDruga linia\nTrzecia linia\nOstatnia linia");
+    for (const viewport of [{ width: 390, height: 340 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => document.querySelector(".chat2")?.clientHeight === innerHeight);
+      for (const style of ["compact", "classic"]) {
+        const reachable = await page.evaluate(value => {
+          document.documentElement.dataset.uiStyle = value;
+          const buttons = document.querySelectorAll(".studio-compose-actions button, .studio-record");
+          return buttons.length >= 7 && [...buttons].every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.width >= 44 && rect.height >= 44 && rect.top >= 0 && rect.bottom <= innerHeight
+              && rect.left >= 0 && rect.right <= innerWidth
+              && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          });
+        }, style);
+        check(reachable, style + " keeps voice and composer controls reachable at " + viewport.width + "×" + viewport.height);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await composer.fill("Szkic mobilny");
     check(await record.evaluate(node => {
       const rect = node.getBoundingClientRect();
       return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));

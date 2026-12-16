@@ -27,7 +27,7 @@ function studioVoiceAvatarState(
 }
 
 /** Keep recording and pipeline switching mutually exclusive in the Studio voice panel. */
-export function StudioVoice({ onAvatarActivity, ...props }: Readonly<Omit<StudioVoiceOptions, "language" | "generationMode" | "animateAvatar"> & { activeModel?: string | null; recordingAvailable: boolean; onModelApplied?: (model: string) => void; onAvatarActivity?: StudioVoiceAvatarActivity }>) {
+export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readonly<Omit<StudioVoiceOptions, "language" | "generationMode" | "animateAvatar"> & { activeModel?: string | null; recordingAvailable: boolean; onModelApplied?: (model: string) => void; onBusyChange: (busy: boolean) => void; onAvatarActivity?: StudioVoiceAvatarActivity }>) {
   const { t, language } = useLanguage();
   const [switching, setSwitching] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
@@ -36,6 +36,12 @@ export function StudioVoice({ onAvatarActivity, ...props }: Readonly<Omit<Studio
   const imagePicker = useRef<HTMLInputElement>(null);
   const capturing = voice.status === "listening";
   const processing = ["permission", "transcribing", "generating", "speaking"].includes(voice.status);
+  const busy = capturing || processing || switching || cameraBusy;
+  useEffect(() => {
+    if (!busy) return;
+    onBusyChange(true);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
   const avatarState = studioVoiceAvatarState(voice.audioPlaying, !!voice.error, capturing, processing);
   useEffect(() => {
     onAvatarActivity?.(avatarState, voice.getSpeechJaw);

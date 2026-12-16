@@ -57,6 +57,30 @@ test("Studio resumes drafts with their own attachments and keeps other chats int
   await expect(page.locator(".studio-drafts-empty")).toBeVisible();
 });
 
+test.describe("Studio touch controls", () => {
+  test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } });
+
+  test("wide touch screens retain full-size draft and voice controls in both styles", async ({ page }) => {
+    test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+    await page.route("**/api/v1/chat/materials/capabilities*", route =>
+      route.fulfill({ json: { text: true, voice: true } }));
+    await page.goto("/chat2");
+    const picker = page.getByTestId("ui-style-picker");
+    await page.locator(".studio-voice-trigger").tap();
+    await expect(page.locator(".studio-record")).toBeVisible();
+    const actions = page.locator(".studio-compose-actions button, .studio-voice-actions button");
+    for (const style of ["classic", "compact"]) {
+      await picker.selectOption(style);
+      await expect(page.locator("html")).toHaveAttribute("data-ui-style", style);
+      await expect(actions).toHaveCount(7);
+      expect(await actions.evaluateAll(buttons => buttons.every(button => {
+        const { width, height } = button.getBoundingClientRect();
+        return width >= 44 && height >= 44;
+      }))).toBe(true);
+    }
+  });
+});
+
 test.describe("Chat 2.0 Studio — fake API and audio acceptance", () => {
   test.skip(process.env.E2E_CHAT2 !== "1", "Opt in with E2E_CHAT2=1 and NEXT_PUBLIC_FEATURE_CHAT2=true on the tested UI.");
 

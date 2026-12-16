@@ -9,6 +9,7 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
+import { ImagePlus, Settings } from "lucide-react";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +23,8 @@ import {
 import { getAudioWsUrl, getLocalAdminApiUrl } from "@/lib/env";
 import { isNativeVoiceGenerationMode, type NativeVoiceGenerationMode } from "@/lib/chat-audio";
 import { getMicrophoneCapability } from "@/lib/optional-modules/transport";
-import { useTranslation } from "@/lib/i18n";
+import { speakChatAudio } from "@/lib/chat-audio";
+import { useLanguage, useTranslation } from "@/lib/i18n";
 import type { VoiceOrbState } from "@/components/voice/voice-orb";
 import { useOrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import { useOrbMetrics } from "@/components/voice/use-orb-metrics";
@@ -557,6 +559,7 @@ type VoiceCaptureEnvironmentDeps = Readonly<{
 }>;
 
 type VoiceCaptureDeps = Readonly<{
+  onMissingMicrophone?: () => void;
   t: Translator;
   audioEnabled: boolean;
   isVoiceModeEnabled: boolean;
@@ -806,7 +809,7 @@ const handleVoiceResponseText = (
 
 const handleVoiceAudioResponse = (
   data: Record<string, unknown>,
-  playAudioResponse: (base64Audio: string, sampleRate: number) => Promise<void>,
+  playAudioResponse: (audio: string | Blob, sampleRate: number) => Promise<void>,
   setLastAudioSignal: (value: string) => void,
 ) => {
   const audio = toPrimitiveString(data.audio) ?? "";
@@ -1167,6 +1170,11 @@ const startVoiceCapture = async (deps: VoiceCaptureDeps): Promise<void> => {
       }
     }, 120);
   } catch (error) {
+    if (deps.onMissingMicrophone && error instanceof DOMException && error.name === "NotFoundError") {
+      releaseAudioResources();
+      deps.onMissingMicrophone();
+      return;
+    }
     console.error("recording error", error);
     if (sentRecordingStart) sendForRecording({ command: "stop_recording" });
     releaseAudioResources();
@@ -1425,6 +1433,7 @@ function createStopRecordingHandler(params: {
 }
 
 function createStartRecordingHandler(params: {
+  onMissingMicrophone?: () => void;
   debugDryRunRequested: boolean;
   debugMode: VoiceDebugSnapshot;
   t: Translator;
@@ -1484,6 +1493,7 @@ function createStartRecordingHandler(params: {
       return;
     }
     return startVoiceCapture({
+      onMissingMicrophone: params.onMissingMicrophone,
       t,
       audioEnabled,
       isVoiceModeEnabled,
@@ -1637,6 +1647,15 @@ function createEnsurePlaybackContextHandler(params: {
   };
 }
 
+function pcmPlaybackBuffer(ctx: AudioContext, encoded: string, sampleRate: number) {
+  const pcm = decodeBase64Pcm16(encoded);
+  if (!pcm.length) return null;
+  const buffer = ctx.createBuffer(1, pcm.length, sampleRate || 22050);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) channel[i] = (pcm[i] ?? 0) / 32768;
+  return buffer;
+}
+
 /** Create a replayable audio handler that discards playback superseded during context setup. */
 function createPlayAudioResponseHandler(params: {
   ensurePlaybackContext: () => Promise<AudioContext | null>;
@@ -1648,7 +1667,7 @@ function createPlayAudioResponseHandler(params: {
   setLastAudioSignal: Dispatch<SetStateAction<string>>;
   setHasReplayAudio: Dispatch<SetStateAction<boolean>>;
   playbackRequestRef: MutableRefObject<number>;
-  lastAudioResponseRef: MutableRefObject<{ audio: string; sampleRate: number } | null>;
+  lastAudioResponseRef: MutableRefObject<{ audio: string | Blob; sampleRate: number } | null>;
   ttsAudioContextRef: MutableRefObject<AudioContext | null>;
   ttsSourceRef: MutableRefObject<AudioBufferSourceNode | null>;
   ttsAnalyserRef: MutableRefObject<AnalyserNode | null>;
@@ -1668,9 +1687,9 @@ function createPlayAudioResponseHandler(params: {
     ttsSourceRef,
     ttsAnalyserRef,
   } = params;
-  return async (base64Audio: string, sampleRate: number) => {
+  return async (audio: string | Blob, sampleRate: number) => {
     const playbackRequest = ++playbackRequestRef.current;
-    lastAudioResponseRef.current = { audio: base64Audio, sampleRate };
+    lastAudioResponseRef.current = { audio, sampleRate };
     setHasReplayAudio(true);
     if (ttsMuted) {
       setPlaybackState("muted");
@@ -1686,18 +1705,16 @@ function createPlayAudioResponseHandler(params: {
         setStatusMessage(t("voice.status.playbackNoAudioContext"));
         return;
       }
-      const pcm16 = decodeBase64Pcm16(base64Audio);
-      if (pcm16.length === 0) {
+      const audioBuffer = typeof audio === "string"
+        ? pcmPlaybackBuffer(ctx, audio, sampleRate)
+        : await ctx.decodeAudioData(await audio.arrayBuffer()).catch(() => null);
+      if (playbackRequest !== playbackRequestRef.current) return;
+      if (!audioBuffer) {
         setPlaybackState("error");
         setStatusMessage(t("voice.status.playbackEmptyBuffer"));
         return;
       }
       releasePlaybackResources();
-      const audioBuffer = ctx.createBuffer(1, pcm16.length, sampleRate || 22050);
-      const channelData = audioBuffer.getChannelData(0);
-      for (let index = 0; index < pcm16.length; index += 1) {
-        channelData[index] = (pcm16[index] ?? 0) / 32768;
-      }
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
       const ttsAnalyser = ctx.createAnalyser();
@@ -1743,7 +1760,7 @@ function voiceQuestion(data: Record<string, unknown>, t: Translator): string {
 function createHandleAudioMessageHandler(params: {
   t: Translator;
   onTranscriptReady?: (text: string) => void;
-  playAudioResponse: (base64Audio: string, sampleRate: number) => Promise<void>;
+  playAudioResponse: (audio: string | Blob, sampleRate: number) => Promise<void>;
   refreshAudioStatus: () => Promise<void>;
   setStatusMessage: Dispatch<SetStateAction<string | null>>;
   setLastAudioSignal: Dispatch<SetStateAction<string>>;
@@ -2499,8 +2516,8 @@ function tryReleasePointer(element: HTMLButtonElement, pointerId: number): void 
 }
 
 function replayLastVoiceResponse(params: {
-  lastAudioResponseRef: MutableRefObject<{ audio: string; sampleRate: number } | null>;
-  playAudioResponse: (base64Audio: string, sampleRate: number) => Promise<void>;
+  lastAudioResponseRef: MutableRefObject<{ audio: string | Blob; sampleRate: number } | null>;
+  playAudioResponse: (audio: string | Blob, sampleRate: number) => Promise<void>;
   setStatusMessage: Dispatch<SetStateAction<string | null>>;
   t: ReturnType<typeof useTranslation>;
 }) {
@@ -2616,7 +2633,7 @@ function VoiceCommandCenterPanel({
   pipelineSwitching = false,
   generationMode = null,
 }: VoiceCommandCenterProps) {
-  const t = useTranslation();
+  const { t, language } = useLanguage();
   const audioEnabled = process.env.NEXT_PUBLIC_ENABLE_AUDIO_INTERFACE === "true";
   const debugMode = useVoiceDebugMode(t);
   const debugDryRunRequested = debugMode.requested;
@@ -2624,6 +2641,7 @@ function VoiceCommandCenterPanel({
   const [connected, setConnected] = useState(false);
   const [isVoiceModeEnabled, setIsVoiceModeEnabled] = useState<boolean>(audioEnabled);
   const [recording, setRecording] = useState(false);
+  const [greetingPending, setGreetingPending] = useState(false);
   const [recordingStarting, setRecordingStarting] = useState(false);
   const microphoneCapability = useSyncExternalStore(subscribeMicrophoneCapability, getMicrophoneCapability, () => "available");
   const [transcription, setTranscription] = useState("");
@@ -2647,8 +2665,8 @@ function VoiceCommandCenterPanel({
   const [lastAudioSignal, setLastAudioSignal] = useState("idle");
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
   useEffect(() => {
-    onTurnBusy?.(recordingStarting || recording || multimodalPending || Boolean(processingStatus) || playbackState === "playing");
-  }, [multimodalPending, onTurnBusy, playbackState, processingStatus, recording, recordingStarting]);
+    onTurnBusy?.(greetingPending || recordingStarting || recording || multimodalPending || Boolean(processingStatus) || playbackState === "playing");
+  }, [greetingPending, multimodalPending, onTurnBusy, playbackState, processingStatus, recording, recordingStarting]);
   const [devDrawerOpen, setDevDrawerOpen] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
@@ -2664,7 +2682,7 @@ function VoiceCommandCenterPanel({
   const recordingRef = useRef(false);
   const recordingStartPendingRef = useRef(false);
   const stopRequestedRef = useRef(false);
-  const lastAudioResponseRef = useRef<{ audio: string; sampleRate: number } | null>(null);
+  const lastAudioResponseRef = useRef<{ audio: string | Blob; sampleRate: number } | null>(null);
   const lastVoiceModeSentRef = useRef<string | null>(null);
   const imageInFlightRef = useRef(false);
   const nativeCancelId = useRef<string | null>(null);
@@ -2825,7 +2843,7 @@ function VoiceCommandCenterPanel({
   );
 
   const playAudioResponse = useCallback(
-    (base64Audio: string, sampleRate: number) =>
+    (audio: string | Blob, sampleRate: number) =>
       createPlayAudioResponseHandler({
         ensurePlaybackContext,
         releasePlaybackResources,
@@ -2840,7 +2858,7 @@ function VoiceCommandCenterPanel({
         ttsAudioContextRef,
         ttsSourceRef,
         ttsAnalyserRef,
-      })(base64Audio, sampleRate),
+      })(audio, sampleRate),
     [
       ensurePlaybackContext,
       releasePlaybackResources,
@@ -2861,6 +2879,47 @@ function VoiceCommandCenterPanel({
     });
   }, [playAudioResponse, t, setStatusMessage]);
 
+  const greetingRequest = useRef<AbortController | null>(null);
+  const greetingEnabled = !debugDryRunActive && !generationMode && !multimodalActive && !voiceImage && !onTranscriptReady;
+  useEffect(() => () => greetingRequest.current?.abort(), []);
+  const playGreeting = useCallback(async () => {
+    if (greetingRequest.current) return;
+    const controller = new AbortController();
+    greetingRequest.current = controller;
+    const request = ++playbackRequestRef.current;
+    const text = t("voice.status.greeting");
+    setGreetingPending(true);
+    setProcessingStatus(null);
+    setTranscription("");
+    setResponseSources([]);
+    setResponse(text);
+    setHasReplayAudio(false);
+    lastAudioResponseRef.current = null;
+    setStatusMessage(t("voice.controls.greeting"));
+    setLastAudioSignal("complete");
+    try {
+      await ensurePlaybackContext();
+      const wav = await speakChatAudio("voice-greeting", text, controller.signal, language, false);
+      if (!controller.signal.aborted && request === playbackRequestRef.current) {
+        await playAudioResponse(wav, 0);
+      }
+    } catch {
+      if (!controller.signal.aborted && greetingRequest.current === controller) {
+        setStatusMessage(t("voice.status.greetingFailed"));
+        setPlaybackState("error");
+      }
+    } finally {
+      greetingRequest.current = null;
+      if (!controller.signal.aborted) setGreetingPending(false);
+    }
+  }, [ensurePlaybackContext, language, playAudioResponse, t]);
+
+  // Image selection must not reconnect the socket that owns the current turn.
+  const emptyInputGreeting = useRef<(() => Promise<void>) | null>(null);
+  useLayoutEffect(() => {
+    emptyInputGreeting.current = greetingEnabled ? playGreeting : null;
+  }, [greetingEnabled, playGreeting]);
+
   const finishNativeCancellation = useCallback((cancelled: boolean) => {
     nativeCancelId.current = null;
     setNativeCancelling(false);
@@ -2879,6 +2938,11 @@ function VoiceCommandCenterPanel({
 
   const applyAudioMessage = useCallback(
     (data: Record<string, unknown>) => {
+      if (emptyInputGreeting.current && data.type === "complete" && !data.multimodal &&
+          (data.status === "no_transcript" || data.no_speech === true)) {
+        void emptyInputGreeting.current();
+        return;
+      }
       if (data.type === "response_text") {
         setResponseSources(voiceResponseSources(data.sources));
         if (data.multimodal === true) {
@@ -3051,6 +3115,7 @@ function VoiceCommandCenterPanel({
     const multimodal = multimodalAvailable && Boolean(image || multimodalActive || generationMode);
     const sent = sendControlMessage({
       ...payload, multimodal, image,
+      ...(greetingEnabled && !multimodal ? { detect_empty_input: true } : {}),
       ...(generationMode ? { generation_mode: generationMode } : {}),
     });
     if (sent && multimodal) {
@@ -3066,11 +3131,12 @@ function VoiceCommandCenterPanel({
       setNativeAudioOnly(false);
     }
     return sent;
-  }, [endMultimodal, generationMode, multimodalActive, multimodalAvailable, sendControlMessage, setNativeAudioOnly, setStatusMessage, t, voiceImage, voiceModePreset]);
+  }, [endMultimodal, generationMode, greetingEnabled, multimodalActive, multimodalAvailable, sendControlMessage, setNativeAudioOnly, setStatusMessage, t, voiceImage, voiceModePreset]);
 
   const startRecording = useCallback(
     () => pipelineSwitching ? Promise.resolve() :
       createStartRecordingHandler({
+        onMissingMicrophone: greetingEnabled ? playGreeting : undefined,
         debugDryRunRequested,
         debugMode,
         t,
@@ -3099,6 +3165,8 @@ function VoiceCommandCenterPanel({
       })(),
     [
       pipelineSwitching,
+      greetingEnabled,
+      playGreeting,
       debugDryRunRequested,
       debugMode,
       ensurePlaybackContext,
@@ -3248,7 +3316,7 @@ function VoiceCommandCenterPanel({
   );
 
   const [avatarVisible, setAvatarVisible] = useState(true);
-  const avatarAvailable = process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED !== "false"
+  const avatarAvailable = !debugDryRunRequested && process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED !== "false"
     && viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && renderDiagnostics.mode === "off";
 
   /** Clear the attached image and multimodal state when leaving voice mode. */
@@ -3269,8 +3337,8 @@ function VoiceCommandCenterPanel({
         <ConsoleAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
       )}
       <Panel
-        title={t("voice.page.title")}
-        description={t("voice.page.description")}
+        className="min-w-0 max-sm:px-3"
+        title={t("voice.controls.voiceChat")}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={connectionBadge.tone}>{t(connectionBadge.label)}</Badge>
@@ -3284,7 +3352,7 @@ function VoiceCommandCenterPanel({
                 title={t("voice.controls.diagnostics")}
                 aria-label={t("voice.controls.diagnostics")}
               >
-                ⚙
+                <Settings size={15} aria-hidden />
               </Button>
             )}
           </div>
@@ -3337,32 +3405,37 @@ function VoiceCommandCenterPanel({
           )}
 
           {multimodalAvailable && (
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl box-muted p-3 text-sm">
-              <label className="flex min-w-0 flex-col gap-1">
-                {t("voice.multimodal.attachImage")}
-                <input
-                  type="file"
-                  accept={VOICE_IMAGE_ACCEPT}
-                  className="max-w-full"
-                  disabled={recording || multimodalPending || cameraBusy}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    if (file) chooseImage(file);
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
-              <VoiceCameraButton className="inline-flex items-center gap-2 rounded border px-2 py-1 disabled:opacity-50"
+            <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-2xl box-muted p-3 text-sm">
+              <span className="mr-auto text-sm font-medium text-theme-primary max-sm:w-full">{t("voice.multimodal.attachImage")}</span>
+              <Button asChild size="sm" variant="outline" className="justify-center max-sm:w-full has-[:focus-visible]:ring-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                <label>
+                  <ImagePlus size={15} aria-hidden />
+                  {t("voice.multimodal.chooseImage")}
+                  <input
+                    type="file"
+                    aria-label={t("voice.multimodal.attachImage")}
+                    accept={VOICE_IMAGE_ACCEPT}
+                    className="sr-only"
+                    disabled={recording || multimodalPending || cameraBusy}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      if (file) chooseImage(file);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+              </Button>
+              <VoiceCameraButton
                 disabled={recording || multimodalPending || pipelineSwitching} onBusy={setCameraBusy} onCapture={chooseImage} />
               {voiceImage && voiceImage.status !== "invalid" && (
-                <>
-                  <span className="min-w-0 break-all">{voiceImage.name}</span>
+                <div className="flex w-full items-center gap-2 border-t border-theme pt-2">
+                  <span className="min-w-0 flex-auto basis-1/2 break-all text-xs text-theme-secondary">{voiceImage.name}</span>
                   <Button type="button" size="xs" variant="outline" onClick={clearImage} disabled={recording || multimodalPending || cameraBusy}>
                     {t("voice.multimodal.removeImage")}
                   </Button>
-                </>
+                </div>
               )}
-              {voiceImage?.status === "invalid" && <p role="alert">{t("voice.multimodal.invalidImage")}</p>}
+              {voiceImage?.status === "invalid" && <p role="alert" className="w-full text-xs text-rose-400">{t("voice.multimodal.invalidImage")}</p>}
               {multimodalActive && (
                 <MultimodalSessionControls generationMode={generationMode} onEnd={endDialogue}
                   disabled={recording || multimodalPending} t={t} />
@@ -3380,7 +3453,7 @@ function VoiceCommandCenterPanel({
             size="md"
             className={`w-full justify-center rounded-2xl border px-4 py-6 text-lg font-semibold transition ${viewState.recordingButtonClass}`}
             disabled={!viewState.effectiveConnected || !viewState.effectiveIsVoiceModeEnabled
-              || microphoneBlocked
+              || microphoneBlocked || greetingPending
               || (!viewState.effectiveRecording && !canStartRecording)}
           >
             🎙 {viewState.recordingButtonLabel}
@@ -3410,7 +3483,7 @@ function VoiceCommandCenterPanel({
               size="xs"
               variant="outline"
               onClick={() => setTtsMuted((current) => !current)}
-              disabled={!viewState.effectiveAudioEnabled}
+              disabled={!viewState.effectiveAudioEnabled || greetingPending}
             >
               {ttsMuted ? t("voice.controls.ttsMuted") : t("voice.controls.ttsOn")}
             </Button>
@@ -3423,6 +3496,13 @@ function VoiceCommandCenterPanel({
             >
               {t("voice.controls.replay")}
             </Button>
+            {greetingEnabled && (
+              <Button type="button" size="xs" variant="outline" onClick={() => void playGreeting()}
+                disabled={!viewState.effectiveAudioEnabled || recordingStarting || recording || greetingPending
+                  || Boolean(processingStatus) || pipelineSwitching || playbackState === "playing"}>
+                {t("voice.controls.greeting")}
+              </Button>
+            )}
             {playbackState === "playing" && (
               <Button
                 type="button"
@@ -3453,7 +3533,7 @@ function VoiceCommandCenterPanel({
           <div className="rounded-2xl box-muted p-3 text-xs text-zinc-300">
             <p className="text-caption">{t("voice.controls.ttsVoice")}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <div className="min-w-[260px] flex-1">
+              <div className="min-w-0 flex-auto basis-[260px]">
                 <Select
                   value={selectedTtsModelPath}
                   onValueChange={(value) => {

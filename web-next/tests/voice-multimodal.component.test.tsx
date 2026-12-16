@@ -466,3 +466,39 @@ it("Full sends native generation modes, plays audio-only replies and resets the 
   await act(async () => fireEvent.click(replay));
   await screen.findByRole("button", { name: "Zatrzymaj odtwarzanie" });
 });
+
+it("plays a local greeting on missing input, replays it and preserves real errors", async (test) => {
+  installVoiceEnvironment(test);
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  let plays = 0;
+  test.after(replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/chat/audio/speak")) return originalFetch(url, init);
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.prefer_native, false);
+    assert.match(body.text, /Tu Venom/);
+    requests++;
+    return new Response(new Uint8Array([1, 2]));
+  }));
+  test.after(replaceProperty(VoiceAudioContext.prototype, "decodeAudioData", async () => ({})));
+  test.after(replaceProperty(VoiceAudioContext.prototype, "createBufferSource", () => ({
+    connect() {}, disconnect() {}, start() { plays++; }, stop() {},
+  })));
+  test.after(replaceProperty(navigator.mediaDevices, "getUserMedia", async () => {
+    throw new DOMException("missing", "NotFoundError");
+  }));
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole("button", { name: /Przytrzymaj i mów/ });
+  await act(async () => { fireEvent.pointerDown(record); });
+  await waitFor(() => assert.equal(plays, 1));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Odtwórz" })); });
+  await waitFor(() => assert.equal(plays, 2));
+  assert.equal(requests, 1);
+  await act(async () => socket.receive({ type: "complete", status: "no_transcript" }));
+  await waitFor(() => assert.equal(plays, 3));
+  await act(async () => socket.receive({ type: "error", message: "runtime unavailable" }));
+  assert.equal(requests, 2);
+});

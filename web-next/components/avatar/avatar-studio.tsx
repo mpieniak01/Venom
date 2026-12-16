@@ -1,5 +1,6 @@
 "use client";
 
+import { publishAvatar, watchAvatar } from "@/lib/avatar/conversation-profile";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { AudioLines, ChevronDown, Crosshair, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { AvatarSkin } from "./avatar-skin";
 import { AvatarSpeechComparison, useAvatarSpeech } from "./avatar-speech";
 import { useAvatarOperation } from "./use-avatar-operation";
 import {
-  avatarAppearance, conversationAvatarProfileChangedEvent, readConversationAvatarProfile, saveConversationAvatarProfile,
+  avatarAppearance, readConversationAvatarProfile,
   type AvatarAppearance, type AvatarFaceAppearance, type AvatarFaceRegion, type AvatarLibraryEntry,
   type ConversationAvatarProfile,
 } from "@/lib/avatar/model-library";
@@ -185,33 +186,29 @@ function useConversationProfile() {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  const [legacy, setLegacy] = useState<ConversationAvatarProfile>();
+  const [offline, setOffline] = useState(false);
   useEffect(() => {
-    let revision = 0;
-    function refresh() {
-      const current = ++revision;
-      void readConversationAvatarProfile().then((saved) => {
-        if (revision === current) setProfile(saved);
+    let active = true;
+    const stop = watchAvatar((shared) => {
+      setOffline(false);
+      setProfile(shared?.profile);
+      if (!shared) void readConversationAvatarProfile().then(local => {
+        if (active) setLegacy(local);
       }).catch(() => undefined);
-    }
-    refresh();
-    window.addEventListener(conversationAvatarProfileChangedEvent, refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      revision++;
-      window.removeEventListener(conversationAvatarProfileChangedEvent, refresh);
-      window.removeEventListener("focus", refresh);
-    };
+    }, false, () => setOffline(true));
+    return () => { active = false; stop(); };
   }, []);
 
   async function save(next: ConversationAvatarProfile) {
     setSaving(true);
     setFailed(false);
-    try { await saveConversationAvatarProfile(next); }
+    try { await publishAvatar(next); }
     catch { setFailed(true); }
     finally { setSaving(false); }
   }
 
-  return { profile, saving, failed, save };
+  return { profile, saving, failed: failed || offline, save, legacy: profile ? undefined : legacy };
 }
 
 function useAvatarEffectPreview(modelId: string | undefined, effects: ReturnType<typeof useAvatarEffects>) {
@@ -339,6 +336,12 @@ export function AvatarStudio() {
               {conversation.failed && <p role="alert" className="text-sm text-amber-300">{t("avatar.conversationError")}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
+              {conversation.legacy && (
+                <Button size="sm" variant="secondary" disabled={conversation.saving}
+                  onClick={() => conversation.legacy && void conversation.save(conversation.legacy)}>
+                  {t("avatar.conversationMigrate", { name: conversation.legacy.modelName })}
+                </Button>
+              )}
               <Button size="sm" variant="secondary" disabled={library.busy}
                 onClick={() => {
                   resetPreview();

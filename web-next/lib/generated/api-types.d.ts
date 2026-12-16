@@ -1198,6 +1198,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/avatar/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Profile */
+        get: operations["read_profile_api_v1_avatar_profile_get"];
+        put?: never;
+        /** Publish Profile */
+        post: operations["publish_profile_api_v1_avatar_profile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/avatar/profile/assets/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Asset */
+        get: operations["read_asset_api_v1_avatar_profile_assets__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/materials": {
         parameters: {
             query?: never;
@@ -5270,6 +5305,24 @@ export interface components {
              */
             external_connections: components["schemas"]["ApiConnection"][];
         };
+        /** Appearance */
+        Appearance: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "neural" | "clay" | "pearl" | "copper" | "natural" | "original" | "color" | "texture";
+            /** Color */
+            color: string;
+            /** Skinpreset */
+            skinPreset?: ("marble" | "malachite") | null;
+            /** Overlay */
+            overlay?: boolean | null;
+            /** Overlaystrength */
+            overlayStrength?: number | null;
+            face?: components["schemas"]["Face"] | null;
+            naturalFace?: components["schemas"]["Face"] | null;
+        };
         /**
          * AppliedChange
          * @description Record of an applied change.
@@ -5755,6 +5808,19 @@ export interface components {
              * @default false
              */
             reconcile: boolean;
+        };
+        /** Body_publish_profile_api_v1_avatar_profile_post */
+        Body_publish_profile_api_v1_avatar_profile_post: {
+            /** Profile */
+            profile: string;
+            /** Model */
+            model?: string | null;
+            /** Skin */
+            skin?: string | null;
+            /** Iris */
+            iris?: string | null;
+            /** Lips */
+            lips?: string | null;
         };
         /** CacheFlushResponse */
         CacheFlushResponse: {
@@ -6412,6 +6478,21 @@ export interface components {
             /** Pending Changes */
             pending_changes?: string[];
         };
+        /** ConversationProfile */
+        ConversationProfile: {
+            /** Modelid */
+            modelId: string;
+            /** Modelname */
+            modelName: string;
+            appearance: components["schemas"]["Appearance"];
+            effect: components["schemas"]["Effect"];
+            /** Effectsvisible */
+            effectsVisible: boolean;
+            /** Haseffect */
+            hasEffect?: boolean | null;
+            /** Front */
+            front?: ("+Z" | "+X" | "−Z" | "−X") | null;
+        };
         /**
          * CostModeRequest
          * @description Request do zmiany trybu kosztowego.
@@ -6489,6 +6570,25 @@ export interface components {
             /** Plan Id */
             plan_id?: string | null;
         };
+        /** Effect */
+        Effect: {
+            /** Surface */
+            surface?: ("crystal" | "eclipse" | "cyber" | "lattice" | "nova" | "hologram") | null;
+            origin?: components["schemas"]["Origin"] | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "horizontal" | "vertical";
+            /** Gradation */
+            gradation: number;
+            /** Density */
+            density: number;
+            /** Glow */
+            glow: number;
+            /** Speed */
+            speed: number;
+        };
         /**
          * EventsResponse
          * @description Model odpowiedzi z listą wydarzeń.
@@ -6520,6 +6620,11 @@ export interface components {
             };
         } & {
             [key: string]: unknown;
+        };
+        /** Face */
+        Face: {
+            iris?: components["schemas"]["Region"] | null;
+            lips?: components["schemas"]["Region"] | null;
         };
         /**
          * FeedbackLogsResponse
@@ -8311,6 +8416,29 @@ export interface components {
              */
             accept_new_host_key: boolean;
         };
+        /** Origin */
+        Origin: {
+            /** Point */
+            point: [
+                number,
+                number,
+                number
+            ];
+            /** Meshindex */
+            meshIndex?: number | null;
+            /** Triangle */
+            triangle?: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Barycentric */
+            barycentric?: [
+                number,
+                number,
+                number
+            ] | null;
+        };
         /** PlanRequest */
         PlanRequest: {
             /** Duration Minutes */
@@ -8433,6 +8561,24 @@ export interface components {
          * @enum {string}
          */
         ReasonCode: "success_hot_swap" | "success_restart_pending" | "invalid_configuration" | "incompatible_combination" | "dependency_missing" | "service_unavailable" | "forbidden_transition" | "invalid_state" | "resource_not_found" | "kernel_runtime_mismatch" | "provider_model_mismatch" | "embedding_incompatible" | "intent_mode_conflict" | "operation_in_progress" | "operation_completed" | "operation_failed" | "operation_cancelled";
+        /** Region */
+        Region: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "original" | "color" | "texture";
+            /** Color */
+            color: string;
+            /** Strength */
+            strength: number;
+            /** Sclera */
+            sclera?: ("auto" | "white" | "off") | null;
+            /** Irispreset */
+            irisPreset?: ("brown" | "brownlight" | "green" | "bluegreen" | "grey" | "ice" | "lightblue" | "blue" | "deepblue") | null;
+            /** Lippreset */
+            lipPreset?: ("rose" | "peach" | "cocoa") | null;
+        };
         /**
          * ResourceChange
          * @description Single resource change in a plan.
@@ -8718,6 +8864,16 @@ export interface components {
             session_id?: string | null;
             /** History */
             history?: components["schemas"]["HistoryMessage"][];
+        };
+        /** Snapshot */
+        Snapshot: {
+            /** Revision */
+            revision: string;
+            profile: components["schemas"]["ConversationProfile"];
+            /** Assets */
+            assets: {
+                [key: string]: string;
+            };
         };
         /**
          * SourceType
@@ -11660,6 +11816,90 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_profile_api_v1_avatar_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Snapshot"] | null;
+                };
+            };
+        };
+    };
+    publish_profile_api_v1_avatar_profile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_publish_profile_api_v1_avatar_profile_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Snapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_asset_api_v1_avatar_profile_assets__key__get: {
+        parameters: {
+            query: {
+                revision: string;
+            };
+            header?: never;
+            path: {
+                key: "model" | "skin" | "iris" | "lips";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -1,0 +1,104 @@
+import {
+  builtInAvatarModels, conversationAvatarProfileChangedEvent, readAvatarModelFile,
+  type ConversationAvatarProfile,
+} from "./model-library";
+
+const endpoint = "/api/v1/avatar/profile";
+type Asset = "model" | "skin" | "iris" | "lips";
+type Snapshot = {
+  revision: string;
+  profile: ConversationAvatarProfile;
+  assets: Partial<Record<Asset, string>>;
+};
+export type SharedAvatar = { profile: ConversationAvatarProfile; model?: File };
+
+function faceOf({ appearance }: ConversationAvatarProfile) {
+  return appearance.mode === "natural" ? appearance.naturalFace : appearance.face;
+}
+
+export async function publishAvatar(profile: ConversationAvatarProfile) {
+  const data = new FormData();
+  const { appearance, modelId } = profile;
+  const face = faceOf(profile);
+  const natural = appearance.mode === "natural";
+  const active = { ...appearance, face: natural ? undefined : face, naturalFace: natural ? face : undefined };
+  data.set("profile", JSON.stringify({ ...profile, appearance: active },
+    (key, value) => key === "texture" ? undefined : value));
+  if (!builtInAvatarModels.some(entry => entry.id === modelId)) {
+    data.set("model", await readAvatarModelFile(modelId));
+  }
+  if (appearance.mode === "texture" && appearance.texture) data.set("skin", appearance.texture);
+  for (const key of ["iris", "lips"] as const) {
+    const region = face?.[key];
+    if (region?.mode === "texture" && region.texture) data.set(key, region.texture);
+  }
+  const response = await fetch(endpoint, { method: "POST", body: data });
+  if (!response.ok) throw new Error("Avatar publication failed");
+  window.dispatchEvent(new Event(conversationAvatarProfileChangedEvent));
+}
+
+async function download(snapshot: Snapshot, key: Asset) {
+  const name = snapshot.assets[key];
+  if (!name) return undefined;
+  const response = await fetch(`${endpoint}/assets/${key}?revision=${snapshot.revision}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("Avatar asset unavailable");
+  const extension = name.split(".").pop();
+  const type = key === "model" ? "application/octet-stream" : `image/${extension === "jpg" ? "jpeg" : extension}`;
+  return new File([await response.blob()], name, { type });
+}
+
+async function resolveSnapshot(snapshot: Snapshot): Promise<SharedAvatar> {
+  const { profile } = snapshot;
+  const face = faceOf(profile);
+  const [model, skin, iris, lips] = await Promise.all(
+    (["model", "skin", "iris", "lips"] as const).map(key => download(snapshot, key)),
+  );
+  if (skin) profile.appearance.texture = skin;
+  if (iris && face?.iris) face.iris.texture = iris;
+  if (lips && face?.lips) face.lips.texture = lips;
+  return { profile, model };
+}
+
+// Studio needs only the published name. Never replace its working copy.
+export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAssets: boolean,
+                            onFailure: () => void) {
+  let revision: string | null | undefined;
+  let generation = 0;
+  let offline = false;
+  let timer: number;
+  async function refresh() {
+    window.clearTimeout(timer);
+    const current = ++generation;
+    if (document.hidden && revision !== undefined) return;
+    try {
+      const response = await fetch(endpoint, { cache: "no-store" });
+      if (!response.ok) throw new Error("Avatar profile unavailable");
+      const snapshot: Snapshot | null = await response.json();
+      const next = snapshot?.revision ?? null;
+      if (current !== generation || (revision === next && !offline)) return;
+      const avatar = snapshot && includeAssets ? await resolveSnapshot(snapshot) : snapshot;
+      if (current !== generation) return;
+      revision = next;
+      offline = false;
+      onChange(avatar ?? undefined);
+    } catch {
+      if (current === generation) {
+        offline = true;
+        onFailure();
+      }
+    } finally {
+      if (current === generation && !document.hidden) timer = window.setTimeout(refresh, 5000);
+    }
+  }
+  void refresh();
+  window.addEventListener(conversationAvatarProfileChangedEvent, refresh);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    generation++;
+    window.clearTimeout(timer);
+    window.removeEventListener(conversationAvatarProfileChangedEvent, refresh);
+    window.removeEventListener("focus", refresh);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}

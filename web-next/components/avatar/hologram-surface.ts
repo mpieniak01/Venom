@@ -13,7 +13,7 @@ export const hologramSurface = `
   float axis = uVertical ? p.y : p.x;
   float travel = uHasOrigin ? length(delta * (uVertical ? vec3(1.6, 1., 1.) : vec3(1., 1.6, 1.))) : axis;
   float focus = uHasOrigin ? 1.0 - smoothstep(0.02, mix(0.92, 0.3, uGradation), travel) : 0.0;
-  float wave = pow(0.5 + 0.5 * cos(10.0 * travel - uTime), 8.0);
+  float wave = pow(0.5 + 0.5 * cos(10.0 * travel - uSweepTime), 8.0);
   float scan = energy * (0.72 + wave * 0.45 + 2.4 * focus);
 
   // The grazing light picks out the jaw, temples and folds of the face.
@@ -84,7 +84,7 @@ export const hologramSurface = `
     trace = max(trace, power * (line + 0.075 * exp(-90.0 * dist)) * (0.65 + 0.57 * streak));
   }
   light += ice * scan * trace * smoothstep(0.1, 0.30, p.z);
-  float flare = pow(0.5 + 0.5 * cos(46.0 * p.y - uTime + 4.0 * p.x), 14.0);
+  float flare = pow(0.5 + 0.5 * cos(46.0 * p.y - uSweepTime + 4.0 * p.x), 14.0);
   light += ice * scan * side * front * flare * (0.2 * trace + 1.3 * packets);
 
   // Dark irises under a bright upper lid, fine lashes and translucent brows.

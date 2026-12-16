@@ -2711,3 +2711,29 @@ async def test_native_full_rejects_unsupported_start_without_cascade(
     assert event["reason_code"] == reason
     assert "native_task" not in handler.active_connections[1]
     cascade.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("samples, level", [(0, 0), (1600, 3000), (16000, 4)])
+async def test_empty_voice_input_completes_before_inference(
+    monkeypatch, tmp_path, samples, level
+):
+    handler = _make_handler()
+    _add_connection(handler, 1)
+    send = AsyncMock()
+    monkeypatch.setattr(handler, "_send_json", send)
+    await handler._start_recording(
+        1, {"format": "mediarecorder", "detect_empty_input": True}
+    )
+    if samples:
+        handler.active_connections[1]["audio_bytes_buffer"] = [b"encoded"]
+        monkeypatch.setattr(
+            handler, "_persist_encoded_voice_session", lambda *_: tmp_path
+        )
+        monkeypatch.setattr(
+            handler,
+            "_load_wav_int16",
+            lambda _: (np.full(samples, level, np.int16), 16000),
+        )
+    await handler._stop_recording(1, None)
+    send.assert_called_with(1, {"type": "complete", "status": "no_transcript"})

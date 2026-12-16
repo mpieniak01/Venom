@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
@@ -91,10 +92,15 @@ export function VoiceCameraButton({ className, disabled, onBusy, onCapture }: Pr
     }
   };
 
-  return <>
+  const trigger = (
     <button type="button" className={className} disabled={disabled || busy} onClick={() => void takePicture()}>
       <Camera size={15} aria-hidden />{t(busy ? "voice.multimodal.cameraPending" : "voice.multimodal.captureCamera")}
     </button>
+  );
+  return <>
+    {className ? trigger : (
+      <Button asChild size="sm" variant="outline" className="justify-center max-sm:w-full">{trigger}</Button>
+    )}
     {failed && <p role="alert">{t("voice.multimodal.cameraFailed")}</p>}
   </>;
 }

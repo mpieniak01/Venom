@@ -13,7 +13,10 @@ import {
   avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
   setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
-import { animateAvatarFace, avatarLayers, avatarStageEffects, chatAvatarState, initialAvatarPose, updateAvatarPose } from "../components/avatar/avatar-state";
+import {
+  animateAvatarFace, avatarLayers, avatarLighting, avatarStageEffects, avatarStates,
+  chatAvatarState, initialAvatarPose, updateAvatarPose,
+} from "../components/avatar/avatar-state";
 import { avatarSpeechJaw } from "../components/avatar/avatar-speech-timeline";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
@@ -60,6 +63,18 @@ it("follows the current chat turn after a failure without clearing the conversat
   assert.equal(chatAvatarState([failed, retry, completed], false), "IDLE");
   assert.equal(chatAvatarState([failed, retry, { ...completed, policyBlocked: true }], false), "ERROR");
   assert.equal(chatAvatarState([failed, retry, { ...completed, status: "CANCELLED" }], false), "IDLE");
+});
+
+it("boosts idle light only in conversation and preserves alert and offline signals", () => {
+  const idle = avatarLighting("IDLE", true);
+  assert.ok(idle.activity > avatarStates.IDLE.activity && idle.tempo > avatarStates.IDLE.tempo);
+  assert.ok(idle.activity < avatarLighting("LISTENING", true).activity);
+  const states = ["IDLE", "LISTENING", "THINKING", "SPEAKING"] as const;
+  assert.equal(new Set(states.map(state => avatarLighting(state, true).color)).size, states.length);
+  for (const state of states) assert.equal(avatarLighting(state, false), avatarStates[state]);
+  for (const state of ["ERROR", "OFFLINE", "SWARM"] as const) {
+    assert.equal(avatarLighting(state, true), avatarStates[state]);
+  }
 });
 
 it("rests with open eyes and a closed jaw, retaining automatic speech and active blinking", () => {

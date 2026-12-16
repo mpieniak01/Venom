@@ -36,7 +36,7 @@ export const crystalSurface = `
 
   float axis = uVertical ? p.y : -p.x;
   float cluster = sin(dot(p, vec3(13.0, 8.0, 17.0))) * sin(dot(p, vec3(-6.0, 19.0, 11.0)));
-  float wave = 0.5 + 0.5 * sin(axis * 12.0 + p.z * 7.0 + cluster * 2.0 - uTime);
+  float wave = 0.5 + 0.5 * sin(axis * 12.0 + p.z * 7.0 + cluster * 2.0 - uSweepTime);
   float pulse = wave * wave * (0.25 + 0.75 * uActivity);
   float cyan = step(0.76 - 0.16 * cluster + 0.12 * lit, hue) * detail;
   vec3 base = vec3(0.12, 0.17, 0.21) * relief + teal * rim * 0.085;

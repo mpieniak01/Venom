@@ -2748,6 +2748,124 @@
         }
       }
     },
+    "/api/v1/avatar/profile": {
+      "get": {
+        "tags": [
+          "avatar"
+        ],
+        "summary": "Read Profile",
+        "operationId": "read_profile_api_v1_avatar_profile_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Snapshot"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Profile Api V1 Avatar Profile Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "avatar"
+        ],
+        "summary": "Publish Profile",
+        "operationId": "publish_profile_api_v1_avatar_profile_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_publish_profile_api_v1_avatar_profile_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/avatar/profile/assets/{key}": {
+      "get": {
+        "tags": [
+          "avatar"
+        ],
+        "summary": "Read Asset",
+        "operationId": "read_asset_api_v1_avatar_profile_assets__key__get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "model",
+                "skin",
+                "iris",
+                "lips"
+              ],
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chat/materials": {
       "post": {
         "tags": [
@@ -11418,6 +11536,94 @@
         ],
         "title": "ApiMapResponse"
       },
+      "Appearance": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "neural",
+              "clay",
+              "pearl",
+              "copper",
+              "natural",
+              "original",
+              "color",
+              "texture"
+            ],
+            "title": "Mode"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          },
+          "skinPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "marble",
+                  "malachite"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skinpreset"
+          },
+          "overlay": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlay"
+          },
+          "overlayStrength": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlaystrength"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Face"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "naturalFace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Face"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "color"
+        ],
+        "title": "Appearance"
+      },
       "AppliedChange": {
         "properties": {
           "resource_type": {
@@ -12510,6 +12716,68 @@
         "additionalProperties": false,
         "type": "object",
         "title": "BillingRequest"
+      },
+      "Body_publish_profile_api_v1_avatar_profile_post": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "maxLength": 16384,
+            "title": "Profile"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "skin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skin"
+          },
+          "iris": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iris"
+          },
+          "lips": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "Body_publish_profile_api_v1_avatar_profile_post"
       },
       "CacheFlushResponse": {
         "properties": {
@@ -13924,6 +14192,69 @@
         "title": "ControlStateResponse",
         "description": "Response from state endpoint."
       },
+      "ConversationProfile": {
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Modelid"
+          },
+          "modelName": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Modelname"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/Appearance"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/Effect"
+          },
+          "effectsVisible": {
+            "type": "boolean",
+            "title": "Effectsvisible"
+          },
+          "hasEffect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Haseffect"
+          },
+          "front": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "+Z",
+                  "+X",
+                  "−Z",
+                  "−X"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front"
+          }
+        },
+        "type": "object",
+        "required": [
+          "modelId",
+          "modelName",
+          "appearance",
+          "effect",
+          "effectsVisible"
+        ],
+        "title": "ConversationProfile"
+      },
       "CostModeRequest": {
         "properties": {
           "enable": {
@@ -14073,6 +14404,80 @@
         "type": "object",
         "title": "DetachRequest"
       },
+      "Effect": {
+        "properties": {
+          "surface": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "crystal",
+                  "eclipse",
+                  "cyber",
+                  "lattice",
+                  "nova",
+                  "hologram"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surface"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "horizontal",
+              "vertical"
+            ],
+            "title": "Direction"
+          },
+          "gradation": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gradation"
+          },
+          "density": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Density"
+          },
+          "glow": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Glow"
+          },
+          "speed": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Speed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "gradation",
+          "density",
+          "glow",
+          "speed"
+        ],
+        "title": "Effect"
+      },
       "EventsResponse": {
         "properties": {
           "events": {
@@ -14133,6 +14538,32 @@
         "type": "object",
         "title": "ExecutionModeKPIResponse",
         "description": "Execution mode planner KPI payload for operational dashboarding."
+      },
+      "Face": {
+        "properties": {
+          "iris": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Region"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lips": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Region"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "Face"
       },
       "FeedbackLogsResponse": {
         "properties": {
@@ -18687,6 +19118,92 @@
         ],
         "title": "OrderRequest"
       },
+      "Origin": {
+        "properties": {
+          "point": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Point"
+          },
+          "meshIndex": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meshindex"
+          },
+          "triangle": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triangle"
+          },
+          "barycentric": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barycentric"
+          }
+        },
+        "type": "object",
+        "required": [
+          "point"
+        ],
+        "title": "Origin"
+      },
       "PlanRequest": {
         "properties": {
           "duration_minutes": {
@@ -19025,6 +19542,91 @@
         ],
         "title": "ReasonCode",
         "description": "Reason codes for operation results."
+      },
+      "Region": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "original",
+              "color",
+              "texture"
+            ],
+            "title": "Mode"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          },
+          "strength": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Strength"
+          },
+          "sclera": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "white",
+                  "off"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sclera"
+          },
+          "irisPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "brown",
+                  "brownlight",
+                  "green",
+                  "bluegreen",
+                  "grey",
+                  "ice",
+                  "lightblue",
+                  "blue",
+                  "deepblue"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irispreset"
+          },
+          "lipPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "rose",
+                  "peach",
+                  "cocoa"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lippreset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "color",
+          "strength"
+        ],
+        "title": "Region"
       },
       "ResourceChange": {
         "properties": {
@@ -19794,6 +20396,39 @@
         ],
         "title": "SimpleChatRequest",
         "description": "Request for simple chat streaming."
+      },
+      "Snapshot": {
+        "properties": {
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ConversationProfile"
+          },
+          "assets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "model",
+                "skin",
+                "iris",
+                "lips"
+              ]
+            },
+            "type": "object",
+            "title": "Assets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "profile",
+          "assets"
+        ],
+        "title": "Snapshot"
       },
       "SourceType": {
         "type": "string",

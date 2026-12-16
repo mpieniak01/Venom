@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { ChevronDown, ChevronUp, Grip, PanelRight, ScanFace, SquareArrowOutUpRight, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "@/lib/i18n";
@@ -8,11 +8,9 @@ import { horizontalAvatarEffect } from "@/lib/avatar/effect-presets";
 import {
   avatarAppearance,
   builtInAvatarModels,
-  conversationAvatarProfileChangedEvent,
-  readAvatarModelFile,
-  readConversationAvatarProfile,
   type ConversationAvatarProfile,
 } from "@/lib/avatar/model-library";
+import { watchAvatar } from "@/lib/avatar/conversation-profile";
 import { useAvatarAppearanceTextures } from "./avatar-appearance-textures";
 import { AvatarStage } from "./avatar-stage";
 import type { AvatarModelSource } from "./avatar-model";
@@ -34,42 +32,17 @@ const defaultAvatar: ResolvedProfile = {
   },
 };
 
-async function loadAvatar(previous?: ResolvedProfile): Promise<ResolvedProfile> {
-  const profile = await readConversationAvatarProfile();
-  if (!profile) return defaultAvatar;
-  if (previous?.profile.modelId === profile.modelId) {
-    return { profile, source: previous.source };
-  }
-  const builtIn = builtInAvatarModels.find(({ id }) => id === profile.modelId);
-  return { profile, source: builtIn?.url ?? await readAvatarModelFile(profile.modelId) };
-}
-
 function useConversationAvatar() {
   const [avatar, setAvatar] = useState<ResolvedProfile>();
-  useEffect(() => {
-    let generation = 0;
-    let currentAvatar: ResolvedProfile | undefined;
-    const refresh = () => {
-      const current = ++generation;
-      void loadAvatar(currentAvatar).catch(() => defaultAvatar).then((next) => {
-        if (current !== generation) return;
-        currentAvatar = next;
-        setAvatar(next);
-      });
-    };
-    refresh();
-    window.addEventListener(conversationAvatarProfileChangedEvent, refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      generation++;
-      window.removeEventListener(conversationAvatarProfileChangedEvent, refresh);
-      window.removeEventListener("focus", refresh);
-    };
-  }, []);
+  useEffect(() => watchAvatar((shared) => {
+    if (!shared) return setAvatar(defaultAvatar);
+    const { profile, model } = shared;
+    setAvatar({ profile, source: model ?? tripo.url });
+  }, true, () => setAvatar(previous => previous ?? defaultAvatar)), []);
   return avatar;
 }
 
-function ConversationScene({ avatar, state, getSpeechJaw }: Readonly<{
+const ConversationScene = memo(function ConversationScene({ avatar, state, getSpeechJaw }: Readonly<{
   avatar: ResolvedProfile;
   state: AvatarState;
   getSpeechJaw?: () => number | undefined;
@@ -93,7 +66,7 @@ function ConversationScene({ avatar, state, getSpeechJaw }: Readonly<{
         },
       }} />
   );
-}
+});
 
 function fitPosition(position: Position, panel: HTMLElement): Position {
   const edge = 8;

@@ -1,13 +1,15 @@
 import type { NextConfig } from "next";
-import { nextDistDir } from "./scripts/build-paths.mjs";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
+import { nextDistDir, prepareNextTsconfig } from "./scripts/build-paths.mjs";
 import { localAdminApiOrigin, trustedLanDevOrigins } from "./scripts/transport-config.mjs";
 
 const TURBOPACK_ROOT = __dirname;
 const WATCH_POLL_INTERVAL_MS = Number(process.env.NEXT_WATCH_POLL_INTERVAL_MS || "1000");
+const distDir = nextDistDir();
 
 const nextConfig: NextConfig = {
   transpilePackages: ["humanforge"],
-  distDir: nextDistDir(),
+  distDir,
   allowedDevOrigins: trustedLanDevOrigins(),
   env: {
     NEXT_PUBLIC_TRANSPORT_PROFILE: process.env.VENOM_OPERATOR_ACCESS || "secure",
@@ -31,4 +33,12 @@ const nextConfig: NextConfig = {
   // API and WS use the streaming Node entry (scripts/serve-with-proxy.mjs).
 };
 
-export default nextConfig;
+export default function configureNext(phase: string): NextConfig {
+  if (phase === PHASE_DEVELOPMENT_SERVER || phase === PHASE_PRODUCTION_BUILD) {
+    return {
+      ...nextConfig,
+      typescript: { tsconfigPath: prepareNextTsconfig(__dirname, distDir) },
+    };
+  }
+  return nextConfig;
+}

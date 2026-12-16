@@ -100,6 +100,11 @@ web-next/test-results/
 web-next/playwright-report/
 web-next/public/test/
 web-next/optional-modules/
+/web-next/lib/generated/optional-modules.generated.ts
+/web-next/lib/generated/optional-module-components.generated.server.ts
+/web-next/public/meta.json
+/web-next/next-env.d.ts
+/web-next/tsconfig.next*.generated.json
 
 # runtime pid files
 .web-next.pid

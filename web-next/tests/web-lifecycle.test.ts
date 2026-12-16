@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import http from "node:http";
 import { afterEach, mock, test } from "node:test";
 import { lifecycleConfig, buildArtifact, verifyArtifact, startUI, stopUI, rollbackUI, uiStatus, alive } from "../scripts/web-lifecycle.mjs";
+import { prepareNextTsconfig } from "../scripts/build-paths.mjs";
 
 const scratch: string[] = [];
 const pids: number[] = [];
@@ -230,12 +231,24 @@ test("another environment's generated declarations do not invalidate an artifact
   assert.throws(() => verifyArtifact(c, f.env), /Stale/);
 });
 
-test("TypeScript includes generated type paths for each supported distDir", () => {
-  const config = JSON.parse(readFileSync(fileURLToPath(new URL("../tsconfig.json", import.meta.url)), "utf8"));
-  for (const dist of [".next", ".next-dev", ".next-preprod"]) {
-    assert.ok(config.include.includes(`${dist}/types/**/*.ts`));
-    assert.ok(config.include.includes(`${dist}/dev/types/**/*.ts`));
+test("Next type paths stay in the selected profile without changing the source config", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "venom-next-tsconfig-"));
+  scratch.push(dir);
+  const source = readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8");
+  const sourcePath = path.join(dir, "tsconfig.json");
+  writeFileSync(sourcePath, source);
+  for (const dist of [".next", ".next-avatar-live", ".next-another-profile"]) {
+    const configPath = prepareNextTsconfig(dir, dist);
+    const config = JSON.parse(readFileSync(path.join(dir, configPath), "utf8"));
+    assert.equal(configPath, `tsconfig${dist}.generated.json`);
+    assert.equal(config.extends, "./tsconfig.json");
+    assert.deepEqual(config.include, [
+      ...JSON.parse(source).include,
+      `${dist}/types/**/*.ts`,
+      `${dist}/dev/types/**/*.ts`,
+    ]);
   }
+  assert.equal(readFileSync(sourcePath, "utf8"), source);
 });
 
 

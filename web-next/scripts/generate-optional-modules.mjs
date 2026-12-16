@@ -241,11 +241,17 @@ ${loaderLines}
 `;
 }
 
+function writeIfChanged(file, contents) {
+  if (!existsSync(file) || readFileSync(file, "utf8") !== contents) {
+    writeFileSync(file, contents);
+  }
+}
+
 function main() {
   const entries = buildEntries();
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(outPath, renderFile(entries));
-  writeFileSync(outComponentsPath, renderComponentLoadersFile(entries));
+  writeIfChanged(outPath, renderFile(entries));
+  writeIfChanged(outComponentsPath, renderComponentLoadersFile(entries));
   console.log(`[modules] Wrote ${outPath} -> ${entries.length} module(s)`);
   console.log(
     `[modules] Wrote ${outComponentsPath} -> ${entries.filter((entry) => entry.existingPagePath).length} loader(s)`,

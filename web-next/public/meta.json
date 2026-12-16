@@ -1,9 +1,0 @@
-{
-  "appName": "web-next",
-  "version": "1.6.0",
-  "commit": "09af7893",
-  "timestamp": "2026-03-02T06:07:52.789Z",
-  "environmentRole": "dev",
-  "generatedBy": "scripts/generate-meta.mjs",
-  "nodeVersion": "v20.19.0"
-}

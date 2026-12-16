@@ -49,7 +49,12 @@ export function artifactFingerprint(config, env = process.env) {
   hash.update(head).update(config.role).update(config.distName);
   hash.update(execFileSync('git', ['diff', 'HEAD', '--', '../venom_core'], { cwd: config.root }));
   const files = execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: config.root });
-  for (const file of files.toString().split('\0').filter(Boolean).sort()) {
+  const runtimeFiles = new Set(files.toString().split('\0').filter(Boolean));
+  if (path.basename(config.root) === 'web-next') {
+    runtimeFiles.add('lib/generated/optional-modules.generated.ts');
+    runtimeFiles.add('lib/generated/optional-module-components.generated.server.ts');
+  }
+  for (const file of [...runtimeFiles].sort()) {
     // Next rewrites generated declaration imports for each distDir; neither they
     // nor timestamp metadata determine runtime artifact compatibility.
     if (['public/meta.json', 'next-env.d.ts'].includes(file)) continue;

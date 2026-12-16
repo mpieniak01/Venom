@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { PHASE_PRODUCTION_SERVER } from "next/constants";
 import { configuredLanOrigins, localAdminApiOrigin, trustedLanDevOrigins } from "../scripts/transport-config.mjs";
 
 describe("Next trusted LAN development origins", () => {
@@ -31,8 +32,8 @@ describe("Next trusted LAN development origins", () => {
     try {
       process.env.VENOM_OPERATOR_ACCESS = "trusted_lan";
       process.env.VENOM_LAN_ORIGINS = "http://venom.test:3300,http://192.168.50.10:3300";
-      const { default: config } = await import("../next.config");
-      assert.deepEqual(config.allowedDevOrigins, ["venom.test", "192.168.50.10"]);
+      const { default: configureNext } = await import("../next.config");
+      assert.deepEqual(configureNext(PHASE_PRODUCTION_SERVER).allowedDevOrigins, ["venom.test", "192.168.50.10"]);
     } finally {
       if (originalAccess === undefined) delete process.env.VENOM_OPERATOR_ACCESS;
       else process.env.VENOM_OPERATOR_ACCESS = originalAccess;

@@ -9,8 +9,8 @@ W bocznym menu Venoma wybierz **Awatar** pod pozycją **Głos** lub otwórz `/av
 ## Pierwsza próba na Tutenchamonie
 
 1. Wybierz **Tutenchamon**. Jeśli widzisz tylko **Tripo 2**, użyj **Dodaj modele** i wskaż `COi-dxl7ccOKYhCDBLQDr_model.fbx` z katalogu `data/avatar/source/`.
-2. W sekcji **Materiał** wybierz **Oryginalny** i **Efekt na materiale → Bez efektu**. Sprawdź złoto i barwne detale maski. Przeciągnij, aby obejrzeć profil. **Resetuj widok** przywraca kadr.
-3. W polu **Efekt na materiale** wybierz **Błękitny hologram**. Zacznij od **35%** siły, by zachować widoczność tekstury. Domyślna siła nakładki wynosi 75%.
+2. W sekcji **Materiał** wybierz **Oryginalny** i **Efekt → Bez efektu**. Sprawdź złoto i barwne detale maski. Przeciągnij, aby obejrzeć profil. **Resetuj kamerę** przywraca kadr.
+3. Wybierz tryb **Nakładka**, a w polu **Efekt** wybierz **Błękitny hologram**. Zacznij od **35%** siły, by zachować widoczność tekstury. Domyślna siła nakładki wynosi 75%.
 4. Wybierz **Ustaw punkt źródłowy**, kliknij policzek i użyj **Zapisz punkt dla modelu**. Przeciągnięcie obraca model. **Zakończ wybór punktu** wyłącza wybieranie.
 5. Zmień poświatę i tempo impulsów. W **Bibliotece efektów** wpisz np. „Hologram delikatny” i wybierz **Zapisz jako nowy efekt**. Porównaj go z wyjściowym hologramem w trybie A/B.
 6. Aby wrócić do wyglądu sprzed próby, zamknij porównanie i wybierz **Przywróć zapis** w archiwum. Zachowaj wcześniejszy zapis do końca próby.
@@ -47,9 +47,11 @@ Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty.
 
 ## Awatar w rozmowach
 
-W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby opublikować na serwerze Venoma aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Klasyczny czat, Chat 2.0 i Orb używają opublikowanego profilu w przeglądarkach i na telefonach połączonych z tą samą instancją Venoma. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
+W **Awatar → Studio → Podgląd 3D awatara** wybierz **Zapisz do rozmów**, aby opublikować na serwerze Venoma aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Klasyczny czat, Chat 2.0 i Orb używają opublikowanego profilu w przeglądarkach i na telefonach połączonych z tą samą instancją Venoma. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
 
-Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Wyczyść podgląd** przywraca ustawienia modelu z biblioteki i pozycję spoczynkową. Ręczne suwaki mimiki służą do prób w Studio. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
+Studio przy otwarciu wczytuje profil rozmów wraz z modelem, teksturami, ustawieniem kamery i suwakami. Odświeżanie profilu w tle pozostawia bieżące eksperymenty bez zmian. Przy braku profilu Studio korzysta z lokalnej biblioteki.
+
+Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Resetuj kamerę** przywraca domyślny kadr i zachowuje zmiany wyglądu. Ponowne otwarcie Studio wczytuje zapisany profil. Zapis do rozmów obejmuje też spoczynkowe ustawienia ust i powiek. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
 
 Dostępność awatara ustaw osobno dla każdego ekranu w pliku środowiska frontendu, np. `.env.dev` dla lokalnego stosu Venoma.
 
@@ -75,8 +77,8 @@ Pierwsze próby korzystały z osobnego generatora. Modele z tych prób dodano lo
 
 1. Próby wykonano na [HumanForge 0.9.0, rewizja b629cbc](https://github.com/abdulrehman043/humanforge/tree/b629cbc9106f0565c909c4fa15cd91e5c98b38cf). W lokalnej kopii HumanForge zainstaluj zależności przez `npm ci` i uruchom demo przeglądarkowe przez `npm run demo`. Eksperyment korzystał z lokalnej strony `demo/venom-export.html` i skryptu `demo/venom-export.ts` w kopii roboczej HumanForge.
 2. Ustaw wygląd postaci przez parametry HumanForge i przygotuj tekstury 1K. Wspólny skrypt eksperymentu przycina popiersie na płaszczyźnie między kośćmi szyi i głowy, interpoluje dane siatki na krawędzi i zachowuje miękką alfę włosów. Eksport `exportHumanGLB` osadza materiały i tekstury. Lokalna wersja eksportu pomija kwantyzację wierzchołków i zachowuje kanały `jawOpen`, `eyeBlinkLeft` i `eyeBlinkRight`.
-3. W **Awatar → Biblioteka modeli → Dodaj modele** wskaż plik GLB. Zostaw kierunek przodu **+Z**, wybierz materiał **Oryginalny** i ustaw **Efekt na materiale → Bez efektu**, aby ocenić wygląd bazowy. Zachowaj GLB i ustawienia generatora poza przeglądarką, aby ponowić import lub eksport.
-4. W **Mimice eksperymentalnej** zacznij w stanie **Spoczynek**. Przesuń osobno każdy suwak z 0% na 100% i z powrotem. Następnie wybierz nakładki w **Ustawienia efektu → Efekt na materiale** z domyślnym źródłem. Sprawdź położenie detali wokół oczu i warg oraz reakcję mimiki przy włączonym efekcie.
+3. W **Awatar → Biblioteka modeli → Dodaj modele** wskaż plik GLB. Zostaw kierunek przodu **+Z**, wybierz materiał **Oryginalny** i ustaw **Efekt → Bez efektu**, aby ocenić wygląd bazowy. Zachowaj GLB i ustawienia generatora poza przeglądarką, aby ponowić import lub eksport.
+4. W **Mimice eksperymentalnej** zacznij w stanie **Spoczynek**. Przesuń osobno każdy suwak z 0% na 100% i z powrotem. Następnie wybierz nakładki w **Ustawienia efektu → Efekt** z domyślnym źródłem. Sprawdź położenie detali wokół oczu i warg oraz reakcję mimiki przy włączonym efekcie.
 
 | Model w próbie | Plik |
 | --- | --- |
@@ -92,11 +94,19 @@ Pierwsze próby korzystały z osobnego generatora. Modele z tych prób dodano lo
 
 ## Materiały i efekty
 
-**Neuronalny** pokrywa powierzchnię efektem. Aby zachować bazę pod efektem, wybierz **Oryginalny**, **Glina**, odcień z **Karnacji**, własny kolor albo teksturę. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**. Wybór efektu z biblioteki włącza nakładkę na takiej bazie. **Bez efektu** ukrywa nakładkę i zachowuje przypisanie.
+W **Materiale** wybierz bazę twarzy. **Neuronalny** może działać samodzielnie jako metaliczna powierzchnia. **Dodaj teksturę** obsługuje PNG, JPEG i WebP do **12 MiB** i **4096 × 4096 px**.
+
+W **Ustawieniach efektu** wybierz efekt z biblioteki i ustaw **Tryb efektu**.
+
+- **Nakładka** zachowuje materiał, kadr, oczy i usta. Suwak siły reguluje widoczność detali. Przy 0% widzisz samą bazę, również w porównaniu A/B.
+- **Pełna stylizacja** pozwala efektowi zmienić wygląd całej twarzy i kadr. Wyłącz **Efekty wizualne**, aby zobaczyć wybrany materiał.
+- **Bez efektu** zachowuje przypisanie do modelu. Kolor efektu można ustawić ręcznie lub przywrócić przyciskiem **Automatyczny**.
+
+Starsze profile bez pola `appearance.effectMode` zachowują poprzedni sposób renderowania. Wybór nowego materiału w takim profilu włącza niezależny tryb nakładki w podglądzie i zachowuje stan włączenia efektu. Aby przenieść wynik do czatu, wybierz **Zapisz do rozmów**.
 
 **Perła** i **Miedź** to materiały całej twarzy. W sekcji **Karnacja** wybierz **Marmur**, **Malachit** lub własną teksturę. Rozwiń sekcje po prawej, aby przejść do ustawień materiału, mimiki i efektów.
 
-**Naturalna** korzysta z wybranej karnacji i dodaje subtelne detale skóry. Startuje z wyłączoną nakładką efektu. W tym trybie możesz włączyć nakładkę oraz dostosować oczy i usta. Ustawienia oczu i ust w trybie naturalnym są zapisywane osobno dla każdego modelu i wracają po ponownym wybraniu tego trybu.
+**Naturalna** korzysta z wybranej karnacji i dodaje subtelne detale skóry. Zmiana karnacji zachowuje stan efektu. Ustawienia oczu i ust w trybie naturalnym są zapisywane osobno dla każdego modelu i wracają po ponownym wybraniu tego trybu.
 
 W sekcji **Wygląd oczu i ust** wybierz osobno dla **Tęczówek** i **Warg** tryb **Bez zmian**, **Kolor** albo **Tekstura**. Ustaw intensywność, aby dopasować wygląd do materiału modelu. Po zmianie trybu panel pamięta poprzedni kolor i wgrany obraz. Tęczówki korzystają z jednego obrazu dla obu oczu. Dla importu bez rozpoznanego obszaru panel wyłączy jego ustawienia.
 
@@ -120,18 +130,18 @@ Na modelach z rozpoznanym konturem powiek ustaw **Białka oczu** osobno dla każ
 
 | Zakres | Sposób zapisu |
 | --- | --- |
-| Materiał, kolor, tekstura, włączenie i siła nakładki | **Zapisz wygląd modelu** |
+| Materiał, kolor, tekstura, tryb efektu, włączenie i siła nakładki | **Zapisz wygląd modelu** |
 | Tryb, kolor, tekstura i intensywność tęczówek oraz warg | **Zapisz wygląd modelu**. **Przywróć oryginał** czyści ustawienia obu obszarów, również w wariancie Naturalna. Aby je odzyskać, przywróć wcześniej zapisany stan modelu |
-| Kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
+| Kolor efektu, kierunek i gradacja impulsu, gęstość drobinek, poświata, tempo | **Zapisz jako nowy efekt** tworzy wspólny wariant pod nazwą do 70 znaków i przypisuje go do bieżącego modelu |
 | Punkt źródłowy | **Zapisz punkt dla modelu** zapisuje punkt dla pary model–efekt. Zapis nowego efektu również przenosi punkt na ten wariant dla bieżącego modelu |
 | Wygląd przed eksperymentem | **Zapisz stan modelu** zachowuje nazwę, wygląd i jeden bieżący efekt wraz z punktem |
-| Poza, obrót, kadr, oś przodu i niezapisane zmiany efektu | Tylko podgląd |
+| Poza, obrót, kadr, oś przodu i niezapisane zmiany efektu | **Zapisz do rozmów** publikuje obrót, oś przodu, ustawienia ust i powiek oraz efekt |
 
 Aby przesunąć źródło, włącz efekt, wyjdź z porównania i wybierz stan inny niż **Offline**. Punkt steruje częścią efektu zależną od źródła. Przykładowo w **Supernowej** przesuwa skupisko iskier, a tęczówki pozostają na oczach. Aby usunąć własny punkt, wybierz **Przywróć domyślne źródło**, a następnie **Zapisz punkt dla modelu**.
 
 **Porównaj efekty A/B** wymaga dwóch różnych zapisanych efektów. Podgląd startuje z zatrzymaną animacją. Przełączaj **Pokaż A** i **Pokaż B** na tym samym modelu, materiale i przy tej samej sile nakładki. Opcjonalnie wybierz **Odtwarzaj animacje**. **Przypisz A do modelu** lub **Przypisz B do modelu** stosuje widoczny wariant. **Zamknij porównanie** zachowuje wcześniejsze przypisanie.
 
-**Usunięcie efektu** usuwa jego przypisania i punkty na wszystkich modelach w tej bibliotece. Panel wybiera impuls poziomy lub pierwszy dostępny efekt. Przy pustej bibliotece materiał neuronalny przechodzi na glinę.
+**Usunięcie efektu** usuwa jego przypisania i punkty na wszystkich modelach w tej bibliotece. Panel wybiera impuls poziomy lub pierwszy dostępny efekt. Przy pustej bibliotece pozostaje materiał bazowy. Starsze profile neuronalne zachowują zastępczy materiał z gliny.
 
 ## Archiwum i odzyskiwanie
 
@@ -160,7 +170,7 @@ Historyczny `tripo-2-rest-gap.glb` z uchylonymi ustami można zaimportować osob
 
 ## Informacje dla programistów
 
-[Komponenty awatara](../../web-next/components/avatar/) obsługują podgląd po stronie przeglądarki. `AvatarStudio` łączy biblioteki i stan, `AvatarStage` uruchamia scenę Three.js, `avatar-model.ts` ładuje i normalizuje siatki, a `avatar-scene.ts` steruje materiałami, animacją i efektami. Chat 2.0 i Orb używają wspólnego komponentu `ConversationAvatar` z profilem zapisanym w IndexedDB. Ruch ust w rozmowie wynika z poziomu aktualnie odtwarzanego dźwięku. Osobna próba w Studio obsługuje czasy fonemów Pipera.
+[Komponenty awatara](../../web-next/components/avatar/) obsługują podgląd po stronie przeglądarki. `AvatarStudio` łączy biblioteki i stan, `AvatarStage` uruchamia scenę Three.js, `avatar-model.ts` ładuje i normalizuje siatki, a `avatar-scene.ts` steruje materiałami, animacją i efektami. Chat 2.0 i Orb używają wspólnego komponentu `ConversationAvatar` z profilem publikowanym przez `/api/v1/avatar/profile`. Ruch ust w rozmowie wynika z poziomu aktualnie odtwarzanego dźwięku. Osobna próba w Studio obsługuje czasy fonemów Pipera.
 
 ### Synchronizacja ust po polsku
 
@@ -199,7 +209,7 @@ Stany to `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` i `OFFLIN
 
 ### Dane i rozszerzanie
 
-- [Warstwa zapisu](../../web-next/lib/avatar/model-library.ts) używa IndexedDB `venom-avatar-library` w wersji 8. `models` przechowuje aktywne wpisy, `files` oryginalne pliki importów, `model-archive` oryginały i zapisy, `effects` warianty, `effect-assignments` przypisania, a `effect-origins` punkty dla par model–efekt. `localStorage` przechowuje klucz `venom:avatar:active-model`. Identyfikator `tripo-p2-open-mouth` zachowuje zgodność ze starszymi zapisami.
+- [Warstwa zapisu](../../web-next/lib/avatar/model-library.ts) używa IndexedDB `venom-avatar-library` w wersji 9. `models` przechowuje aktywne wpisy, `files` oryginalne pliki importów, `model-archive` oryginały i zapisy, `effects` warianty, `effect-assignments` przypisania, a `effect-origins` punkty dla par model–efekt. `localStorage` przechowuje klucz `venom:avatar:active-model`. Identyfikator `tripo-p2-open-mouth` zachowuje zgodność ze starszymi zapisami.
 - **Nowy model** najlepiej wyeksportować z kanałami `jawOpen` lub `mouthOpen` oraz `eyeBlink` albo osobnymi kanałami mrugania lewej i prawej powieki. `avatar-face-fit.ts` rozpoznaje zmierzone modele po liczbie wierzchołków i proporcjach. Przy nowej geometrii sprawdź oś przodu, położenie oczu, brody i linię styku warg w 11 punktach. `avatar-face-rig.ts` rozdziela wargi i dodaje ruch powiek podczas wczytywania zgodnych siatek bez własnej mimiki. W Tripo 2 koryguje też domknięcie powiek przy wczytywaniu.
 - **Dopasowanie koloru i tekstury** wymaga pomiaru na siatce w spoczynku. Dla każdego oka zapisz wewnętrzne brzegi obu powiek w 21 przekrojach co ćwierć promienia tęczówki. Gdy włączysz kolor lub teksturę tęczówek przy własnej karnacji, widoczna część białka oka otrzyma neutralny odcień. W trybie **Auto** oryginalny materiał zachowuje własną barwę białka. Tryb **Białe** rozjaśnia je również na oryginalnym materiale. Zewnętrzną granicę czerwieni obu warg zapisz w 21 przekrojach od kącika do kącika. Sprawdź widoczność tęczówki i kontur warg przy 0%, 50% i 100% ruchu. Przy pełnej intensywności warg przez pigment nadal prześwituje materiał modelu.
 - **Otwieranie ust** uwzględnia krzywiznę styku warg. Zależnie od modelu wargi pozostają złączone na ostatnich 9–18% odcinka od środka do kącika. Podczas wczytywania Tripo 2 ta sama korekta obejmuje skórę i wnętrze ust. Sprawdź kąciki przy 0%, 15%, 50% i 100% otwarcia.

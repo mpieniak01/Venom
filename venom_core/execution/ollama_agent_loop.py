@@ -14,6 +14,7 @@ from venom_core.execution.model_tool_policy import (
     is_read_only_tool_model,
 )
 from venom_core.services.runtime_admission import admitted_operation
+from venom_core.utils.llm_runtime import compute_runtime_id
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -127,7 +128,12 @@ class OllamaAgentLoop:
         )
         self.tool_handlers[name] = handler
 
-    @admitted_operation("ollama_agent_generation", mutation=False)
+    @admitted_operation(
+        "ollama_agent_generation",
+        runtime_identity=lambda agent, *_, **__: compute_runtime_id(
+            "ollama", agent.ollama_url.removesuffix("/api/chat")
+        ),
+    )
     def _call_ollama(self, messages: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Wywołuje Ollama /api/chat i zwraca sparsowany JSON."""
         payload: Dict[str, Any] = {

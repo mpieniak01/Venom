@@ -123,12 +123,12 @@ export function NavigationSection({ pathname, language, ...props }: SidebarNavPr
         <NavigationLink key={item.href} item={item} active={item.href === activeHref} {...props} />
     );
     return (
-        <nav aria-label={props.t("sidebar.modulesTitle")} className="space-y-2 py-1">
-            <div className="space-y-1.5">{primary.map(renderLink)}</div>
+        <nav aria-label={props.t("sidebar.modulesTitle")} className="space-y-2 py-1 [@media(max-height:48rem)]:space-y-0.5 [@media(max-height:48rem)]:py-0">
+            <div className="space-y-1.5 [@media(max-height:48rem)]:space-y-0.5">{primary.map(renderLink)}</div>
             {props.collapsed ? (
                 <div className="space-y-1.5">{groupedItems.map(renderLink)}</div>
             ) : (
-                <Accordion.Root key={pathname} type="single" collapsible defaultValue={activeGroup ?? "models"} className="space-y-1">
+                <Accordion.Root key={pathname} type="single" collapsible defaultValue={activeGroup ?? "models"} className="space-y-1 [@media(max-height:48rem)]:space-y-0.5">
                     {groups.map(({ id, icon: Icon, items }) => (
                         <Accordion.Item key={id} value={id}>
                             <Accordion.Header>
@@ -145,7 +145,7 @@ export function NavigationSection({ pathname, language, ...props }: SidebarNavPr
                                 </Accordion.Trigger>
                             </Accordion.Header>
                             <Accordion.Content className="sidebar-group-content overflow-hidden">
-                                <div className="space-y-1 border-l border-[color:var(--ui-border)] pb-1 pl-2.5 ml-3">
+                                <div className="space-y-1 border-l border-[color:var(--ui-border)] pb-1 pl-2.5 ml-3 [@media(max-height:48rem)]:space-y-0.5 [@media(max-height:48rem)]:pb-0">
                                     {items.map(renderLink)}
                                 </div>
                             </Accordion.Content>

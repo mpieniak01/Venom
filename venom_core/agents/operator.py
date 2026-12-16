@@ -15,7 +15,7 @@ from venom_core.execution.maf_runtime import AgentRuntime as Kernel
 from venom_core.infrastructure.hardware_pi import HardwareBridge
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.runtime_admission import admitted_operation
-from venom_core.utils.llm_runtime import infer_local_provider
+from venom_core.utils.llm_runtime import compute_runtime_id, infer_local_provider
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -322,7 +322,13 @@ def _build_voice_retry_history(
     return retry_history
 
 
-@admitted_operation("ollama_fallback", mutation=False)
+def _fallback_identity(*args, **kwargs) -> str | None:
+    provider, endpoint, _ = _resolve_ollama_runtime_identity()
+    base = _normalize_ollama_native_base_url(provider, endpoint)
+    return compute_runtime_id("ollama", base) if base else None
+
+
+@admitted_operation("ollama_fallback", runtime_identity=_fallback_identity)
 async def _ollama_native_call(
     chat_history: ChatHistory,
     max_tokens: int,

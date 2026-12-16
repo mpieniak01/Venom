@@ -36,6 +36,13 @@ TRAINING_CLEANUP_HEADER = "X-Venom-Training-Lease"
 
 _LLM_RECOVERY_KINDS = frozenset(
     {
+        "ollama_fallback",
+        "voice_ollama_audio",
+        "voice_fallback_llm",
+        "voice_omni_pilot",
+        "voice_native_runtime",
+        "studio_semantic_review",
+        "ollama_agent_generation",
         "maf_generation",
         "maf_stream",
         "maf_validation",
@@ -43,6 +50,8 @@ _LLM_RECOVERY_KINDS = frozenset(
         "simple_chat_stream",
         "simple_chat_non_stream",
         "runtime_switch",
+        "runtime_startup",
+        "runtime_warmup",
         "runtime_command",
         "runtime_http",
         "llm_cleanup",
@@ -391,7 +400,7 @@ async def _release_runtime_models(
     for_training: bool = False,
 ) -> dict[str, Any]:
     barrier = release_barrier() if include_registered else nullcontext()
-    with barrier:
+    with barrier, get_runtime_admission().queue.pause():
         await cancel_runtime_switch_for_release()
         gate = begin_runtime_switch(
             source="models-release",

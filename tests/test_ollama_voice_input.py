@@ -320,11 +320,11 @@ async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
     transcribe = AsyncMock(side_effect=error)
     monkeypatch.setattr(audio, "transcribe_audio", transcribe)
 
-    @asynccontextmanager
-    async def guard(**_kwargs):
-        yield
+    from venom_core.services import runtime_switch_gate
+    from venom_core.services.runtime_admission import RuntimeAdmission
 
-    monkeypatch.setattr(stream, "runtime_request_guard", guard)
+    admission = RuntimeAdmission(tmp_path / "voice.sqlite3")
+    monkeypatch.setattr(runtime_switch_gate, "get_runtime_admission", lambda: admission)
     plan = {"selected": "ollama_audio", "effective": "ollama_audio"}
     timings = {}
     args = dict(
@@ -351,6 +351,7 @@ async def test_invalid_native_asr_falls_back_only_with_a_local_whisper_route(
         with pytest.raises(audio.OllamaAudioResponseError):
             await handler._handle_decoder_plan_pre_stt(**args)
         assert plan["effective"] == "ollama_audio"
+    assert admission.snapshot()["status"] == "available"
     handler._run_whisper_llm_pipeline.assert_not_awaited()
     transcribe.assert_awaited_once()
 
@@ -1147,3 +1148,33 @@ async def test_native_worker_is_reaped_before_returning_cancelled(
         await asyncio.wait_for(task, timeout=5)
     assert len(workers) == 1
     assert workers[0].returncode is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection_changed_while_waiting", [False, True])
+async def test_native_speech_skips_stale_runtime(
+    monkeypatch, selection_changed_while_waiting
+):
+    handler = object.__new__(stream.AudioStreamHandler)
+    initial_runtime = SimpleNamespace(
+        endpoint="http://localhost:11434", model_name=audio.OMNI_MODEL_ID
+    )
+    entered = []
+
+    @asynccontextmanager
+    async def guard(**kwargs):
+        entered.append(kwargs["request_kind"])
+        if selection_changed_while_waiting:
+            raise stream.RuntimeAdmissionError("runtime_changed_while_waiting")
+        monkeypatch.setattr(
+            stream, "get_active_llm_runtime", lambda: SimpleNamespace(model_name="new")
+        )
+        yield
+
+    synthesize = AsyncMock()
+    monkeypatch.setattr(stream, "runtime_request_guard", guard)
+    monkeypatch.setattr(audio, "synthesize_speech", synthesize)
+
+    assert await handler._synthesize_native_voice(initial_runtime, "Test") is None
+    assert entered == ["voice_ollama_audio"]
+    synthesize.assert_not_awaited()

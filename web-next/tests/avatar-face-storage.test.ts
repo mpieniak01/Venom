@@ -4,7 +4,23 @@ import { it } from "node:test";
 import { scleraStrength } from "../components/avatar/avatar-materials";
 import { irisAtlas, irisPresets, irisPresetUrl, isIrisPreset } from "../lib/avatar/iris-presets";
 import { lipPresets, lipPresetUrl } from "../lib/avatar/lip-presets";
-import { activeAvatarFace, avatarFaceAppearance, type AvatarAppearance } from "../lib/avatar/model-library";
+import {
+  activeAvatarFace, avatarAppearance, avatarFaceAppearance, builtInAvatarModels, type AvatarAppearance,
+} from "../lib/avatar/model-library";
+
+it("uses independent overlays for fresh models without rewriting old appearances or checkpoints", () => {
+  const [tripo] = builtInAvatarModels;
+  assert.equal(avatarAppearance(tripo).effectMode, "overlay");
+  assert.equal(avatarAppearance(tripo).overlay, true);
+  const old = { ...tripo, appearance: undefined };
+  assert.equal(avatarAppearance(old).effectMode, undefined);
+  assert.equal(avatarAppearance(old).mode, "neural");
+  const appearance: AvatarAppearance = {
+    mode: "texture", texture: new File(["skin"], "skin.png"), color: "#882244", overlay: true, overlayStrength: 0,
+  };
+  assert.equal(avatarAppearance({ ...tripo, appearance }), appearance);
+  assert.equal(appearance.effectMode, undefined);
+});
 
 it("keeps natural face edits separate from the model's other materials", () => {
   const appearance: AvatarAppearance = {

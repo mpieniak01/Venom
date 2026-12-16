@@ -66,7 +66,7 @@ from venom_core.services.runtime_switch_gate import (
     runtime_request_guard,
 )
 from venom_core.services.session_store import SessionRevision
-from venom_core.utils.llm_runtime import LLMRuntimeInfo
+from venom_core.utils.llm_runtime import LLMRuntimeInfo, compute_runtime_id
 from venom_core.utils.logger import get_logger
 from venom_core.utils.mode_contracts import (
     VOICE_EXECUTION_CONTEXT,
@@ -1294,6 +1294,7 @@ class AudioStreamHandler:
             )
             async with runtime_request_guard(
                 request_kind="voice_omni_pilot",
+                runtime_identity=compute_runtime_id("ollama", runtime.endpoint),
                 provider="ollama",
                 model=runtime.model_name,
             ):
@@ -2201,6 +2202,11 @@ class AudioStreamHandler:
 
         async with runtime_request_guard(
             request_kind="voice_native_runtime",
+            runtime_identity=compute_runtime_id(
+                MULTI_RUNTIME_ID, snapshot.get("audio_runtime_endpoint")
+            )
+            if snapshot.get("audio_runtime_endpoint")
+            else None,
             provider=MULTI_RUNTIME_ID,
             model=_coerce_str(snapshot.get("audio_runtime_model"), ""),
         ):
@@ -2414,6 +2420,31 @@ class AudioStreamHandler:
         }
         self._update_voice_session_metadata(session_dir, payload)
 
+    @staticmethod
+    async def _transcribe_ollama_voice(
+        runtime: LLMRuntimeInfo, wav_path: Path, *, native_speech: bool
+    ) -> str | ollama_audio.OllamaAudioResponseError:
+        endpoint = runtime.endpoint or ""
+        async with runtime_request_guard(
+            request_kind="voice_ollama_audio",
+            provider="ollama",
+            model=runtime.model_name,
+            runtime_identity=compute_runtime_id("ollama", runtime.endpoint),
+        ):
+            if native_speech:
+                show = await ollama_audio.require_local_capability(
+                    endpoint, runtime.model_name, "audio"
+                )
+                if not ollama_audio.supports_omni_voice(show, "pl"):
+                    raise RuntimeError("ollama_omni_voice_unavailable")
+            try:
+                return await ollama_audio.transcribe_audio(
+                    endpoint, runtime.model_name, wav_path
+                )
+            except ollama_audio.OllamaAudioResponseError as exc:
+                # The daemon finished its request despite the invalid ASR payload.
+                return exc
+
     async def _process_ollama_voice_pipeline(
         self,
         *,
@@ -2431,67 +2462,58 @@ class AudioStreamHandler:
             and ollama_audio.is_host_ollama(runtime)
         )
         pipeline_id = "ollama_omni_voice" if native_speech else "ollama_audio_llm_piper"
-        async with runtime_request_guard(
-            request_kind="voice_ollama_audio",
-            provider="ollama",
-            model=runtime.model_name,
-        ):
-            started_at = time.perf_counter()
-            try:
-                if native_speech:
-                    show = await ollama_audio.require_local_capability(
-                        runtime.endpoint or "", runtime.model_name, "audio"
-                    )
-                    if not ollama_audio.supports_omni_voice(show, "pl"):
-                        raise RuntimeError("ollama_omni_voice_unavailable")
-                transcription = await ollama_audio.transcribe_audio(
-                    runtime.endpoint or "", runtime.model_name, wav_path
-                )
-            except Exception as exc:
-                invalid_asr = isinstance(exc, ollama_audio.OllamaAudioResponseError)
-                can_retry = invalid_asr and not native_speech
-                retry_with_whisper = can_retry and self.audio_engine is not None
-                if retry_with_whisper and ollama_audio.is_host_ollama(runtime):
-                    timings_ms["ollama_stt_ms"] = self._elapsed_ms(started_at)
-                    logger.warning("Ollama ASR failed, using Whisper: {}", exc)
-                    return False
-                self._update_voice_session_metadata(
-                    session_dir,
-                    {
-                        "pipeline_id": pipeline_id,
-                        "audio_input_status": "failed",
-                        "decoder_source": "ollama",
-                        "decoder_effective": "ollama_audio",
-                    },
-                )
-                raise
-            timings_ms["stt_ms"] = self._elapsed_ms(started_at)
+        started_at = time.perf_counter()
+        try:
+            transcription = await self._transcribe_ollama_voice(
+                runtime, wav_path, native_speech=native_speech
+            )
+            if isinstance(transcription, ollama_audio.OllamaAudioResponseError):
+                raise transcription
+        except Exception as exc:
+            invalid_asr = isinstance(exc, ollama_audio.OllamaAudioResponseError)
+            can_retry = invalid_asr and not native_speech
+            retry_with_whisper = can_retry and self.audio_engine is not None
+            if retry_with_whisper and ollama_audio.is_host_ollama(runtime):
+                timings_ms["ollama_stt_ms"] = self._elapsed_ms(started_at)
+                logger.warning("Ollama ASR failed, using Whisper: {}", exc)
+                return False
             self._update_voice_session_metadata(
                 session_dir,
                 {
                     "pipeline_id": pipeline_id,
-                    "voice_pipeline_mode": "native_ollama_audio",
+                    "audio_input_status": "failed",
                     "decoder_source": "ollama",
-                    "decoder_selected": "ollama_audio",
                     "decoder_effective": "ollama_audio",
-                    "audio_input_status": "verified" if transcription else "empty",
-                    "audio_runtime_provider": "ollama",
-                    "audio_runtime_model": runtime.model_name,
-                    "transcription": transcription,
-                    "transcription_length": len(transcription),
-                    "timings_ms": timings_ms,
                 },
             )
-            await self._run_whisper_llm_pipeline(
-                connection_id=connection_id,
-                session_dir=session_dir,
-                transcription=transcription,
-                timings_ms=timings_ms,
-                total_started_at=total_started_at,
-                operator_agent=operator_agent,
-                pipeline_id=pipeline_id,
-                native_speech_runtime=runtime if native_speech else None,
-            )
+            raise
+        timings_ms["stt_ms"] = self._elapsed_ms(started_at)
+        self._update_voice_session_metadata(
+            session_dir,
+            {
+                "pipeline_id": pipeline_id,
+                "voice_pipeline_mode": "native_ollama_audio",
+                "decoder_source": "ollama",
+                "decoder_selected": "ollama_audio",
+                "decoder_effective": "ollama_audio",
+                "audio_input_status": "verified" if transcription else "empty",
+                "audio_runtime_provider": "ollama",
+                "audio_runtime_model": runtime.model_name,
+                "transcription": transcription,
+                "transcription_length": len(transcription),
+                "timings_ms": timings_ms,
+            },
+        )
+        await self._run_whisper_llm_pipeline(
+            connection_id=connection_id,
+            session_dir=session_dir,
+            transcription=transcription,
+            timings_ms=timings_ms,
+            total_started_at=total_started_at,
+            operator_agent=operator_agent,
+            pipeline_id=pipeline_id,
+            native_speech_runtime=runtime if native_speech else None,
+        )
         return True
 
     async def _handle_decoder_plan_pre_stt(
@@ -2966,6 +2988,32 @@ class AudioStreamHandler:
             ),
         )
 
+    async def _synthesize_native_voice(
+        self, runtime: LLMRuntimeInfo, text: str
+    ) -> bytes | None:
+        try:
+            async with runtime_request_guard(
+                request_kind="voice_ollama_audio",
+                provider="ollama",
+                model=runtime.model_name,
+                runtime_identity=compute_runtime_id("ollama", runtime.endpoint),
+            ):
+                if get_active_llm_runtime() != runtime:
+                    return None
+                return await ollama_audio.synthesize_speech(
+                    runtime.endpoint or "",
+                    runtime.model_name,
+                    text,
+                    voice=ollama_audio.OMNI_VOICES["pl"],
+                )
+        except HTTPException as exc:
+            if exc.status_code != 409 or not isinstance(exc.detail, dict):
+                raise
+            code = exc.detail.get("code")
+            if code in ("runtime_switch_in_progress", "runtime_changed_while_waiting"):
+                return None
+            raise
+
     async def _run_whisper_llm_pipeline(
         self,
         *,
@@ -3061,13 +3109,12 @@ class AudioStreamHandler:
         tts_started_at = time.perf_counter()
         audio_response = None
         sample_rate = None
-        if native_speech_runtime is not None:
-            wav = await ollama_audio.synthesize_speech(
-                native_speech_runtime.endpoint or "",
-                native_speech_runtime.model_name,
-                response_text,
-                voice=ollama_audio.OMNI_VOICES["pl"],
-            )
+        wav = (
+            await self._synthesize_native_voice(native_speech_runtime, response_text)
+            if native_speech_runtime is not None
+            else None
+        )
+        if wav is not None:
             with wave.open(io.BytesIO(wav), "rb") as source:
                 audio_response = np.frombuffer(
                     source.readframes(source.getnframes()), dtype="<i2"

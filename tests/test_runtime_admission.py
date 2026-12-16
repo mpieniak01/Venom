@@ -223,13 +223,53 @@ def test_reserved_background_worker_has_no_queue_admission_gap(admission):
     with pytest.raises(RuntimeAdmissionError):
         acquire(admission)
 
+    @admitted_operation("runtime_switch", mutation=True)
+    def switch():
+        with pytest.raises(RuntimeAdmissionError):
+            acquire(admission)
+
+    # A worker has reserved a place before the older switch runs. It must
+    # continue to block a training lease without blocking the switch.
+    switch()
+
+    @admitted_operation("benchmark_worker")
     def worker():
-        with admission.operation(kind="scheduler"):
-            assert admission.snapshot()["active_operations"] == 1
+        assert admission.snapshot()["active_operations"] == 2
+        with pytest.raises(RuntimeAdmissionError):
+            acquire(admission)
         return "joined"
 
     assert run_worker(worker) == "joined"
     assert acquire(admission).release()
+
+
+@pytest.mark.parametrize(
+    "kind", ["benchmark_worker", "coding_benchmark_worker", "runtime_http"]
+)
+def test_sync_wait_rechecks_model_only_for_generation(admission, monkeypatch, kind):
+    from contextlib import contextmanager
+
+    monkeypatch.setattr(admission_module.SETTINGS, "LLM_MODEL_NAME", "before-switch")
+
+    @contextmanager
+    def slot_after_switch(waiting_kind):
+        assert waiting_kind == kind
+        monkeypatch.setattr(admission_module.SETTINGS, "LLM_MODEL_NAME", "after-switch")
+        yield True
+
+    monkeypatch.setattr(admission.queue, "sync_slot", slot_after_switch)
+
+    @admitted_operation(kind)
+    def run():
+        return "dispatched"
+
+    if kind == "runtime_http":
+        with pytest.raises(
+            RuntimeAdmissionError, match="runtime_changed_while_waiting"
+        ):
+            run()
+    else:
+        assert run() == "dispatched"
 
 
 def test_uncertain_host_transport_prevents_experiment_and_switch(admission):
@@ -1339,8 +1379,9 @@ def test_legacy_lease_schema_migrates_and_reused_pid_is_quarantined(
     admission, monkeypatch
 ):
     import sqlite3
+    from contextlib import closing
 
-    with sqlite3.connect(admission.database) as db:
+    with closing(sqlite3.connect(admission.database)) as db:
         db.execute(
             "CREATE TABLE lease (id INTEGER PRIMARY KEY, token TEXT, owner TEXT, run_id TEXT, engine TEXT, model TEXT, pid INTEGER, cancelled INTEGER DEFAULT 0, quarantine INTEGER DEFAULT 0)"
         )
@@ -1533,3 +1574,497 @@ async def test_verified_cleanup_does_not_add_quarantine_to_unattributed_work(
         assert exc_info.value.status_code == 502
         assert admission.snapshot()["active_operations"] == 1
         assert admission.snapshot()["status"] == "quarantined"
+
+
+def test_interrupted_voice_recovers_only_after_matching_ollama_verification(admission):
+    from venom_core.services.runtime_release_service import _LLM_RECOVERY_KINDS
+
+    runtime_id = "ollama@http://127.0.0.1:11434"
+    scope = admission.operation(kind="voice_ollama_audio", runtime_identity=runtime_id)
+    failure = RuntimeError("interrupted")
+    with pytest.raises(RuntimeError, match="interrupted"):
+        run_scoped(scope, failure)
+
+    assert admission.snapshot()["status"] == "quarantined"
+    assert not admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({"ollama@http://127.0.0.1:11435"}),
+    )
+    assert admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({runtime_id}),
+    )
+    assert admission.snapshot()["status"] == "available"
+
+
+def test_unidentified_voice_generation_stays_quarantined(admission):
+    from venom_core.services.runtime_release_service import _LLM_RECOVERY_KINDS
+
+    scope = admission.operation(kind="voice_ollama_audio")
+    failure = RuntimeError("interrupted")
+    with pytest.raises(RuntimeError):
+        run_scoped(scope, failure)
+    assert not admission.recover(
+        confirm_quiescent=lambda: True,
+        allowed_operation_kinds=_LLM_RECOVERY_KINDS,
+        verified_runtime_ids=frozenset({"ollama@http://127.0.0.1:11434"}),
+    )
+
+
+@pytest.mark.asyncio
+async def test_runtime_queue_serializes_voice_generation_and_switch(admission):
+    from venom_core.services.runtime_switch_gate import runtime_request_guard
+
+    entered, finish = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    @admitted_operation("runtime_http")
+    async def transport():
+        assert admission.snapshot()["active_operations"] == 1
+        calls.append("transport")
+
+    async def voice():
+        async with runtime_request_guard(request_kind="voice_ollama_audio"):
+            await transport()
+            entered.set()
+            await finish.wait()
+
+    @admitted_operation("maf_generation")
+    async def generate(name):
+        calls.append(name)
+
+    @admitted_operation("runtime_switch", mutation=True)
+    async def switch():
+        calls.append("switch")
+
+    active = asyncio.create_task(voice())
+    await asyncio.wait_for(entered.wait(), 2)
+    tasks = [
+        asyncio.create_task(job)
+        for job in (generate("cancel"), generate("chat"), switch())
+    ]
+    await asyncio.sleep(0)
+    assert admission.queue.snapshot()["waiting"] == 3
+    assert admission.snapshot()["active_operations"] == 1
+    tasks[0].cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tasks[0]
+    finish.set()
+    await asyncio.wait_for(asyncio.gather(active, *tasks[1:]), 2)
+    assert calls == ["transport", "chat", "switch"]
+    assert admission.queue.snapshot()["waiting"] == 0
+    assert admission.snapshot()["status"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_queue_limits_and_operator_release(admission):
+    from venom_core.services.runtime_queue import RuntimeQueue
+
+    queue = admission.queue = RuntimeQueue(capacity=1, wait_seconds=0.1)
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def hold():
+        async with admission.queued("chat"):
+            entered.set()
+            await finish.wait()
+
+    async def submit():
+        async with admission.queued("voice"):
+            pytest.fail("waiter reached daemon")
+
+    active = asyncio.create_task(hold())
+    await entered.wait()
+    waiting = asyncio.create_task(submit())
+    await asyncio.sleep(0)
+    with pytest.raises(RuntimeAdmissionError, match="runtime_queue_full"):
+        await submit()
+    with pytest.raises(RuntimeAdmissionError, match="runtime_queue_timeout"):
+        await waiting
+    assert queue.snapshot()["timeouts"] == 1
+    waiting = asyncio.create_task(submit())
+    await asyncio.sleep(0)
+    with queue.pause():
+        with pytest.raises(RuntimeAdmissionError, match="model_resources_releasing"):
+            await submit()
+        with pytest.raises(RuntimeAdmissionError, match="model_resources_releasing"):
+            with queue.pause():
+                pass
+    with pytest.raises(RuntimeAdmissionError, match="runtime_queue_cancelled"):
+        await waiting
+    with pytest.raises(RuntimeAdmissionError, match="runtime_busy"):
+        with queue.sync_slot("agent"):
+            pass
+    finish.set()
+    await active
+    assert admission.snapshot()["active_operations"] == 0
+
+
+def _failed_voice(admission, target="ollama@http://localhost:11434/v1"):
+    scope = admission.operation(kind="voice_ollama_audio", runtime_identity=target)
+    failure = TimeoutError()
+    with pytest.raises(TimeoutError):
+        run_scoped(scope, failure)
+
+
+def _recovery_controller():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        list_servers=lambda: [
+            {"name": "remote", "endpoint": "https://example.org"},
+            {"name": "vllm", "endpoint": "http://localhost:8001/v1"},
+            {"name": "ollama", "endpoint": "http://localhost:11434"},
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_reconcile_after_api_crash_checks_runner_and_alias(
+    admission, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    _failed_voice(admission, "ollama@http://127.0.0.1:11434/v1")
+    with admission._transaction() as db:
+        db.execute(
+            "UPDATE operation SET uncertain=0,process_identity='previous-process'"
+        )
+    assert admission.snapshot()["status"] == "quarantined"
+    unload = AsyncMock(side_effect=[TimeoutError(), [], []])
+    monkeypatch.setattr(supervisor, "_listening", AsyncMock(return_value=True))
+    monkeypatch.setattr(supervisor, "_unload_ollama", unload)
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: False)
+    controller = _recovery_controller()
+    assert await supervisor.check_runtime(controller) == "verification_failed"
+    assert await supervisor.check_runtime(controller) == "worker_not_idle"
+    assert admission.snapshot()["active_operations"] == 1
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: True)
+    assert await supervisor.check_runtime(controller) == "recovered"
+    unload.assert_called_with("http://127.0.0.1:11434")
+    assert await supervisor.check_runtime(controller) == "idle"
+    assert admission.snapshot()["status"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_does_not_unload_unrelated_or_active_work(
+    admission, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    unload = AsyncMock()
+    monkeypatch.setattr(supervisor, "_unload_ollama", unload)
+    controller = _recovery_controller()
+    lease = acquire(admission)
+    assert await supervisor.check_runtime(controller) == "exclusive_owner"
+    assert lease.release()
+    _failed_voice(admission)
+    with admission.operation(kind="chat"):
+        assert await supervisor.check_runtime(controller) == "busy"
+    _failed_voice(admission, "ollama@http://localhost:12345")
+    assert await supervisor.check_runtime(controller) == "unknown_target"
+    _failed_voice(admission, None)
+    assert await supervisor.check_runtime(controller) == "manual_verification_required"
+    assert await supervisor.check_runtime(None) == "verification_unavailable"
+    assert admission.snapshot()["active_operations"] == 3
+    unload.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_supervisor_non_ollama_requires_stopped_worker(admission, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    monkeypatch.setattr(supervisor, "_worker_absent", lambda _: True)
+    _failed_voice(admission, "vllm@http://localhost:8001/v1")
+    monkeypatch.setattr(supervisor, "_listening", AsyncMock(side_effect=[True, False]))
+    assert await supervisor.check_runtime(_recovery_controller()) == "worker_not_idle"
+    assert await supervisor.check_runtime(_recovery_controller()) == "recovered"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_starts_once_and_stops_cleanly(admission):
+    from venom_core.services import runtime_supervisor as supervisor
+
+    started = asyncio.Event()
+
+    async def start():
+        assert admission.queue.snapshot()["active"] == "runtime_startup"
+        assert admission.snapshot()["active_operations"] == 0
+        started.set()
+
+    task = asyncio.create_task(supervisor.supervise(_recovery_controller(), start))
+    await asyncio.wait_for(started.wait(), 2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert admission.snapshot()["status"] == "available"
+
+
+def test_runner_check_requires_positive_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    proc = SimpleNamespace(info={"name": "ollama", "cmdline": ["ollama", "serve"]})
+    monkeypatch.setattr(supervisor.psutil, "process_iter", lambda _: [proc])
+    assert supervisor._no_ollama_runner()
+    proc.info["cmdline"] = ["ollama", "runner"]
+    assert not supervisor._no_ollama_runner()
+    proc.info["name"] = "ollama_llama_server"
+    assert not supervisor._no_ollama_runner()
+
+
+@pytest.mark.asyncio
+async def test_training_worker_waits_for_chat_and_excludes_new_generation(admission):
+    from venom_core.services.runtime_admission import ACADEMY_TRAINING_OWNER
+
+    worker = RuntimeAdmission.for_training_worker(admission.database)
+    with admission.operation(kind="simple_chat"):
+        with pytest.raises(RuntimeAdmissionError, match="runtime_queue_timeout"):
+            worker._wait_for_host_drain(0)
+        task = asyncio.create_task(
+            asyncio.to_thread(
+                worker.acquire,
+                owner=ACADEMY_TRAINING_OWNER,
+                run_id="offline",
+                engine="omni-training",
+                model="fixture",
+            )
+        )
+        await asyncio.sleep(0.05)
+        assert not task.done()
+    lease = await asyncio.wait_for(task, 2)
+    with pytest.raises(RuntimeAdmissionError):
+        async with admission.queued("chat"):
+            pass
+    with pytest.raises(RuntimeAdmissionError):
+        worker._wait_for_host_drain()
+    assert lease.release()
+    _failed_voice(admission)
+    with pytest.raises(RuntimeAdmissionError, match="runtime_recovery_required"):
+        worker._wait_for_host_drain()
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    ["/v1/audio/speech", "/v1/audio/transcriptions", "/api/embed", "/api/embeddings"],
+)
+def test_voice_and_embedding_endpoints_are_attributed(suffix):
+    from venom_core.infrastructure.traffic_control.http_client import (
+        TrafficControlledHttpClient,
+        _runtime_http_identity,
+        _runtime_request,
+    )
+
+    with TrafficControlledHttpClient(provider="ollama") as client:
+        url = "http://localhost:11434" + suffix + "?unused=1"
+        assert _runtime_request(client, "POST", url)
+        assert _runtime_http_identity(client, "POST", url) in {
+            "ollama@http://localhost:11434",
+            "ollama@http://localhost:11434/v1",
+        }
+
+
+@pytest.mark.asyncio
+async def test_restart_after_real_voice_process_exit(admission, monkeypatch):
+    import subprocess
+    import sys
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    script = """
+import os, sys
+from pathlib import Path
+from venom_core.services.runtime_admission import RuntimeAdmission
+host = RuntimeAdmission(Path(sys.argv[1]))
+with host.operation(kind="voice_ollama_audio", runtime_identity="ollama@http://localhost:11434/v1"):
+    os._exit(37)
+"""
+    result = await asyncio.to_thread(
+        subprocess.run,
+        [sys.executable, "-c", script, str(admission.database)],
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 37
+    assert admission.snapshot()["status"] == "quarantined"
+    monkeypatch.setattr(supervisor, "_listening", AsyncMock(return_value=False))
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: True)
+    assert await supervisor.check_runtime(_recovery_controller()) == "recovered"
+    async with admission.queued("simple_chat"):
+        with admission.operation(kind="simple_chat"):
+            assert admission.snapshot()["active_operations"] == 1
+    assert admission.snapshot()["status"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_queue_rejects_stale_model_before_dispatch(admission, monkeypatch):
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def switch():
+        async with admission.queued("runtime_switch", generation=False):
+            entered.set()
+            await finish.wait()
+            monkeypatch.setattr(
+                admission_module.SETTINGS, "LLM_MODEL_NAME", "test-new-selection"
+            )
+
+    async def chat():
+        async with admission.queued("simple_chat"):
+            pytest.fail("stale request reached another model")
+
+    owner = asyncio.create_task(switch())
+    await entered.wait()
+    waiting = asyncio.create_task(chat())
+    await asyncio.sleep(0)
+    finish.set()
+    await owner
+    with pytest.raises(RuntimeAdmissionError, match="runtime_changed_while_waiting"):
+        await waiting
+    assert admission.snapshot()["status"] == "available"
+    assert admission.queue.snapshot()["waiting"] == 0
+
+
+def test_stopped_port_alone_does_not_prove_worker_exit(monkeypatch):
+    from types import SimpleNamespace
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    proc = SimpleNamespace(
+        info={"name": "python", "cmdline": ["python", "-m", "vllm.server"]}
+    )
+    monkeypatch.setattr(supervisor.psutil, "process_iter", lambda _: [proc])
+    assert not supervisor._worker_absent("vllm")
+    assert supervisor._worker_absent("multi_runtime")
+    proc.info["name"] = "multi-runtime"
+    assert not supervisor._worker_absent("multi_runtime")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", ["same", "unknown", "different"])
+async def test_voice_operator_tracks_actual_transport(admission, monkeypatch, second):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    identity = "ollama@http://localhost:11434/v1"
+    targets = {
+        "same": identity,
+        "unknown": None,
+        "different": "vllm@http://localhost:8001/v1",
+    }
+
+    @admitted_operation("maf_generation", runtime_identity=lambda target: target)
+    async def generate(target):
+        assert admission.snapshot()["active_operations"] == 1
+
+    async def interrupt_voice():
+        async with admission.queued("voice_fallback_llm"):
+            with admission.operation(kind="voice_fallback_llm"):
+                await generate(identity)
+                await generate(targets[second])
+                await generate(identity)
+                raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        await interrupt_voice()
+    probe = AsyncMock(return_value=False)
+    monkeypatch.setattr(supervisor, "_listening", probe)
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: True)
+    result = await supervisor.check_runtime(_recovery_controller())
+    if second == "same":
+        assert result == "recovered"
+    else:
+        assert result == "manual_verification_required"
+        probe.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_stream_finalized_by_another_task_releases_ticket(admission):
+    @admitted_operation(
+        "maf_stream", runtime_identity=lambda: "ollama@http://localhost:11434/v1"
+    )
+    async def stream():
+        yield "partial"
+
+    iterator = stream()
+    assert await asyncio.create_task(anext(iterator)) == "partial"
+    await iterator.aclose()
+    assert admission.queue.snapshot()["active"] is None
+    assert not admission._live_operations
+    assert admission.snapshot()["status"] == "quarantined"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [True, False])
+async def test_warmup_lost_response_retains_evidence(admission, monkeypatch, connected):
+    import httpx
+
+    from venom_core.utils.llm_runtime import LLMRuntimeInfo, warmup_local_runtime
+
+    async def failed_post(*args, **kwargs):
+        raise (
+            httpx.ReadTimeout("lost response")
+            if connected
+            else httpx.ConnectTimeout("unreachable")
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", failed_post)
+    runtime = LLMRuntimeInfo(
+        provider="ollama",
+        model_name="fixture",
+        endpoint="http://localhost:11434/v1",
+        service_type="local",
+        mode="LOCAL",
+    )
+    with admission.operation(
+        kind="runtime_warmup", runtime_identity=runtime.runtime_id
+    ):
+        assert not await warmup_local_runtime(
+            runtime, "test", 1, 1, on_uncertain=admission.mark_current_uncertain
+        )
+    assert admission.snapshot()["status"] == (
+        "quarantined" if connected else "available"
+    )
+
+
+@pytest.mark.asyncio
+async def test_deleted_benchmark_is_not_restored_after_queue_failure(
+    tmp_path, monkeypatch, admission
+):
+    from venom_core.core.model_registry import ModelRegistry
+    from venom_core.core.service_monitor import ServiceHealthMonitor, ServiceRegistry
+    from venom_core.services.benchmark import BenchmarkService
+
+    benchmark_service = BenchmarkService(
+        ModelRegistry(),
+        ServiceHealthMonitor(ServiceRegistry()),
+        storage_dir=str(tmp_path / "benchmarks"),
+    )
+
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+
+    async def wait_for_runtime(_benchmark_id):
+        waiting.set()
+        await release.wait()
+        raise RuntimeAdmissionError("runtime_queue_timeout")
+
+    monkeypatch.setattr(benchmark_service, "_run_benchmark_task", wait_for_runtime)
+    benchmark_id = await benchmark_service.start_benchmark(["model1"], 1)
+    job = benchmark_service.jobs[benchmark_id]
+    await asyncio.wait_for(waiting.wait(), timeout=1)
+    assert benchmark_service.delete_benchmark(benchmark_id)
+    release.set()
+    await asyncio.wait_for(job.task, timeout=1)
+
+    assert benchmark_service.get_benchmark_status(benchmark_id) is None
+    assert not (benchmark_service.storage_dir / f"{benchmark_id}.json").exists()

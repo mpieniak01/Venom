@@ -7,6 +7,7 @@ export type AvatarEffectSource = {
 };
 
 export type AvatarEffectSettings = {
+  tint?: string;
   surface?: "crystal" | "eclipse" | "cyber" | "lattice" | "nova" | "hologram";
   origin?: AvatarEffectSource;
   direction: "horizontal" | "vertical";
@@ -64,6 +65,13 @@ export const cinematicAvatarEffects: AvatarEffect[] = [
 ];
 
 export const builtInAvatarEffects = [horizontalAvatarEffect, verticalAvatarEffect, ...cinematicAvatarEffects];
+
+// Older snapshots only stored shader settings. Keep the saved values even when the preset has changed.
+export function restoredAvatarEffect(settings: AvatarEffectSettings & Partial<Pick<AvatarEffect, "id" | "name">>): AvatarEffect {
+  const id = settings.id ?? (settings.surface ? `surface-${settings.surface}` : `neural-${settings.direction}`);
+  const name = settings.name ?? builtInAvatarEffects.find(entry => entry.id === id)?.name ?? id;
+  return { ...settings, id, name };
+}
 
 export function resolveAvatarEffectOrigin(
   origins: readonly AvatarEffectOrigin[], modelId: string | undefined, effectId: string | undefined,

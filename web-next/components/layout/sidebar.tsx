@@ -34,7 +34,7 @@ export function Sidebar() {
       />
 
       <div
-        className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+        className="mt-4 [@media(max-height:48rem)]:mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]"
         id="desktop-sidebar-navigation"
         data-testid="sidebar-navigation-scroll"
       >

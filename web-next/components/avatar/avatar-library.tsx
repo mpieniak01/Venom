@@ -12,6 +12,7 @@ import {
 } from "@/lib/avatar/model-library";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { SharedAvatar } from "@/lib/avatar/conversation-profile";
 import type { useAvatarOperation } from "./use-avatar-operation";
 
 type Selection = { entry: AvatarLibraryEntry; source: string | File };
@@ -30,10 +31,23 @@ export function avatarLibraryModelLabel(entry: AvatarLibraryEntry, t: ReturnType
   return entry.source === "imported" ? importedAvatarLabel(entry, t("avatar.tutankhamun")) : entry.name;
 }
 
-export function useAvatarLibrary(resetPreview: () => void, operation: ReturnType<typeof useAvatarOperation>) {
+function sharedSelection(shared?: SharedAvatar): Selection | null {
+  if (!shared) return null;
+  const { profile, model } = shared;
+  if (!model) return builtInSelection(builtInAvatarModels.find(entry => entry.id === profile.modelId));
+  const format = model.name.split(".").pop()?.toLowerCase();
+  if (format !== "obj" && format !== "fbx" && format !== "glb" && format !== "gltf") return null;
+  return {
+    entry: { source: "imported", id: profile.modelId, name: profile.modelName, displayName: profile.modelName, format },
+    source: model,
+  };
+}
+
+export function useAvatarLibrary(resetPreview: () => void, operation: ReturnType<typeof useAvatarOperation>, shared?: SharedAvatar) {
   const [entries, setEntries] = useState<readonly AvatarLibraryEntry[]>(builtInAvatarModels);
   const [archive, setArchive] = useState<Awaited<ReturnType<typeof listAvatarArchive>>>([]);
-  const [selection, setSelection] = useState<Selection | null>(() => builtInSelection(builtInAvatarModels[0]));
+  const [published] = useState(() => sharedSelection(shared));
+  const [selection, setSelection] = useState<Selection | null>(() => published ?? builtInSelection(builtInAvatarModels[0]));
   const [storage, setStorage] = useState<"loading" | "ready" | "unavailable">("loading");
   const [message, setMessage] = useState<LibraryMessage | null>(null);
   const [archiveRetry, setArchiveRetry] = useState<(() => Promise<void>) | null>(null);
@@ -63,12 +77,18 @@ export function useAvatarLibrary(resetPreview: () => void, operation: ReturnType
     void Promise.all([listAvatarModels(), listAvatarArchive()]).then(async ([models, backups]) => {
       if (!active) return;
       setArchive(backups);
+      setEntries(models);
+      if (published) {
+        const entry = models.find(model => model.id === published.entry.id);
+        if (entry) setSelection({ ...published, entry });
+        setStorage("ready");
+        return;
+      }
       const previous = rememberedModel();
       const saved = previous === retiredTripoId ? builtInAvatarModels[0].id : previous;
       // Show the newly supported mask once, then respect the last model and material.
       const mask = models.find((model) => !model.appearance && avatarAppearance(model).mode === "original");
       const initial = mask ?? models.find(({ id }) => id === saved) ?? models[0];
-      setEntries(models);
       try {
         const selected = await openModel(initial);
         if (active) {
@@ -91,7 +111,7 @@ export function useAvatarLibrary(resetPreview: () => void, operation: ReturnType
       setMessage({ key: "avatar.libraryUnavailable", error: true });
     });
     return () => { active = false; };
-  }, [changeAppearance]);
+  }, [changeAppearance, published]);
 
   async function activate(entry: AvatarLibraryEntry | undefined) {
     const selected = await openModel(entry);

@@ -1,4 +1,4 @@
-import type { AvatarState } from "./avatar-state";
+import { avatarLighting, type AvatarState } from "./avatar-state";
 
 const conversationFps: Record<AvatarState, number> = {
   IDLE: 8,
@@ -13,6 +13,16 @@ const conversationFps: Record<AvatarState, number> = {
 // Limit travel per frame at 4 FPS without slowing the face or spark animation.
 export function idleSweepDelta(seconds: number) {
   return Math.min(seconds * 0.65, 0.09);
+}
+
+// In model space +Y points up. With sin(y * frequency - phase) negative frequency moves down.
+export const verticalSweepFrequency = -19.0;
+
+export function avatarSweepStep(seconds: number, state: AvatarState, compact: boolean, vertical: boolean) {
+  // Use Studio time even at the lower conversation frame rates.
+  const limited = compact && !vertical;
+  const elapsed = limited && state === "IDLE" ? idleSweepDelta(seconds) : seconds;
+  return elapsed * avatarLighting(state, limited).tempo;
 }
 
 export function createConversationFrameGate() {

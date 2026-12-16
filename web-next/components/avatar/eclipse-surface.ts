@@ -19,7 +19,7 @@ export const eclipseSurface = `
   }
 
   // A narrow key traces the nose, lips and brow. The light under the jaw is softer.
-  outgoingLight = vec3(0.002, 0.0024, 0.005);
+  outgoingLight = uDetailStrength > 0.0 ? vec3(0.) : vec3(0.002, 0.0024, 0.005);
   outgoingLight += energy * ice * (0.032 * pow(leftKey, 3.0)
                   + 0.89 * pow(leftKey, 15.0) + rim * (0.046 + 1.6 * leftKey));
   outgoingLight += energy * mint * underJaw * (0.08 + 1.4 * pow(grazing, 1.6)) * fill;

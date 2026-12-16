@@ -14,7 +14,8 @@ export function createAvatarSparks(points: Float32Array, uniforms: Record<string
     vertexShader: `
       uniform float uSampleRatio, uTime, uDensity, uGlow, uActivity, uHeight, uOpacity, uGradation;
       uniform int uSurface;
-      uniform bool uHasOrigin;
+      uniform bool uHasOrigin, uCustomTint;
+      uniform vec3 uTint;
       uniform vec3 uOrigin;
       varying vec4 vColor;
       varying float vBlur;
@@ -96,6 +97,7 @@ export function createAvatarSparks(points: Float32Array, uniforms: Record<string
           tint = mix(vec3(.03, .15, .95), vec3(.32, .61, 1.), fract(seed.z * 11.));
           opacity *= .39;
         }
+        if (uCustomTint) tint = uTint * max(tint.r, max(tint.g, tint.b));
         vColor = vec4(tint, opacity * step(1. - uDensity, seed.z));
       }
     `,

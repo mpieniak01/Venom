@@ -105,33 +105,12 @@ async function registerRuntimeContractRoutes(
   });
 }
 
-async function selectChatMode(page: Page, label: string) {
-  const modeValueMap: Record<string, string> = {
-    Direct: "direct",
-    Normal: "normal",
-    Complex: "complex",
-  };
-  const modeValue = modeValueMap[label] ?? label.toLowerCase();
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+async function selectChatMode(page: Page, label: "Direct" | "Normal" | "Complex") {
   const trigger = page.getByTestId("chat-mode-select");
-  const expected = new RegExp(label.split(" ")[0], "i");
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    await trigger.waitFor({ state: "visible", timeout: 10000 });
-    await expect(trigger).toBeEnabled();
-    await trigger.scrollIntoViewIfNeeded();
-    await trigger.click();
-    await page.getByTestId("chat-mode-menu").waitFor({ state: "visible", timeout: 10000 });
-    const option = page.getByTestId(`chat-mode-option-${modeValue}`);
-    await option.waitFor({ state: "visible", timeout: 10000 });
-    await option.scrollIntoViewIfNeeded();
-    await option.click({ timeout: 3000 });
-    try {
-      await expect(trigger).toContainText(expected, { timeout: 5000 });
-      return;
-    } catch (error) {
-      if (attempt === 1) throw error;
-    }
-  }
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await page.getByTestId(`chat-mode-option-${label.toLowerCase()}`).click({ timeout: 10000 });
+  await expect(trigger).toContainText(new RegExp(label, "i"));
 }
 
 async function waitForSessionReady(page: Page) {
@@ -154,7 +133,11 @@ async function waitForCockpitReady(page: Page) {
   await page.getByTestId("cockpit-send-button").waitFor({ state: "visible", timeout: 10000 });
 }
 
-type EventSourcePayload = { event: string; data: Record<string, unknown> };
+type EventSourcePayload = {
+  event: string;
+  data: Record<string, unknown>;
+  waitFor?: string;
+};
 
 async function installMockTaskEventSource(
   page: Page,
@@ -173,18 +156,14 @@ async function installMockTaskEventSource(
 
         constructor(url: string) {
           this.url = url;
+          if (url !== `/api/v1/tasks/${payloads[0].data.task_id}/stream`) return;
           setTimeout(() => {
             this.onopen?.(new Event("open"));
             this.schedulePayloads(payloads, stepDelayMs);
           }, openDelayMs);
         }
 
-        private emitPayload(payload: { event: string; data: Record<string, unknown> }) {
-          const win = window as typeof window & { __taskStreamEvents?: Record<string, unknown>[] };
-          win.__taskStreamEvents = [
-            ...(win.__taskStreamEvents ?? []),
-            { event: payload.event, ...payload.data },
-          ].slice(-25);
+        private emitPayload(payload: EventSourcePayload) {
           const event = new MessageEvent(payload.event, { data: JSON.stringify(payload.data) });
           this.emittedEvents[payload.event] = [...(this.emittedEvents[payload.event] ?? []), event].slice(-10);
           for (const handler of this.listeners[payload.event] || []) {
@@ -192,11 +171,15 @@ async function installMockTaskEventSource(
           }
         }
 
-        private schedulePayload(payload: { event: string; data: Record<string, unknown> }, delayMs: number) {
+        private schedulePayload(payload: EventSourcePayload, delayMs: number) {
+          if (payload.waitFor) {
+            window.addEventListener(payload.waitFor, () => this.emitPayload(payload), { once: true });
+            return;
+          }
           setTimeout(() => this.emitPayload(payload), delayMs);
         }
 
-        private schedulePayloads(payloads: Array<{ event: string; data: Record<string, unknown> }>, delayStepMs: number) {
+        private schedulePayloads(payloads: EventSourcePayload[], delayStepMs: number) {
           for (let index = 0; index < payloads.length; index += 1) {
             this.schedulePayload(payloads[index], delayStepMs * (index + 1));
           }
@@ -231,8 +214,6 @@ test.describe("Chat mode routing", () => {
       window.localStorage.setItem("venom-session-id", sessionId);
       window.localStorage.setItem("venom-backend-boot-id", bootId);
       window.localStorage.setItem("venom-next-build-id", "test-build");
-      const win = window as typeof window & { __taskStreamEvents?: Record<string, unknown>[] };
-      win.__taskStreamEvents = [];
     });
     await page.route("**/api/v1/history/requests?limit=6", async (route) => {
       await route.fulfill({
@@ -459,6 +440,8 @@ test.describe("Chat mode routing", () => {
         { event: "task_update", data: { task_id: "task-ttft", status: "PROCESSING", result: "Pierwszy fragment" } },
         {
           event: "task_finished",
+          // Hold the final event until the user can see the partial response.
+          waitFor: "finish-ttft",
           data: { task_id: "task-ttft", status: "COMPLETED", result: "Pierwszy fragment + reszta" },
         },
       ],
@@ -488,47 +471,42 @@ test.describe("Chat mode routing", () => {
     await waitForCockpitReady(page);
     if (!(await ensureChatRuntimeReadyOrSkip(page))) return;
     await selectChatMode(page, "Normal");
-    const chatHistory = page.getByTestId("cockpit-chat-history");
-    await chatHistory.scrollIntoViewIfNeeded();
     await page.getByTestId("cockpit-prompt-input").fill("Test streaming");
-    await page.evaluate(() => {
-      // @ts-expect-error - attach timing markers in test runtime
-      window.__ttftStart = performance.now();
-    });
-    const taskRequest = page.waitForRequest(
-      (req) => req.url().includes("/api/v1/tasks") && req.method() === "POST",
-      { timeout: 10000 },
-    );
-    await page.getByTestId("cockpit-send-button").click();
-
-    await taskRequest;
-    await page.waitForFunction(
-      () => {
-        const win = window as typeof window & { __taskStreamEvents?: Record<string, unknown>[] };
-        return Array.isArray(win.__taskStreamEvents) &&
-          win.__taskStreamEvents.some(
-            (event: Record<string, unknown>) => event?.result === "Pierwszy fragment",
+    const send = page.getByTestId("cockpit-send-button");
+    // Use the browser clock at both ends, excluding Playwright actionability and IPC.
+    await send.evaluate((button) => {
+      button.addEventListener("click", () => {
+        performance.mark("ttft-start");
+        const checkFrame = () => {
+          const bubbles = document.querySelectorAll<HTMLElement>(
+            '[data-testid="conversation-bubble-assistant"]',
           );
-      },
+          const bubble = bubbles.item(bubbles.length - 1);
+          if (bubble?.checkVisibility() && bubble.innerText.includes("Pierwszy fragment")) {
+            performance.measure("ttft", "ttft-start");
+            return;
+          }
+          requestAnimationFrame(checkFrame);
+        };
+        requestAnimationFrame(checkFrame);
+      }, { capture: true, once: true });
+    });
+    await Promise.all([
+      page.waitForRequest((req) => req.url().endsWith("/api/v1/tasks") && req.method() === "POST"),
+      send.click(),
+    ]);
+    const response = page.getByTestId("conversation-bubble-assistant").last();
+    await expect(response).toContainText("Pierwszy fragment", { timeout: 10000 });
+    await expect(response).toBeVisible();
+    const measurement = await page.waitForFunction(
+      () => performance.getEntriesByName("ttft", "measure")[0]?.duration,
       undefined,
       { timeout: 10000 },
     );
-    const ttftMs = await page.evaluate(() => {
-      // @ts-expect-error - read timing markers in test runtime
-      return performance.now() - (window.__ttftStart || 0);
-    });
+    const ttftMs = await measurement.jsonValue();
     expect(ttftMs).toBeLessThan(3000);
-    await page.waitForFunction(
-      () => {
-        const win = window as typeof window & { __taskStreamEvents?: Record<string, unknown>[] };
-        return Array.isArray(win.__taskStreamEvents) &&
-          win.__taskStreamEvents.some(
-            (event: Record<string, unknown>) => event?.result === "Pierwszy fragment + reszta",
-          );
-      },
-      undefined,
-      { timeout: 10000 },
-    );
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-ttft")));
+    await expect(response).toContainText("Pierwszy fragment + reszta");
   });
 
   test("Complex mode forces COMPLEX_PLANNING intent and routes to Architect", async ({ page }) => {

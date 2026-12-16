@@ -36,6 +36,7 @@ export const novaSurface = `
   float wave = 0.84 + 0.16 * cos(axis * 17.0 - uSweepTime);
   float intensity = energy * mask * wave;
   float streak = pow(0.5 + 0.5 * sin(178.0 * p.x + 19.0 * p.z + 2.8 * grain), 6.0);
+  if (uDetailStrength > 0.0) outgoingLight = vec3(0.);
   outgoingLight += blue * intensity * (0.012 + 0.12 * rim + 0.12 * grain * streak);
   outgoingLight += cyan * intensity * streak * pow(abs(normal.x), 3.0) * 0.24;
 

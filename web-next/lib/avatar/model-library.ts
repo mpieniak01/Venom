@@ -34,20 +34,27 @@ export type AvatarAppearance = {
   skinPreset?: SkinPreset;
   color: string;
   texture?: File;
+  // Absent in older model checkpoints and published conversation profiles.
+  effectMode?: "overlay" | "full" | "legacy";
   overlay?: boolean;
   overlayStrength?: number;
   face?: AvatarFaceRegions;
   naturalFace?: AvatarFaceRegions;
 };
 
+export type AvatarView = { azimuth: number; polar: number };
+
 export type ConversationAvatarProfile = {
   modelId: string;
   modelName: string;
   appearance: AvatarAppearance;
-  effect: AvatarEffectSettings;
+  effect: AvatarEffectSettings & { id?: string; name?: string };
   effectsVisible: boolean;
   hasEffect?: boolean;
   front?: AvatarFront;
+  view?: AvatarView;
+  jaw?: number | null;
+  blink?: number | null;
 };
 
 export const conversationAvatarProfileChangedEvent = "venom:conversation-avatar-profile";
@@ -80,12 +87,22 @@ export function isTutankhamun(entry?: AvatarLibraryEntry) {
   return !!entry && exportMatch(entry.name)?.[1] === maskExport;
 }
 
+function newAvatarAppearance(originalMaterial: boolean): AvatarAppearance {
+  return {
+    mode: originalMaterial ? "original" : "neural",
+    color: "#c78c68",
+    effectMode: "overlay",
+    overlay: !originalMaterial,
+  };
+}
+
 export function avatarAppearance(entry?: AvatarLibraryEntry): AvatarAppearance {
   const saved = entry?.appearance;
   if (saved?.skinPreset !== undefined && !skinPresets.includes(saved.skinPreset)) {
     return { ...saved, skinPreset: undefined };
   }
-  return entry?.appearance ?? {
+  // Older databases and backups may have an assignment but no explicit appearance.
+  return saved ?? {
     mode: isTutankhamun(entry) ? "original" : "neural",
     color: "#c78c68",
   };
@@ -124,6 +141,7 @@ export const builtInAvatarModels = [
     name: "Tripo 2",
     format: "glb",
     source: "built-in",
+    appearance: newAvatarAppearance(false),
     url: "/avatar/venom-tripo-p2-open-mouth.glb",
   },
 ] as const satisfies readonly AvatarLibraryEntry[];
@@ -378,8 +396,7 @@ export async function addAvatarModels(
       id, name: file.name, ...(displayName ? { displayName } : {}),
       ...(generator ? { generator } : {}), format, source: "imported",
     } as const;
-    const appearance = avatarAppearance(entry);
-    if (originalMaterial) appearance.mode = "original";
+    const appearance = newAvatarAppearance(originalMaterial || isTutankhamun(entry));
     return { ...entry, appearance };
   });
   if (!entries.length) return entries;
@@ -445,7 +462,7 @@ export function restoreAvatarModel(id: string, version: "original" | "checkpoint
     }
     const snapshot = version === "checkpoint" ? archive.checkpoint : undefined;
     const entry = snapshot?.entry ?? {
-      ...original, appearance: { mode: "original" as const, color: avatarAppearance(original).color },
+      ...original, appearance: newAvatarAppearance(true),
     };
     const assignments = transaction.objectStore(assignmentsStore);
     transaction.objectStore(entriesStore).put(entry);

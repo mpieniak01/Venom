@@ -29,6 +29,7 @@ export const hologramSurface = `
   float edgeMask = mix(0.18, 1.0, smoothstep(0.0, 0.32, p.z));
   vec3 light = vec3(0.0025, 0.0034, 0.010) * (0.52 + grain * 0.96);
   light += blue * (0.007 * relief + 0.014 * grazing + 0.045 * side * side);
+  if (uDetailStrength > 0.0) light = vec3(0.);
   light += energy * edgeMask * (ice * (0.11 + 1.38 * outline) * rim
     + blue * outline * (0.07 * grazing + 0.22 * grazing * grazing)) * (0.61 + 0.43 * streak);
   float jawBand = smoothstep(0.30, 0.74, -p.y) * smoothstep(0.08, 0.42, p.z) * jawLimit;

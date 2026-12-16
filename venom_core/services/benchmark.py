@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import secrets
+import threading
 import time
 import uuid
 from contextlib import suppress
@@ -27,7 +28,10 @@ from venom_core.config import SETTINGS
 from venom_core.core.llm_server_controller import LlmServerController
 from venom_core.core.model_registry import ModelRegistry
 from venom_core.core.service_monitor import ServiceHealthMonitor
-from venom_core.services.runtime_admission import admitted_operation
+from venom_core.services.runtime_admission import (
+    RuntimeAdmissionError,
+    admitted_operation,
+)
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -207,6 +211,7 @@ class BenchmarkService:
 
         # Aktywne joby benchmarkowe (z limitem pamięci)
         self.jobs: Dict[str, BenchmarkJob] = {}
+        self._storage_lock = threading.Lock()
         self._max_jobs = 1000  # Maksymalna liczba przechowywanych jobów
 
         # Ładowanie historii
@@ -221,12 +226,17 @@ class BenchmarkService:
 
     def _save_job(self, job: BenchmarkJob):
         """Zapisuje job do pliku JSON."""
-        try:
-            file_path = self.storage_dir / f"{job.benchmark_id}.json"
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(job.to_dict(), f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"Nie udało się zapisać benchmarku {job.benchmark_id}: {e}")
+        with self._storage_lock:
+            if self.jobs.get(job.benchmark_id) is not job:
+                return
+            try:
+                file_path = self.storage_dir / f"{job.benchmark_id}.json"
+                with open(file_path, "w", encoding="utf-8") as f:
+                    json.dump(job.to_dict(), f, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.error(
+                    f"Nie udało się zapisać benchmarku {job.benchmark_id}: {e}"
+                )
 
     def _load_jobs_from_disk(self):
         """Ładuje joby z plików JSON."""
@@ -284,32 +294,33 @@ class BenchmarkService:
             )
             return False
 
-        if normalized_id in self.jobs:
-            del self.jobs[normalized_id]
+        with self._storage_lock:
+            self.jobs.pop(normalized_id, None)
 
-        file_path = self.storage_dir / f"{normalized_id}.json"
-        if file_path.exists():
-            try:
-                file_path.unlink()
-                return True
-            except Exception as e:
-                logger.error(f"Nie udało się usunąć pliku {file_path}: {e}")
-                return False
-        return False
+            file_path = self.storage_dir / f"{normalized_id}.json"
+            if file_path.exists():
+                try:
+                    file_path.unlink()
+                    return True
+                except Exception as e:
+                    logger.error(f"Nie udało się usunąć pliku {file_path}: {e}")
+                    return False
+            return False
 
     def clear_all_benchmarks(self) -> int:
         """Usuwa wszystkie benchmarki. Zwraca liczbę usuniętych."""
-        count = len(self.jobs)
-        self.jobs.clear()
+        with self._storage_lock:
+            count = len(self.jobs)
+            self.jobs.clear()
 
-        for file_path in self.storage_dir.glob("*.json"):
-            try:
-                file_path.unlink()
-            except Exception:
-                # Ignorowanie błędów usuwania - plik może być już usunięty lub zablokowany
-                # Ignorujemy błędy przy usuwaniu plików (np. brak uprawnień)
-                pass
-        return count
+            for file_path in self.storage_dir.glob("*.json"):
+                try:
+                    file_path.unlink()
+                except Exception:
+                    # Ignorowanie błędów usuwania - plik może być już usunięty lub zablokowany
+                    # Ignorujemy błędy przy usuwaniu plików (np. brak uprawnień)
+                    pass
+            return count
 
     def _load_questions(self) -> List[BenchmarkQuestion]:
         """
@@ -380,11 +391,12 @@ class BenchmarkService:
         )
 
         # Zapisz początkowy stan
-        self.jobs[benchmark_id] = job
+        with self._storage_lock:
+            self.jobs[benchmark_id] = job
         self._save_job(job)
 
         # Uruchom benchmark w tle i zachowaj referencję do zadania
-        task = asyncio.create_task(self._run_benchmark_task(benchmark_id))
+        task = asyncio.create_task(self._schedule_benchmark(job))
         job.task = task  # Przechowuj referencję do zadania
         await asyncio.sleep(0)
 
@@ -432,6 +444,15 @@ class BenchmarkService:
         if len(self.jobs) > self._max_jobs:
             # Proste czyszczenie pamięci
             pass
+
+    async def _schedule_benchmark(self, job: BenchmarkJob) -> None:
+        try:
+            await self._run_benchmark_task(job.benchmark_id)
+        except RuntimeAdmissionError as error:
+            job.status = BenchmarkStatus.FAILED
+            job.error_message = error.code
+            job.completed_at = datetime.now().isoformat()
+            self._save_job(job)
 
     @admitted_operation("benchmark_worker", mutation=False)
     async def _run_benchmark_task(self, benchmark_id: str):

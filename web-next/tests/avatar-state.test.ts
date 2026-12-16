@@ -3,14 +3,15 @@ import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh,
-  MeshPhongMaterial, MeshStandardMaterial, PlaneGeometry, Points, PointsMaterial, Raycaster, Texture, Vector3,
+  MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Raycaster, Texture, Vector3,
   type WebGLRenderer,
 } from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import {
-  avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
+  applyAvatarView, readAvatarView, avatarFaceProfile, avatarFaceRegionAttribute, avatarLipSeam, fitAvatarFace, portraitFraming,
   setAvatarFaceRegionCoordinates,
 } from "../components/avatar/avatar-face-fit";
 import {
@@ -21,8 +22,49 @@ import { avatarSpeechJaw } from "../components/avatar/avatar-speech-timeline";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
-import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect } from "../lib/avatar/effect-presets";
+import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect, restoredAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
+
+it("restores legacy effect selection and preserves customized settings independently of local presets", () => {
+  for (const { id, name, ...settings } of builtInAvatarEffects) {
+    const saved = { ...settings, glow: 0, speed: 0.13, origin: { point: [0, 0, 1] as [number, number, number] } };
+    assert.deepEqual(restoredAvatarEffect(saved), { ...saved, id, name });
+    const custom = { ...saved, id: "my-effect", name: "Blue" };
+    assert.deepEqual(restoredAvatarEffect(custom), custom);
+  }
+});
+
+it("restores both Studio angles independently of chat framing and resets legacy profiles", () => {
+  const studio = new OrbitControls(new PerspectiveCamera());
+  studio.object.position.setFromSphericalCoords(4.71, 1.87, -0.91);
+  studio.update();
+  const saved = readAvatarView(studio);
+  const chat = new OrbitControls(new PerspectiveCamera());
+  chat.enableDamping = true;
+  applyAvatarView(chat, 6, 0.154, saved);
+  chat.update();
+  assert.ok(Math.abs(chat.object.position.length() - 6) < 1e-10);
+  assert.ok(Math.abs(chat.getAzimuthalAngle() + 0.91) < 1e-10);
+  assert.ok(Math.abs(chat.getPolarAngle() - 1.87) < 1e-10);
+  assert.equal(chat.enableDamping, true);
+  applyAvatarView(chat, 4.22, 0.154, { azimuth: 0, polar: 1.2 });
+  assert.equal(chat.getAzimuthalAngle(), 0);
+  assert.ok(Math.abs(chat.getPolarAngle() - 1.2) < 1e-10);
+  applyAvatarView(chat, 4.22, 0.154);
+  assert.ok(Math.abs(chat.getAzimuthalAngle() - 0.154) < 1e-10);
+  assert.ok(Math.abs(chat.object.position.y / chat.object.position.z - 0.034 / Math.cos(0.154)) < 1e-10);
+});
+
+it("uses the saved chat pose between words and composes blinks without locking speech", () => {
+  const rest = { ...initialAvatarPose, jaw: 0.2, blink: 0.4 };
+  const speaking = { ...rest, state: "SPEAKING" as const, getSpeechJaw: () => 0.85 };
+  assert.deepEqual(animateAvatarFace(rest, 0, false, 0), { jaw: 0.2, blink: 0.4 });
+  assert.deepEqual(animateAvatarFace(speaking, 1, false, 0.5), { jaw: 0.85, blink: 0.7 });
+  assert.deepEqual(animateAvatarFace(rest, 2, false, 1), { jaw: 0.2, blink: 1 });
+  assert.deepEqual(animateAvatarFace(rest, 3, false, 0), { jaw: 0.2, blink: 0.4 });
+  assert.deepEqual(animateAvatarFace(speaking, 4, true, 0), { jaw: 0.2, blink: 0.4 });
+  assert.deepEqual(animateAvatarFace(initialAvatarPose, 5, false, 0), { jaw: 0, blink: 0 });
+});
 
 it("uses the native texture orientation for glTF and FBX while preserving projected coordinates", () => {
   const support = { iris: true, lips: true };
@@ -288,14 +330,14 @@ it("defaults the mask to its original palette and keeps user choices on renamed 
 it("keeps the selected base in overlays and temporary A/B previews, including zero strength", () => {
   for (const mode of ["original", "color", "texture", "clay", "pearl", "copper"] as const) {
     const base = { mode, color: "#cc9876" };
-    const plain = { material: mode, overlay: false, overlayStrength: 0, showEffect: false };
+    const plain = { material: mode, effectMode: "legacy", overlay: false, overlayStrength: 0, showEffect: false };
     assert.deepEqual(avatarLayers(base, true, false), plain);
     assert.deepEqual(avatarLayers(base, true, true),
-      { material: mode, overlay: true, overlayStrength: 0.75, showEffect: true });
+      { material: mode, effectMode: "legacy", overlay: true, overlayStrength: 0.75, showEffect: true });
     const mixed = { ...base, overlay: true, overlayStrength: 0.42 };
     assert.equal(avatarLayers(mixed, true, false).overlayStrength, 0.42);
     assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, false).overlayStrength, 0);
-    assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, true).overlayStrength, 0.75);
+    assert.equal(avatarLayers({ ...mixed, overlayStrength: 0 }, true, true).overlayStrength, 0);
     assert.equal(avatarLayers(mixed, true, true).overlayStrength, 0.42);
     assert.deepEqual(avatarLayers(mixed, false, false), plain);
   }
@@ -304,8 +346,44 @@ it("keeps the selected base in overlays and temporary A/B previews, including ze
 it("uses a single effect in neural mode and falls back to clay with an empty library", () => {
   const neural = { mode: "neural", color: "#cc9876", overlay: true } as const;
   assert.deepEqual(avatarLayers(neural, true, true),
-    { material: "neural", overlay: false, overlayStrength: 0, showEffect: true });
+    { material: "neural", effectMode: "legacy", overlay: false, overlayStrength: 0, showEffect: true });
   assert.equal(avatarLayers(neural, false, false).material, "clay");
+});
+
+it("keeps each base independent of overlay, full styling and visibility", () => {
+  for (const mode of ["natural", "original", "texture", "neural", "color", "pearl", "copper", "clay"] as const) {
+    for (const effectMode of ["overlay", "full"] as const) {
+      const appearance = { mode, color: "#ac9078", overlay: true, effectMode, overlayStrength: 0.42 };
+      const layer = avatarLayers(appearance, true, false);
+      const config = { ...layer, baseMaterial: mode, picking: true, state: "IDLE" } as const;
+      const active = avatarStageEffects({ ...config, visible: true });
+      const hidden = avatarStageEffects({ ...config, visible: false });
+      assert.equal(active.material, effectMode === "full" ? "neural" : mode);
+      assert.equal(active.effectMode, effectMode);
+      assert.equal(active.overlayStrength, effectMode === "full" ? 0 : 0.42);
+      assert.equal(hidden.material, mode);
+      assert.equal(hidden.effectMode, "off");
+      assert.equal(hidden.sourcePicking, false);
+      assert.equal(hidden.keepNeuralFraming, effectMode === "full");
+      if (effectMode === "overlay") assert.equal(active.dimLighting, hidden.dimLighting);
+      for (const disabled of [avatarLayers(appearance, false, false),
+        avatarLayers({ ...appearance, overlay: false }, true, false)]) {
+        assert.equal(disabled.material, mode);
+        assert.equal(disabled.effectMode, "off");
+        assert.equal(disabled.showEffect, false);
+      }
+    }
+  }
+});
+
+it("respects zero overlay intensity in comparisons without losing the neural base", () => {
+  const appearance = { mode: "neural", effectMode: "overlay", color: "#ffffff", overlayStrength: 0 } as const;
+  const layer = avatarLayers(appearance, true, true);
+  assert.equal(layer.overlay, true);
+  const stage = avatarStageEffects({ ...layer, visible: true, picking: false, state: "IDLE" });
+  assert.equal(stage.effectMode, "off");
+  assert.equal(stage.material, "neural");
+  assert.equal(stage.overlayStrength, 0);
 });
 
 it("keeps a paused effect comparison and its framing when hiding effects", () => {

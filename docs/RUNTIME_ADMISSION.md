@@ -25,11 +25,44 @@ private files (`0600`); a newly created ledger directory is `0700`. Existing
 parent-directory permissions remain unchanged. Symbolic links in the ledger path,
 non-regular files and hard-linked ledgers are rejected as `runtime_storage_unsafe`;
 read-only observations fail closed without modifying those paths. It stores one lease and
-at most 128 current/uncertain operation rows (then fail closed until recovery): no prompts, generated text, credentials or
+up to 128 operation rows plus a reserved cleanup slot: no prompts, generated text, credentials or
 weights. Read-only snapshots create no file, execute no DDL, and work when
 mutations are forbidden. Independent direct daemon clients, another installation
 with another ledger, and independent GPU workloads are not a qualified exclusive
 topology. Admission must be enabled before any consumer starts.
+
+## Single-user scheduling
+
+When admission is enabled, one in-process FIFO serves chat, voice inference,
+agent generation, local inference transports, benchmarks and model changes.
+An outstanding stream owns its turn until completion or close. Nested transports
+share the turn. The queue holds only a kind and timing information, and disappears
+with the process. A waiting request is never written to SQLite or replayed on
+restart. An operator release invalidates the backlog before draining work.
+
+Up to 32 callers wait for 60 seconds. A synchronous caller on the event loop
+fails busy rather than blocking its own owner. Outermost asynchronous generations
+have a 300-second deadline. Transport, command and benchmark limits still apply.
+A timeout cannot prove daemon termination. A selection change during a wait
+rejects stale generation requests. The standalone Academy worker may wait up to
+30 seconds for the host to drain, then competes atomically for its existing
+exclusive lease. A lease is never preempted by a chat or expired by a timer.
+
+The API supervisor checks the ledger before starting the local model and
+periodically thereafter. It defers startup during exclusive ownership. A
+reconciliation barrier requires an entirely attributable batch of interrupted
+host generations, no lease, no live request and no active switch. Linux process
+lifetime fingerprints distinguish PID reuse. Only registered loopback endpoints
+are eligible. The legacy voice operator records the actual inference transport.
+Missing or conflicting targets require manual verification. Ollama is unloaded and checked for resident models and runner
+processes. Other local daemon workers must already be stopped. Unknown endpoints,
+unverified exits, ambiguous operations and native subprocesses require explicit
+recovery. Automatic reconciliation never cancels a user job or resumes training.
+
+Inspect `GET /api/v1/system/models/resources` for `runtime`, `runtime_queue`
+and `runtime_recovery`. Queued calls may receive `runtime_queue_full`,
+`runtime_queue_timeout`, `runtime_changed_while_waiting` or
+`runtime_queue_cancelled` before dispatch. Retry with a fresh selection.
 
 ## Public interface
 
@@ -136,11 +169,10 @@ model and active-operation count, without the private token.
 | Runtime switch/start/stop/restart | Activation routes, LlmServerController and LLM RuntimeController services |
 | Eviction / daemon profile | Resource-release, Ollama single-model policy, benchmark preflight and profile mutation |
 
-Training, independent non-LLM GPU vision, remote Vast workloads and external
+Training outside the Academy lease, independent non-LLM GPU vision, remote Vast workloads and external
 shell/CLI activity are not serialized here. Experiments must budget resident
 RAM/VRAM and fail clearly rather than changing the chat model, downloading
-weights, killing unrelated work or assuming an empty GPU. No global chat timeout,
-selection, inference defaults or model weights are changed.
+weights, killing unrelated work or assuming an empty GPU. Model selection, inference defaults and weights are unchanged.
 
 ## Verification and rollback
 

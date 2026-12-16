@@ -1566,15 +1566,26 @@ async def _ensure_local_llm_ready() -> None:
     runtime = get_active_llm_runtime()
     if runtime.service_type != "local" or getattr(runtime, "host_local", None) is False:
         return
-    await _synchronize_startup_local_model(runtime)
+    from venom_core.services.runtime_admission import get_runtime_admission
+
+    admission = get_runtime_admission()
+    with admission.operation(
+        kind="runtime_startup", mutation=True, confirm_quiescent=lambda: True
+    ):
+        await _synchronize_startup_local_model(runtime)
     await _start_local_runtime_if_needed(runtime)
     if SETTINGS.LLM_WARMUP_ON_STARTUP:
-        await warmup_local_runtime(
-            runtime=runtime,
-            prompt=SETTINGS.LLM_WARMUP_PROMPT,
-            timeout_seconds=SETTINGS.LLM_WARMUP_TIMEOUT_SECONDS,
-            max_tokens=SETTINGS.LLM_WARMUP_MAX_TOKENS,
-        )
+        admission.assert_host_available()
+        with admission.operation(
+            kind="runtime_warmup", runtime_identity=getattr(runtime, "runtime_id", None)
+        ):
+            await warmup_local_runtime(
+                runtime=runtime,
+                prompt=SETTINGS.LLM_WARMUP_PROMPT,
+                timeout_seconds=SETTINGS.LLM_WARMUP_TIMEOUT_SECONDS,
+                max_tokens=SETTINGS.LLM_WARMUP_MAX_TOKENS,
+                on_uncertain=admission.mark_current_uncertain,
+            )
         logger.info("Warm-up LLM uruchomiony w tle.")
 
 
@@ -1691,7 +1702,11 @@ async def lifespan(app: FastAPI):
         get_kernel=_get_orchestrator_kernel,
     )
     logger.info("Aplikacja uruchomiona - zależności routerów ustawione")
-    startup_llm_task = asyncio.create_task(_ensure_local_llm_ready())
+    from venom_core.services.runtime_supervisor import supervise
+
+    startup_llm_task = asyncio.create_task(
+        supervise(llm_controller, _ensure_local_llm_ready), name="runtime-supervisor"
+    )
     app.state.startup_llm_task = startup_llm_task
 
     try:

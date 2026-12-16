@@ -363,7 +363,9 @@ Klucze środowiskowe i procedurę odbioru opisuje [instrukcja runtime Omni](OMNI
    make local-first-stop
    ```
 
-**Recover LLM** i zwalnianie modeli uzgadniają zapisane operacje ze zweryfikowanym dostawcą i endpointem. Dev oraz preprod utrzymują kwarantannę generowania bez przypisanego endpointu. [Kwarantanna i odzyskiwanie runtime](../RUNTIME_ADMISSION.md)
+Przy włączonej kontroli dostępu do silnika czat, głos, benchmarki i zmiany modelu korzystają ze wspólnej kolejki według kolejności zgłoszeń. Oczekujące żądania są przechowywane w pamięci i znikają przy restarcie.
+
+Nadzorca może automatycznie odzyskać silnik, jeśli potwierdzi, że przerwane operacje należą do skonfigurowanego lokalnego endpointu i wszystkie aktywne żądania się zakończyły. Użyj **Recover LLM**, gdy endpoint lub właściciel wymaga ręcznej weryfikacji. Dev i preprod zachowują kwarantannę dla generowania bez przypisanego endpointu. [Kwarantanna i odzyskiwanie runtime](../RUNTIME_ADMISSION.md)
 
 ### Diagnostyka Full
 

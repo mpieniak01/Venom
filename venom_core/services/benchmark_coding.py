@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from venom_core.services.runtime_admission import (
+    RuntimeAdmissionError,
     admitted_operation,
     get_runtime_admission,
 )
@@ -273,6 +274,11 @@ class CodingBenchmarkService:
         except Exception as exc:
             logger.warning(f"Nie można zapisać metadanych run {run.run_id}: {exc}")
 
+    def _persist_registered_meta(self, run: CodingBenchmarkRun) -> None:
+        with self._lock:
+            if self._runs.get(run.run_id) is run:
+                self._persist_meta(run)
+
     def _load_persisted_runs(self) -> None:
         """Odczytuje wszystkie persisted runs z dysku przy starcie serwisu."""
         if not self.storage_dir.exists():
@@ -422,7 +428,7 @@ class CodingBenchmarkService:
         )
         with self._lock:
             self._runs[run_id] = run
-        self._persist_meta(run)
+            self._persist_meta(run)
         # Uruchom scheduler w tle
         reserved = get_runtime_admission().reserve_background(
             kind="coding_benchmark_worker"
@@ -430,7 +436,7 @@ class CodingBenchmarkService:
         try:
             thread = threading.Thread(
                 target=reserved,
-                args=(lambda: self._run_scheduler_thread(run_id),),
+                args=(lambda: self._schedule_run(run),),
                 daemon=True,
             )
             thread.start()
@@ -686,7 +692,7 @@ class CodingBenchmarkService:
                 ),
             ):
                 run.status, run.started_at = "running", _utc_now_iso()
-                self._persist_meta(run)
+                self._persist_registered_meta(run)
                 command = [
                     "/usr/bin/setpriv",
                     "--pdeathsig",
@@ -713,10 +719,7 @@ class CodingBenchmarkService:
                     process = self._active_procs.get(run.run_id)
             stopped = await asyncio.to_thread(self._retire_maintenance_process, process)
             run.finished_at = _utc_now_iso()
-            with self._lock:
-                registered = self._runs.get(run.run_id) is run
-            if registered:
-                self._persist_meta(run)
+            self._persist_registered_meta(run)
             from venom_core.services.maintenance_comparison.sandbox import (
                 cleanup_run_containers,
             )
@@ -757,6 +760,15 @@ class CodingBenchmarkService:
             "PYTHONPATH": component + "/python:" + str(self.repo_root),
         }
 
+    def _schedule_run(self, run: CodingBenchmarkRun) -> None:
+        try:
+            self._run_scheduler_thread(run.run_id)
+        except RuntimeAdmissionError as error:
+            run.status = "failed"
+            run.error_message = error.code
+            run.finished_at = _utc_now_iso()
+            self._persist_registered_meta(run)
+
     @admitted_operation("coding_benchmark_worker", mutation=False)
     def _run_scheduler_thread(self, run_id: str) -> None:
         """Uruchamia scheduler w wątku i aktualizuje stan run."""
@@ -767,7 +779,7 @@ class CodingBenchmarkService:
 
         run.status = "running"
         run.started_at = _utc_now_iso()
-        self._persist_meta(run)
+        self._persist_registered_meta(run)
 
         cmd = self._build_scheduler_command(run)
         logger.info(f"Uruchamiam coding benchmark {run_id}")
@@ -799,10 +811,7 @@ class CodingBenchmarkService:
             with self._lock:
                 self._active_procs.pop(run_id, None)
 
-        with self._lock:
-            is_still_registered = self._runs.get(run_id) is run
-        if is_still_registered:
-            self._persist_meta(run)
+        self._persist_registered_meta(run)
 
     def _finalize_run_status(
         self, run: CodingBenchmarkRun, returncode: int, stderr_raw: str | None

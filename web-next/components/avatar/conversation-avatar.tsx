@@ -14,7 +14,7 @@ import { watchAvatar } from "@/lib/avatar/conversation-profile";
 import { useAvatarAppearanceTextures } from "./avatar-appearance-textures";
 import { AvatarStage } from "./avatar-stage";
 import type { AvatarModelSource } from "./avatar-model";
-import { avatarLayers, avatarStageEffects, initialAvatarPose, type AvatarState } from "./avatar-state";
+import { avatarLayers, avatarStageEffects, type AvatarState } from "./avatar-state";
 
 type ResolvedProfile = { profile: ConversationAvatarProfile; source: AvatarModelSource };
 type Position = { x: number; y: number };
@@ -49,14 +49,16 @@ const ConversationScene = memo(function ConversationScene({ avatar, state, getSp
 }>) {
   const { profile, source } = avatar;
   const { appearance, effect, effectsVisible } = profile;
-  const { material, overlayStrength } = avatarLayers(appearance, profile.hasEffect !== false, false);
-  const textureMaterial = material === "neural" && !effectsVisible ? "original" : material;
-  const { texture, iris, lips, irisTexture, lipTexture } = useAvatarAppearanceTextures(appearance, textureMaterial);
-  const layers = avatarStageEffects({ material, overlayStrength, visible: effectsVisible, picking: false, state });
+  const layers = avatarStageEffects({
+    ...avatarLayers(appearance, profile.hasEffect !== false, false),
+    baseMaterial: appearance.mode, visible: effectsVisible, picking: false, state,
+  });
+  const { texture, iris, lips, irisTexture, lipTexture } = useAvatarAppearanceTextures(appearance, appearance.mode);
   return (
     <AvatarStage compact source={source} modelName={profile.modelName} effectsVisible={effectsVisible}
       display={{
-        ...initialAvatarPose, ...effect, ...layers, state,
+        ...effect, ...layers, state,
+        view: profile.view, jaw: profile.jaw ?? null, blink: profile.blink ?? null,
         front: profile.front ?? (profile.modelId === tripo.id ? "+X" : "+Z"),
         getSpeechJaw: getSpeechJaw && (() => getSpeechJaw() ?? 0),
         skinColor: appearance.color, skinTexture: texture?.image,

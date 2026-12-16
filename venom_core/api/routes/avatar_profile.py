@@ -2,6 +2,7 @@
 
 import json
 import os
+from math import pi
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated, Literal
@@ -76,6 +77,7 @@ class Appearance(ProfileFields):
     ]
     color: Color
     skin_preset: Literal["marble", "malachite"] | None = None
+    effect_mode: Literal["overlay", "full", "legacy"] | None = None
     overlay: bool | None = None
     overlay_strength: Unit | None = None
     face: Face | None = None
@@ -90,6 +92,9 @@ class Origin(ProfileFields):
 
 
 class Effect(ProfileFields):
+    id: str | None = Field(default=None, min_length=1, max_length=256)
+    name: str | None = Field(default=None, max_length=512)
+    tint: Color | None = None
     surface: (
         Literal["crystal", "eclipse", "cyber", "lattice", "nova", "hologram"] | None
     ) = None
@@ -101,6 +106,12 @@ class Effect(ProfileFields):
     speed: Unit
 
 
+class AvatarView(ProfileFields):
+    # OrbitControls angles in radians, independent of the viewport size.
+    azimuth: float = Field(ge=-pi, le=pi)
+    polar: float = Field(ge=0.15 * pi, le=0.85 * pi)
+
+
 class ConversationProfile(ProfileFields):
     model_id: str = Field(min_length=1, max_length=256)
     model_name: str = Field(min_length=1, max_length=512)
@@ -108,6 +119,9 @@ class ConversationProfile(ProfileFields):
     effect: Effect
     effects_visible: bool
     has_effect: bool | None = None
+    view: AvatarView | None = None
+    jaw: Unit | None = None
+    blink: Unit | None = None
     front: Literal["+Z", "+X", "−Z", "−X"] | None = None
 
 

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { PerspectiveCamera } from "three";
-import { createConversationFrameGate, idleSweepDelta } from "../components/avatar/avatar-frame-rate";
+import { avatarRenderPlan } from "../components/avatar/avatar-scene";
+import { builtInAvatarEffects } from "../lib/avatar/effect-presets";
+import { avatarSweepStep, createConversationFrameGate, idleSweepDelta, verticalSweepFrequency } from "../components/avatar/avatar-frame-rate";
 import { createConversationMotion } from "../components/avatar/conversation-motion";
 
 it("closes and reopens the lids across state changes even at idle cadence", () => {
@@ -104,8 +106,45 @@ it("draws new states immediately, skips hidden frames and drops missed deadlines
   assert.ok(!render(5007, "SPEAKING", false));
 });
 
+it("moves the vertical pulse down at Studio speed through idle, blinks and speech", () => {
+  for (const state of ["IDLE", "LISTENING", "THINKING", "SPEAKING"] as const) {
+    const studio = avatarSweepStep(1 / 60, state, false, true) * 60;
+    assert.ok(studio / verticalSweepFrequency < 0);
+    for (const fps of [4, 8, 15, 20, 24, 30]) {
+      const chat = avatarSweepStep(1 / fps, state, true, true) * fps;
+      assert.ok(Math.abs(chat - studio) < 1e-10);
+    }
+  }
+});
+
 it("softens idle sweeps at 8 and 4 FPS and during blinks at 24 FPS", () => {
   assert.equal(idleSweepDelta(1 / 8), 0.65 / 8);
   assert.equal(idleSweepDelta(1 / 4), 0.09);
   assert.equal(idleSweepDelta(1 / 24), idleSweepDelta(1 / 8) / 3);
+});
+
+it("keeps all eight overlays in the base camera and skips their extra pass at zero", () => {
+  for (const effect of builtInAvatarEffects) {
+    for (const material of ["original", "natural", "neural", "texture", "pearl", "color", "copper", "clay"] as const) {
+      const display = { material, surface: effect.surface, effectMode: "overlay", overlayStrength: 0.6 } as const;
+      const base = { staticNeural: material === "neural", view: undefined };
+      assert.deepEqual(avatarRenderPlan(display), {
+        ...base, surface: effect.surface, overlay: 0.6, detailStrength: 0.6,
+      });
+      const plain = { ...base, surface: undefined, overlay: 0, detailStrength: 0 };
+      assert.deepEqual(avatarRenderPlan({ ...display, overlayStrength: 0 }), plain);
+      assert.deepEqual(avatarRenderPlan({ ...display, effectMode: "off" }), plain);
+    }
+  }
+});
+
+it("retains portrait framing and the original bloom path for existing profiles", () => {
+  const display = { material: "neural", surface: "cyber" } as const;
+  const portrait = { surface: "cyber", view: "cyber", overlay: 0, detailStrength: 0, staticNeural: false };
+  assert.deepEqual(avatarRenderPlan(display), portrait);
+  assert.deepEqual(avatarRenderPlan({ ...display, effectMode: "full" }), portrait);
+  assert.deepEqual(avatarRenderPlan({ ...display, material: "original", effectMode: "legacy", overlayStrength: 0.7 }),
+    { ...portrait, view: undefined, overlay: 0.7 });
+  assert.deepEqual(avatarRenderPlan({ ...display, effectMode: "off", keepNeuralFraming: true }),
+    { ...portrait, surface: undefined, staticNeural: true });
 });

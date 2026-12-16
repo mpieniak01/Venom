@@ -114,7 +114,12 @@ def _recover_stale_gate_unlocked() -> bool:
         return False
     drain_completed_at = _parse_iso_utc(_STATE.drain_completed_at_utc)
     if drain_completed_at is None:
-        return False
+        if _STATE.owner_task is None:
+            return False
+        # The switch task exited before recording drain. No live request remains.
+        drain_completed_at = _parse_iso_utc(_STATE.started_at_utc)
+        if drain_completed_at is None:
+            return False
     started_at = _parse_iso_utc(_STATE.started_at_utc)
     if started_at is None:
         return False
@@ -174,6 +179,7 @@ def assert_runtime_request_allowed(*, request_kind: str) -> None:
         assert_enabled(provider)
     get_runtime_admission().assert_host_available()
     with _STATE_LOCK:
+        _recover_stale_gate_unlocked()
         if not _STATE.in_progress:
             return
         snapshot = _snapshot_unlocked()
@@ -317,6 +323,29 @@ async def runtime_request_guard(
     expected_runtime_id: str | None = None,
     expected_config_hash: str | None = None,
     runtime_identity: str | None = None,
+) -> AsyncIterator[RuntimeSwitchGateSnapshot]:
+    async with (
+        get_runtime_admission().queued(request_kind),
+        _active_request(
+            request_kind,
+            provider,
+            model,
+            expected_runtime_id,
+            expected_config_hash,
+            runtime_identity,
+        ) as snapshot,
+    ):
+        yield snapshot
+
+
+@asynccontextmanager
+async def _active_request(
+    request_kind,
+    provider,
+    model,
+    expected_runtime_id,
+    expected_config_hash,
+    runtime_identity,
 ) -> AsyncIterator[RuntimeSwitchGateSnapshot]:
     with _STATE_LOCK:
         _recover_stale_gate_unlocked()

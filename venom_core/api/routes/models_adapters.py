@@ -34,8 +34,8 @@ INTERNAL_ERROR = {500: {"description": "Internal server error."}}
 ADMIN_ERRORS = {
     **INTERNAL_ERROR,
     403: {"description": "Access denied for non-localhost administrative operation."},
-    503: {"description": "The model manager or runtime is unavailable."},
 }
+ADAPTER_UNAVAILABLE = {"description": "The model manager or runtime is unavailable."}
 
 
 def _require_adapter_admin(req: Request) -> None:
@@ -94,6 +94,7 @@ def audit_model_adapters(
         **ADMIN_ERRORS,
         400: {"description": "Invalid request payload or incompatible adapter."},
         404: {"description": "Adapter not found."},
+        503: ADAPTER_UNAVAILABLE,
     },
 )
 async def activate_model_adapter(
@@ -149,7 +150,7 @@ async def activate_model_adapter(
         )
 
 
-@router.post("/deactivate", responses=ADMIN_ERRORS)
+@router.post("/deactivate", responses={**ADMIN_ERRORS, 503: ADAPTER_UNAVAILABLE})
 def deactivate_model_adapter(req: Request) -> dict[str, Any]:
     _require_adapter_admin(req)
     manager = get_model_manager()

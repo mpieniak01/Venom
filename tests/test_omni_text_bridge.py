@@ -14,7 +14,7 @@ from venom_core.api.routes import llm_simple
 from venom_core.api.schemas.llm_simple import HistoryMessage, SimpleChatRequest
 from venom_core.services import omni_native_text as bridge
 from venom_core.services.chat_policy.direct_correction import correction_context
-from venom_core.services.omni_adapter_catalog import SNAPSHOT_PIN
+from venom_core.services.omni_adapter_catalog import SNAPSHOT_PIN, read_entry
 from venom_core.utils.llm_runtime import LLMRuntimeInfo
 from venom_core.utils.operator_files import digest, read_json, stable_hash, write_json
 
@@ -193,6 +193,13 @@ async def test_native_text_never_streams_tool_protocol(native, monkeypatch):
         await bridge.response(SimpleChatRequest(content="Podaj wynik."))
     assert error.value.status_code == 503
     assert bridge.selected()
+
+
+def test_malformed_hash_manifest_rejects_adapter(native):
+    root, _ = native
+    (root / "adapters/p13/hashes.json").write_text("{")
+    with pytest.raises(ValueError, match="experiment_initial_adapter_changed"):
+        read_entry(root, "p13")
 
 
 @pytest.mark.asyncio

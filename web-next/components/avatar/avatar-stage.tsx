@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { RotateCcw, ScanFace, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
@@ -10,6 +10,7 @@ import type { AvatarDisplay, AvatarFaceSupport } from "./avatar-state";
 import type { mountAvatarScene } from "./avatar-scene";
 
 type Scene = ReturnType<typeof mountAvatarScene>;
+export type AvatarStageHandle = Pick<Scene, "getView" | "resetCamera">;
 type ModelRequest = { source: AvatarModelSource | null };
 type ModelStatus = { request: ModelRequest; error: boolean };
 
@@ -29,11 +30,14 @@ function avatarStageStatus(t: ReturnType<typeof useTranslation>, webglFailed: bo
   return "";
 }
 
-export function AvatarStage({ source, display, modelName, effectsVisible, onToggleEffects, onSourcePicked, onFaceSupport, compact = false }: Readonly<{
+export function AvatarStage({ ref, source, display, modelName, effectsVisible, onToggleEffects, onResetView, headerActions, onSourcePicked, onFaceSupport, compact = false }: Readonly<{
+  ref?: Ref<AvatarStageHandle | null>;
   source: AvatarModelSource | null;
   display: AvatarDisplay;
   modelName?: string;
   effectsVisible: boolean;
+  headerActions?: ReactNode;
+  onResetView?: () => void;
   onToggleEffects?: () => void;
   compact?: boolean;
   onSourcePicked?: (source: AvatarEffectSource) => void;
@@ -90,13 +94,15 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
 
   const loading = source !== null && (!scene || status?.request !== request);
   const modelError = status?.request === request && status.error;
+  useImperativeHandle<AvatarStageHandle | null, AvatarStageHandle | null>(ref, () => loading || modelError || webglFailed ? null : scene,
+    [scene, loading, modelError, webglFailed]);
   const statusMessage = avatarStageStatus(t, webglFailed, loading, modelError);
   const label = modelName ?? (source && typeof source !== "string" ? source.name : t("avatar.defaultModel"));
 
   return (
     <figure data-testid="avatar-stage" aria-label={t("avatar.preview")} aria-busy={loading && !webglFailed}
       className={compact ? "relative min-w-0 font-sans" : "glass-panel min-w-0 font-sans"}>
-      {!compact && <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-[color:var(--ui-border)] px-4 py-4 sm:px-6 sm:py-5">
+      {!compact && <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--ui-border)] px-4 py-3">
         <div className="min-w-0">
           <h2 className="heading-h3 leading-tight">{t("avatar.preview")}</h2>
           {source !== null && (
@@ -106,25 +112,27 @@ export function AvatarStage({ source, display, modelName, effectsVisible, onTogg
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" role="switch" aria-checked={effectsVisible}
-            className="font-sans" onClick={onToggleEffects}>
+            aria-label={t("avatar.visualEffects")} title={t("avatar.visualEffects")}
+            className="font-sans max-sm:size-9 max-sm:p-0 max-sm:aria-checked:text-[color:var(--primary)]" onClick={onToggleEffects}>
             <Sparkles className="size-4 shrink-0" aria-hidden="true" />
-            {t("avatar.visualEffects")}
-            <span aria-hidden="true" className={effectsVisible ? "text-[color:var(--primary)]" : "text-[color:var(--text-secondary)]"}>
+            <span className="max-sm:hidden">{t("avatar.visualEffects")}</span>
+            <span aria-hidden="true" className={effectsVisible ? "max-sm:hidden text-[color:var(--primary)]" : "max-sm:hidden text-[color:var(--text-secondary)]"}>
               {t(effectsVisible ? "avatar.visualEffectsOn" : "avatar.visualEffectsOff")}
             </span>
           </Button>
-          <Button size="sm" variant="ghost" className="font-sans"
-            onClick={() => scene?.resetCamera()} disabled={!scene || webglFailed || source === null}>
+          <Button size="sm" variant="ghost" icon className="size-9 shrink-0 p-0"
+            title={t("avatar.resetView")} aria-label={t("avatar.resetView")}
+            onClick={() => { onResetView?.(); scene?.resetCamera(); }} disabled={!scene || webglFailed || source === null}>
             <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
-            {t("avatar.resetView")}
           </Button>
+          {headerActions}
         </div>
       </header>}
       <div
         ref={container}
-        style={display.material === "neural" && display.surface ? { background: backgrounds[display.surface] } : undefined}
+        style={display.material === "neural" && display.effectMode !== "overlay" && display.effectMode !== "off" && display.surface ? { background: backgrounds[display.surface] } : undefined}
         className={`relative ${compact ? "h-[min(42dvh,15rem)] max-sm:h-[min(34dvh,12rem)]" : "h-[clamp(23rem,64vh,42rem)]"} bg-[radial-gradient(ellipse_at_50%_46%,#24434a_0%,#132930_32%,#0a161e_67%,#09131a_100%)]`}
       />
       {statusMessage && (

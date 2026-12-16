@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional, Tuple
@@ -375,6 +376,8 @@ async def warmup_local_runtime(
     prompt: str,
     timeout_seconds: float,
     max_tokens: int,
+    *,
+    on_uncertain: Callable[[], None] | None = None,
 ) -> bool:
     """
     Wysyła krótki request do lokalnego runtime aby podnieść model (best-effort).
@@ -396,5 +399,12 @@ async def warmup_local_runtime(
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
             response = await client.post(warmup_url, json=payload)
         return response.status_code < 400
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+        return False
+    except httpx.TransportError:
+        # The daemon may still be generating after a lost response.
+        if on_uncertain is not None:
+            on_uncertain()
+        return False
     except Exception:
         return False

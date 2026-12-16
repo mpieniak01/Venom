@@ -363,7 +363,9 @@ environment keys and runtime acceptance procedure.
    make local-first-stop
    ```
 
-**Recover LLM** and model release reconcile recorded work with the verified provider and endpoint. Dev and preprod keep unattributed generation in quarantine. [Runtime admission and recovery](RUNTIME_ADMISSION.md)
+With runtime admission enabled, chat, voice, benchmarks and model changes share one first-in, first-out queue. Pending work is held in memory and cleared on restart.
+
+When the supervisor verifies an interrupted batch belongs to a configured local endpoint and all active work has drained, it can recover the runtime automatically. Use **Recover LLM** when the endpoint or owner needs manual verification. Dev and preprod retain quarantine for unattributed generation. [Runtime admission and recovery](RUNTIME_ADMISSION.md)
 
 ### Full diagnostics
 

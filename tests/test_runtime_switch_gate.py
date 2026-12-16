@@ -177,7 +177,10 @@ async def test_live_async_switch_is_not_recovered_as_stale(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_abandoned_finished_async_owner_can_still_be_recovered(monkeypatch):
+@pytest.mark.parametrize("drained", [True, False])
+async def test_abandoned_finished_async_owner_can_still_be_recovered(
+    monkeypatch, drained
+):
     async def abandoned_switch():
         return gate.begin_runtime_switch(
             source="ui", from_runtime="ollama", to_runtime="onnx"
@@ -191,7 +194,9 @@ async def test_abandoned_finished_async_owner_can_still_be_recovered(monkeypatch
                 gate._STATE, "started_at_utc", "2000-01-01T00:00:00+00:00"
             )
             monkeypatch.setattr(
-                gate._STATE, "drain_completed_at_utc", "2000-01-01T00:00:00+00:00"
+                gate._STATE,
+                "drain_completed_at_utc",
+                "2000-01-01T00:00:00+00:00" if drained else None,
             )
         assert not gate.get_runtime_switch_gate_snapshot().in_progress
     finally:

@@ -33,22 +33,24 @@ from venom_core.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+_RUNTIME_SUFFIXES = (
+    "/api/chat",
+    "/api/generate",
+    "/api/embed",
+    "/api/embeddings",
+    "/chat/completions",
+    "/completions",
+    "/embeddings",
+    "/audio/speech",
+    "/audio/transcriptions",
+)
+
+
 def _runtime_request(client: Any, method: str, url: str, **kwargs: Any) -> bool:
     path = urlsplit(url).path.rstrip("/")
     return (
         method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
-        and (
-            path.endswith(
-                (
-                    "/chat/completions",
-                    "/completions",
-                    "/api/chat",
-                    "/api/generate",
-                    "/embeddings",
-                )
-            )
-            or "/daemon/" in path
-        )
+        and (path.endswith(_RUNTIME_SUFFIXES) or "/daemon/" in path)
         and client.provider
         in {"ollama", "vllm", "multi_runtime", "onnx", "local", "llm"}
     )
@@ -70,13 +72,7 @@ def _runtime_http_identity(
         return None
 
     path = target.path.rstrip("/")
-    for suffix in (
-        "/api/chat",
-        "/api/generate",
-        "/chat/completions",
-        "/completions",
-        "/embeddings",
-    ):
+    for suffix in _RUNTIME_SUFFIXES:
         if path.endswith(suffix):
             return compute_runtime_id(
                 provider,

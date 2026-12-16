@@ -1,3 +1,5 @@
+import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { AvatarView } from "@/lib/avatar/model-library";
 import { Float32BufferAttribute, MathUtils, Matrix3, Matrix4, Vector2, Vector3, Vector4, type Mesh } from "three";
 
 // Dimensions in the centered 2.2-unit rest pose, facing the viewer.
@@ -99,6 +101,24 @@ export function portraitFraming(face: NonNullable<ReturnType<typeof fitAvatarFac
 }
 
 export const cameraPitch = 0.034;
+
+export function readAvatarView(controls: OrbitControls): AvatarView {
+  const { x, z } = controls.object.position;
+  // OrbitControls can retain an unwrapped azimuth for one frame after a drag.
+  return { azimuth: Math.atan2(x, z), polar: controls.getPolarAngle() };
+}
+
+export function applyAvatarView(controls: OrbitControls, radius: number, yaw: number, view?: AvatarView) {
+  // Flush any remaining drag inertia before resetting or loading another profile.
+  const damping = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = damping;
+  controls.object.position.setFromSphericalCoords(
+    radius, view?.polar ?? Math.atan2(1, cameraPitch), view?.azimuth ?? yaw,
+  );
+  controls.update();
+}
 
 export const faceShader = `
   uniform mat4 uFaceTransform;

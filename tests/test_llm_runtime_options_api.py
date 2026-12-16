@@ -1067,7 +1067,8 @@ def test_core_adapter_routes_and_polish_chat_without_academy(
             prefix + "/audit",
             params={"runtime_id": "ollama", "model_id": "gemma3:latest"},
         ).json()["adapters"][0]
-        assert audit["is_active"] and audit["category"] == "compatible"
+        assert audit["is_active"]
+        assert audit["category"] == "compatible"
         assert audit["canonical_base_model"] == "gemma-3-4b-it"
         response = client.post(chat, json={"content": "co to jest Venom"})
         assert response.status_code == 200
@@ -1090,6 +1091,23 @@ def test_core_adapter_routes_and_polish_chat_without_academy(
         assert denied.status_code == 403
         assert client.post(prefix + "/deactivate").status_code == 403
     manager.deactivate_adapter.assert_called_once()
+
+
+@pytest.mark.parametrize("operation", ["activate", "deactivate"])
+def test_adapter_manager_unavailable_is_documented(monkeypatch, operation):
+    monkeypatch.setattr(models_adapters, "get_model_manager", lambda: None)
+    app = FastAPI()
+    app.include_router(models_adapters.router)
+    path = f"/api/v1/models/adapters/{operation}"
+    assert "503" in app.openapi()["paths"][path]["post"]["responses"]
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        payload = (
+            {"adapter_id": "test", "adapter_path": "/test"}
+            if operation == "activate"
+            else None
+        )
+        response = client.post(path, json=payload)
+    assert response.status_code == 503
 
 
 @pytest.mark.parametrize(

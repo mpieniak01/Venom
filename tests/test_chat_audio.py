@@ -1355,9 +1355,22 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
     profile = {
         "modelId": "local",
         "modelName": "Ada",
+        "view": {"azimuth": -0.75, "polar": 1.65},
+        "jaw": 0.3,
+        "blink": 0,
         "effectsVisible": False,
-        "appearance": {"mode": "texture", "color": "#badbad", "texture": "invalid"},
+        "appearance": {
+            "mode": "texture",
+            "color": "#badbad",
+            "texture": "invalid",
+            "effectMode": "overlay",
+            "overlay": True,
+            "overlayStrength": 0,
+        },
         "effect": {
+            "id": "custom-blue",
+            "name": "Blue",
+            "tint": "#aCd016",
             "direction": "vertical",
             "glow": 1,
             "speed": 0.1,
@@ -1378,6 +1391,27 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
     saved = client.post(url, data=data, files=files)
     assert saved.status_code == 200
     assert client.get(url).json() == saved.json()
+    appearance = saved.json()["profile"]["appearance"]
+    assert appearance["mode"] == "texture"
+    assert appearance["effectMode"] == "overlay"
+    assert appearance["overlay"] is True
+    assert appearance["overlayStrength"] == 0
+    assert saved.json()["profile"]["effect"] == profile["effect"]
+    for key in ("view", "jaw", "blink"):
+        assert saved.json()["profile"][key] == profile[key]
+    for invalid in (
+        {"view": {"azimuth": 4, "polar": 1}},
+        {"view": {"azimuth": 0, "polar": 0}},
+        {"view": {"azimuth": 0}},
+        {"jaw": -0.01},
+        {"blink": 1.01},
+        {"appearance": profile["appearance"] | {"effectMode": "other"}},
+        {"effect": profile["effect"] | {"tint": "#123"}},
+    ):
+        rejected = client.post(
+            url, data={"profile": json.dumps(profile | invalid)}, files=files
+        )
+        assert rejected.status_code == 422
     assert "texture" not in saved.json()["profile"]["appearance"]
     revision = saved.json()["revision"]
     for key, content in (("model", b"glTF"), ("skin", b"image")):
@@ -1387,8 +1421,19 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
         client.post(url, data=data, files={"model": ("m.exe", b"x")}).status_code == 422
     )
     assert client.get(url).json() == saved.json()
+    for key in ("view", "jaw", "blink"):
+        del profile[key]
     profile["modelId"] = avatar_profile.BUILTIN
-    profile["appearance"]["mode"] = "neural"
+    profile["appearance"] = {"mode": "neural", "color": "#badbad"}
+    del profile["effect"]["tint"]
     assert client.post(url, data={"profile": json.dumps(profile)}).status_code == 200
     assert client.get(f"{url}/assets/model?revision={revision}").status_code == 409
-    assert client.get(url).json()["assets"] == {}
+    legacy = client.get(url).json()
+    assert legacy["assets"] == {}
+    assert not {"view", "jaw", "blink"}.intersection(legacy["profile"])
+    assert legacy["profile"] == profile
+    for mode in ("full", "legacy"):
+        profile["appearance"]["effectMode"] = mode
+        response = client.post(url, data={"profile": json.dumps(profile)})
+        assert response.status_code == 200
+        assert client.get(url).json()["profile"] == profile

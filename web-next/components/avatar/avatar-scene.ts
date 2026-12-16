@@ -178,7 +178,7 @@ export function mountAvatarScene(
   const materials = createAvatarMaterials(scene, renderer);
   scene.add(turntable);
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.75));
   renderer.domElement.setAttribute("aria-hidden", "true");
   renderer.domElement.className = "absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing";
   container.append(renderer.domElement);
@@ -248,7 +248,7 @@ export function mountAvatarScene(
       return;
     }
     if (!visible) return;
-    sampling ??= sampleAvatarSurface(root);
+    sampling ??= sampleAvatarSurface(root, compact);
     const batch = sampling.next();
     if (!batch.done) return;
     sampling = undefined;
@@ -285,7 +285,7 @@ export function mountAvatarScene(
       renderer.render(scene, camera);
       return;
     }
-    bloom ??= createAvatarBloom(renderer);
+    bloom ??= createAvatarBloom(renderer, compact);
     const brackets = surface === "cyber" ? glowStrength * uniforms.uDensity.value * material.opacity : 0;
     const glow = glowStrength * (portrait?.bloom ?? 0);
     if (!hasOverlay) {

@@ -5,13 +5,14 @@ import {
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
 // Sample two reduced resolutions of the live frame so light can spill past the silhouette.
-export function createAvatarBloom(renderer: WebGLRenderer) {
+export function createAvatarBloom(renderer: WebGLRenderer, compact = false) {
   const frame = new WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has("EXT_color_buffer_float") ? HalfFloatType : UnsignedByteType,
     generateMipmaps: true,
     minFilter: LinearMipmapLinearFilter,
   });
   const material = new ShaderMaterial({
+    defines: compact ? { COMPACT_BLOOM: 1 } : {},
     depthTest: false,
     depthWrite: false,
     transparent: true,
@@ -45,11 +46,16 @@ export function createAvatarBloom(renderer: WebGLRenderer) {
             + bar * 0.45 + notch * 0.25 + 2.4 * exp(-led * 285.0) + 0.27 * exp(-led * 64.0);
       }
       vec3 scatter(float level) {
+        #ifdef COMPACT_BLOOM
+        // Interpolate coarser mip levels instead of gathering four neighbours.
+        vec3 light = textureLod(frame, vUv, level + 0.5).rgb;
+        #else
         vec2 d = vec2(exp2(level) * 0.54) / vec2(textureSize(frame, 0));
         vec3 light = textureLod(frame, vUv + d, level).rgb + textureLod(frame, vUv - d, level).rgb
           + textureLod(frame, vUv + vec2(d.x, -d.y), level).rgb
           + textureLod(frame, vUv + vec2(-d.x, d.y), level).rgb;
         light = (light + 2.0 * textureLod(frame, vUv, level).rgb) / 6.0;
+        #endif
         return max(light - vec3(0.003, 0.006, 0.014), 0.0);
       }
       void main() {

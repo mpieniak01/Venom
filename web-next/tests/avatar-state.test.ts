@@ -590,7 +590,10 @@ it("distributes dust by area, excluding the mouth and applying the scene rotatio
   root.add(small, large, interior);
   const points = finishSampling(sampleAvatarSurface(root));
   const depths = points.filter((_, i) => i % 3 === 2);
-  assert.ok(depths.length > 0);
+  assert.equal(depths.length, 18000);
+  const compact = finishSampling(sampleAvatarSurface(root, true));
+  assert.equal(compact.length, 12000 * 3);
+  assert.equal(compact.filter((z, i) => i % 3 === 2 && z === 1).length, 9600);
   assert.equal(depths.filter(z => z === 0).length, depths.length / 5);
   assert.equal(depths.filter(z => z === 1).length, depths.length * 4 / 5);
 });

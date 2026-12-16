@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { PerspectiveCamera } from "three";
-import { createConversationFrameGate, sweepDelta } from "../components/avatar/avatar-frame-rate";
+import { createConversationFrameGate, idleSweepDelta } from "../components/avatar/avatar-frame-rate";
 import { createConversationMotion } from "../components/avatar/conversation-motion";
 
 it("closes and reopens the lids across state changes even at idle cadence", () => {
@@ -104,10 +104,8 @@ it("draws new states immediately, skips hidden frames and drops missed deadlines
   assert.ok(!render(5007, "SPEAKING", false));
 });
 
-it("softens idle sweeps at 8 and 4 FPS without changing Studio or active states", () => {
-  assert.equal(sweepDelta(1 / 8, true, "IDLE"), 0.65 / 8);
-  assert.equal(sweepDelta(1 / 4, true, "IDLE"), 0.09);
-  assert.equal(sweepDelta(1 / 24, true, "IDLE"), sweepDelta(1 / 8, true, "IDLE") / 3);
-  assert.equal(sweepDelta(0.1, false, "IDLE"), 0.1);
-  assert.equal(sweepDelta(1 / 15, true, "THINKING"), 1 / 15);
+it("softens idle sweeps at 8 and 4 FPS and during blinks at 24 FPS", () => {
+  assert.equal(idleSweepDelta(1 / 8), 0.65 / 8);
+  assert.equal(idleSweepDelta(1 / 4), 0.09);
+  assert.equal(idleSweepDelta(1 / 24), idleSweepDelta(1 / 8) / 3);
 });

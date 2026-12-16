@@ -9,7 +9,7 @@ import { avatarFrontAngles, disposeAvatarModel, loadAvatarModel, prepareAvatarMo
 import { createAvatarFaceMaterial, createAvatarMaterials } from "./avatar-materials";
 import { animateAvatarFace, avatarLighting, type AvatarDisplay } from "./avatar-state";
 import { sampleAvatarSurface } from "./avatar-sampling";
-import { createConversationFrameGate, sweepDelta } from "./avatar-frame-rate";
+import { createConversationFrameGate, idleSweepDelta } from "./avatar-frame-rate";
 import { createConversationMotion } from "./conversation-motion";
 import { createAvatarSparks, sparkSurfaceIds } from "./avatar-sparks";
 import { createAvatarSourcePicking } from "./avatar-source-picking";
@@ -374,7 +374,8 @@ export function mountAvatarScene(
       const rate = display.speed * tempo * 7;
       phase = (phase + delta * rate) % (2 * Math.PI);
       const sweep = uniforms.uSweepTime;
-      sweep.value = (sweep.value + sweepDelta(delta, compact, display.state) * rate) % (2 * Math.PI);
+      const step = compact && display.state === "IDLE" ? idleSweepDelta(delta) : delta;
+      sweep.value = (sweep.value + step * rate) % (2 * Math.PI);
     }
     uniforms.uTime.value = phase;
     uniforms.uDensity.value = display.density;

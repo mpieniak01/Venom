@@ -505,3 +505,31 @@ it("plays a local greeting on missing input, replays it and preserves real error
   assert.equal(requests, 2);
   assert.equal(plays, 3);
 });
+
+it("allows recording again after a stalled greeting request expires", async (test) => {
+  installVoiceEnvironment(test);
+  const originalFetch = globalThis.fetch;
+  const schedule = window.setTimeout.bind(window);
+  let expire: (() => void) | undefined;
+  test.after(replaceProperty(window, "setTimeout", (callback: () => void, delay?: number) => {
+    if (delay === 20_000) expire = callback;
+    return schedule(callback, delay);
+  }));
+  test.after(replaceProperty(globalThis, "fetch", (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/chat/audio/speak")) return originalFetch(url, init);
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
+  }));
+
+  await act(async () => render(<VoiceCommandCenter />));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
+  await act(async () => socket.receive({ type: "complete", status: "no_transcript" }));
+  assert.equal(record.disabled, true);
+  assert.ok(expire);
+  await act(async () => expire?.());
+  assert.equal(record.disabled, false);
+});

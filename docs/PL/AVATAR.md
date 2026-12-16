@@ -47,7 +47,7 @@ Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty.
 
 ## Awatar w rozmowach
 
-W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby zapisać aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Profil jest wspólny dla klasycznego czatu, Chat 2.0 i Orba w tej przeglądarce. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
+W **Awatar → Studio → Profil do rozmów** wybierz **Zapisz do rozmów**, aby opublikować na serwerze Venoma aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Klasyczny czat, Chat 2.0 i Orb używają opublikowanego profilu w przeglądarkach i na telefonach połączonych z tą samą instancją Venoma. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
 
 Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Wyczyść podgląd** przywraca ustawienia modelu z biblioteki i pozycję spoczynkową. Ręczne suwaki mimiki służą do prób w Studio. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
 

@@ -47,7 +47,7 @@ The **Visual effects** switch in the Studio preview temporarily hides the effect
 
 ## Avatar in conversations
 
-In **Avatar → Studio → Conversation profile**, use **Save for conversations** to capture the current model, orientation, material, eye and lip appearance, and effect settings and visibility. Classic chat, Chat 2.0 and Orb share that profile in the current browser. Tripo 2 is the default until you save a profile.
+In **Avatar → Studio → Conversation profile**, use **Save for conversations** to publish the current model, orientation, material, eye and lip appearance, and effect settings and visibility to the Venom server. Classic chat, Chat 2.0 and Orb use the published profile across browsers and phones connected to the same Venom instance. Tripo 2 is the default until you save a profile.
 
 You can try settings in the Studio preview before saving. **Clear preview** restores the model's library settings and resting pose. The facial expression sliders are for Studio preview. During conversations, the chat state and audio playback drive the animation.
 

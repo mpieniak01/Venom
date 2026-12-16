@@ -2803,12 +2803,29 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "413": {
+            "description": "Avatar asset exceeds the upload limit",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/AvatarProfileError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid avatar profile, asset, or model selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AvatarProfileError"
+                    }
+                  ]
                 }
               }
             }
@@ -2852,6 +2869,26 @@
         "responses": {
           "200": {
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "Avatar asset is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarProfileError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Avatar profile revision has changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarProfileError"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -12245,6 +12282,19 @@
         ],
         "title": "AutonomyRolloutStatusResponse",
         "description": "Response for runtime-only policy gate rollout readiness."
+      },
+      "AvatarProfileError": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AvatarProfileError"
       },
       "AvatarSpeechRequest": {
         "properties": {

@@ -49,7 +49,8 @@ async function download(snapshot: Snapshot, key: Asset) {
   const response = await fetch(`${endpoint}/assets/${key}?revision=${snapshot.revision}`, { cache: "no-store" });
   if (!response.ok) throw new Error("Avatar asset unavailable");
   const extension = name.split(".").pop();
-  const type = key === "model" ? "application/octet-stream" : `image/${extension === "jpg" ? "jpeg" : extension}`;
+  const imageSubtype = extension === "jpg" ? "jpeg" : extension;
+  const type = key === "model" ? "application/octet-stream" : `image/${imageSubtype}`;
   return new File([await response.blob()], name, { type });
 }
 

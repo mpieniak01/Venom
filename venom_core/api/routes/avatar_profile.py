@@ -117,6 +117,10 @@ class Snapshot(BaseModel):
     assets: dict[Asset, str]
 
 
+class AvatarProfileError(BaseModel):
+    detail: str
+
+
 def _path() -> Path:
     return Path(SETTINGS.STATE_FILE_PATH).parent / "conversation-avatar.zip"
 
@@ -136,7 +140,29 @@ def _asset_name(key: str, upload: UploadFile) -> str:
     return key + extension
 
 
-@router.post("", response_model_exclude_none=True)
+@router.post(
+    "",
+    response_model_exclude_none=True,
+    responses={
+        413: {
+            "description": "Avatar asset exceeds the upload limit",
+            "model": AvatarProfileError,
+        },
+        422: {
+            "description": "Invalid avatar profile, asset, or model selection",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                            {"$ref": "#/components/schemas/AvatarProfileError"},
+                        ]
+                    }
+                }
+            },
+        },
+    },
+)
 def publish_profile(
     request: Request,
     profile: Annotated[str, Form(max_length=16384)],
@@ -189,7 +215,17 @@ def read_profile(response: Response) -> Snapshot | None:
         return None
 
 
-@router.get("/assets/{key}", response_class=Response)
+@router.get(
+    "/assets/{key}",
+    response_class=Response,
+    responses={
+        404: {"description": "Avatar asset is missing", "model": AvatarProfileError},
+        409: {
+            "description": "Avatar profile revision has changed",
+            "model": AvatarProfileError,
+        },
+    },
+)
 def read_asset(key: Asset, revision: str) -> Response:
     try:
         with ZipFile(_path()) as archive:

@@ -5607,6 +5607,11 @@ export interface components {
             /** Required Next Actions */
             required_next_actions?: string[];
         };
+        /** AvatarProfileError */
+        AvatarProfileError: {
+            /** Detail */
+            detail: string;
+        };
         /** AvatarSpeechRequest */
         AvatarSpeechRequest: {
             /** Text */
@@ -11861,13 +11866,22 @@ export interface operations {
                     "application/json": components["schemas"]["Snapshot"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Avatar asset exceeds the upload limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarProfileError"];
+                };
+            };
+            /** @description Invalid avatar profile, asset, or model selection */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["AvatarProfileError"];
                 };
             };
         };
@@ -11891,6 +11905,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Avatar asset is missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarProfileError"];
+                };
+            };
+            /** @description Avatar profile revision has changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarProfileError"];
+                };
             };
             /** @description Validation Error */
             422: {

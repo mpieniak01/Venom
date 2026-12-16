@@ -11,8 +11,8 @@ const conversationFps: Record<AvatarState, number> = {
 };
 
 // Limit travel per frame at 4 FPS without slowing the face or spark animation.
-export function sweepDelta(seconds: number, compact: boolean, state: AvatarState) {
-  return compact && state === "IDLE" ? Math.min(seconds * 0.65, 0.09) : seconds;
+export function idleSweepDelta(seconds: number) {
+  return Math.min(seconds * 0.65, 0.09);
 }
 
 export function createConversationFrameGate() {
@@ -31,7 +31,8 @@ export function createConversationFrameGate() {
     if (!transition && still && !interacting) return false;
     const resting = state === "IDLE" && now - idleSince >= 15000;
     const base = resting ? 4 : conversationFps[state];
-    const fps = interacting ? 30 : Math.max(base, blinking ? 24 : 0);
+    const blinkFps = blinking ? 24 : 0;
+    const fps = interacting ? 30 : Math.max(base, blinkFps);
     const interval = 1000 / fps;
     // Speed up the frame after blink onset, even from a 250 ms idle interval.
     if (transition) next = now;

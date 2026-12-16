@@ -3126,19 +3126,20 @@ function VoiceCommandCenterPanel({
       ...(greetingEnabled && !multimodal ? { detect_empty_input: true } : {}),
       ...(generationMode ? { generation_mode: generationMode } : {}),
     });
-    if (sent && multimodal) {
+    if (!sent) return false;
+    if (multimodal) {
       setMultimodalPending(true);
       imageInFlightRef.current = Boolean(image);
-    } else if (sent && multimodalActive) {
+    } else if (multimodalActive) {
       endMultimodal();
     }
-    if (sent && generationMode) {
+    if (generationMode) {
       setTranscription("");
       setResponse("");
       setResponseSources([]);
       setNativeAudioOnly(false);
     }
-    return sent;
+    return true;
   }, [endMultimodal, generationMode, greetingEnabled, multimodalActive, multimodalAvailable, sendControlMessage, setNativeAudioOnly, setStatusMessage, t, voiceImage, voiceModePreset]);
 
   const startRecording = useCallback(

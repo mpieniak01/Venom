@@ -97,8 +97,8 @@ old history references can then be unavailable. This is separate from rollback.
 
 ## Style and drafts
 
-Use **Interface style** on the desktop sidebar or **Options → Advanced** on
-mobile to switch from the default **Classic** style to **Compact**. The browser
+The style selector displays **Classic** or **Compact** in the chat header on desktop
+and at the top of **Options** on mobile. **Classic** is the default. The browser
 remembers the style independently of the color theme for each origin.
 
 Choose **Drafts** next to the message field to find unsent text or attachments

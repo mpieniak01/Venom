@@ -1,30 +1,36 @@
-.ui-style-picker {
-  position: relative;
+.ui-select.ui-preference-picker {
   display: inline-flex;
   flex: none;
   gap: 6px;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  width: auto;
   min-width: 36px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 8px;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-control-radius, 10px);
   color: var(--text-primary);
   font-size: 13px;
 }
-.ui-style-picker:hover { background: var(--ui-surface-hover); }
-.ui-style-picker:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
-.ui-style-picker select {
-  position: absolute;
-  inset: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  opacity: 0;
-  cursor: pointer;
+.ui-select.ui-preference-picker:hover { background: var(--ui-surface-hover); }
+.ui-select.ui-preference-picker:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-menu.ui-preference-menu {
+  z-index: 100;
+  min-width: min(13rem, calc(100vw - 16px));
+  max-height: var(--radix-select-content-available-height);
+  border-color: var(--ui-border-strong);
+  background: var(--bg-base);
 }
-@media (pointer: coarse), (width < 64rem) {
-  .ui-style-picker { min-width: 44px; min-height: 44px; }
+.ui-preference-menu [data-radix-select-viewport] { height: auto; }
+.ui-preference-menu .ui-menu-option { min-height: 44px; font-size: 14px; cursor: pointer; }
+.ui-preference-menu .ui-menu-option[data-state="checked"] {
+  background: var(--ui-surface-hover);
+  font-weight: 650;
+}
+.ui-preference-menu .ui-menu-option[data-highlighted] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 /* Full and standalone Studio share this root, including portals mounted in body. */

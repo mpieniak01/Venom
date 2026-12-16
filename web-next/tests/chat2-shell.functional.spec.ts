@@ -1,6 +1,50 @@
 import { expect, test } from "@playwright/test";
 import runChat2Acceptance from "./chat2-acceptance.mjs";
 
+test("Studio shows the active style and opens a matching language menu", async ({ page }) => {
+  test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chat2");
+  const header = page.locator(".studio-top");
+  const language = header.getByTestId("studio-language-picker");
+  const style = header.getByTestId("ui-style-picker");
+
+  await language.click();
+  const menu = page.getByRole("listbox");
+  const options = menu.getByRole("option");
+  await expect(options).toHaveText(["PL", "EN", "DE"]);
+  for (const option of await options.all()) {
+    await expect(option).toBeInViewport({ ratio: 1 });
+  }
+  await menu.getByRole("option", { name: "PL", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "pl");
+  await expect(language).toBeFocused();
+  await expect(style).toHaveText("Klasyczny");
+
+  await style.click();
+  await page.getByTestId("ui-style-option-compact").click();
+  await expect(style).toHaveText("Kompaktowy");
+
+  await language.click();
+  await menu.getByRole("option", { name: "EN", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(language).toHaveText("EN");
+  await expect(style).toHaveText("Compact");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Options", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toHaveAccessibleName("Options");
+  await sheet.getByText("Advanced", { exact: true }).click();
+  const mobileLanguage = sheet.getByTestId("studio-language-picker");
+  await mobileLanguage.press("ArrowDown");
+  await expect(options).toHaveText(["PL", "EN", "DE"]);
+  await expect(menu.getByRole("option", { name: "EN", exact: true })).toHaveAttribute("data-state", "checked");
+  await menu.getByRole("option", { name: "DE", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(mobileLanguage).toHaveText("DE");
+});
+
 test("Studio restores style before hydration and keeps the editor on a live change", async ({ page }) => {
   test.skip(process.env.E2E_CHAT2 !== "1", "Requires Chat 2.0.");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -8,7 +52,14 @@ test("Studio restores style before hydration and keeps the editor on a live chan
   const picker = page.getByTestId("ui-style-picker");
   const draft = page.locator(".studio-compose textarea");
   await draft.fill("Unsent draft");
-  await picker.selectOption("compact");
+  await expect(page.locator(".studio-top").getByTestId("ui-style-picker")).toBeVisible();
+  await picker.press("ArrowDown");
+  await expect(page.getByTestId("ui-style-option-classic")).toHaveAttribute("data-state", "checked");
+  await expect(page.getByTestId("ui-style-option-compact")).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+  await picker.click();
+  await page.getByTestId("ui-style-option-compact").click();
   await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
   await expect(draft).toHaveValue("Unsent draft");
   await page.route("**/_next/**/*.js*", route => route.abort());
@@ -16,8 +67,9 @@ test("Studio restores style before hydration and keeps the editor on a live chan
   await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
   await page.unroute("**/_next/**/*.js*");
   await page.reload();
-  await expect(picker).toHaveValue("compact");
-  await picker.selectOption("classic");
+  await expect(picker).toHaveAttribute("data-style", "compact");
+  await picker.click();
+  await page.getByTestId("ui-style-option-classic").click();
   await expect(page.locator("html")).toHaveAttribute("data-ui-style", "classic");
 });
 
@@ -70,7 +122,8 @@ test.describe("Studio touch controls", () => {
     await expect(page.locator(".studio-record")).toBeVisible();
     const actions = page.locator(".studio-compose-actions button, .studio-voice-actions button");
     for (const style of ["classic", "compact"]) {
-      await picker.selectOption(style);
+      await picker.tap();
+      await page.getByTestId(`ui-style-option-${style}`).tap();
       await expect(page.locator("html")).toHaveAttribute("data-ui-style", style);
       await expect(actions).toHaveCount(7);
       expect(await actions.evaluateAll(buttons => buttons.every(button => {

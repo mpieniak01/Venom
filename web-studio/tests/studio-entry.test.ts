@@ -194,10 +194,14 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
       void prefetch; void scroll; void onNavigate;
       return createElement("a", props, children);
     },
+    "@/components/ui/select": {
+      Select: nullComponent, SelectContent: nullComponent, SelectItem: nullComponent, SelectTrigger: nullComponent,
+    },
     "@/components/ui/sheet": { Sheet: nullComponent, SheetContent: nullComponent, SheetTitle: nullComponent, SheetTrigger: nullComponent },
     "next/dynamic": () => nullComponent,
     "lucide-react": new Proxy({}, { get: () => nullComponent }),
     "@/lib/i18n": { useLanguage: () => ({ t: (key: string) => key, language: "pl", setLanguage: noCall }) },
+    "@/lib/i18n/preferences": loadTsx(path.join(repositoryRoot, "web-next/lib/i18n/preferences.ts"), {}),
     "@/lib/theme": { useTheme: () => ({ theme: "venom-dark", setTheme: noCall }) },
     "@/components/ui/ui-style-picker": { UiStylePicker: nullComponent },
     "@/lib/session": { useSession: () => ({ sessionId: "fixture-session", setSessionId: noCall }) },

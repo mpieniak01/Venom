@@ -418,11 +418,13 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       return rows.length && rows[rows.length - 1].textContent.includes("Fixture partial " + number);
     }, beforePartial.accepted + 1);
     const stylePicker = page.getByTestId("ui-style-picker");
-    await stylePicker.selectOption("compact");
+    await stylePicker.click();
+    await page.getByTestId("ui-style-option-compact").click();
     await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
     check(await page.locator(".studio-stop").isVisible() && (await fixture()).streamAborts === beforePartial.streamAborts,
       "switching style keeps the active stream running");
-    await stylePicker.selectOption("classic");
+    await stylePicker.click();
+    await page.getByTestId("ui-style-option-classic").click();
     await page.locator(".studio-stop").click();
     await waitFixture(() => globalThis.__CHAT2_B07__.read().streamAborts >= 1);
     await sendButton.waitFor({ state: "visible" });
@@ -619,14 +621,16 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     await readingThread.locator("[data-conversation-message]").nth(35).evaluate(node => node.scrollIntoView({ block: "start" }));
     const offset = await readingThread.evaluate(anchorOffset);
     for (const style of ["compact", "classic"]) {
-      await stylePicker.selectOption(style);
+      await stylePicker.click();
+      await page.getByTestId(`ui-style-option-${style}`).click();
       await page.waitForFunction(value => document.documentElement.dataset.uiStyle === value, style);
       check(Math.abs(await readingThread.evaluate(anchorOffset) - offset) <= 1,
         "style change preserves the reading position in a long thread: " + style);
     }
 
     for (const [code, label] of [["en", "Send message"], ["de", "Nachricht senden"], ["pl", "Wyślij wiadomość"]]) {
-      await page.locator(".studio-language select").selectOption(code);
+      await page.getByTestId("studio-language-picker").click();
+      await page.getByRole("option", { name: code.toUpperCase(), exact: true }).click();
       await page.waitForFunction(expected => document.documentElement.lang === expected, code);
       await page.getByRole("button", { name: label, exact: true }).waitFor({ state: "visible" });
       check(true, "shell localizes controls in " + code.toUpperCase());
@@ -736,17 +740,19 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(await composer.inputValue() === "Szkic mobilny", "closing mobile materials preserves the draft");
 
     await optionsTrigger.click();
-    await optionsDialog.getByText("Zaawansowane", { exact: true }).click();
-    const mobileTheme = optionsDialog.getByRole("button", { name: "Zmień motyw", exact: true });
     const mobileStyle = optionsDialog.getByRole("combobox", { name: "Styl interfejsu" });
-    await mobileStyle.selectOption("compact");
+    await mobileStyle.click();
+    await page.getByTestId("ui-style-option-compact").click();
     await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "compact");
     check(await optionsDialog.isVisible() && await input.inputValue() === "Szkic mobilny",
       "mobile style change preserves the open options sheet and draft");
+    await optionsDialog.getByText("Zaawansowane", { exact: true }).click();
+    const mobileTheme = optionsDialog.getByRole("button", { name: "Zmień motyw", exact: true });
     await mobileTheme.click();
     check(await page.evaluate(() => document.documentElement.dataset.theme === "venom-light"
       && document.documentElement.dataset.uiStyle === "compact"), "Studio keeps style independent of the light theme");
-    await mobileStyle.selectOption("classic");
+    await mobileStyle.click();
+    await page.getByTestId("ui-style-option-classic").click();
     await page.waitForFunction(() => document.documentElement.dataset.uiStyle === "classic");
     check(await readingThread.locator("[data-conversation-body]").first().evaluate(node =>
       getComputedStyle(node).color === getComputedStyle(node.closest(".chat2")).color),

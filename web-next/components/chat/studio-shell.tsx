@@ -5,8 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperclip, Plus, ScanFace, Send, Settings, Square, X } from "lucide-react";
 import { chatAvatarState, type AvatarState } from "@/components/avatar/avatar-state";
 import { useLanguage } from "@/lib/i18n";
+import { isLanguageCode } from "@/lib/i18n/preferences";
 import { useTheme } from "@/lib/theme";
 import { UiStylePicker } from "@/components/ui/ui-style-picker";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useSession } from "@/lib/session";
 import { apiFetch } from "@/lib/api-client";
@@ -507,7 +509,26 @@ function StudioConversation({
     (desktop ? materialButton : composerMaterialButton).current?.focus();
   };
   const toggleTheme = () => setTheme(theme === "venom-light" ? "venom-dark" : "venom-light");
-  const languagePicker = <label className="studio-language"><span className="sr-only">{t("chat2.language")}</span><select aria-label={t("chat2.language")} value={language} onChange={event => setLanguage(event.target.value as "pl" | "en" | "de")}><option value="pl">PL</option><option value="en">EN</option><option value="de">DE</option></select></label>;
+  const languageLabel = t("chat2.language");
+  const languagePicker = (
+    <Select value={language} onValueChange={value => {
+      if (isLanguageCode(value)) setLanguage(value);
+    }}>
+      <SelectTrigger
+        className="ui-preference-picker"
+        aria-label={languageLabel}
+        aria-description={language.toUpperCase()}
+        data-testid="studio-language-picker"
+      >
+        <strong>{language.toUpperCase()}</strong>
+      </SelectTrigger>
+      <SelectContent className="ui-preference-menu" aria-label={languageLabel} align="start" collisionPadding={8}>
+        {(["pl", "en", "de"] as const).map(code => (
+          <SelectItem key={code} value={code}>{code.toUpperCase()}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
   const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={selectedModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
   const nativeControls = nativeTextEnabled && <NativeTextPicker native={native} busy={active || voice != null || materials.uploading} />;
   const useNotesControl = notesAvailable && state.chatMode === "normal" && <label className="studio-note-option">
@@ -540,7 +561,7 @@ function StudioConversation({
       </>}
       {showLegacyLink && <Link className="studio-icon studio-back" href="/chat" prefetch={false} aria-label={t("chat2.back")}><ArrowLeft size={21} /></Link>}
       <button type="button" className={"studio-icon studio-theme" + (showLegacyLink ? "" : " studio-back")} aria-label={t("chat2.theme")} onClick={toggleTheme}><Moon size={20} /></button>
-      {desktop && <UiStylePicker />}
+      {desktop && pilotActive && <UiStylePicker />}
     </nav>
     <div className="studio-areas">
       <div className="studio-chat-stage" inert={pilotActive}>
@@ -548,6 +569,7 @@ function StudioConversation({
       sessionId={sessionId} trigger={historyButton} onOpenChange={setHistoryOpen} onSelect={chooseSession} />
     <main className="studio-main"><header className="studio-top"><div><p className="studio-eyebrow">STUDIO</p><h1>{t("chat2.title")}</h1><p>{t("chat2.subtitle")}</p></div>
       <div className="studio-top-actions">{languagePicker}
+        {desktop && !pilotActive && <UiStylePicker showLabel />}
         {desktop && avatarControl}
         <button ref={materialButton} type="button" className="studio-button" aria-expanded={materialsOpen} aria-controls="studio-materials" onClick={() => { setHistoryOpen(false); setMaterialsOverride(!materialsOpen); }}><Paperclip size={16} />{t("chat2.materials")}</button></div>
     </header>
@@ -599,6 +621,7 @@ function StudioConversation({
               <SheetContent side="bottom" className="studio-mobile-sheet" aria-describedby={undefined}>
                 <SheetTitle className="studio-mobile-sheet-title">{t("chat2.mobile.options")}</SheetTitle>
                 <div className="studio-mobile-sheet-body">
+                  <UiStylePicker showLabel />
                   {modelControls}
                   {useNotesControl}
                   <details className="studio-mobile-advanced">
@@ -607,7 +630,6 @@ function StudioConversation({
                     <div className="studio-top-actions">
                       {languagePicker}
                       <button type="button" className="studio-icon" aria-label={t("chat2.theme")} onClick={toggleTheme}><Moon size={20} /></button>
-                      <UiStylePicker showLabel />
                     </div>
                     {capabilities}
                   </details>

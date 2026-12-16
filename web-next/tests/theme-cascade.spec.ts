@@ -114,7 +114,8 @@ test("compact workflow keeps edge endpoints aligned with the handles", async ({ 
   const edges = page.locator(".react-flow__edge");
   await expect(edges.nth(1)).toBeAttached();
   const classic = await node.evaluate((el) => [el.clientWidth, el.clientHeight]);
-  await page.getByTestId("console-top-bar").getByTestId("ui-style-picker").selectOption("compact");
+  await page.getByTestId("console-top-bar").getByTestId("ui-style-picker").click();
+  await page.getByTestId("ui-style-option-compact").click();
   await expect(node).toHaveCSS("border-radius", "0px");
   expect(await node.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(classic);
   await expect.poll(() => edges.evaluateAll((elements) => elements.length >= 2 && elements.every((edge) => {
@@ -143,9 +144,12 @@ for (const theme of ["venom-dark", "venom-light"]) {
     const classicRadius = await trigger.evaluate((node) => getComputedStyle(node).borderRadius);
 
     const stylePicker = bar.getByTestId("ui-style-picker");
-    await stylePicker.focus();
-    await expect(stylePicker.locator("..")).toHaveCSS("outline-style", "solid");
-    await stylePicker.selectOption("compact");
+    await trigger.press("Tab");
+    await expect(stylePicker).toBeFocused();
+    await expect(stylePicker).toHaveCSS("outline-style", "solid");
+    await stylePicker.press("ArrowDown");
+    await page.getByTestId("ui-style-option-compact").click();
+    await expect(stylePicker).toBeFocused();
     await expect(trigger).toHaveCSS("border-radius", "2px");
     await expect(bar).toHaveCSS("backdrop-filter", "none");
     await trigger.press("ArrowDown");
@@ -165,7 +169,7 @@ for (const theme of ["venom-dark", "venom-light"]) {
     await page.evaluate(() => {
       window.dispatchEvent(new StorageEvent("storage", { key: "venom-ui-style", newValue: "classic" }));
     });
-    await expect(stylePicker).toHaveValue("classic");
+    await expect(stylePicker).toHaveAttribute("data-style", "classic");
     await expect(search).toHaveValue("Venom");
     await expect(search).toBeFocused();
     await page.keyboard.press("Escape");

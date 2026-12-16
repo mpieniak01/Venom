@@ -17,6 +17,7 @@ Object.assign(globalThis, {
   window,
   self: window,
   document: window.document,
+  Element: window.Element,
   HTMLElement: window.HTMLElement,
   SVGElement: window.SVGElement,
   Node: window.Node,

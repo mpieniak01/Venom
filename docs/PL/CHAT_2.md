@@ -100,8 +100,8 @@ stać się niedostępne. To osobna operacja od wycofania powłoki.
 ## Styl i szkice
 
 Domyślny styl **Klasyczny** możesz zmienić na **Kompaktowy** bez zmiany palety.
-Na komputerze użyj przełącznika **Styl interfejsu** na bocznym pasku.
-Na telefonie znajdziesz go w **Opcje → Zaawansowane**. Przeglądarka pamięta
+Przełącznik pokazuje nazwę aktywnego stylu. Znajdziesz go w nagłówku czatu
+na komputerze i u góry panelu **Opcje** na telefonie. Przeglądarka pamięta
 wybór osobno dla każdego adresu i portu.
 
 Wybierz **Szkice** obok pola wiadomości, by wrócić do niewysłanego tekstu lub

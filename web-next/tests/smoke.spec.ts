@@ -310,9 +310,11 @@ test.describe("Venom Next Cockpit Smoke", () => {
     const target = await mobileStyle.boundingBox();
     expect(target?.width).toBeGreaterThanOrEqual(44);
     expect(target?.height).toBeGreaterThanOrEqual(44);
-    await mobileStyle.selectOption("compact");
+    await mobileStyle.click();
+    await page.getByTestId("ui-style-option-compact").click();
     await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
-    await mobileStyle.selectOption("classic");
+    await mobileStyle.click();
+    await page.getByTestId("ui-style-option-classic").click();
 
     const drawer = page.getByRole("dialog");
     const groups = drawer.getByRole("navigation").getByRole("button");

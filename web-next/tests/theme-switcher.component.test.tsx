@@ -24,10 +24,11 @@ describe("ThemeSwitcher", () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, "venom-light");
     window.localStorage.setItem(UI_STYLE_STORAGE_KEY, "invalid");
     render(<ThemeProvider><LanguageProvider><ThemeSwitcher /></LanguageProvider></ThemeProvider>);
-    const picker = screen.getByRole("combobox", { name: "Styl interfejsu" }) as HTMLSelectElement;
-    assert.equal(picker.value, "classic");
+    const picker = screen.getByRole("combobox", { name: "Styl interfejsu" });
+    assert.equal(picker.dataset.style, "classic");
     for (const value of ["compact", "classic"]) {
-      fireEvent.change(picker, { target: { value } });
+      fireEvent.keyDown(picker, { key: "ArrowDown" });
+      fireEvent.click(screen.getByTestId(`ui-style-option-${value}`));
       assert.equal(document.documentElement.dataset.uiStyle, value);
       assert.equal(window.localStorage.getItem(UI_STYLE_STORAGE_KEY), value);
       assert.equal(window.localStorage.getItem(THEME_STORAGE_KEY), "venom-light");

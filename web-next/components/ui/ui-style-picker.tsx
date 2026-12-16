@@ -2,6 +2,7 @@
 
 import { Rows2, Rows3 } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { useTranslation } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { normalizeUiStyle } from "@/lib/ui-style";
@@ -18,18 +19,21 @@ export function UiStylePicker({ showLabel = false }: Readonly<{ showLabel?: bool
   const value = t(`theme.style.${current}`);
 
   return (
-    <label className="ui-style-picker" title={`${label} · ${value}`}>
-      <Icon aria-hidden size={18} />
-      {showLabel && <span aria-hidden>{value}</span>}
-      <select
+    <Select value={current} onValueChange={value => setUiStyle(normalizeUiStyle(value))}>
+      <SelectTrigger
+        className="ui-preference-picker"
         aria-label={label}
+        aria-description={value}
+        title={`${label} · ${value}`}
         data-testid="ui-style-picker"
-        value={current}
-        onChange={event => setUiStyle(normalizeUiStyle(event.target.value))}
+        data-style={current}
       >
-        <option value="classic">{t("theme.style.classic")}</option>
-        <option value="compact">{t("theme.style.compact")}</option>
-      </select>
-    </label>
+        {showLabel ? <strong>{value}</strong> : <Icon aria-hidden size={18} />}
+      </SelectTrigger>
+      <SelectContent className="ui-preference-menu" aria-label={label} align="start" collisionPadding={8}>
+        <SelectItem value="classic" data-testid="ui-style-option-classic">{t("theme.style.classic")}</SelectItem>
+        <SelectItem value="compact" data-testid="ui-style-option-compact">{t("theme.style.compact")}</SelectItem>
+      </SelectContent>
+    </Select>
   );
 }

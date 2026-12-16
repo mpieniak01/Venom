@@ -131,7 +131,7 @@ def _asset_name(key: str, upload: UploadFile) -> str:
     )
     if extension not in allowed or not upload.size:
         raise HTTPException(422, "Invalid avatar asset")
-    if upload.size > (32 if model else 10) * MIB:
+    if upload.size > (32 if model else 12) * MIB:
         raise HTTPException(413, "Avatar asset too large")
     return key + extension
 

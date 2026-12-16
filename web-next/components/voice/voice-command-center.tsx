@@ -2881,7 +2881,11 @@ function VoiceCommandCenterPanel({
 
   const greetingRequest = useRef<AbortController | null>(null);
   const greetingEnabled = !debugDryRunActive && !generationMode && !multimodalActive && !voiceImage && !onTranscriptReady;
-  useEffect(() => () => greetingRequest.current?.abort(), []);
+  useEffect(() => () => {
+    const controller = greetingRequest.current;
+    greetingRequest.current = null;
+    controller?.abort();
+  }, []);
   const playGreeting = useCallback(async () => {
     if (greetingRequest.current) return;
     const controller = new AbortController();
@@ -2899,18 +2903,22 @@ function VoiceCommandCenterPanel({
     setLastAudioSignal("complete");
     try {
       await ensurePlaybackContext();
-      const wav = await speakChatAudio("voice-greeting", text, controller.signal, language, false);
+      const timeout = window.setTimeout(() => controller.abort(), 20_000);
+      const wav = await speakChatAudio("voice-greeting", text, controller.signal, language, false)
+        .finally(() => window.clearTimeout(timeout));
       if (!controller.signal.aborted && request === playbackRequestRef.current) {
         await playAudioResponse(wav, 0);
       }
     } catch {
-      if (!controller.signal.aborted && greetingRequest.current === controller) {
+      if (greetingRequest.current === controller) {
         setStatusMessage(t("voice.status.greetingFailed"));
         setPlaybackState("error");
       }
     } finally {
-      greetingRequest.current = null;
-      if (!controller.signal.aborted) setGreetingPending(false);
+      if (greetingRequest.current === controller) {
+        greetingRequest.current = null;
+        setGreetingPending(false);
+      }
     }
   }, [ensurePlaybackContext, language, playAudioResponse, t]);
 

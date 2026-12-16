@@ -65,7 +65,7 @@ The avatar opens in a floating window by default. Drag the model name bar to mov
 
 ### Conversation window performance
 
-A visible conversation avatar renders up to 12 frames per second when idle or offline, 15 when thinking, in swarm mode or on error, 20 when listening and 30 when speaking. State changes bypass the limit for the first frame. Hidden tabs skip rendering. Collapsing or closing the window releases the 3D scene.
+The conversation avatar targets 8 FPS at rest and 4 FPS after 15 seconds of inactivity. Blinks briefly raise the rate to 24 FPS. Camera interaction raises it to 30 FPS. The base rates are 12 FPS offline, 15 when thinking, in swarm mode or on error, 20 when listening and 30 when speaking. State changes bypass the limit for the first frame. Hidden tabs skip rendering. Collapsing or closing the window releases the 3D scene.
 
 Conversation windows cap the pixel ratio at 1.25, use 12,000 samples for particle effects and simplify bloom. Studio on `/avatar` retains a pixel ratio up to 1.75, 18,000 samples and full bloom without the conversation frame cap. Both views use the same geometry and facial animation.
 

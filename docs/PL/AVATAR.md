@@ -65,7 +65,7 @@ Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z 
 
 ### Wydajność okna rozmowy
 
-Widoczny awatar w rozmowie renderuje do 12 klatek/s w spoczynku i offline, 15 podczas myślenia, pracy roju i błędu, 20 podczas słuchania i 30 podczas mówienia. Zmiana stanu omija limit pierwszej klatki. Ukryta karta pomija renderowanie. Zwinięcie lub zamknięcie okna zwalnia scenę 3D.
+Awatar w rozmowie renderuje 8 klatek/s w spoczynku i 4 po 15 sekundach bezczynności. Podczas mrugnięcia tempo chwilowo rośnie do 24 klatek/s, a przy poruszaniu kamerą do 30. Pozostałe wartości bazowe to 12 klatek/s w trybie offline, 15 podczas myślenia, pracy roju i błędu, 20 podczas słuchania i 30 podczas mówienia. Zmiana stanu omija limit pierwszej klatki. Ukryta karta pomija renderowanie. Zwinięcie lub zamknięcie okna zwalnia scenę 3D.
 
 Okno rozmowy ogranicza skalę pikseli do 1,25, wykorzystuje 12 000 próbek dla efektów cząsteczkowych i upraszcza poświatę. Studio na stronie `/avatar` zachowuje skalę do 1,75, 18 000 próbek i pełną poświatę bez limitu klatek rozmowy. Oba widoki korzystają z tej samej geometrii i mimiki.
 

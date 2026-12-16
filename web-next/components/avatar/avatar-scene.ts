@@ -357,6 +357,7 @@ export function mountAvatarScene(
   }
   renderer.setAnimationLoop((now) => {
     const display = getDisplay();
+    controls.update();
     if (!drawConversation(now, display)) return;
     const delta = Math.min(compact ? 0.3 : 0.1, (now - lastFrame) / 1000);
     lastFrame = now;
@@ -394,7 +395,6 @@ export function mountAvatarScene(
       turntable.localToWorld(uniforms.uOrigin.value.fromArray(display.origin.point));
     }
     const chosenMaterial = avatarMaterial(display, opacity);
-    controls.update();
     const pose = animateConversation?.(camera, display.state, elapsed, delta, motion.matches);
     blinking = !!pose?.blinking;
     updateModel(display, elapsed, surface, overlay, chosenMaterial, pose?.blink);

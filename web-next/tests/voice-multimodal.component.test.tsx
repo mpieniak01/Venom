@@ -500,5 +500,8 @@ it("plays a local greeting on missing input, replays it and preserves real error
   await act(async () => socket.receive({ type: "complete", status: "no_transcript" }));
   await waitFor(() => assert.equal(plays, 3));
   await act(async () => socket.receive({ type: "error", message: "runtime unavailable" }));
+  await screen.findByText("runtime unavailable");
+  assert.equal(screen.getByTestId("conversation-avatar").dataset.avatarState, "ERROR");
   assert.equal(requests, 2);
+  assert.equal(plays, 3);
 });

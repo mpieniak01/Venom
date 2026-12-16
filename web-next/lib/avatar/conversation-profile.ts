@@ -16,6 +16,12 @@ function faceOf({ appearance }: ConversationAvatarProfile) {
   return appearance.mode === "natural" ? appearance.naturalFace : appearance.face;
 }
 
+function uploadTexture(data: FormData, key: Exclude<Asset, "model">, file: File) {
+  const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  const extension = extensions[file.type];
+  data.set(key, file, extension ? `${key}.${extension}` : file.name);
+}
+
 export async function publishAvatar(profile: ConversationAvatarProfile) {
   const data = new FormData();
   const { appearance, modelId } = profile;
@@ -27,10 +33,10 @@ export async function publishAvatar(profile: ConversationAvatarProfile) {
   if (!builtInAvatarModels.some(entry => entry.id === modelId)) {
     data.set("model", await readAvatarModelFile(modelId));
   }
-  if (appearance.mode === "texture" && appearance.texture) data.set("skin", appearance.texture);
+  if (appearance.mode === "texture" && appearance.texture) uploadTexture(data, "skin", appearance.texture);
   for (const key of ["iris", "lips"] as const) {
     const region = face?.[key];
-    if (region?.mode === "texture" && region.texture) data.set(key, region.texture);
+    if (region?.mode === "texture" && region.texture) uploadTexture(data, key, region.texture);
   }
   const response = await fetch(endpoint, { method: "POST", body: data });
   if (!response.ok) throw new Error("Avatar publication failed");

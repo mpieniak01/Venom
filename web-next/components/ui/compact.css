@@ -1,0 +1,149 @@
+/* Full and standalone Studio share this root, including portals mounted in body. */
+html[data-ui-style="compact"] {
+  --ui-control-radius: 2px;
+  --ui-panel-padding: 12px;
+  --ui-control-height: 32px;
+  --ui-gap: 8px;
+  --ui-shadow: none;
+  --ui-blur: none;
+
+  :is(.ui-panel, .ui-card, .ui-kpi, .ui-list-card, .ui-empty, .ui-accordion,
+      .ui-top-bar, .ui-status-bar, .ui-menu, .ui-dialog, .ui-sheet, .ui-commands,
+      .ui-toast, .alert, .ui-sheet :is(.box-muted, .box-base, .card-shell, .surface-card),
+      .ui-commands .box-base) {
+    border-radius: 0;
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: var(--ui-blur);
+  }
+
+  :is(.ui-panel, .ui-sheet, .ui-top-bar, .ui-status-bar).glass-panel::after {
+    display: none;
+  }
+
+  :is(.ui-panel, .ui-card-header, .ui-dialog, .ui-commands, .ui-sheet:not(.studio-mobile-sheet)) {
+    padding: var(--ui-panel-padding);
+    gap: var(--ui-gap);
+  }
+
+  .ui-card-content { padding: 0 var(--ui-panel-padding) var(--ui-panel-padding); }
+  .ui-panel > header, .ui-dialog-header { margin-bottom: var(--ui-gap); }
+  .ui-card-title, .page-heading-title { font-size: 1.25rem; line-height: 1.4; }
+  .page-heading { gap: var(--ui-gap); }
+  .page-heading-eyebrow { text-shadow: none; }
+  :is(.ui-kpi, .ui-list-card, .ui-empty, .alert, .ui-toast) { padding: 8px 10px; }
+  :is(.ui-list-title, .ui-empty-title, .ui-dialog-title) { color: var(--text-heading); }
+  .ui-accordion { padding-inline: 10px; border-color: var(--ui-border); }
+  .ui-accordion-trigger { padding-block: 6px; color: var(--text-primary); }
+  .ui-accordion-content { padding-bottom: 8px; color: var(--text-secondary); }
+  .ui-markdown > :is(p, pre, ul, ol, blockquote) { margin-block: 0.4em; }
+  .ui-markdown > :first-child { margin-top: 0; }
+  .ui-markdown > :last-child { margin-bottom: 0; }
+  .ui-markdown pre { padding: var(--ui-gap); border-radius: 0; }
+
+  :is(.ui-button, .ui-badge, .ui-checkbox, .ui-switch, .ui-switch > span, .ui-input,
+      .ui-select, .ui-menu-trigger, .ui-menu-option, .ui-close, .ui-parameters :is(input, select),
+      .ui-commands :is(input, .pill-badge), .ui-nav-icon, .ui-nav-tabs, .ui-nav-tabs button,
+      .ui-nav-entry, .ui-command-icon, .ui-mobile-nav :is(nav, footer) :is(a, button)) {
+    border-radius: var(--ui-control-radius);
+    box-shadow: var(--ui-shadow);
+  }
+
+  .ui-badge { padding: 2px 6px; }
+  .ui-button { gap: 6px; }
+  .ui-button-xs:not(.ui-switch) { padding: 2px 6px; }
+  .ui-button-sm, .ui-menu-trigger { padding: 4px 8px; }
+  .ui-button-md { padding: 5px 10px; }
+  .ui-button-icon { padding: 4px; min-width: 28px; min-height: 28px; }
+  .ui-switch { background-color: var(--ui-muted); }
+  .ui-switch > span { flex-shrink: 0; }
+  .ui-switch[aria-checked="true"] { background-color: var(--button-primary-start); }
+  .ui-checkbox[data-state="unchecked"] {
+    background-color: var(--ui-surface);
+    border-color: var(--text-secondary);
+  }
+
+  :is(.ui-input, .ui-select, .ui-parameters :is(select, input[type="number"])) {
+    height: var(--ui-control-height);
+    padding: 4px 8px;
+    background-color: var(--ui-surface);
+    border-color: var(--ui-border-strong);
+    color: var(--text-primary);
+  }
+
+  .ui-parameters label, .ui-parameters .ui-button { color: var(--text-primary); }
+  .ui-parameters input[type="range"] { background-color: var(--ui-border-strong); }
+  .ui-parameters > :not(:last-child), .ui-parameters > div > :not(:last-child) {
+    margin-bottom: var(--ui-gap);
+  }
+  .ui-parameters > :last-child { padding-top: var(--ui-gap); }
+  :is(.ui-input, .ui-select, .ui-menu-trigger, .ui-parameters input)[aria-invalid="true"] {
+    border-color: var(--tone-danger-text);
+    background-color: var(--tone-danger-bg);
+  }
+
+  :is(.ui-button, .ui-list-card, .ui-close, .ui-select, .ui-input, .ui-menu-trigger,
+      .ui-accordion-trigger, .ui-switch, .ui-checkbox, .ui-parameters :is(input, select),
+      .ui-nav-tabs button, .ui-commands input, .ui-mobile-nav :is(nav, footer) :is(a, button)):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
+  /* Keep the option outline inside scrollable menus. */
+  .ui-menu-option { padding-block: 5px; }
+  .ui-menu-option:is(:focus-visible, [data-highlighted]) {
+    background-color: var(--ui-menu-item-active);
+    color: var(--text-primary);
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+
+  .ui-overlay { backdrop-filter: var(--ui-blur); }
+  :is(.ui-dialog, .ui-sheet:not(.studio-mobile-sheet), .ui-commands, .ui-menu) {
+    background: var(--bg-base);
+    border-color: var(--ui-border-strong);
+    color: var(--text-primary);
+  }
+
+  :is(.ui-dialog, .ui-commands) {
+    width: calc(100% - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+  .ui-commands { top: min(6vh, 48px); max-height: 88dvh; }
+  .ui-dialog-header { padding-inline-end: 40px; }
+  .ui-dialog-description { color: var(--text-secondary); margin-bottom: 8px; }
+  .ui-dialog-actions { margin-top: 12px; gap: var(--ui-gap); flex-wrap: wrap; }
+  .ui-close { color: var(--text-secondary); }
+  .ui-close:hover { color: var(--text-primary); }
+
+  .ui-toasts { right: 12px; max-width: calc(100vw - 24px); }
+  .ui-toast {
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
+    background: var(--bg-base);
+    border-inline-start-width: 4px;
+  }
+  .ui-toast[data-tone="error"] { color: var(--tone-danger-text); }
+  .ui-toast[data-tone="success"] { color: var(--tone-success-text); }
+  .ui-toast[data-tone="warning"] { color: var(--tone-warning-text); }
+  .ui-toast[data-tone="info"] { color: var(--tone-info-text); }
+
+  @media (width >= 64rem) {
+    .ui-top-bar, .ui-status-bar { padding: 6px var(--ui-panel-padding); }
+    .ui-top-bar > div, .ui-status-bar > div { gap: var(--ui-gap); }
+    .ui-top-bar.ui-bar-placeholder { height: 46px; }
+    .ui-status-bar.ui-bar-placeholder { height: 52px; }
+  }
+
+  @media (pointer: coarse) {
+    --ui-control-height: 44px;
+    :is(.ui-button:not(.ui-switch), .ui-menu-option, .ui-menu-trigger, .ui-accordion-trigger, .ui-close) {
+      min-height: var(--ui-control-height);
+      min-width: var(--ui-control-height);
+    }
+    .ui-checkbox { height: 24px; width: 24px; }
+    .ui-switch { min-height: 24px; }
+    .ui-close { display: grid; place-items: center; }
+    .ui-dialog > .ui-close { top: 0; right: 0; }
+  }
+}

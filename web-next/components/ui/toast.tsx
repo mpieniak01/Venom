@@ -74,12 +74,13 @@ export function ToastProvider({ children }: Readonly<{ children: React.ReactNode
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-6 top-20 z-50 flex w-[320px] flex-col gap-2">
+      <div className="ui-toasts pointer-events-none fixed right-6 top-20 z-50 flex w-[320px] flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
+            data-tone={toast.tone}
             className={cn(
-              "pointer-events-auto rounded-2xl border px-3 py-2 text-xs shadow-card backdrop-blur",
+              "ui-toast pointer-events-auto rounded-2xl border px-3 py-2 text-xs shadow-card backdrop-blur",
               toneStyles[toast.tone],
             )}
           >

@@ -62,6 +62,47 @@ async function captureStyles(page: Page) {
 }
 
 for (const theme of ["venom-dark", "venom-light"]) {
+  test(`keeps compact controls and portals keyboard accessible in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const bar = page.getByTestId("console-top-bar");
+    const trigger = bar.getByTestId("topbar-theme-switcher");
+    await trigger.click();
+    await page.getByTestId(`theme-option-${theme}`).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const classicRadius = await trigger.evaluate((node) => getComputedStyle(node).borderRadius);
+
+    await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+    await expect(trigger).toHaveCSS("border-radius", "2px");
+    await expect(bar).toHaveCSS("backdrop-filter", "none");
+    await trigger.press("ArrowDown");
+    const menu = page.getByRole("listbox");
+    await expect(menu).toHaveCSS("border-radius", "0px");
+    await expect(menu.locator(":focus")).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+
+    const commands = bar.getByTestId("topbar-command");
+    await commands.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveCSS("border-radius", "0px");
+    const search = dialog.getByRole("textbox");
+    await expect(search).toBeFocused();
+    await search.fill("Venom");
+    await page.evaluate(() => { document.documentElement.dataset.uiStyle = "classic"; });
+    await expect(search).toHaveValue("Venom");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(commands).toBeFocused();
+    await expect(trigger).toHaveCSS("border-radius", classicRadius);
+
+    await trigger.focus();
+    await page.keyboard.press("Control+k");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+
   for (const viewport of [{ width: 1280, height: 960 }, { width: 390, height: 844 }]) {
     test(`preserves the cascade and appearance for ${theme} at ${viewport.width}px`, async ({ page }, testInfo) => {
       expect(["default", "none", "missing"]).toContain(testInfo.config.updateSnapshots);

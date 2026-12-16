@@ -36,6 +36,8 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
   const [notificationsOpen, notificationsMounted, setNotificationsOpen] = useDeferredPanel();
   const [servicesOpen, servicesMounted, setServicesOpen] = useDeferredPanel();
   const commandButtonRef = useRef<HTMLButtonElement | null>(null);
+  const paletteButtonRef = useRef<HTMLButtonElement | null>(null);
+  const paletteOpener = useRef<HTMLElement | null>(null);
   const alertsButtonRef = useRef<HTMLButtonElement | null>(null);
   const actionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const notificationsButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -46,15 +48,19 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
     const handler = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        if (paletteOpen) return;
+        const active = document.activeElement;
+        paletteOpener.current = active instanceof HTMLElement && active !== document.body
+          ? active : paletteButtonRef.current;
         setPaletteOpen(true);
       }
     };
     globalThis.window.addEventListener("keydown", handler);
     return () => globalThis.window.removeEventListener("keydown", handler);
-  }, [setPaletteOpen]);
+  }, [paletteOpen, setPaletteOpen]);
 
   return (
-    <div data-testid="console-top-bar" className="glass-panel allow-overflow sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[color:var(--topbar-bg)] px-4 py-1 backdrop-blur-2xl sm:px-6 lg:py-4">
+    <div data-testid="console-top-bar" className="ui-top-bar glass-panel allow-overflow sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[color:var(--topbar-bg)] px-4 py-1 backdrop-blur-2xl sm:px-6 lg:py-4">
       <div className="mr-auto flex w-full max-w-[1320px] items-center justify-between gap-2 lg:flex-wrap lg:gap-6 2xl:max-w-[68vw]">
         <MobileNav />
         <ConversationAvatarControlSlot placement="mobile" />
@@ -81,7 +87,11 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
           <TopBarIconAction
             icon={<CommandIcon className="h-4 w-4 text-[color:var(--text-primary)]" />}
             label={t("topBar.commandPalette")}
-            onClick={() => setPaletteOpen(true)}
+            buttonRef={paletteButtonRef}
+            onClick={() => {
+              paletteOpener.current = paletteButtonRef.current;
+              setPaletteOpen(true);
+            }}
             hidden="mobile"
             testId="topbar-command"
           />
@@ -126,6 +136,7 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
       {actionsMounted && <QuickActions open={actionsOpen} onOpenChange={setActionsOpen} returnFocusRef={actionsButtonRef} />}
       {paletteMounted && <CommandPalette
         open={paletteOpen}
+        openerRef={paletteOpener}
         onOpenChange={setPaletteOpen}
         onOpenQuickActions={() => setActionsOpen(true)}
       />}

@@ -27,7 +27,7 @@ export function Badge({ tone = "neutral", variant, children, className, ...rest 
     <span
       {...rest}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium",
+        "ui-badge inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium",
         styles,
         className,
       )}

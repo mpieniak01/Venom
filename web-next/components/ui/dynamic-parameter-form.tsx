@@ -103,7 +103,7 @@ function ParameterControl({
           onClick={() => onChange(!checked)}
           variant="ghost"
           size="xs"
-          className={`relative inline-flex h-6 w-11 items-center rounded-full p-0 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 focus:ring-offset-zinc-900 ${checked ? "bg-violet-600" : "bg-white/20"
+          className={`ui-switch relative inline-flex h-6 w-11 items-center rounded-full p-0 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 focus:ring-offset-zinc-900 ${checked ? "bg-violet-600" : "bg-white/20"
             }`}
         >
           <span
@@ -203,7 +203,7 @@ export function DynamicParameterForm({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="ui-parameters space-y-6">
       <div className="space-y-4">
         {Object.entries(schema).map(([name, paramSchema]) => (
           <ParameterControl

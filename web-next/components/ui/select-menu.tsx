@@ -187,7 +187,7 @@ export function SelectMenu({
           }
         }}
         className={cn(
-          "flex min-w-0 items-center gap-2 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--button-outline-bg)] px-3 py-1.5 text-xs uppercase tracking-wider text-[color:var(--button-outline-text)] transition hover:border-[color:var(--ui-border-strong)] hover:bg-[color:var(--button-outline-hover)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
+          "ui-menu-trigger flex min-w-0 items-center gap-2 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--button-outline-bg)] px-3 py-1.5 text-xs uppercase tracking-wider text-[color:var(--button-outline-text)] transition hover:border-[color:var(--ui-border-strong)] hover:bg-[color:var(--button-outline-hover)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
           buttonClassName,
         )}
         id={triggerId}
@@ -240,7 +240,7 @@ export function SelectMenu({
             }}
             style={menuStyle}
             className={cn(
-              "rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-menu-bg)] p-1 text-left text-[color:var(--text-primary)] shadow-xl",
+              "ui-menu rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-menu-bg)] p-1 text-left text-[color:var(--text-primary)] shadow-xl",
               menuClassName,
             )}
             data-testid={menuTestId}
@@ -257,7 +257,7 @@ export function SelectMenu({
                     role="option"
                     aria-selected={active}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-[color:var(--text-primary)] transition hover:bg-[color:var(--ui-surface-hover)] disabled:cursor-not-allowed disabled:opacity-60",
+                      "ui-menu-option flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-[color:var(--text-primary)] transition hover:bg-[color:var(--ui-surface-hover)] disabled:cursor-not-allowed disabled:opacity-60",
                       active ? "bg-[color:var(--ui-menu-item-active)]" : "",
                       optionClassName,
                     )}

@@ -58,9 +58,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   }[variant];
 
   const sizeClassBySize: Record<ButtonSize, string> = {
-    xs: "px-2.5 py-1 text-[11px]",
-    sm: "px-3.5 py-2 text-xs",
-    md: "px-4 py-2.5 text-sm",
+    xs: "ui-button-xs px-2.5 py-1 text-[11px]",
+    sm: "ui-button-sm px-3.5 py-2 text-xs",
+    md: "ui-button-md px-4 py-2.5 text-sm",
   };
   const sizeClass = sizeClassBySize[size];
 
@@ -71,8 +71,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={asChild ? undefined : type}
       className={cn(
-        "inline-flex items-center gap-2 rounded-full font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
-        icon ? "justify-center" : "",
+        "ui-button inline-flex items-center gap-2 rounded-full font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
+        icon ? "ui-button-icon justify-center" : "",
         variantClass,
         sizeClass,
         className,

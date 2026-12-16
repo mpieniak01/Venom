@@ -16,7 +16,7 @@ const ConfirmDialogOverlay = forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:fade-in",
+      "ui-overlay fixed inset-0 z-50 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:fade-in",
       className,
     )}
     {...props}
@@ -33,7 +33,7 @@ const ConfirmDialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 border border-white/10 bg-zinc-950/95 p-6 shadow-2xl rounded-2xl",
+        "ui-dialog fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 border border-white/10 bg-zinc-950/95 p-6 shadow-2xl rounded-2xl",
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         "data-[state=closed]:fade-out data-[state=open]:fade-in",
         "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -53,7 +53,7 @@ const ConfirmDialogTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold text-white mb-2", className)}
+    className={cn("ui-dialog-title text-lg font-semibold text-white mb-2", className)}
     {...props}
   />
 ));
@@ -65,7 +65,7 @@ const ConfirmDialogDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-sm text-zinc-400 mb-4", className)}
+    className={cn("ui-dialog-description text-sm text-zinc-400 mb-4", className)}
     {...props}
   />
 ));
@@ -87,7 +87,7 @@ function ConfirmDialogActions({
   confirmVariant = "danger",
 }: ConfirmDialogActionsProps) {
   return (
-    <div className="flex justify-end gap-3 mt-6">
+    <div className="ui-dialog-actions flex justify-end gap-3 mt-6">
       <DialogPrimitive.Close asChild>
         <Button variant="ghost" onClick={onCancel}>
           {cancelLabel}

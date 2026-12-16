@@ -1,9 +1,7 @@
 /* Shared by Full and standalone Studio. Keep the existing cascade for classic. */
 html[data-ui-style="compact"] {
   --ui-message-radius: 0px;
-  --ui-control-radius: 2px;
   --ui-thread-gap: 8px;
-  --ui-panel-padding: 12px;
 }
 
 [data-ui-style="compact"] [data-conversation-message] {
@@ -64,11 +62,6 @@ html[data-ui-style="compact"] {
 
 [data-ui-style="compact"] [data-conversation-footer] :is(button, textarea) {
   border-radius: var(--ui-control-radius);
-}
-
-[data-ui-style="compact"] [data-conversation-footer] span.rounded-full {
-  border-radius: var(--ui-control-radius);
-  padding: 2px 6px;
 }
 
 [data-ui-style="compact"] [data-conversation-footer] .text-caption button,

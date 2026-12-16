@@ -123,7 +123,7 @@ export function ControlPanels({
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.currentStrategy")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {systemState?.decision_strategy || t("workflowControl.common.na")}
             </div>
           </div>
@@ -147,7 +147,7 @@ export function ControlPanels({
 
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.currentIntent")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {systemState?.intent_mode || t("workflowControl.common.na")}
             </div>
           </div>
@@ -179,7 +179,7 @@ export function ControlPanels({
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.currentKernel")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {systemState?.kernel || t("workflowControl.common.na")}
             </div>
           </div>
@@ -200,7 +200,7 @@ export function ControlPanels({
 
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.currentEmbedding")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {systemState?.embedding_model || t("workflowControl.common.na")}
             </div>
           </div>
@@ -238,7 +238,7 @@ export function ControlPanels({
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.runtimeServices")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {t("workflowControl.canvas.servicesCount", {
                 count: systemState?.runtime?.services?.length || 0,
               })}
@@ -247,7 +247,7 @@ export function ControlPanels({
 
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("workflowControl.labels.currentProvider")}</p>
-            <div className="text-sm font-mono p-2 bg-muted rounded">
+            <div className="console-box text-sm font-mono p-2 bg-muted rounded">
               {systemState?.provider?.active || t("workflowControl.common.na")}
             </div>
           </div>

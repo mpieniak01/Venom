@@ -27,7 +27,7 @@ export function BrainViewControls({
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="brain-view-controls">
       <span className="text-xs uppercase tracking-wide text-zinc-400">{title}</span>
-      <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-1">
+      <div className="console-box flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-1">
         {modes.map((candidate) => (
           <Button
             key={candidate}

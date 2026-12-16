@@ -103,7 +103,7 @@ export function ApiMap({ navigation }: Readonly<{ navigation?: ReturnType<typeof
           <RefreshCw className="h-4 w-4" />{t(loading ? "config.integrations.refreshing" : "config.apiMap.refresh")}
         </Button>
       </div>
-      {failed && <p role="alert" className="rounded-lg border border-amber-500/40 p-3 text-[color:var(--badge-warning-text)]">{t(data ? "config.integrations.refreshFailed" : "config.apiMap.errorLoading")}</p>}
+      {failed && <p role="alert" className="console-box rounded-lg border border-amber-500/40 p-3 text-[color:var(--badge-warning-text)]">{t(data ? "config.integrations.refreshFailed" : "config.apiMap.errorLoading")}</p>}
       <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(180px,1.3fr)_repeat(5,minmax(100px,1fr))]">
         <label className="col-span-2 flex min-w-0 flex-col gap-1 text-xs text-theme-muted xl:col-span-1">
           {t("config.navigation.searchIntegrations")}
@@ -149,7 +149,7 @@ export function ApiMap({ navigation }: Readonly<{ navigation?: ReturnType<typeof
             <h4 className="font-medium">{t("config.integrations.resources")}</h4>
             {selected.resource_support === "not_applicable" ? <p className="text-sm text-theme-muted">{t("config.integrations.notApplicable")}</p> : <p className="text-sm text-theme-muted">{t("config.integrations.total")}: {selected.resource_count ?? t("config.integrations.unknown")} · {t("config.integrations.active")}: {selected.active_resource_count ?? t("config.integrations.unknown")}</p>}
             {selected.resource_support !== "not_applicable" && !selected.resources_complete && <p className="text-xs text-[color:var(--badge-warning-text)]">{t("config.integrations.partialResources")}</p>}
-            <ul className="mt-2 space-y-2">{(selected.resources ?? []).map((resource) => <li key={resource.id} className="rounded-lg border border-theme p-2 text-sm">
+            <ul className="mt-2 space-y-2">{(selected.resources ?? []).map((resource) => <li key={resource.id} className="console-box rounded-lg border border-theme p-2 text-sm">
               <span className="font-medium">{resource.label}</span> · {t(`config.integrations.resourceKinds.${resource.kind}`)} · <span className={stateColor(resource.state)}>{t(`config.integrations.states.${resource.state}`)}</span>
               <p className="text-xs text-theme-muted">{resource.observed_at ? new Date(resource.observed_at).toLocaleString() : t("config.integrations.unknown")}</p>
               {resource.mode && <p className="text-xs">{t("config.navigation.deviceMode")}: {t(`config.navigation.modes.${resource.mode}`)}{resource.selected ? ` · ${t("config.navigation.selectedDevice")}` : ""}</p>}

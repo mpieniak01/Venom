@@ -136,7 +136,7 @@ export function BenchmarkConfigurator({
                   key={chatModelLabel(model.name, undefined, model.provider)}
                   htmlFor={checkboxId}
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 transition",
+                    "console-box flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 transition",
                     selectedModels.includes(model.name)
                       ? "border-violet-500/40 bg-violet-500/10"
                       : "border-[color:var(--ui-border)] bg-[color:var(--surface-muted)] hover:border-[color:var(--ui-border-strong)]",

@@ -29,7 +29,7 @@ export function LogEntry({ entry, pinned, onPin }: LogEntryProps) {
   const type = logObj?.type || "log";
 
   return (
-    <div className="mb-2 rounded border border-emerald-500/20 bg-black/10 p-2 font-mono text-xs text-emerald-200 shadow-inner">
+    <div className="console-box mb-2 rounded border border-emerald-500/20 bg-black/10 p-2 font-mono text-xs text-emerald-200 shadow-inner">
       <div className="flex items-center justify-between text-caption text-emerald-300/70">
         <span>{new Date(entry.ts).toLocaleTimeString()}</span>
         <div className="flex items-center gap-2">

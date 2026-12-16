@@ -264,7 +264,7 @@ function InternalsNoticeCard({
   extraBadge,
 }: Readonly<InternalsNoticeProps>) {
   return (
-    <div className="mb-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+    <div className="console-panel mb-4 rounded-2xl border border-white/10 bg-black/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <Badge tone={tone}>{badgeLabel ?? title}</Badge>
@@ -327,7 +327,7 @@ function TechnicalLayerPanel({
           drift {snapshot.runtime_drift.drift_detected ? "present" : "clean"}
         </Badge>
       </div>
-      <div className="mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-4">
+      <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={getArchitectureReadinessTone(architectureGraphReadiness.status)}>
             model graph {architectureGraphReadiness.status}
@@ -366,7 +366,7 @@ function TechnicalLayerPanel({
       />
         </div>
       ) : null}
-      <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
+      <div className="console-box mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
         <Button variant="ghost" onClick={onToggleGraphLayer}>
           {graphLayerOpen
             ? t("inspector.modelIntrospection.dashboard.graph.hideLayer")
@@ -675,8 +675,8 @@ function ResultStepContainer({
     >
       <div className={cn(materializing && "blur-[1.25px] saturate-75")}>{children}</div>
       {materializing ? (
-        <div className="pointer-events-none absolute inset-0 rounded-2xl border border-white/10 bg-black/20">
-          <div className="absolute right-3 top-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-2 py-1 text-xs text-zinc-200">
+        <div className="console-box pointer-events-none absolute inset-0 rounded-2xl border border-white/10 bg-black/20">
+          <div className="console-box absolute right-3 top-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-2 py-1 text-xs text-zinc-200">
             <Loader2 className="h-3 w-3 animate-spin" />
             {t("inspector.modelIntrospection.dashboard.results.stepMaterializing")}
           </div>
@@ -1320,7 +1320,7 @@ export function ModelIntrospectionDashboard() {
   });
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="console-screen console-introspection space-y-6 pb-10">
       <SectionHeading
         eyebrow={t("inspector.modelIntrospection.page.eyebrow")}
         title={t("inspector.modelIntrospection.page.title")}
@@ -1451,7 +1451,7 @@ export function ModelIntrospectionDashboard() {
             />
           </ResultStepContainer>
           <div className="mb-4">
-            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4">
+            <div className="console-panel rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs uppercase tracking-wide text-amber-100">
                   {t("inspector.modelIntrospection.dashboard.results.internals.title")}
@@ -1596,7 +1596,7 @@ export function ModelIntrospectionDashboard() {
             />
           )}
           {internalsHowToFull && (
-            <div className="mb-4 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 p-4">
+            <div className="console-panel mb-4 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 p-4">
               <p className="text-xs uppercase tracking-wide text-cyan-100">
                 {t("inspector.modelIntrospection.dashboard.results.internalsHowToFullTitle")}
               </p>

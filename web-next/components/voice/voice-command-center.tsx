@@ -374,7 +374,7 @@ export function TimingStrip({ timings, session }: TimingStripProps) {
         return (
           <div
             key={key}
-            className={`rounded-xl p-2 text-center ${
+            className={`console-box rounded-xl p-2 text-center ${
               accent
                 ? "border border-white/10 bg-white/[0.06]"
                 : "rounded-xl box-muted"
@@ -3389,7 +3389,7 @@ function VoiceCommandCenterPanel({
           )}
 
           {viewState.effectiveIsVoiceModeEnabled && viewState.showOrbDiagnosticFallback && (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-transparent p-6 text-center text-xs uppercase tracking-[0.28em] text-zinc-500">
+            <div className="console-panel rounded-2xl border border-dashed border-white/10 bg-transparent p-6 text-center text-xs uppercase tracking-[0.28em] text-zinc-500">
               voice diagnostic: {renderDiagnostics.mode}
             </div>
           )}

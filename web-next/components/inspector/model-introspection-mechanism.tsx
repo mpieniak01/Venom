@@ -141,7 +141,7 @@ export function ModelIntrospectionMechanismControl({
     return (
       <div
         className={cn(
-          "hidden items-center gap-2 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-3 py-2 text-xs text-[color:var(--text-primary)] xl:inline-flex",
+          "console-box hidden items-center gap-2 rounded-full border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] px-3 py-2 text-xs text-[color:var(--text-primary)] xl:inline-flex",
           className,
         )}
       >
@@ -159,7 +159,7 @@ export function ModelIntrospectionMechanismControl({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-4",
+        "console-row flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-4",
         className,
       )}
     >

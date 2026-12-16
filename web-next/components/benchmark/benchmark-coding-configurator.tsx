@@ -124,7 +124,7 @@ export function BenchmarkCodingConfigurator({
                 onClick={() => toggleModel(model.name)}
                 disabled={disabled}
                 className={cn(
-                  "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border",
+                  "console-action px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border",
                   selectedModels.includes(model.name)
                     ? "bg-violet-500/20 border-violet-400/50 text-violet-300"
                     : "bg-[color:var(--surface-muted)] border-[color:var(--ui-border)] text-[color:var(--text-secondary)] hover:border-violet-400/30 hover:text-[color:var(--text-primary)]",
@@ -150,7 +150,7 @@ export function BenchmarkCodingConfigurator({
               onClick={() => toggleTask(task.id)}
               disabled={disabled}
               className={cn(
-                "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border",
+                "console-action px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border",
                 selectedTasks.includes(task.id)
                   ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
                   : "bg-[color:var(--surface-muted)] border-[color:var(--ui-border)] text-[color:var(--text-secondary)] hover:border-emerald-400/30 hover:text-[color:var(--text-primary)]",

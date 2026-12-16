@@ -76,7 +76,7 @@ function SelectedNodePulse({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 rounded-xl border-2 ${glowClass} opacity-70 motion-reduce:animate-none motion-safe:animate-pulse`}
+      className={`console-graph-outline pointer-events-none absolute inset-0 rounded-xl border-2 ${glowClass} opacity-70 motion-reduce:animate-none motion-safe:animate-pulse`}
     />
   );
 }
@@ -87,7 +87,7 @@ function SourceBadge({ sourceTag }: Readonly<{ sourceTag: "local" | "cloud" }>) 
   return (
     <span
       className={[
-        "absolute right-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        "console-chip absolute right-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
         isCloud
           ? "border-cyan-300/50 bg-cyan-500/15 text-cyan-200"
           : "border-emerald-300/50 bg-emerald-500/15 text-emerald-200",
@@ -102,7 +102,7 @@ function SourceBadge({ sourceTag }: Readonly<{ sourceTag: "local" | "cloud" }>) 
 
 function ValueBadge({ value }: Readonly<{ value: string }>) {
   return (
-    <span className="absolute right-2 top-2 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-100">
+    <span className="console-chip absolute right-2 top-2 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-100">
       {value}
     </span>
   );
@@ -146,7 +146,7 @@ function StatusBadge({ value }: Readonly<{ value: string }>) {
   return (
     <span
       className={[
-        "absolute right-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        "console-chip absolute right-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
         tone.border,
         tone.bg,
         tone.text,
@@ -162,7 +162,7 @@ function MetaBadge({
   className,
 }: Readonly<{ value: string; className?: string }>) {
   return (
-    <span className={["rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-slate-300", className].join(" ")}>
+    <span className={["console-chip rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-slate-300", className].join(" ")}>
       {value}
     </span>
   );
@@ -180,7 +180,7 @@ function NodeShell({
   children: ReactNode;
 }>) {
   return (
-    <div className={`${className} cursor-pointer`}>
+    <div className={`console-graph-node ${className} cursor-pointer`}>
       <SelectedNodePulse selected={selected} glowClass={glowClass} />
       {children}
     </div>
@@ -415,7 +415,7 @@ function ExecutionStepExpandButton({
   return (
     <button
       type="button"
-      className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-white/10 bg-slate-950/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-200"
+      className="console-chip absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-white/10 bg-slate-950/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-200"
       onClick={(event) => {
         handleExecutionGroupToggleClick(event, groupKey, onToggleGroup);
       }}
@@ -519,7 +519,7 @@ export function ExecutionStepNode({
     <NodeShell selected={selected} glowClass={theme.glowClass} className={theme.shellClass}>
       {data.status ? <StatusBadge value={data.status} /> : null}
       {data.isActiveVariant ? (
-        <span className="absolute right-2 bottom-2 rounded-full border border-cyan-400/30 bg-cyan-500/12 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-100">
+        <span className="console-chip absolute right-2 bottom-2 rounded-full border border-cyan-400/30 bg-cyan-500/12 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-100">
           {t("workflowControl.labels.activeVariant")}
         </span>
       ) : null}

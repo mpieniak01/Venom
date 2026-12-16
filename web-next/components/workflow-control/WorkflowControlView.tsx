@@ -291,7 +291,7 @@ export function WorkflowControlView() {
   );
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(14,116,144,0.18),transparent_35%),linear-gradient(180deg,#020617_0%,#020817_45%,#030712_100%)] text-slate-100">
+    <div className="console-screen min-h-screen bg-[radial-gradient(circle_at_top,rgba(14,116,144,0.18),transparent_35%),linear-gradient(180deg,#020617_0%,#020817_45%,#030712_100%)] text-slate-100">
       <WorkflowHeader
         hasChanges={hasChanges}
         hasPendingPlan={Boolean(pendingPlanResult)}
@@ -310,8 +310,8 @@ export function WorkflowControlView() {
         llmModel={systemState?.llm_model ?? null}
       />
 
-      <div className="space-y-5 px-6 py-6">
-        <section className="rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+      <div className="console-workflow space-y-5 px-6 py-6">
+        <section className="console-panel rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
@@ -328,7 +328,7 @@ export function WorkflowControlView() {
           <p className="mt-2 text-sm text-slate-400">
             {t("workflowControl.messages.executionGraphHint")}
           </p>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2">
+          <div className="console-box mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Badge tone="neutral">
                 {t("workflowControl.labels.selection")}
@@ -369,7 +369,7 @@ export function WorkflowControlView() {
             </Badge>
           </div>
           <div className="mt-3 grid gap-2 md:grid-cols-3">
-            <div className="rounded-xl border border-cyan-400/25 bg-cyan-500/10 px-3 py-2">
+            <div className="console-box rounded-xl border border-cyan-400/25 bg-cyan-500/10 px-3 py-2">
               <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-cyan-300">
                 {t("workflowControl.canvas.control_domain")}
               </div>
@@ -377,7 +377,7 @@ export function WorkflowControlView() {
                 {t("workflowControl.messages.graphLaneControlHint")}
               </div>
             </div>
-            <div className="rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2">
+            <div className="console-box rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2">
               <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-violet-300">
                 {t("workflowControl.canvas.runtime_service")}
               </div>
@@ -385,7 +385,7 @@ export function WorkflowControlView() {
                 {t("workflowControl.messages.graphLaneRuntimeHint")}
               </div>
             </div>
-            <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2">
+            <div className="console-box rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2">
               <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-300">
                 {t("workflowControl.canvas.execution_step")}
               </div>
@@ -395,7 +395,7 @@ export function WorkflowControlView() {
             </div>
           </div>
           <div className="mt-3 grid gap-2 md:grid-cols-3">
-            <div className="rounded-xl border border-cyan-400/20 bg-slate-900/70 px-3 py-2">
+            <div className="console-box rounded-xl border border-cyan-400/20 bg-slate-900/70 px-3 py-2">
               <div className="flex items-center gap-2">
                 <span className="relative inline-flex w-10 items-center">
                   <span className="h-0 w-8 border-t-2 border-dashed border-cyan-300/90" />
@@ -409,7 +409,7 @@ export function WorkflowControlView() {
                 {t("workflowControl.messages.graphRelationDomainHint")}
               </div>
             </div>
-            <div className="rounded-xl border border-violet-400/20 bg-slate-900/70 px-3 py-2">
+            <div className="console-box rounded-xl border border-violet-400/20 bg-slate-900/70 px-3 py-2">
               <div className="flex items-center gap-2">
                 <span className="relative inline-flex w-10 items-center">
                   <span className="h-0 w-8 border-t-2 border-violet-300/90" />
@@ -423,7 +423,7 @@ export function WorkflowControlView() {
                 {t("workflowControl.messages.graphRelationRuntimeHint")}
               </div>
             </div>
-            <div className="rounded-xl border border-emerald-400/20 bg-slate-900/70 px-3 py-2">
+            <div className="console-box rounded-xl border border-emerald-400/20 bg-slate-900/70 px-3 py-2">
               <div className="flex items-center gap-2">
                 <span className="relative inline-flex w-10 items-center">
                   <span className="h-0 w-8 border-t-2 border-emerald-300/90" />
@@ -439,11 +439,11 @@ export function WorkflowControlView() {
             </div>
           </div>
           {showGraphRelationsWarning ? (
-            <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+            <div className="console-box mt-3 rounded-xl border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
               {t("workflowControl.messages.graphRelationsMissing")}
             </div>
           ) : null}
-          <div className="mt-4 h-[720px] overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
+          <div className="console-box mt-4 h-[720px] overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
             <WorkflowCanvas
               systemState={systemState}
               onNodeClick={handleCanvasNodeClick}
@@ -463,9 +463,9 @@ export function WorkflowControlView() {
           </div>
         </section>
 
-        <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)_360px]">
+        <div className="console-grid grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)_360px]">
           <aside className="space-y-4">
-            <section className="rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+            <section className="console-panel rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
               <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
                 {t("workflowControl.labels.controlSurface")}
               </div>
@@ -519,13 +519,13 @@ export function WorkflowControlView() {
                       <div className="mt-3 flex items-center justify-between gap-3">
                         <div className="text-sm text-slate-300">{card.value}</div>
                         {card.affectedServices.length > 0 ? (
-                          <div className="rounded-full border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                          <div className="console-box rounded-full border border-white/10 px-2 py-1 text-[11px] text-slate-500">
                             {card.affectedServices.length} svc
                           </div>
                         ) : null}
                       </div>
                       {hasConflict ? (
-                        <div className="mt-2 rounded-xl border border-amber-400/15 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                        <div className="console-box mt-2 rounded-xl border border-amber-400/15 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
                           {(compatibilityReport.issuesByDomain[card.id] ?? [])[0]?.message}
                         </div>
                       ) : null}
@@ -550,11 +550,11 @@ export function WorkflowControlView() {
 
             <section
               data-testid="workflow-drilldown-timeline"
-              className="rounded-[28px] border border-white/10 bg-slate-950/80 p-3 shadow-[0_18px_60px_rgba(2,6,23,0.45)]"
+              className="console-box rounded-[28px] border border-white/10 bg-slate-950/80 p-3 shadow-[0_18px_60px_rgba(2,6,23,0.45)]"
             >
               <button
                 type="button"
-                className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-slate-900/60 px-4 py-3 text-left"
+                className="console-action flex w-full items-center justify-between rounded-2xl border border-white/10 bg-slate-900/60 px-4 py-3 text-left"
                 onClick={() => {
                   if (hasTimelineSelection) return;
                   setIsTimelineOpen((current) => !current);
@@ -637,7 +637,7 @@ export function WorkflowControlView() {
       )}
 
       {error && (
-        <div className="fixed bottom-5 right-5 max-w-sm rounded-2xl border border-red-500/40 bg-red-950/90 p-4 text-red-100 shadow-2xl">
+        <div className="console-panel fixed bottom-5 right-5 max-w-sm rounded-2xl border border-red-500/40 bg-red-950/90 p-4 text-red-100 shadow-2xl">
           <p className="font-semibold">{t("workflowControl.common.errorTitle")}</p>
           <p className="mt-1 text-sm">{error}</p>
         </div>

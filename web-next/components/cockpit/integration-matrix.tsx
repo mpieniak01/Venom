@@ -29,7 +29,7 @@ export function IntegrationMatrix({ events }: IntegrationMatrixProps) {
     {failed && <output className="mt-2 block text-sm text-theme-muted">{t("config.integrations.refreshFailed")}</output>}
     {!data && <p className="mt-2 text-sm text-theme-muted">{t("config.integrations.loading")}</p>}
     <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {entries.map((entry) => <Link key={entry.id} href={configHref({ tab: "integrations", integration: entry.id, visibility: "all" })} className="rounded-xl border border-theme p-3">
+      {entries.map((entry) => <Link key={entry.id} href={configHref({ tab: "integrations", integration: entry.id, visibility: "all" })} className="console-action rounded-xl border border-theme p-3">
         <p className="font-medium">{entry.label}</p>
         <Badge tone={integrationTone(entry.state ?? "")}>{t(`config.integrations.states.${entry.state}`)}</Badge>
         <p className="mt-2 text-xs text-theme-muted">{t("config.integrations.resources")}: {entry.resource_count ?? t("config.integrations.unknown")}</p>

@@ -147,7 +147,7 @@ export function EventForm({ onSubmit, onCancel }: EventFormProps) {
 
       {/* Error Display */}
       {error && (
-        <div className="bg-red-950/50 border border-red-900 rounded-lg p-3">
+        <div className="console-box bg-red-950/50 border border-red-900 rounded-lg p-3">
           <p className="text-red-400 text-sm">❌ {error}</p>
         </div>
       )}

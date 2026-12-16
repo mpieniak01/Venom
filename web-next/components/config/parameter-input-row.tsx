@@ -46,7 +46,7 @@ export function ParameterInputRow(input: Readonly<{
         </label>
         <div className="flex items-center gap-2">
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${valueSource === "default" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}
+            className={`console-chip rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${valueSource === "default" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}
           >
             {valueSource === "default"
               ? t("config.parameters.valueSource.default")

@@ -61,7 +61,7 @@ export default function BenchmarkPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="console-screen space-y-6">
       {/* Header */}
       <SectionHeading
         as="h1"
@@ -73,13 +73,13 @@ export default function BenchmarkPage() {
       />
 
       {/* Tab switcher */}
-      <div className="flex gap-1 rounded-xl bg-[color:var(--surface-muted)] border border-[color:var(--ui-border)] p-1 w-fit">
+      <div className="console-box console-tabs flex gap-1 rounded-xl bg-[color:var(--surface-muted)] border border-[color:var(--ui-border)] p-1 w-fit">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
+              "console-action flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
               activeTab === tab.id
                 ? "bg-[color:var(--ui-surface)] text-[color:var(--text-primary)] shadow-sm"
                 : "text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",

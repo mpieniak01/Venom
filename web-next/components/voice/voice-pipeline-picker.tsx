@@ -119,7 +119,7 @@ export function VoicePipelinePicker({
             <span className="min-w-0 [overflow-wrap:anywhere]">{t(key)}</span>
           </Button>
         ) : (
-          <button key={key} type="button" className="rounded-lg border px-3 py-1 text-sm disabled:opacity-50" {...props}>{t(key)}</button>
+          <button key={key} type="button" className="console-action rounded-lg border px-3 py-1 text-sm disabled:opacity-50" {...props}>{t(key)}</button>
         );
       })}
     </div>

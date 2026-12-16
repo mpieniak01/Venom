@@ -73,7 +73,7 @@ function ConfigFieldCard({
   const canUseOptionPills = hasOptions && options.length <= 8;
 
   return (
-    <div className="overflow-hidden rounded-[20px] border border-white/10 bg-slate-950/75 transition-colors hover:border-white/20">
+    <div className="console-box overflow-hidden rounded-[20px] border border-white/10 bg-slate-950/75 transition-colors hover:border-white/20">
       <button
         onClick={onToggle}
         className="flex w-full items-center justify-between px-4 py-3 transition-colors hover:bg-slate-900/80"
@@ -102,7 +102,7 @@ function ConfigFieldCard({
               <Label htmlFor={`current-${field.key}`} className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
                 Current Value
               </Label>
-              <div id={`current-${field.key}`} className="mt-1.5 break-all rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-mono text-slate-300">
+              <div id={`current-${field.key}`} className="console-box mt-1.5 break-all rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-mono text-slate-300">
                 {displayValueText}
               </div>
             </div>
@@ -111,7 +111,7 @@ function ConfigFieldCard({
                 <Label htmlFor={`effective-${field.key}`} className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
                   Effective Value
                 </Label>
-                <div id={`effective-${field.key}`} className="mt-1.5 break-all rounded-xl border border-cyan-400/20 bg-cyan-500/10 px-3 py-2 text-xs font-mono text-cyan-200">
+                <div id={`effective-${field.key}`} className="console-box mt-1.5 break-all rounded-xl border border-cyan-400/20 bg-cyan-500/10 px-3 py-2 text-xs font-mono text-cyan-200">
                   {effectiveValueText}
                 </div>
               </div>
@@ -133,7 +133,7 @@ function ConfigFieldCard({
                       onClick={editable ? () => onUpdateValue(opt) : undefined}
                       disabled={readOnly}
                       className={[
-                        "rounded-full border px-3 py-1.5 text-xs transition",
+                        "console-action rounded-full border px-3 py-1.5 text-xs transition",
                         isActive
                           ? "border-sky-400/30 bg-sky-500/10 text-sky-200"
                           : "border-white/10 bg-slate-950/70 text-slate-400 hover:border-white/20 hover:text-slate-200",
@@ -179,7 +179,7 @@ function ConfigFieldCard({
           </div>
 
           {field.restart_required && (
-            <div className="flex items-start gap-2 rounded-2xl border border-orange-400/20 bg-orange-500/10 p-3">
+            <div className="console-box flex items-start gap-2 rounded-2xl border border-orange-400/20 bg-orange-500/10 p-3">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-300" />
               <div>
                 <p className="text-xs font-semibold text-orange-200">Requires Restart</p>
@@ -189,13 +189,13 @@ function ConfigFieldCard({
           )}
 
           {(field.affected_services?.length ?? 0) > 0 && (
-            <div className="flex items-start gap-2 rounded-2xl border border-violet-400/20 bg-violet-500/10 p-3">
+            <div className="console-box flex items-start gap-2 rounded-2xl border border-violet-400/20 bg-violet-500/10 p-3">
               <Package className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-violet-200">Affected Services</p>
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
                   {(field.affected_services ?? []).map((svc) => (
-                    <span key={svc} className="rounded-full border border-white/10 bg-slate-950/70 px-2 py-1 text-[10px] font-mono text-slate-300">
+                    <span key={svc} className="console-chip rounded-full border border-white/10 bg-slate-950/70 px-2 py-1 text-[10px] font-mono text-slate-300">
                       {svc}
                     </span>
                   ))}
@@ -205,7 +205,7 @@ function ConfigFieldCard({
           )}
 
           {field.editable === false && (
-            <div className="flex items-start gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-3">
+            <div className="console-box flex items-start gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-3">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
               <p className="text-[11px] text-slate-400">This field is read-only.</p>
             </div>
@@ -242,7 +242,7 @@ export function ConfigFieldsEditor({
   const readOnlyFields = configFields.filter((f) => f.editable === false);
 
   return (
-    <div className="rounded-[24px] border border-sky-400/20 bg-slate-900/80 p-4 shadow-[0_12px_40px_rgba(2,6,23,0.28)]">
+    <div className="console-panel rounded-[24px] border border-sky-400/20 bg-slate-900/80 p-4 shadow-[0_12px_40px_rgba(2,6,23,0.28)]">
       <div className="mb-4 flex items-center gap-2 border-b border-white/10 pb-3">
         <Edit2 className="h-4 w-4 text-sky-300" />
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.24em] text-sky-300">System Configuration</h3>

@@ -98,6 +98,14 @@ html[data-ui-style="compact"] {
   }
 
   .ui-overlay { backdrop-filter: var(--ui-blur); }
+  .ui-app-error {
+    background: var(--bg-base);
+    gap: var(--ui-gap);
+    padding: var(--ui-panel-padding);
+    overflow-wrap: anywhere;
+  }
+  .ui-app-error h2 { color: var(--tone-danger-text); }
+  .ui-app-error p { color: var(--text-secondary); }
   :is(.ui-dialog, .ui-sheet:not(.studio-mobile-sheet), .ui-commands, .ui-menu) {
     background: var(--bg-base);
     border-color: var(--ui-border-strong);

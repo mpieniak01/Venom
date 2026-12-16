@@ -14,7 +14,7 @@ type GraphActionButtonsProps = Readonly<{
 export function GraphActionButtons({ onFit, onScan, scanning, scanMessage }: GraphActionButtonsProps) {
   const t = useTranslation();
   return (
-    <div className="flex flex-col items-end gap-2 rounded-2xl border border-white/10 bg-black/70 px-4 py-3 text-sm text-white backdrop-blur">
+    <div className="console-row flex flex-col items-end gap-2 rounded-2xl border border-white/10 bg-black/70 px-4 py-3 text-sm text-white backdrop-blur">
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={onFit}>
           <Layers className="h-4 w-4" />

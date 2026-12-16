@@ -119,13 +119,13 @@ function ExecutionStepMetadata({
   return (
     <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-slate-500">
       {dependsOnIndex ? (
-        <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
+        <span className="console-chip inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
           <GitBranch className="h-3.5 w-3.5" />
           {t("workflowControl.labels.upstreamStep")} #{dependsOnIndex}
         </span>
       ) : null}
       {step.related_service_id ? (
-        <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
+        <span className="console-chip inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
           <Server className="h-3.5 w-3.5" />
           {step.related_service_id}
         </span>
@@ -133,18 +133,18 @@ function ExecutionStepMetadata({
       {(step.related_config_keys ?? []).slice(0, 2).map((configKey) => (
         <span
           key={configKey}
-          className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1"
+          className="console-chip inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1"
         >
           {configKey}
         </span>
       ))}
       {groupKey && groupSize > 1 ? (
-        <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/20 bg-cyan-500/10 px-2 py-1 text-cyan-100">
+        <span className="console-chip inline-flex items-center gap-1 rounded-full border border-cyan-400/20 bg-cyan-500/10 px-2 py-1 text-cyan-100">
           {groupSize} {t("workflowControl.labels.branches")}
           {executionStepExpandedSuffix(isGroupExpanded, t)}
         </span>
       ) : null}
-      <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
+      <span className="console-chip inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1">
         <Link2 className="h-3.5 w-3.5" />
         {step.id}
       </span>
@@ -171,7 +171,7 @@ function ExecutionStepToggleButton({
   return (
     <button
       type="button"
-      className="absolute right-4 top-3 rounded-full border border-white/10 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/30 hover:text-cyan-100"
+      className="console-action absolute right-4 top-3 rounded-full border border-white/10 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/30 hover:text-cyan-100"
       onClick={() => onToggleExecutionGroup(groupKey)}
     >
       {executionStepToggleLabel(isGroupExpanded, t)}
@@ -208,7 +208,7 @@ function ExecutionStepCard({
         onClick={() => onSelectStep(step.id)}
       >
         <div className="flex min-w-[44px] items-center justify-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-slate-950 text-sm font-semibold text-slate-200">
+          <div className="console-box flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-slate-950 text-sm font-semibold text-slate-200">
             {stepIndex}
           </div>
         </div>
@@ -282,7 +282,7 @@ export function WorkflowExecutionTimeline({
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+      <section className="console-panel rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
@@ -297,17 +297,17 @@ export function WorkflowExecutionTimeline({
 
         <div className="mt-4 space-y-3">
           {runtimeTracks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 px-4 py-6 text-sm text-slate-500">
+            <div className="console-row rounded-2xl border border-dashed border-white/10 px-4 py-6 text-sm text-slate-500">
               {t("workflowControl.messages.noRuntimeServices")}
             </div>
           ) : (
             runtimeTracks.map((track) => (
               <div
                 key={track.depth}
-                className="rounded-2xl border border-white/10 bg-slate-900/50 p-3"
+                className="console-box rounded-2xl border border-white/10 bg-slate-900/50 p-3"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-500/10 text-[11px] font-semibold text-cyan-200">
+                  <div className="console-box flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-500/10 text-[11px] font-semibold text-cyan-200">
                     {track.depth + 1}
                   </div>
                   <div>
@@ -330,7 +330,7 @@ export function WorkflowExecutionTimeline({
                         key={service.id}
                         type="button"
                         className={[
-                          "min-w-[200px] flex-1 rounded-2xl border px-4 py-3 text-left transition",
+                          "console-action min-w-[200px] flex-1 rounded-2xl border px-4 py-3 text-left transition",
                           isSelected
                             ? "border-cyan-400/50 bg-cyan-500/10 shadow-[0_0_30px_rgba(34,211,238,0.12)]"
                             : "border-white/10 bg-slate-950/70 hover:border-white/20 hover:bg-slate-950",
@@ -353,12 +353,12 @@ export function WorkflowExecutionTimeline({
 
                         <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-slate-400">
                           {service.port ? (
-                            <span className="rounded-full border border-white/10 px-2 py-1">
+                            <span className="console-chip rounded-full border border-white/10 px-2 py-1">
                               port:{service.port}
                             </span>
                           ) : null}
                           {service.pid ? (
-                            <span className="rounded-full border border-white/10 px-2 py-1">
+                            <span className="console-chip rounded-full border border-white/10 px-2 py-1">
                               pid:{service.pid}
                             </span>
                           ) : null}
@@ -369,14 +369,14 @@ export function WorkflowExecutionTimeline({
                             (service.dependencies ?? []).map((dependency) => (
                               <span
                                 key={dependency}
-                                className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1 text-slate-300"
+                                className="console-chip inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-1 text-slate-300"
                               >
                                 <GitBranch className="h-3 w-3 text-cyan-300" />
                                 {dependency}
                               </span>
                             ))
                           ) : (
-                            <span className="rounded-full border border-dashed border-white/10 px-2 py-1 text-slate-500">
+                            <span className="console-chip rounded-full border border-dashed border-white/10 px-2 py-1 text-slate-500">
                               {t("workflowControl.messages.noRuntimeDependencies")}
                             </span>
                           )}
@@ -391,7 +391,7 @@ export function WorkflowExecutionTimeline({
         </div>
       </section>
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+      <section className="console-panel rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">
@@ -406,23 +406,23 @@ export function WorkflowExecutionTimeline({
 
         <div className="mt-5 space-y-4">
           {selectedStep ? (
-            <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">
+            <div className="console-row rounded-2xl border border-cyan-400/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">
               <span className="font-semibold">{t("workflowControl.labels.activeVariant")}:</span>{" "}
               {selectedStep.component}:{selectedStep.action}
               {selectedGroupMembers.length > 1 ? ` (${selectedGroupMembers.length} ${t("workflowControl.labels.branches")})` : ""}
             </div>
           ) : null}
           {executionLanes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 px-4 py-6 text-sm text-slate-500">
+            <div className="console-row rounded-2xl border border-dashed border-white/10 px-4 py-6 text-sm text-slate-500">
               {t("workflowControl.messages.noExecutionSteps")}
             </div>
           ) : (
             executionLanes.map((lane) => (
               <div
                 key={lane.stage}
-                className="grid gap-3 rounded-2xl border border-white/10 bg-slate-900/50 p-3 lg:grid-cols-[150px_minmax(0,1fr)]"
+                className="console-box grid gap-3 rounded-2xl border border-white/10 bg-slate-900/50 p-3 lg:grid-cols-[150px_minmax(0,1fr)]"
               >
-                <div className="rounded-2xl border border-cyan-400/20 bg-slate-950/70 px-4 py-3">
+                <div className="console-row rounded-2xl border border-cyan-400/20 bg-slate-950/70 px-4 py-3">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-cyan-400">
                     {t("workflowControl.labels.executionLane")}
                   </div>

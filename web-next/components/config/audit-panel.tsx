@@ -484,7 +484,7 @@ function AuditRows({
             <li key={`${row.idRef}:${row.timestamp}`} className="px-1 py-1">
               <button
                 type="button"
-                className={`w-full rounded-md px-1 py-1 text-left transition-colors ${
+                className={`console-action w-full rounded-md px-1 py-1 text-left transition-colors ${
                   isActive ? "bg-blue-500/10 ring-1 ring-blue-400/40" : "hover:bg-theme-overlay"
                 }`}
                 onClick={() => model.setSelectedEntryId(row.idRef)}
@@ -536,7 +536,7 @@ function AuditEntrySummary({
 }>) {
   return (
     <>
-      <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+      <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
         <p className="text-[11px] uppercase tracking-wide text-theme-muted">
           {t("config.audit.details.entryTitle")}
         </p>
@@ -544,7 +544,7 @@ function AuditEntrySummary({
         <p className="text-theme-muted">{formatFixedDateTime(row.timestamp, noDataLabel)}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-theme bg-theme-overlay-strong p-3 text-[11px]">
+      <div className="console-box grid grid-cols-2 gap-2 rounded-2xl border border-theme bg-theme-overlay-strong p-3 text-[11px]">
         <div className="text-theme-muted">{t("config.audit.details.actor")}</div>
         <div className="text-theme-secondary">{row.actor}</div>
         <div className="text-theme-muted">{t("config.audit.details.source")}</div>
@@ -568,7 +568,7 @@ function AuditAutonomyDetails({
   policy: AuditPanelViewModel["selectedAutonomyPolicy"];
 }>) {
   return (
-    <div className="space-y-1 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-2">
+    <div className="console-box space-y-1 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-2">
       <p className="text-[11px] uppercase tracking-wide text-cyan-300">
         {t("config.audit.details.autonomy.title")}
       </p>
@@ -615,11 +615,11 @@ function AuditDetailsJson({
   details,
 }: Readonly<{ t: ReturnType<typeof useTranslation>; details: Record<string, unknown> }>) {
   return (
-    <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-3">
+    <div className="console-box rounded-2xl border border-theme bg-theme-overlay-strong p-3">
       <p className="mb-1 text-[11px] uppercase tracking-wide text-theme-muted">
         {t("config.audit.details.json")}
       </p>
-      <pre className="max-h-56 overflow-auto rounded-md border border-theme bg-theme-overlay-strong p-2 text-[11px] text-theme-secondary">
+      <pre className="console-box max-h-56 overflow-auto rounded-md border border-theme bg-theme-overlay-strong p-2 text-[11px] text-theme-secondary">
         {JSON.stringify(details, null, 2)}
       </pre>
     </div>
@@ -633,7 +633,7 @@ function AuditDetails({
   if (!model.selectedRow) {
     return (
       <aside className="glass-panel rounded-2xl box-subtle p-4 text-xs">
-        <div className="rounded-2xl border border-theme bg-theme-overlay-strong p-4 text-theme-muted">
+        <div className="console-panel rounded-2xl border border-theme bg-theme-overlay-strong p-4 text-theme-muted">
           {t("config.audit.details.noneSelected")}
         </div>
       </aside>

@@ -704,7 +704,7 @@ function StatusCard({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 text-xs text-zinc-300">
+    <div className="console-box rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 text-xs text-zinc-300">
       <p className="eyebrow mb-2">{title}</p>
       {children}
     </div>

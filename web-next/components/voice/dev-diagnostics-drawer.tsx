@@ -265,7 +265,7 @@ export function DevDiagnosticsDrawerContent({
 
 function AudioStatusSection({ audioStatus }: Readonly<{ audioStatus: AudioStatus | null }>) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/[0.03] p-4">
       <p className="eyebrow mb-2">Audio WS</p>
       {audioStatus ? (
         <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
@@ -334,7 +334,7 @@ function LatestRecordingSection({
   const audioRuntimeProvider = canonicalRuntimeId(latestVoiceSession.audio_runtime_provider ?? "");
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/[0.03] p-4">
       <p className="eyebrow mb-2">Ostatnie nagranie</p>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Button asChild size="xs" variant="outline">
@@ -473,7 +473,7 @@ function RuntimeSnapshotSection({
     .join(" · ");
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/[0.03] p-4">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="eyebrow">{t("runtime.snapshot.title")}</p>
@@ -492,27 +492,27 @@ function RuntimeSnapshotSection({
         </div>
       </div>
       <div className="mb-3 grid gap-2 text-xs sm:grid-cols-3">
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <div className="console-box rounded-xl border border-white/10 bg-black/20 p-3">
           <p className="text-caption">{t("runtime.snapshot.provider")}</p>
           <p className="mt-1 text-white">{displayedRuntimeProvider || "—"}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <div className="console-box rounded-xl border border-white/10 bg-black/20 p-3">
           <p className="text-caption">{t("runtime.snapshot.endpoint")}</p>
           <p className="mt-1 text-white">{runtimeSnapshot.endpoint ?? "—"}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <div className="console-box rounded-xl border border-white/10 bg-black/20 p-3">
           <p className="text-caption">{t("runtime.snapshot.configHash")}</p>
           <p className="mt-1 font-mono text-white">{runtimeSnapshot.config_hash ?? "—"}</p>
         </div>
       </div>
       {capabilities?.probes && Object.keys(capabilities.probes).length > 0 && (
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-zinc-300">
+        <div className="console-box rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-zinc-300">
           <p className="mb-1 text-caption">{t("runtime.snapshot.probes")}</p>
           <p className="font-mono">{probeSummary || "—"}</p>
         </div>
       )}
       {pipeline && (
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-zinc-300">
+        <div className="console-box rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-zinc-300">
           <p className="mb-1 text-caption">{t("runtime.snapshot.voicePipeline")}</p>
           <p className="font-mono">
             {joinParts([

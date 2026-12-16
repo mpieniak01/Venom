@@ -35,7 +35,7 @@ export function WorkflowTargetPanel({
     allowedOperations.includes("dry-run") || allowedOperations.includes("dry_run");
 
   return (
-    <section className="rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
+    <section className="console-panel rounded-[28px] border border-white/10 bg-slate-950/80 p-5 shadow-[0_18px_60px_rgba(2,6,23,0.45)]">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-400">

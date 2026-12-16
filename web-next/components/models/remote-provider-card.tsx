@@ -65,7 +65,7 @@ export function RemoteProviderCard({ provider, pending, manage, connectVast, t }
   const managed = ["openai", "google", "openrouter", "vast_ollama"].includes(provider.provider);
   const name = providerName(provider.provider);
   const toggleLabel = t(controlsKey + (provider.enabled ? "disable" : "enable"));
-  return <div className="rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
+  return <div className="console-panel rounded-2xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface)] p-4">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium">{name}</span>

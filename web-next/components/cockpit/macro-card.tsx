@@ -80,7 +80,7 @@ export function PinnedLogCard({ log, onUnpin }: PinnedLogCardProps) {
   })();
 
   return (
-    <div className="rounded-3xl border border-emerald-400/20 bg-black/30 p-4 text-sm text-white shadow-inner shadow-emerald-500/10">
+    <div className="console-panel rounded-3xl border border-emerald-400/20 bg-black/30 p-4 text-sm text-white shadow-inner shadow-emerald-500/10">
       <div className="flex items-center justify-between text-caption text-emerald-200">
         <span>{new Date(log.ts).toLocaleTimeString()}</span>
         <div className="flex items-center gap-2">

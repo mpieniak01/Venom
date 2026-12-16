@@ -79,7 +79,7 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
   }, []);
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="console-screen console-voice space-y-6 pb-10">
       <SectionHeading
         eyebrow={t("voice.page.eyebrow")}
         title={t("voice.page.title")}
@@ -197,7 +197,7 @@ function VoiceSystemStatusBar({ status }: Readonly<{ status: VoiceStatusUpdate |
 
   return (
     <div
-      className={`rounded-2xl px-4 py-2 flex items-center justify-between gap-3 text-[11px] ${containerClass}`}
+      className={`console-row rounded-2xl px-4 py-2 flex items-center justify-between gap-3 text-[11px] ${containerClass}`}
     >
       <span className="font-medium">
         {allOk ? t("voice.status.systemReady") : t("voice.status.systemPartial")}

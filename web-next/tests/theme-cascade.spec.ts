@@ -61,6 +61,73 @@ async function captureStyles(page: Page) {
   return { normal, focused };
 }
 
+test("compact permissions table saves space and restores the classic row height", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/config?tab=permissions");
+  const table = page.locator("#config-panel-permissions table");
+  const header = table.locator("th").first();
+  await expect(header).toBeVisible();
+  const classic = await header.evaluate((cell) => cell.clientHeight);
+  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  await expect(header).toHaveCSS("padding-top", "5px");
+  expect(await header.evaluate((cell) => cell.clientHeight)).toBeLessThan(classic);
+  expect(await table.evaluate((element) => {
+    const scroller = element.parentElement!;
+    return scroller.scrollWidth > scroller.clientWidth && scroller.getBoundingClientRect().right <= innerWidth;
+  })).toBe(true);
+  await page.evaluate(() => { delete document.documentElement.dataset.uiStyle; });
+  await expect.poll(() => header.evaluate((cell) => cell.clientHeight)).toBe(classic);
+});
+
+test("compact Brain keeps the filters and actions below the mobile canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/brain");
+  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  const graph = page.getByTestId("brain-graph-panel");
+  await expect(graph).toHaveCSS("border-radius", "0px");
+  const tools = graph.locator(".brain-tools");
+  await expect(tools).toHaveCount(2);
+  const canvas = await graph.getByTestId("graph-container").boundingBox();
+  const filters = await tools.first().boundingBox();
+  const actions = await tools.last().boundingBox();
+  expect(filters!.y).toBeGreaterThanOrEqual(canvas!.y + canvas!.height);
+  expect(actions!.y).toBeGreaterThanOrEqual(filters!.y + filters!.height);
+  expect(await page.locator(".brain-legend").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("compact workflow keeps edge endpoints aligned with the handles", async ({ page }) => {
+  await page.route("**/api/v1/workflow/control/state**", (route) => route.fulfill({
+    json: { system_state: {
+      decision_strategy: "advanced", intent_mode: "expert", kernel: "optimized",
+      runtime_services: [{ id: "backend", name: "backend", kind: "backend", status: "running" }],
+      execution_steps: [
+        { id: "first", component: "intent", action: "classify", status: "ok", stage: "execution", related_service_id: "backend" },
+        { id: "last", component: "response", action: "answer", status: "ok", stage: "execution", depends_on_step_id: "first" },
+      ],
+    } },
+  }));
+  await page.goto("/workflow-control");
+  const node = page.locator(".console-graph-node").first();
+  await expect(node).toBeVisible();
+  const edges = page.locator(".react-flow__edge");
+  await expect(edges.nth(1)).toBeAttached();
+  const classic = await node.evaluate((el) => [el.clientWidth, el.clientHeight]);
+  await page.evaluate(() => { document.documentElement.dataset.uiStyle = "compact"; });
+  await expect(node).toHaveCSS("border-radius", "0px");
+  expect(await node.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(classic);
+  await expect.poll(() => edges.evaluateAll((elements) => elements.length >= 2 && elements.every((edge) => {
+    const path = edge.querySelector("path")!;
+    return ["source", "target"].every((type, index) => {
+      const endpoint = path.getPointAtLength(index ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM()!);
+      return Array.from(document.querySelectorAll(`.react-flow__handle.${type}`)).some((handle) => {
+        const { x, y, width, height } = handle.getBoundingClientRect();
+        const distance = Math.hypot(endpoint.x - x - width / 2, endpoint.y - y - height / 2);
+        return Math.abs(distance - width / 2) < 1;
+      });
+    });
+  }))).toBe(true);
+});
+
 for (const theme of ["venom-dark", "venom-light"]) {
   test(`keeps compact controls and portals keyboard accessible in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

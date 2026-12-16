@@ -71,7 +71,7 @@ export function LessonPruningPanel() {
         <div className="space-y-6 animate-in fade-in">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Statistics Card */}
-                <div className="bg-theme-overlay-strong border border-theme rounded-2xl p-4">
+                <div className="console-panel bg-theme-overlay-strong border border-theme rounded-2xl p-4">
                     <div className="mb-4">
                         <h3 className="text-sm font-medium text-theme-muted">{t("brain.hygiene.lessonStats")}</h3>
                     </div>
@@ -102,13 +102,13 @@ export function LessonPruningPanel() {
                 </div>
 
                 {/* Maintenance Card */}
-                <div className="bg-theme-overlay-strong border border-theme rounded-2xl p-4 col-span-2">
+                <div className="console-panel bg-theme-overlay-strong border border-theme rounded-2xl p-4 col-span-2">
                     <div className="mb-4">
                         <h3 className="text-sm font-medium text-theme-muted">{t("brain.hygiene.autoHygiene")}</h3>
                         <p className="text-xs text-theme-muted">{t("brain.hygiene.autoHygieneDesc")}</p>
                     </div>
                     <div className="space-y-4">
-                        <div className="flex items-center justify-between p-3 border border-theme rounded-lg bg-theme-overlay">
+                        <div className="console-box flex items-center justify-between p-3 border border-theme rounded-lg bg-theme-overlay">
                             <div className="flex items-center gap-3">
                                 <div className="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-400">
                                     <RefreshCw className="h-4 w-4" />
@@ -127,7 +127,7 @@ export function LessonPruningPanel() {
                             </Button>
                         </div>
 
-                        <div className="flex items-center justify-between p-3 border border-red-500/10 rounded-lg bg-red-500/5">
+                        <div className="console-box flex items-center justify-between p-3 border border-red-500/10 rounded-lg bg-red-500/5">
                             <div className="flex items-center gap-3">
                                 <div className="h-8 w-8 rounded-full bg-red-500/10 flex items-center justify-center text-red-400">
                                     <Trash2 className="h-4 w-4" />

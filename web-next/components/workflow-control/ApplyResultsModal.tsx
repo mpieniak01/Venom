@@ -39,7 +39,7 @@ export function ApplyResultsModal({
 
         <div className="space-y-4 mt-4">
           {/* Overall Status */}
-          <div className="p-4 rounded-lg border">
+          <div className="console-panel p-4 rounded-lg border">
             <div className="flex items-center gap-2 mb-2">
               {applyMode === "hot_swap" && (
                 <CheckCircle className="h-5 w-5 text-green-500" />
@@ -70,7 +70,7 @@ export function ApplyResultsModal({
                 {appliedChanges.map((change: AppliedChange) => (
                   <div
                     key={`${change.resource_type}:${change.resource_id}:${change.message}`}
-                    className="rounded border border-[color:var(--tone-success-border)] bg-[color:var(--tone-success-bg)] p-2 text-sm text-[color:var(--tone-success-text)]"
+                    className="console-box rounded border border-[color:var(--tone-success-border)] bg-[color:var(--tone-success-bg)] p-2 text-sm text-[color:var(--tone-success-text)]"
                   >
                     <div className="font-mono text-xs">
                       {change.resource_type}: {change.resource_id}
@@ -95,7 +95,7 @@ export function ApplyResultsModal({
                 {pendingRestart.map((service: string) => (
                   <div
                     key={service}
-                    className="rounded border border-[color:var(--tone-warning-border)] bg-[color:var(--tone-warning-bg)] p-2 text-sm text-[color:var(--tone-warning-text)]"
+                    className="console-box rounded border border-[color:var(--tone-warning-border)] bg-[color:var(--tone-warning-bg)] p-2 text-sm text-[color:var(--tone-warning-text)]"
                   >
                     <div className="font-mono text-xs">{service}</div>
                   </div>
@@ -115,7 +115,7 @@ export function ApplyResultsModal({
                 {failedChanges.map((error: string) => (
                   <div
                     key={error}
-                    className="rounded border border-[color:var(--tone-danger-border)] bg-[color:var(--tone-danger-bg)] p-2 text-sm text-[color:var(--tone-danger-text)]"
+                    className="console-box rounded border border-[color:var(--tone-danger-border)] bg-[color:var(--tone-danger-bg)] p-2 text-sm text-[color:var(--tone-danger-text)]"
                   >
                     <div className="text-xs">{error}</div>
                   </div>
@@ -126,7 +126,7 @@ export function ApplyResultsModal({
 
           {/* Rollback Info */}
           {results?.rollback_available && (
-            <div className="rounded border border-[color:var(--tone-info-border)] bg-[color:var(--tone-info-bg)] p-3 text-sm text-[color:var(--tone-info-text)]">
+            <div className="console-box rounded border border-[color:var(--tone-info-border)] bg-[color:var(--tone-info-bg)] p-3 text-sm text-[color:var(--tone-info-text)]">
               {t("workflowControl.apply.rollback")}
             </div>
           )}

@@ -468,7 +468,7 @@ export function BrainHome({ initialData }: Readonly<{ initialData: BrainInitialD
   };
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="console-screen space-y-6 pb-10">
       <BrainHeader
         eyebrow={t("brain.home.eyebrow")}
         title={t("brain.home.title")}
@@ -476,7 +476,7 @@ export function BrainHome({ initialData }: Readonly<{ initialData: BrainInitialD
       />
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-1 rounded-full border border-theme bg-theme-overlay-strong p-1.5">
+        <div className="console-box console-tabs flex items-center gap-1 rounded-full border border-theme bg-theme-overlay-strong p-1.5">
           {(["memory", "repo", "hygiene"] as const).map((tab) => (
             <Button
               key={tab}
@@ -526,12 +526,12 @@ export function BrainHome({ initialData }: Readonly<{ initialData: BrainInitialD
       ) : (
         <>
           <div
-            className="relative overflow-hidden rounded-[32px] border border-theme bg-gradient-to-br from-zinc-950/70 to-zinc-900/30 shadow-card"
+            className="console-box brain-graph relative overflow-hidden rounded-[32px] border border-theme bg-gradient-to-br from-zinc-950/70 to-zinc-900/30 shadow-card"
             data-testid="brain-graph-panel"
           >
-            <div ref={cyRef} data-testid="graph-container" className="relative h-[70vh] w-full" />
+            <div ref={cyRef} data-testid="graph-container" className="brain-canvas relative h-[70vh] w-full" />
             {isMemoryEmpty && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-theme-overlay-strong text-center">
+              <div className="brain-overlay absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-theme-overlay-strong text-center">
                 <p className="text-sm text-theme-muted">{t("brain.file.noData")}</p>
                 <Button onClick={handleScanGraph} disabled={scanning}>
                   {t("brain.actions.scan")}
@@ -539,14 +539,14 @@ export function BrainHome({ initialData }: Readonly<{ initialData: BrainInitialD
               </div>
             )}
             {graphLoading && (
-              <div className="absolute inset-0 z-10 flex items-center justify-center bg-theme-overlay-strong" data-testid="brain-graph-loading">
+              <div className="brain-overlay absolute inset-0 z-10 flex items-center justify-center bg-theme-overlay-strong" data-testid="brain-graph-loading">
                 <Loader2 className="h-6 w-6 animate-spin text-emerald-300" />
               </div>
             )}
-            <div className="absolute left-6 top-6 flex flex-col gap-3">
+            <div className="brain-tools absolute left-6 top-6 flex flex-col gap-3">
               <GraphFilterButtons selectedFilters={filters} onToggleFilter={handleFilterToggle} />
 
-              <div className="flex flex-col gap-2 rounded-2xl border border-theme bg-theme-overlay-strong p-3 backdrop-blur lg:w-[260px]" data-testid="brain-filter-panel">
+              <div className="console-box flex flex-col gap-2 rounded-2xl border border-theme bg-theme-overlay-strong p-3 backdrop-blur lg:w-[260px]" data-testid="brain-filter-panel">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="show-memory" className="text-xs text-theme-secondary">{t("brain.filters.memoryLayer")}</Label>
                   <Switch id="show-memory" checked={showMemoryLayer} onCheckedChange={setShowMemoryLayer} />
@@ -613,7 +613,7 @@ export function BrainHome({ initialData }: Readonly<{ initialData: BrainInitialD
                 )}
               </div>
             </div>
-            <div className="absolute right-6 top-6">
+            <div className="brain-tools absolute right-6 top-6">
               <GraphActionButtons onFit={() => cyInstanceRef.current?.fit()} onScan={handleScanGraph} scanning={scanning} />
             </div>
           </div>

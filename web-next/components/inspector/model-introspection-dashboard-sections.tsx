@@ -49,6 +49,11 @@ import type {
   AnalysisLayerInternalsBlock,
 } from "@/components/inspector/model-introspection-dashboard-types";
 
+const panelClass = "console-panel rounded-2xl border border-white/10 bg-white/5 p-4";
+const detailPanelClass = "console-panel rounded-xl border border-white/10 bg-white/5 p-4";
+const detailRowClass = "console-row rounded-xl border border-white/10 bg-black/20 px-4 py-3";
+const metricClass = "console-box rounded-lg border border-white/5 bg-white/5 px-2 py-1.5";
+
 type TranslationFn = (key: string, replacements?: Record<string, string | number>) => string;
 
 type AnalysisOrbProps = Readonly<{
@@ -334,7 +339,7 @@ export function GraphNodeCard({
       type="button"
       onClick={onClick}
       aria-label={`Select graph node ${label}`}
-      className={`rounded-2xl border px-4 py-3 text-left transition ${getGraphNodeClassName(selected)}`}
+      className={`console-action rounded-2xl border px-4 py-3 text-left transition ${getGraphNodeClassName(selected)}`}
     >
       <div className="flex items-center justify-between gap-2">
         <Badge tone={tone}>{kind}</Badge>
@@ -437,7 +442,7 @@ export function AnalysisOrbPanel({
   }, [progressPercent]);
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-[11px] uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.analysis.orbTitle")}
       </p>
@@ -475,7 +480,7 @@ export function AnalysisOrbPanel({
               {formatCount(Math.round(intensity))}%
             </Badge>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+          <div className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2">
             <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-zinc-500">
               <span>{t("inspector.modelIntrospection.dashboard.analysis.coverage")}</span>
               <span>{formatCount(Math.round(packageCoveragePercent))}%</span>
@@ -503,25 +508,25 @@ export function AnalysisOrbPanel({
               />
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-lg border border-white/5 bg-white/5 px-2 py-1.5">
+              <div className={metricClass}>
                 <p className="text-[10px] uppercase tracking-wide text-zinc-500">
                   {t("inspector.modelIntrospection.dashboard.analysis.trace")}
                 </p>
                 <p className="mt-1 font-mono text-xs text-white">{traceLabel}</p>
               </div>
-              <div className="rounded-lg border border-white/5 bg-white/5 px-2 py-1.5">
+              <div className={metricClass}>
                 <p className="text-[10px] uppercase tracking-wide text-zinc-500">
                   {t("inspector.modelIntrospection.dashboard.analysis.steps")}
                 </p>
                 <p className="mt-1 font-mono text-xs text-white">{formatCount(stepCount)}</p>
               </div>
-              <div className="rounded-lg border border-white/5 bg-white/5 px-2 py-1.5">
+              <div className={metricClass}>
                 <p className="text-[10px] uppercase tracking-wide text-zinc-500">
                   {t("inspector.modelIntrospection.dashboard.analysis.firstChunk")}
                 </p>
                 <p className="mt-1 font-mono text-xs text-white">{firstChunkDetailLabel}</p>
               </div>
-              <div className="rounded-lg border border-white/5 bg-white/5 px-2 py-1.5">
+              <div className={metricClass}>
                 <p className="text-[10px] uppercase tracking-wide text-zinc-500">
                   {t("inspector.modelIntrospection.dashboard.analysis.rate")}
                 </p>
@@ -580,17 +585,17 @@ export function AnalysisInputPanel(props: AnalysisInputPanelProps) {
         </Button>
       </div>
       {!analysisMechanismEnabled && (
-        <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
+        <div className="console-row rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
           {disabledLabel}
         </div>
       )}
       {analysisError && (
-        <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+        <div className="console-row rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
           {analysisError}
         </div>
       )}
       {skipped && (
-        <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
+        <div className="console-row rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
           {skippedLabel}
         </div>
       )}
@@ -689,7 +694,7 @@ export function RagFocusPanel(props: RagFocusPanelProps) {
 
   if (!ragFocus) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <p className="mt-3 text-sm text-zinc-400">{emptyLabel}</p>
       </div>
@@ -705,10 +710,10 @@ export function RagFocusPanel(props: RagFocusPanelProps) {
   });
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">{queryLabel}</p>
-      <p className="mt-1 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-zinc-200">
+      <p className="console-box mt-1 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-zinc-200">
         {ragFocus.query}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -735,7 +740,7 @@ export function RagFocusPanel(props: RagFocusPanelProps) {
         {ragFocus.entities.map((entity) => (
           <div
             key={entity.id}
-            className={`rounded-xl border px-3 py-2 text-xs ${
+            className={`console-box rounded-xl border px-3 py-2 text-xs ${
               entity.active
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
                 : "border-white/10 bg-black/20 text-zinc-300"
@@ -750,7 +755,7 @@ export function RagFocusPanel(props: RagFocusPanelProps) {
         {ragFocus.evidenceEdges.slice(0, 8).map((edge, index) => (
           <div
             key={`${edge.from}-${edge.to}-${index}`}
-            className={`rounded-xl border px-3 py-2 text-xs ${
+            className={`console-box rounded-xl border px-3 py-2 text-xs ${
               edge.active
                 ? "border-cyan-400/35 bg-cyan-400/10 text-cyan-100"
                 : "border-white/10 bg-black/20 text-zinc-300"
@@ -764,12 +769,12 @@ export function RagFocusPanel(props: RagFocusPanelProps) {
           </div>
         ))}
       </div>
-      <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+      <div className="console-box mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">{answerLinksLabel}</p>
         <div className="mt-2 space-y-2">
           {ragFocus.answerEvidenceLinks.length > 0 ? (
             ragFocus.answerEvidenceLinks.map((link) => (
-              <div key={link.id} className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-zinc-300">
+              <div key={link.id} className="console-box rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-zinc-300">
                 <p className="text-zinc-100">{link.fragment}</p>
                 <p className="mt-1 font-mono text-[10px] uppercase tracking-wide text-zinc-500">
                   {link.edgeIds.join(" · ")}
@@ -861,7 +866,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
 
   if (!logitLens) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <p className="mt-3 text-sm text-zinc-400">{emptyLabel}</p>
       </div>
@@ -873,7 +878,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
   const available = hasCheckpointData || hasTokenData;
   if (!available) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge tone="warning">{logitLens.status}</Badge>
@@ -896,7 +901,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
     : logitLens.output_tokens.join(" · ");
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Badge tone={getDataSourceTone(logitLens.source)}>
@@ -958,7 +963,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
       {logitLens.source !== "probe_runtime" && (
         <p className="mt-2 text-xs text-amber-200/90">{sourceFallbackWarning}</p>
       )}
-      <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-zinc-300">
+      <div className="console-box mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-zinc-300">
         <p className="uppercase tracking-wide text-zinc-500">{tokensLabel}</p>
         <p className="mt-1 break-words">{inputPreview || "—"}</p>
         <p className="mt-1 text-zinc-500">→</p>
@@ -974,7 +979,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
           return (
             <div
               key={checkpoint.id}
-              className="rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+              className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-mono text-xs text-zinc-100">
@@ -1009,7 +1014,7 @@ export function AttentionPanel(props: AttentionPanelProps) {
 
   if (!attention) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <p className="mt-3 text-sm text-zinc-400">{emptyLabel}</p>
       </div>
@@ -1019,7 +1024,7 @@ export function AttentionPanel(props: AttentionPanelProps) {
   const available = attention.status === "ok" && attention.layers.length > 0;
   if (!available) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge tone="warning">{attention.status}</Badge>
@@ -1031,7 +1036,7 @@ export function AttentionPanel(props: AttentionPanelProps) {
   }
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Badge tone={getDataSourceTone(attention.source)}>
@@ -1043,14 +1048,14 @@ export function AttentionPanel(props: AttentionPanelProps) {
         {attention.layers.slice(0, 3).map((layer) => (
           <div
             key={`layer-${layer.layer}`}
-            className="rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+            className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2"
           >
             <p className="font-mono text-xs text-zinc-100">layer {layer.layer}</p>
             <div className="mt-2 grid gap-2 lg:grid-cols-2">
               {layer.heads.slice(0, 2).map((head) => (
                 <div
                   key={`head-${layer.layer}-${head.head}`}
-                  className="rounded-lg border border-white/10 bg-black/30 px-3 py-2"
+                  className="console-box rounded-lg border border-white/10 bg-black/30 px-3 py-2"
                 >
                   <p className="text-xs uppercase tracking-wide text-zinc-500">head {head.head}</p>
                   <div className="mt-2 space-y-1">
@@ -1078,7 +1083,7 @@ export function SaliencyPanel(props: SaliencyPanelProps) {
 
   if (!saliency) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <p className="mt-3 text-sm text-zinc-400">{emptyLabel}</p>
       </div>
@@ -1088,7 +1093,7 @@ export function SaliencyPanel(props: SaliencyPanelProps) {
   const available = saliency.status === "ok" && saliency.token_weights.length > 0;
   if (!available) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className={panelClass}>
         <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge tone="warning">{saliency.status}</Badge>
@@ -1100,7 +1105,7 @@ export function SaliencyPanel(props: SaliencyPanelProps) {
   }
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Badge tone={getDataSourceTone(saliency.source)}>
@@ -1119,7 +1124,7 @@ export function SaliencyPanel(props: SaliencyPanelProps) {
           return (
             <div
               key={`saliency-${item.token_index}-${index}`}
-              className="rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+              className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2"
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="font-mono text-xs text-zinc-100">{item.token}</p>
@@ -1378,7 +1383,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
   return (
     <div className="space-y-4">
       <div className="space-y-4">
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           {responseStepLabel ? (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Badge tone="success">{responseStepLabel}</Badge>
@@ -1391,7 +1396,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
               analysisHighlights.map((highlight, index) => (
                 <div
                   key={`${highlight}-${index}`}
-                  className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-zinc-200"
+                  className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-zinc-200"
                 >
                   {highlight}
                 </div>
@@ -1401,7 +1406,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             )}
           </div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           <p className="text-xs uppercase tracking-wide text-zinc-500">{resultsVerdictLabel}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Badge tone={analysisAnswerTone}>
@@ -1417,7 +1422,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             })}
           </p>
           {operatorConclusion && (
-            <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+            <div className="console-row mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={operatorConclusion.tone}>
                   {operatorConclusionLabel} {operatorConclusion.verdict}
@@ -1442,7 +1447,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             </div>
           )}
           {internalsVerdict && (
-            <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+            <div className="console-row mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={internalsVerdict.tone}>
                   internals verdict {internalsVerdict.verdict}
@@ -1463,7 +1468,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
         </div>
       </div>
       <div className="space-y-4">
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           {snapshotStepLabel ? (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Badge tone="success">{snapshotStepLabel}</Badge>
@@ -1484,7 +1489,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             {analysisTimeline.map((step, index) => (
               <div
                 key={`${step.id}:${step.path ?? "none"}:${step.at_ms}:${index}`}
-                className="rounded-xl border border-white/10 bg-black/20 px-3 py-3"
+                className="console-row rounded-xl border border-white/10 bg-black/20 px-3 py-3"
               >
                 <div className="flex flex-col gap-2">
                   <div className="min-w-0">
@@ -1513,7 +1518,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             ))}
           </div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           <p className="text-xs uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.results.processTelemetry")}
           </p>
@@ -1659,7 +1664,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
                 )}
               </div>
               {advancedOpen && analysisProcess.steps.length > 0 && (
-                <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3">
+                <div className="console-box mt-3 rounded-xl border border-white/10 bg-black/20 p-3">
                   <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                     {advancedTitle}
                   </p>
@@ -1667,7 +1672,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
                     {analysisProcess.steps.slice(0, 4).map((step, index) => (
                       <div
                         key={`${step.action ?? "step"}-${index}`}
-                        className="rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-zinc-300"
+                        className="console-box rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-zinc-300"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono text-zinc-100">
@@ -1689,7 +1694,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             </div>
           )}
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           <p className="text-xs uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.results.checklist.title")}
           </p>
@@ -1697,7 +1702,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             {(operatorChecklist ?? []).map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+                className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm text-zinc-100">{item.label}</p>
@@ -1717,7 +1722,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             )}
           </div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+        <div className={panelClass}>
           <p className="text-xs uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.results.runTrends.title")}
           </p>
@@ -1745,7 +1750,7 @@ export function AnalysisLiveResponsePanel(props: AnalysisLiveResponsePanelProps)
   } = props;
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={statusBadgeTone}>{statusBadgeLabel}</Badge>
         <Badge tone={streamModeTone}>{streamModeLabel}</Badge>
@@ -1794,10 +1799,10 @@ export function SnapshotComparisonPanel(props: SnapshotComparisonPanelProps) {
   }
 
   return (
-    <div className="mt-6 rounded-2xl border border-white/15 bg-black/25 p-4 shadow-[0_14px_32px_rgba(0,0,0,0.18)]">
+    <div className="console-panel mt-6 rounded-2xl border border-white/15 bg-black/25 p-4 shadow-[0_14px_32px_rgba(0,0,0,0.18)]">
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="mt-3 grid gap-4 xl:grid-cols-3 xl:gap-5">
-        <div className="rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
+        <div className="console-row rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">{beforeLabel}</p>
           <p className="mt-2 font-mono text-sm text-white">{comparison.before.label}</p>
           <p className="mt-2 text-xs text-zinc-400">
@@ -1807,7 +1812,7 @@ export function SnapshotComparisonPanel(props: SnapshotComparisonPanelProps) {
             available: {formatCount(comparison.before.available_packages)} · missing: {formatCount(comparison.before.missing_packages)}
           </p>
         </div>
-        <div className="rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
+        <div className="console-row rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">{afterLabel}</p>
           <p className="mt-2 font-mono text-sm text-white">{comparison.after.label}</p>
           <p className="mt-2 text-xs text-zinc-400">
@@ -1817,7 +1822,7 @@ export function SnapshotComparisonPanel(props: SnapshotComparisonPanelProps) {
             available: {formatCount(comparison.after.available_packages)} · missing: {formatCount(comparison.after.missing_packages)}
           </p>
         </div>
-        <div className="rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
+        <div className="console-row rounded-xl border border-white/12 bg-black/30 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_10px_24px_rgba(0,0,0,0.18)]">
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">{deltaLabel}</p>
           <p className="mt-2 font-mono text-sm text-white">
             packages {withSign(comparison.delta.available_packages)}
@@ -2298,7 +2303,7 @@ function useRuntimeGraphCytoscape(args: {
 function GraphSelectedNodeCard(props: GraphSelectedNodeCardProps) {
   const { selectedGraphNode, selectedGraphNodeDetails, typeHintText } = props;
   return (
-    <div className="rounded-2xl border border-violet-400/20 bg-white/5 p-4 xl:sticky xl:top-6">
+    <div className="console-panel rounded-2xl border border-violet-400/20 bg-white/5 p-4 xl:sticky xl:top-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">Graph drilldown</p>
         <Badge tone={selectedGraphNode ? "success" : "neutral"}>
@@ -2315,7 +2320,7 @@ function GraphSelectedNodeCard(props: GraphSelectedNodeCardProps) {
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">Label</p>
             <p className="mt-1 font-mono text-sm text-white">{selectedGraphNode.label}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {selectedGraphNodeDetails?.title ?? "Details"}
             </p>
@@ -2325,7 +2330,7 @@ function GraphSelectedNodeCard(props: GraphSelectedNodeCardProps) {
               ))}
             </div>
           </div>
-          <details className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <details className={detailRowClass}>
             <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-400">
               Type hint (optional)
             </summary>
@@ -2345,7 +2350,7 @@ function GraphTransitionsCard(props: GraphTransitionsCardProps) {
   const t = useTranslation();
   const { transitions, selectedTransitionId, onSelectTransitionId } = props;
   return (
-    <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.fallback.keyTransitions")}
@@ -2358,7 +2363,7 @@ function GraphTransitionsCard(props: GraphTransitionsCardProps) {
             key={transition.id}
             type="button"
             onClick={() => onSelectTransitionId(transition.id)}
-            className={`rounded-xl border px-4 py-3 text-left transition ${
+            className={`console-action rounded-xl border px-4 py-3 text-left transition ${
               selectedTransitionId === transition.id
                 ? "border-cyan-300 bg-cyan-500/15"
                 : "border-white/10 bg-white/5 hover:border-cyan-300/40 hover:bg-white/10"
@@ -2385,7 +2390,7 @@ function GraphTransitionsCard(props: GraphTransitionsCardProps) {
 function GraphTransitionDetailCard(props: GraphTransitionDetailCardProps) {
   const { selectedTransition } = props;
   return (
-    <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">Transition detail</p>
         <Badge tone={selectedTransition ? "success" : "neutral"}>
@@ -2401,16 +2406,16 @@ function GraphTransitionDetailCard(props: GraphTransitionDetailCardProps) {
             <Badge tone="neutral">{selectedTransition.label}</Badge>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div className={detailRowClass}>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">Before</p>
               <p className="mt-1 font-mono text-sm text-white">{selectedTransition.before}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div className={detailRowClass}>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">After</p>
               <p className="mt-1 font-mono text-sm text-white">{selectedTransition.after}</p>
             </div>
           </div>
-          <details className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <details className={detailRowClass}>
             <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-400">
               Transition narrative (optional)
             </summary>
@@ -2424,7 +2429,7 @@ function GraphTransitionDetailCard(props: GraphTransitionDetailCardProps) {
                 <p className="mt-1 text-sm text-zinc-300">{selectedTransition.impact}</p>
               </div>
             </div>
-            <div className="mt-3 rounded-lg border border-white/10 bg-black/25 px-3 py-2">
+            <div className="console-box mt-3 rounded-lg border border-white/10 bg-black/25 px-3 py-2">
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">Technical IDs</p>
               <p className="mt-1 font-mono text-xs text-zinc-400">
                 {selectedTransition.from} → {selectedTransition.to}
@@ -2445,7 +2450,7 @@ function GraphNodeQuickPick(props: GraphNodeQuickPickProps) {
   const t = useTranslation();
   const { nodes, selectedGraphNodeId, onSelectGraphNode } = props;
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.graph.fallback.nodeSelection")}
       </p>
@@ -2476,7 +2481,7 @@ function GraphFallbackSelectorsCard(props: GraphFallbackSelectorsCardProps) {
     selectedGraphNodeId,
   } = model;
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.fallback.additionalSelectors")}
@@ -2486,7 +2491,7 @@ function GraphFallbackSelectorsCard(props: GraphFallbackSelectorsCardProps) {
           onClick={onToggleFallbackSelectors}
           aria-expanded={showFallbackSelectors}
           aria-controls="graph-fallback-selectors-content"
-          className="rounded-full border border-cyan-300/40 bg-cyan-500/10 px-3 py-1 text-[11px] uppercase tracking-wide text-cyan-100 transition hover:border-cyan-200 hover:bg-cyan-500/20"
+          className="console-action rounded-full border border-cyan-300/40 bg-cyan-500/10 px-3 py-1 text-[11px] uppercase tracking-wide text-cyan-100 transition hover:border-cyan-200 hover:bg-cyan-500/20"
         >
           {showFallbackSelectors
             ? t("inspector.modelIntrospection.dashboard.graph.fallback.hideSelectors")
@@ -2536,7 +2541,7 @@ function GraphSignalStrip(props: GraphSignalStripProps) {
   const totalPackages =
     snapshot.available_packages.length + snapshot.missing_packages.length;
   return (
-    <div className="rounded-2xl border border-dashed border-white/10 bg-white/5 p-4 text-sm text-zinc-300">
+    <div className="console-panel rounded-2xl border border-dashed border-white/10 bg-white/5 p-4 text-sm text-zinc-300">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="neutral">runtime {snapshot.summary.runtime_label}</Badge>
         <Badge tone="neutral">model {snapshot.runtime.model}</Badge>
@@ -2636,7 +2641,7 @@ export function GraphPanel(props: GraphPanelProps) {
   });
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/5 p-5">
       <div className="space-y-1">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">{"// graph"}</p>
         <h3 className="text-lg font-semibold text-white">{title}</h3>
@@ -2645,7 +2650,7 @@ export function GraphPanel(props: GraphPanelProps) {
       <div className="mt-4 space-y-4">
         <GraphSignalStrip snapshot={snapshot} analysisActive={analysisActive} />
         <div className="grid items-stretch gap-4 xl:grid-cols-[1.45fr_0.85fr]">
-          <div className="min-h-[500px] overflow-hidden rounded-2xl border border-white/10 bg-black/20">
+          <div className="console-box min-h-[500px] overflow-hidden rounded-2xl border border-white/10 bg-black/20">
             <div
               ref={runtimeGraphRef}
               data-testid="runtime-graph-container"
@@ -4241,7 +4246,7 @@ function TensorComparisonItem({ comparison }: TensorComparisonItemProps) {
   const cosineLabel = comparison.cosineSimilarity === null ? "N/A" : comparison.cosineSimilarity.toFixed(3);
 
   return (
-    <div className="rounded-lg border border-white/5 bg-black/40 p-2 text-xs">
+    <div className="console-box rounded-lg border border-white/5 bg-black/40 p-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-1 text-zinc-400">
         <span className="font-mono">{requestLabel}</span>
         <span>{timestampLabel}</span>
@@ -4283,7 +4288,7 @@ function TensorActivationDetail({ tensorActivation, layerId, t }: TensorActivati
   const hasNotes = tensorActivation.notes.length > 0;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+    <div className="console-box rounded-lg border border-white/10 bg-black/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="neutral">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsTensorActivation")}
@@ -4375,7 +4380,7 @@ type ArchitectureProgressCheckpointsProps = Readonly<{
 
 function ArchitectureProgressCheckpoints({ progressCheckpoints, t }: ArchitectureProgressCheckpointsProps) {
   return (
-    <div className="mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4389,7 +4394,7 @@ function ArchitectureProgressCheckpoints({ progressCheckpoints, t }: Architectur
       </div>
       <div className="mt-4 grid gap-3 xl:grid-cols-2">
         {progressCheckpoints.map((checkpoint) => (
-          <div key={checkpoint.id} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div key={checkpoint.id} className={detailRowClass}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] uppercase tracking-wide text-zinc-500">{checkpoint.title}</p>
@@ -4453,7 +4458,7 @@ type ArchitectureOverviewProps = Readonly<{
 
 function ArchitectureOverview({ overview, summary, readiness, t }: ArchitectureOverviewProps) {
   return (
-    <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4468,13 +4473,13 @@ function ArchitectureOverview({ overview, summary, readiness, t }: ArchitectureO
         </Badge>
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOverviewFlow")}
           </p>
           <p className="mt-1 font-mono text-sm text-white">{overview.flowLabel}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOverviewScale")}
           </p>
@@ -4482,13 +4487,13 @@ function ArchitectureOverview({ overview, summary, readiness, t }: ArchitectureO
             {formatCount(summary.layer_count)} layers · {formatCount(summary.block_count)} blocks
           </p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">Nodes / edges</p>
           <p className="mt-1 font-mono text-sm text-white">
             {formatCount(summary.nodes)} nodes · {formatCount(summary.edges)} edges
           </p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOverviewOrigin")}
           </p>
@@ -4517,7 +4522,7 @@ function ArchitectureRelations({
   t,
 }: ArchitectureRelationsProps) {
   return (
-    <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4553,7 +4558,7 @@ function ArchitectureRelations({
                 setSelectedTransitionId(transition.id);
                 setSelectedNodeId(null);
               }}
-              className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${relationClassName}`}
+              className={`console-action w-full rounded-xl border px-4 py-3 text-left transition-colors ${relationClassName}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -4595,7 +4600,7 @@ type ArchitectureOutcomeProps = Readonly<{
 
 function ArchitectureOutcome({ outcome, readiness, readinessTone, t }: ArchitectureOutcomeProps) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4608,25 +4613,25 @@ function ArchitectureOutcome({ outcome, readiness, readinessTone, t }: Architect
         <Badge tone={readinessTone}>{readiness.status}</Badge>
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOutcomeResult")}
           </p>
           <p className="mt-2 text-sm text-zinc-300">{outcome.result}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOutcomePrimaryPath")}
           </p>
           <p className="mt-2 font-mono text-sm text-white">{outcome.primaryPath}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOutcomeSummary")}
           </p>
           <p className="mt-2 text-sm text-zinc-300">{outcome.summary}</p>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+        <div className={detailRowClass}>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.architectureOutcomeEvidence")}
           </p>
@@ -4660,7 +4665,7 @@ type ArchitectureTransitionDetailProps = Readonly<{
 
 function ArchitectureTransitionDetail({ selectedTransition, t }: ArchitectureTransitionDetailProps) {
   return (
-    <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionDetailTitle")}
@@ -4685,52 +4690,52 @@ function ArchitectureTransitionDetail({ selectedTransition, t }: ArchitectureTra
               {selectedTransition.sourceLabel} → {selectedTransition.targetLabel}
             </p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionSummary")}
             </p>
             <p className="mt-2 text-sm text-zinc-300">{selectedTransition.summary}</p>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div className={detailRowClass}>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionBefore")}
               </p>
               <p className="mt-2 font-mono text-sm text-white">{selectedTransition.before}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div className={detailRowClass}>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionAfter")}
               </p>
               <p className="mt-2 font-mono text-sm text-white">{selectedTransition.after}</p>
             </div>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionDelta")}
             </p>
             <p className="mt-2 text-sm text-zinc-300">{selectedTransition.delta}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionImpact")}
             </p>
             <p className="mt-2 text-sm text-zinc-300">{selectedTransition.impact}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionEffect")}
             </p>
             <p className="mt-2 text-sm text-zinc-300">{selectedTransition.effect}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionDrilldown")}
             </p>
             <p className="mt-2 text-sm text-zinc-300">{selectedTransition.drilldown}</p>
           </div>
           {selectedTransition.evidence.length > 0 ? (
-            <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div className={detailRowClass}>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureOutcomeEvidence")}
               </p>
@@ -4771,7 +4776,7 @@ function ArchitectureDrilldown({
     : [];
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className={panelClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureDrilldownTitle")}
@@ -4794,7 +4799,7 @@ function ArchitectureDrilldown({
             </p>
             <p className="mt-1 font-mono text-sm text-white">{selectedNode.label}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <details open className="group">
               <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-500 marker:text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureDrilldownNodePayload")}
@@ -4827,7 +4832,7 @@ function ArchitectureDrilldown({
               </div>
             </details>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <details className="group">
               <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-500 marker:text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureDrilldownMetadata", {
@@ -4852,7 +4857,7 @@ function ArchitectureDrilldown({
               )}
             </details>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <details className="group">
               <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-500 marker:text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureDrilldownConnectedEdges", {
@@ -4876,7 +4881,7 @@ function ArchitectureDrilldown({
               )}
             </details>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className={detailRowClass}>
             <details className="group">
               <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-zinc-500 marker:text-zinc-500">
                 {selectedNodeDetails.title}
@@ -4939,13 +4944,13 @@ function LayerInternalsDetailPanel({
         </p>
         <p className="mt-1 font-mono text-sm text-white">{selectedLayer.label}</p>
       </div>
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+      <div className={detailPanelClass}>
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsSummary")}
         </p>
         <p className="mt-2 text-sm text-zinc-300">{selectedLayer.summary}</p>
       </div>
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+      <div className={detailPanelClass}>
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsStateDelta")}
         </p>
@@ -4989,7 +4994,7 @@ function LayerDominantSignalsCard({
   t,
 }: LayerDominantSignalsCardProps) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsDominantSignals")}
@@ -5007,7 +5012,7 @@ function LayerDominantSignalsCard({
         {selectedDominantSignals.map((signal) => (
           <div
             key={`${selectedLayer.id}-${signal.source}-${signal.label}`}
-            className="rounded-lg border border-white/10 bg-black/20 p-3"
+            className="console-box rounded-lg border border-white/10 bg-black/20 p-3"
           >
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={signal.dominant ? "success" : "neutral"}>
@@ -5055,7 +5060,7 @@ function LayerActivationPathCard({
     return null;
   }
   return (
-    <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsActivationPath")}
@@ -5081,7 +5086,7 @@ function LayerActivationPathCard({
         </div>
       ) : null}
       {selectedActivationLayer ? (
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
+        <div className="console-panel mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -5112,7 +5117,7 @@ function LayerActivationPathCard({
         </div>
       ) : null}
       {selectedActivationTransition ? (
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
+        <div className="console-panel mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsActivationTransition")}
@@ -5156,7 +5161,7 @@ type LayerBlocksCardProps = Readonly<{
 
 function LayerBlocksCard({ selectedLayer, t }: LayerBlocksCardProps) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <p className="text-[11px] uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsBlocks")}
       </p>
@@ -5165,7 +5170,7 @@ function LayerBlocksCard({ selectedLayer, t }: LayerBlocksCardProps) {
           selectedLayer.blocks.map((block) => (
             <div
               key={`${selectedLayer.id}-${block.kind}-${block.label}`}
-              className="rounded-lg border border-white/10 bg-black/20 p-3"
+              className="console-box rounded-lg border border-white/10 bg-black/20 p-3"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">{block.kind}</Badge>
@@ -5175,7 +5180,7 @@ function LayerBlocksCard({ selectedLayer, t }: LayerBlocksCardProps) {
               <p className="mt-2 text-sm text-zinc-400">{block.detail}</p>
               <p className="mt-2 text-sm text-zinc-400">{block.impact}</p>
               {block.heads?.length ? (
-                <div className="mt-3 rounded-lg border border-white/10 bg-white/5 p-3">
+                <div className="console-box mt-3 rounded-lg border border-white/10 bg-white/5 p-3">
                   <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                     {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsHeads")}
                   </p>
@@ -5183,7 +5188,7 @@ function LayerBlocksCard({ selectedLayer, t }: LayerBlocksCardProps) {
                     {block.heads.map((head) => (
                       <div
                         key={`${selectedLayer.id}-${block.kind}-${block.label}-head-${head.head}`}
-                        className="rounded-md border border-white/10 bg-black/20 p-2"
+                        className="console-box rounded-md border border-white/10 bg-black/20 p-2"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone="neutral">head {head.head}</Badge>
@@ -5243,7 +5248,7 @@ function LayerArchitectureBlocksCard({
     return null;
   }
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <p className="text-[11px] uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsArchitectureBlocks")}
       </p>
@@ -5251,7 +5256,7 @@ function LayerArchitectureBlocksCard({
         {architectureBlocks.map((block) => (
           <div
             key={`${selectedLayer.id}-${block.kind}-${block.label}`}
-            className="rounded-lg border border-white/10 bg-black/20 p-3"
+            className="console-box rounded-lg border border-white/10 bg-black/20 p-3"
           >
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">{block.kind}</Badge>
@@ -5283,7 +5288,7 @@ type LayerSignalsCardProps = Readonly<{
 
 function LayerSignalsCard({ selectedLayer, t }: LayerSignalsCardProps) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <p className="text-[11px] uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsSignals")}
       </p>
@@ -5292,7 +5297,7 @@ function LayerSignalsCard({ selectedLayer, t }: LayerSignalsCardProps) {
           selectedLayer.signals.map((signal) => (
             <div
               key={`${selectedLayer.id}-${signal.source}-${signal.label}`}
-              className="rounded-lg border border-white/10 bg-black/20 p-3"
+              className="console-box rounded-lg border border-white/10 bg-black/20 p-3"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">{signal.source}</Badge>
@@ -5331,7 +5336,7 @@ type LayerResponseLinkageCardProps = Readonly<{
 function LayerResponseLinkageCard({ selectedLayer, t }: LayerResponseLinkageCardProps) {
   const linkage = selectedLayer.responseLinkage;
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsResponseLinkage")}
@@ -5405,7 +5410,7 @@ function LayerMlpActivationCard({ selectedLayer, mlpActivation, t }: LayerMlpAct
     return null;
   }
   return (
-    <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4">
+    <div className="console-panel rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsMlpActivation")}
@@ -5425,7 +5430,7 @@ function LayerMlpActivationCard({ selectedLayer, mlpActivation, t }: LayerMlpAct
       </p>
       <div className="mt-3 space-y-3">
         {mlpActivation.mlpLayer ? (
-          <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+          <div className="console-box rounded-lg border border-white/10 bg-black/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">{mlpActivation.mlpLayer.label}</Badge>
               <Badge tone="neutral">layer {mlpActivation.mlpLayer.layer}</Badge>
@@ -5460,7 +5465,7 @@ function LayerMlpActivationCard({ selectedLayer, mlpActivation, t }: LayerMlpAct
           </div>
         ) : null}
         {mlpActivation.transition ? (
-          <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+          <div className="console-box rounded-lg border border-white/10 bg-black/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">
                 {mlpActivation.transition.before} → {mlpActivation.transition.after}
@@ -5481,7 +5486,7 @@ function LayerMlpActivationCard({ selectedLayer, mlpActivation, t }: LayerMlpAct
           </div>
         ) : null}
         {mlpActivation.residualLayer ? (
-          <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+          <div className="console-box rounded-lg border border-white/10 bg-black/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">{mlpActivation.residualLayer.label}</Badge>
               <Badge tone="neutral">layer {mlpActivation.residualLayer.layer}</Badge>
@@ -5522,7 +5527,7 @@ type LayerEvidenceCardProps = Readonly<{
 
 function LayerEvidenceCard({ selectedLayer, t }: LayerEvidenceCardProps) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+    <div className={detailPanelClass}>
       <p className="text-[11px] uppercase tracking-wide text-zinc-500">
         {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsEvidence")}
       </p>
@@ -5575,7 +5580,7 @@ function ArchitectureLayerInternalsSection({
   t,
 }: ArchitectureLayerInternalsSectionProps) {
   return (
-    <div className="mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -5635,7 +5640,7 @@ function ArchitectureLayerInternalsSection({
       ) : null}
       {layerInternals.length > 0 ? (
         <div className="mt-4 grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-          <div className="rounded-xl border border-white/10 bg-black/20 p-4 xl:flex xl:min-h-[760px] xl:flex-col">
+          <div className="console-panel rounded-xl border border-white/10 bg-black/20 p-4 xl:flex xl:min-h-[760px] xl:flex-col">
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">
               {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsList")}
             </p>
@@ -5647,7 +5652,7 @@ function ArchitectureLayerInternalsSection({
                     key={layer.id}
                     type="button"
                     onClick={() => setSelectedLayerId(layer.id)}
-                    className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${
+                    className={`console-action w-full rounded-xl border px-4 py-3 text-left transition-colors ${
                       isSelected
                         ? "border-cyan-300 bg-cyan-500/15"
                         : "border-white/10 bg-white/5 hover:border-cyan-300/40 hover:bg-white/10"
@@ -5668,7 +5673,7 @@ function ArchitectureLayerInternalsSection({
               })}
             </div>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+          <div className="console-panel rounded-xl border border-white/10 bg-black/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] uppercase tracking-wide text-zinc-500">
                 {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsSelected")}
@@ -5690,7 +5695,7 @@ function ArchitectureLayerInternalsSection({
           </div>
         </div>
       ) : (
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
+        <div className="console-panel mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
           <p className="text-sm text-zinc-300">
             {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsNoData")}
           </p>
@@ -5855,7 +5860,7 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
   }
 
   return (
-    <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-5">
+    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-5">
       <div className="space-y-1">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">{"// architecture"}</p>
         <h3 className="text-lg font-semibold text-white">{title}</h3>
@@ -5871,18 +5876,18 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
         <Badge tone="neutral">blocks {formatCount(summary.block_count)}</Badge>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
             {t("inspector.modelIntrospection.dashboard.graph.visualModeLabel")}
           </p>
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/25 p-1">
+          <div className="console-box inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/25 p-1">
             <button
               type="button"
               aria-pressed={overviewMode}
               data-testid="architecture-mode-overview"
               onClick={() => handleGraphModeChange("overview")}
-              className={`rounded-full px-3 py-1 text-xs uppercase tracking-wide transition ${
+              className={`console-action rounded-full px-3 py-1 text-xs uppercase tracking-wide transition ${
                 overviewMode
                   ? "bg-cyan-500/30 text-cyan-100"
                   : "text-zinc-300 hover:bg-white/10 hover:text-white"
@@ -5895,7 +5900,7 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
               aria-pressed={!overviewMode}
               data-testid="architecture-mode-detail"
               onClick={() => handleGraphModeChange("detail")}
-              className={`rounded-full px-3 py-1 text-xs uppercase tracking-wide transition ${
+              className={`console-action rounded-full px-3 py-1 text-xs uppercase tracking-wide transition ${
                 overviewMode
                   ? "text-zinc-300 hover:bg-white/10 hover:text-white"
                   : "bg-cyan-500/30 text-cyan-100"
@@ -5953,7 +5958,7 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
 
       <div className="mt-4 grid items-stretch gap-4 xl:grid-cols-[1.65fr_0.75fr]">
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="min-h-[520px] overflow-hidden rounded-2xl border border-white/10 bg-black/20">
+          <div className="console-box min-h-[520px] overflow-hidden rounded-2xl border border-white/10 bg-black/20">
             <div
               ref={cyRef}
               data-testid="architecture-graph-container"
@@ -5985,7 +5990,7 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
           />
         </div>
       </div>
-      <div className="mt-4 rounded-2xl border border-dashed border-white/10 bg-white/5 p-4 text-sm text-zinc-300">
+      <div className="console-panel mt-4 rounded-2xl border border-dashed border-white/10 bg-white/5 p-4 text-sm text-zinc-300">
         Architecture graph data should describe layer flow, residual structure and block-level
         relations. Current diagnostic graph stays available below as a separate surface.
       </div>

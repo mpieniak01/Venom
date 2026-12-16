@@ -46,7 +46,7 @@ export function IntegrationCard({ entry, connections, filters = { source: "all",
   const critical = linked.some((row) => row.is_critical);
   const Icon = entry.location === "cloud" ? Cloud : Server;
   return <button onClick={onClick} aria-pressed={selected}
-    className={cn("w-full rounded-xl border p-4 text-left transition-colors hover:bg-theme-overlay", selected ? "border-emerald-500/50 bg-emerald-500/10 ring-1 ring-emerald-500/20" : "border-theme bg-theme-overlay")}>
+    className={cn("console-action w-full rounded-xl border p-4 text-left transition-colors hover:bg-theme-overlay", selected ? "border-emerald-500/50 bg-emerald-500/10 ring-1 ring-emerald-500/20" : "border-theme bg-theme-overlay")}>
     <span className="flex items-start gap-3">
       <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border", selected ? "border-emerald-500/30 bg-emerald-500/20" : "border-theme bg-theme-overlay-strong")}><Icon aria-hidden="true" className="h-4 w-4" /></span>
       <span className="min-w-0 flex-1 space-y-1">
@@ -72,7 +72,7 @@ export function IntegrationConnectionDetails({ connections }: Readonly<{ connect
     </dl>
     {connection.is_critical && <p className="flex items-center gap-1 text-xs text-red-400"><Shield aria-hidden="true" className="h-3 w-3" />{t("config.apiMap.legend.critical")}</p>}
     <div className="space-y-2"><h4 className="flex items-center gap-2 font-medium"><Code aria-hidden="true" className="h-4 w-4" />{t("config.apiMap.methods")}</h4>
-      {(connection.methods ?? []).length ? <ul className="space-y-2">{(connection.methods ?? []).map((method) => <li key={method} className="break-all rounded-lg border border-theme bg-theme-overlay-strong px-3 py-2 font-mono text-xs">{method}</li>)}</ul> : <p className="text-sm text-theme-muted">{t("config.apiMap.no_methods")}</p>}
+      {(connection.methods ?? []).length ? <ul className="space-y-2">{(connection.methods ?? []).map((method) => <li key={method} className="console-box break-all rounded-lg border border-theme bg-theme-overlay-strong px-3 py-2 font-mono text-xs">{method}</li>)}</ul> : <p className="text-sm text-theme-muted">{t("config.apiMap.no_methods")}</p>}
     </div>
   </section>)}</>;
 }

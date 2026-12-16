@@ -106,7 +106,7 @@ export function WorkflowRelationEdge({
           >
             <span
               className={[
-                "rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] shadow-lg backdrop-blur-sm",
+                "console-chip rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] shadow-lg backdrop-blur-sm",
                 theme.labelClassName,
               ].join(" ")}
             >

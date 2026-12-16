@@ -92,7 +92,7 @@ export function CalendarHome() {
   }, [fetchEvents]);
 
   return (
-    <div className="space-y-6">
+    <div className="console-screen space-y-6">
       <SectionHeading
         eyebrow={t("calendar.page.eyebrow")}
         title={t("calendar.page.title")}
@@ -166,7 +166,7 @@ export function CalendarHome() {
 
       {/* Error Display */}
       {error && (
-        <div className="rounded-lg border border-red-900 bg-red-950/50 p-4">
+        <div className="console-panel rounded-lg border border-red-900 bg-red-950/50 p-4">
           <p className="text-red-400">❌ {error}</p>
         </div>
       )}

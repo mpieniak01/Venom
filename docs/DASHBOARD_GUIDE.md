@@ -4,6 +4,8 @@ This document describes the Next.js dashboard (`web-next`).
 
 See the [Avatar guide](AVATAR.md) for model imports, expressions, effects and recovery in `/avatar`.
 
+In Full, open **Classic** next to the palette and language selectors in the top bar. On a phone, look next to Settings. Choose **Compact** for rectangular cards and tighter spacing. In [Chat 2.0](CHAT_2.md), use the header or **Options** on mobile. The browser remembers the style for the same site and port. Changing it preserves the palette, language and running application.
+
 Detailed data sources, tests and SCC rules will be documented in the dedicated Frontend Next.js guide (translation in progress).
 Inspector has two separate routes:
 - Flow Inspector: `/inspector`

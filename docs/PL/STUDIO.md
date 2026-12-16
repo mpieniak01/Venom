@@ -69,7 +69,7 @@ Instalacja dev korzystająca z portu `3300` obsługuje obie trasy na tym porcie.
 Aby włączyć Pilot, ustaw `NEXT_PUBLIC_FEATURE_SMART_HOME=true` dla frontendu
 i dopisz do `API_OPTIONAL_MODULES` w konfiguracji tego samego środowiska
 `manifest:/ścieżka/do/venom/modules/venom-module-smart-life/module.json`.
-Użyj manifestu z modułu w tym repozytorium i zachowaj istniejące wpisy listy.
+Użyj manifestu z zainstalowanego modułu Smart Life i zachowaj istniejące wpisy listy.
 Podczas przygotowania artefaktu do `web-studio` trafia wyłącznie frontend
 modułu Smart Life. W pełnym Venomie wejście Studio jest dostępne przy
 włączonym Chat 2.0, a Smart Life otwiera się też bezpośrednio pod `/smart-life`.
@@ -78,7 +78,7 @@ Samodzielne Studio rejestruje moduł Smart Life pod `/api/v1/smart-home`.
 Odczyt i sterowanie korzystają z istniejących uprawnień operatora,
 konfiguracji Home Assistanta oraz danych aktywności środowiska. Przełączenie
 między Czatem i Pilotem nie wymaga osobnego procesu Venoma ani drugiego portu.
-[Instrukcja Smart Life](../../modules/venom-module-smart-life/README.md)
+[Konfiguracja modułów opcjonalnych](MODULES_OPTIONAL_REGISTRY.md)
 
 ### Pilot na telefonie jako PWA
 

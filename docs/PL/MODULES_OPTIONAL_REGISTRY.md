@@ -2,6 +2,22 @@
 
 Ten dokument opisuje uniwersalny, publiczny sposób tworzenia i operacji modułów opcjonalnych w Venom bez dopisywania importów na sztywno w `venom_core/main.py`.
 
+## Gdzie znaleźć moduł w pełnym Venomie
+
+Pierwsze sześć modułów pochodzi z osobnych repozytoriów. Zainstaluj wybrany moduł i sprawdź jego manifest. Dopisz pełną ścieżkę manifestu (`manifest:/ścieżka/do/module.json`) do `API_OPTIONAL_MODULES`, zachowując pozostałe aktywne wpisy. Ustaw odpowiednią flagę frontendu na `true` przed kompilacją. Po zmianie ustawień uruchom ponownie API i przebuduj frontend.
+
+| Identyfikator | Adres | Flaga frontendu | Zastosowanie |
+| --- | --- | --- | --- |
+| `academy` | `/academy` | `NEXT_PUBLIC_FEATURE_ACADEMY` | Przygotuj dane i trenuj adaptery. |
+| `brand_studio` | `/brand-studio` | `NEXT_PUBLIC_FEATURE_BRAND_STUDIO` | Oceń tematy i przygotuj wpisy do ręcznej publikacji. |
+| `cooperation_lab` | `/cooperation-lab` | `NEXT_PUBLIC_FEATURE_COOPERATION_LAB` | Porównaj dwie sesje tego samego modelu w rozmowach i grach strategicznych. |
+| `smart_home` | `/smart-life` | `NEXT_PUBLIC_FEATURE_SMART_HOME` | Steruj urządzeniami, scenami i telewizorem przez Home Assistant. Sprawdź historię aktywności. |
+| `loona` | `/loona` | `NEXT_PUBLIC_FEATURE_LOONA` | Steruj robotem Loona. |
+| `rider` | `/rider` | `NEXT_PUBLIC_FEATURE_RIDER` | Steruj ręcznie robotem Rider-Pi. |
+| `module_example` | `/module-example` | `NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE` | Wypróbuj przykładowy moduł dołączony do repozytorium. |
+
+Po włączeniu Smart Life w Chat 2.0 dostępny jest też [Pilot](STUDIO.md) pod adresem `/chat2/pilot`.
+
 ## 1. Cele projektu
 
 - Utrzymać stabilność OSS core, gdy moduły są wyłączone.

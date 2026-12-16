@@ -2,6 +2,22 @@
 
 This guide describes the universal public model for developing and operating optional modules in Venom, without hard-coded imports in `venom_core/main.py`.
 
+## Finding a module in Full
+
+The first six modules below come from separate repositories. Install the module and check its manifest before enabling it. Add its absolute manifest path (`manifest:/path/to/module.json`) to `API_OPTIONAL_MODULES` alongside the existing entries. Set the corresponding frontend flag to `true` before building the web app. Restart the API and rebuild the frontend after changing these settings.
+
+| Module ID | Route | Frontend flag | What you can do |
+| --- | --- | --- | --- |
+| `academy` | `/academy` | `NEXT_PUBLIC_FEATURE_ACADEMY` | Prepare datasets and train adapters. |
+| `brand_studio` | `/brand-studio` | `NEXT_PUBLIC_FEATURE_BRAND_STUDIO` | Rank topics and draft posts for manual publication. |
+| `cooperation_lab` | `/cooperation-lab` | `NEXT_PUBLIC_FEATURE_COOPERATION_LAB` | Compare two sessions of the same model in conversations and strategy games. |
+| `smart_home` | `/smart-life` | `NEXT_PUBLIC_FEATURE_SMART_HOME` | Manage Home Assistant devices, scenes and TV. Review activity history. |
+| `loona` | `/loona` | `NEXT_PUBLIC_FEATURE_LOONA` | Control the Loona robot. |
+| `rider` | `/rider` | `NEXT_PUBLIC_FEATURE_RIDER` | Control Rider-Pi manually. |
+| `module_example` | `/module-example` | `NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE` | Try the sample module included in this repository. |
+
+With Smart Life enabled, Chat 2.0 also offers [Remote](STUDIO.md) at `/chat2/pilot`.
+
 ## 1. Project goals
 
 - Keep OSS core stable when modules are disabled.

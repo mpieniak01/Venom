@@ -2,7 +2,7 @@
 
 Venom and Studio are two application variants in the same repository. Venom
 keeps the existing screens and Full API. Studio serves Chat 2.0 from its own
-Next.js application and a smaller FastAPI entry point, with an optional Pilot
+Next.js application and a smaller FastAPI entry point, with an optional Remote
 view for Smart Life. Both reuse the same
 conversation code, provider adapters and environment-owned data.
 
@@ -36,7 +36,7 @@ starting Venom in the same environment; no data migration or deletion is needed.
 | --- | --- | --- |
 | UI workspace | `web-next` | `web-studio` |
 | ASGI entry | `venom_core.main:app` | `venom_core.studio_main:app` |
-| Web routes | Existing application, including optional `/chat2` and Pilot | `/` redirects to `/chat2`. Pilot is available at `/chat2/pilot` when Smart Life is enabled |
+| Web routes | Existing application, including optional `/chat2` and Remote | `/` redirects to `/chat2`. Remote is available at `/chat2/pilot` when Smart Life is enabled |
 | Chat 2.0 flag | Explicit variant sets `false` | Variant enables its conversation entry |
 | Server data | Selected environment | Same environment, without a second data root |
 
@@ -58,29 +58,29 @@ separate configuration, databases, logs, storage, cache/queue namespaces and
 provider state. Preprod stays read-only; Studio does not relax that policy.
 Prod remains unused. Do not copy private environment files or secrets to switch.
 
-### Smart Life Pilot
+### Smart Life Remote
 
-Select **Pilot** from **Chat** (`/chat2`) to open `/chat2/pilot` on the same
+Select **Remote** from **Chat** (`/chat2`) to open `/chat2/pilot` on the same
 application origin. The view uses the existing Smart Life panel, including
 devices, TV and Ambilight controls, scenes, home history and activity where
 the operator has access. Returning to **Chat** restores the current thread and
 draft. A dev installation configured on port `3300` serves both routes there.
 
-To enable Pilot, set `NEXT_PUBLIC_FEATURE_SMART_HOME=true` for the frontend
+To enable Remote, set `NEXT_PUBLIC_FEATURE_SMART_HOME=true` for the frontend
 and add `manifest:/path/to/venom/modules/venom-module-smart-life/module.json`
 to `API_OPTIONAL_MODULES` for the same environment. Use the manifest from
-the module in this repository and keep the existing list entries. Frontend
+the installed Smart Life module and keep the existing list entries. Frontend
 preparation for the target environment mirrors only Smart Life into
 `web-studio`. In Full Venom, the Studio entry is available when Chat 2.0
 is enabled. Smart Life also remains available directly at `/smart-life`.
 
 Standalone Studio registers Smart Life under `/api/v1/smart-home`. Reads and
 commands use the existing operator permissions, Home Assistant configuration
-and environment-owned activity data. Switching between Chat and Pilot uses one
+and environment-owned activity data. Switching between Chat and Remote uses one
 application instance and panel port.
-[Smart Life operator guide](../modules/venom-module-smart-life/README.md)
+[Optional module setup](MODULES_OPTIONAL_REGISTRY.md)
 
-### Pilot on a phone as a PWA
+### Remote on a phone as a PWA
 
 In Full Venom builds with the PWA manifest and Chat 2.0 enabled, open the
 panel's configured HTTPS address on the phone, for example `https://venom-host:3443/chat2`. The phone needs a
@@ -92,7 +92,7 @@ full SSL/TLS trust after manually installing the certificate.
 
 Use the web app installation option in Chrome on Android. In Safari on iPhone,
 use the share menu to add the site to the Home Screen. Open Venom and select
-**Pilot**. Chat, device state and Smart Home commands require a connection to
+**Remote**. Chat, device state and Smart Home commands require a connection to
 the running Venom stack.
 [Chrome on Android](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en) ·
 [Safari on iPhone](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing#add_to_home_screen)

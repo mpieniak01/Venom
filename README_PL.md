@@ -1,4 +1,4 @@
-# Venom 1.10.0
+# Venom 1.11.0
 
 [![GitGuardian](https://img.shields.io/badge/security-GitGuardian-blue)](https://www.gitguardian.com/)
 [![OpenAPI Contract](https://img.shields.io/github/actions/workflow/status/mpieniak01/Venom/ci.yml?branch=main&logo=swagger&logoColor=white&label=OpenAPI%20Contract)](https://github.com/mpieniak01/Venom/actions/workflows/ci.yml)
@@ -9,11 +9,11 @@
 
 **Venom** to otwarta platforma AI do pracy technicznej, automatyzacji i eksperymentów z modelami, rozwijana z myślą o jednym operatorze. Łączy rozmowę tekstową i głosową, analizę materiałów, pamięć oraz agentów wykonujących zadania przez narzędzia. Możesz przejść od pytania o dokument do analizy repozytorium, sprawdzić przebieg zadania i zachować przydatne wyniki do dalszej pracy.
 
-Przy lokalnej Ollamie model i dane rozmowy mogą pozostać na własnym komputerze. Pełny Venom daje dostęp do narzędzi, grafu wiedzy, diagnostyki, konfiguracji i eksperymentów z uczeniem. W wersji 1.10 **Studio** udostępnia osobny interfejs Chat 2.0 do codziennej rozmowy, materiałów i głosu. Oba warianty współdzielą dane wybranego środowiska.
+Przy lokalnej Ollamie model i dane rozmowy mogą pozostać na własnym komputerze. Pełny Venom daje dostęp do narzędzi, grafu wiedzy, diagnostyki, konfiguracji i eksperymentów z uczeniem. **Studio** udostępnia osobny interfejs Chat 2.0 do codziennej rozmowy, materiałów i głosu. Oba warianty współdzielą dane wybranego środowiska.
 
-Projekt pozwala także badać, który model rzeczywiście pomaga w pracy. Porównujemy jakość odpowiedzi, poprawność użycia narzędzi, mowę, zużycie pamięci i opóźnienia. Wyniki Gemmy i Omni oraz zakres ich kwalifikacji opisujemy w raportach dostępnych niżej.
+W **Chat 2.0** otwórz **Szkice**, aby wrócić do niewysłanej wiadomości. Wybierz **Dyktuj**, jeśli chcesz poprawić tekst przed wysłaniem, lub **Głos**, aby rozpocząć rozmowę głosową. W pełnym Venomie obok palety i języka możesz przełączać styl między **Klasycznym** i **Kompaktowym**. [Ustawienia wyglądu](docs/PL/DASHBOARD_GUIDE.md)
 
-Gałąź `main` używa wersji **1.10.0**. Paczki oznaczone tagami i historia wydań są dostępne w opublikowanych wydaniach.
+Gałąź `main` używa wersji **1.11.0**. Paczki oznaczone tagami i historia wydań są dostępne w opublikowanych wydaniach.
 
 [Portfolio techniczne Venoma i Rider-Pi](https://github.com/mpieniak01/mpieniak01/blob/main/portfolio/venom/README.md#dokumenty) obejmuje przegląd architektury, suplement inżynierski i studium kontroli jakości zmian. Każdy materiał jest dostępny po polsku w Markdownie i PDF.
 
@@ -26,16 +26,58 @@ Przykładowe pytania do Wikipedii i o pogodę, kalkulator oraz dostęp do narzę
 | Rozmowa i materiały | Tekst, załączone pliki tekstowe i obrazy, głos, historia wątku i zatrzymanie odpowiedzi. Możliwości wejścia zależą od wybranego modelu. | Studio `/chat2`, Full `/chat` i `/voice`. [Chat 2.0](docs/PL/CHAT_2.md) |
 | Agenci i narzędzia | Planowanie wieloetapowych zadań, praca z kodem i plikami, przegląd wyników oraz diagnostyka usług zgodnie z uprawnieniami operatora. | Tryby Normal i Complex w Full. [Katalog agentów](docs/PL/SYSTEM_AGENTS_CATALOG.md) |
 | Wiedza i pamięć | Notatki na żądanie, wyszukiwanie RAG, lekcje oraz graf powiązań pamięci i kodu. Można prześledzić relacje plików, funkcji i doświadczeń agentów. | `/brain`. [Warstwa pamięci](docs/PL/MEMORY_LAYER_GUIDE.md) |
+| Awatar | Sprawdź model 3D i efekty w podglądzie. **Zapisz do rozmów** udostępnia profil w klasycznym czacie, Chat 2.0 i Orb na tym serwerze. | Full `/avatar`. [Instrukcja Awatara](docs/PL/AVATAR.md) |
 | Inspektor | Historia żądań, diagram przebiegu, kroki narzędzi i telemetria pomagające ustalić, co wykonał system. | `/inspector`. [Workflow operatora](docs/PL/CHAT_OPERATOR.md) |
 | Przepływy i konfiguracja | Graf wykonania i usług, plan zmian konfiguracji, kontrola zgodności, zastosowanie zmian i informacja o wymaganym restarcie. | `/workflow-control` i `/config`. [Workflow Control](docs/PL/THE_WORKFLOW_CONTROL.md) |
 | Modele i benchmarki | Katalog modeli i dostawców, wybór środowiska wykonawczego oraz pomiary jakości i szybkości. | `/models` i `/benchmark`. [Modele i integracje](docs/PL/INTEGRATIONS_OVERVIEW.md) |
 | Introspekcja modelu | Analiza odpowiedzi i dostępnych sygnałów wewnętrznych modelu wraz ze stanem gotowości sond. Zakres zależy od silnika i konfiguracji sond. | `/inspector/model-introspection`. [Przewodnik](docs/PL/MODEL_INTROSPECTION_GUIDE.md) |
-| Akademia i uczenie | Konwersja danych, przygotowanie datasetów, obsługa przebiegów treningowych, adapterów i samokształcenia. Trening wymaga osobnego, przygotowanego środowiska i oceny wyników. | `/academy`. [Akademia](docs/PL/THE_ACADEMY.md) |
+| Akademia i uczenie (opcjonalnie) | Konwersja danych, przygotowanie datasetów, obsługa przebiegów treningowych, adapterów i samokształcenia. Trening wymaga osobnego, przygotowanego środowiska i oceny wyników. | `/academy`. [Akademia](docs/PL/THE_ACADEMY.md) |
 | Rozszerzenia i integracje | Narzędzia MCP, integracje usług oraz moduły instalowane z osobnych repozytoriów przez manifest. Przykładem lokalnego rozszerzenia jest Rider-Pi. | [Integracje](docs/PL/EXTERNAL_INTEGRATIONS.md) · [Moduły opcjonalne](docs/PL/MODULES_OPTIONAL_REGISTRY.md) |
 
 W pracy agentowej Architect rozbija zadanie na kroki, Researcher zbiera informacje, Coder przygotowuje kod, Critic go ocenia, a Librarian operuje na plikach. Repozytorium zawiera również Ghost do automatyzacji interfejsu i Apprentice do rejestrowania demonstracji. Uruchomienie tych funkcji zależy od włączonych komponentów, uprawnień i dostępnych narzędzi. [Role agentów](docs/PL/SYSTEM_AGENTS_CATALOG.md) · [Automatyzacja GUI](docs/PL/GHOST_AGENT.md) · [Uczenie przez demonstrację](docs/PL/THE_APPRENTICE.md)
 
+## Moduły opcjonalne
+
+Pełny Venom rozpoznaje zainstalowane rozszerzenia po manifestach. [Katalog modułów](docs/PL/MODULES_OPTIONAL_REGISTRY.md) zawiera ustawienia API i frontendu dla każdego z nich.
+
+- **Smart Life** (`/smart-life`) udostępnia urządzenia, sceny, historię i sterowanie telewizorem z Home Assistant. W Chat 2.0 wybierz **Pilot** (`/chat2/pilot`).
+- **Laboratorium współpracy** (`/cooperation-lab`) pozwala porównać dwie sesje jednego modelu w rozmowach i grach. **Akademia** (`/academy`) służy do przygotowania danych i trenowania adapterów.
+- **Brand Studio** (`/brand-studio`) pomaga ocenić tematy i przygotować wpisy do ręcznej publikacji.
+- **Loona** (`/loona`) i **Rider-Pi** (`/rider`) udostępniają panele sterowania robotami.
+
 ## Podgląd modułów
+
+Lokalny Venom 1.11, 16 grudnia 2026 r. Czat pokazuje przykładową rozmowę. Kliknij obraz, aby go powiększyć.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Chat 2.0</strong><br>
+      <a href="docs/assets/venom-111-chat2-pl.jpeg"><img src="docs/assets/venom-111-chat2-pl.jpeg" alt="Kompaktowy czat z przykładowym planem spotkania i przyciskami głosowymi" width="100%"></a><br>
+      Kompaktowy czat z przykładowym planem spotkania i przyciskami głosowymi
+    </td>
+    <td width="50%" valign="top">
+      <strong>Awatar</strong><br>
+      <a href="docs/assets/venom-111-avatar-pl.jpeg"><img src="docs/assets/venom-111-avatar-pl.jpeg" alt="Podgląd modelu Tripo 2 z biblioteką efektów" width="100%"></a><br>
+      Podgląd modelu Tripo 2 z biblioteką efektów
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Pilot Smart Life</strong><br>
+      <a href="docs/assets/venom-111-pilot-pl.jpeg"><img src="docs/assets/venom-111-pilot-pl.jpeg" alt="Sterowanie światłem, oczyszczaczami i telewizorem w Chat 2.0" width="100%"></a><br>
+      Sterowanie światłem, oczyszczaczami i telewizorem w Chat 2.0
+    </td>
+    <td width="50%" valign="top">
+      <strong>Laboratorium współpracy</strong><br>
+      <a href="docs/assets/venom-111-cooperation-lab-pl.jpeg"><img src="docs/assets/venom-111-cooperation-lab-pl.jpeg" alt="Ustawienia eksperymentu z wyborem modelu i limitami tur" width="100%"></a><br>
+      Ustawienia eksperymentu z wyborem modelu i limitami tur
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>Wcześniejsze zrzuty z Full 1.10</summary>
 
 Zrzuty wykonano 11 listopada 2026 w lokalnej instancji Full 1.10. Pokazują zapisane dane i scenariusze testowe. Kliknij obraz, aby obejrzeć szczegóły.
 
@@ -63,11 +105,13 @@ Zrzuty wykonano 11 listopada 2026 w lokalnej instancji Full 1.10. Pokazują zapi
 
 </details>
 
+</details>
+
 ## Wybór aplikacji
 
 | | Venom Studio | Venom Full |
 | --- | --- | --- |
-| Gdzie zacząć | Chat 2.0 pod `/chat2` | Czat pod `/chat`, głos pod `/voice` |
+| Gdzie zacząć | Chat 2.0 pod `/chat2` i opcjonalny Pilot | Czat pod `/chat`, głos pod `/voice` |
 | Co uruchamia | Osobny frontend i podzbiór wspólnego API do czatu, materiałów, głosu i wyboru modelu | Pełny frontend i API z obsługą agentów, narzędzi, konfiguracji i diagnostyki |
 | Tryby czatu | Direct i Normal | Direct, Normal i Complex |
 
@@ -120,7 +164,7 @@ Przykłady korzystają z pełnego zestawu zależności, żeby można było póź
 
 ## Architektura i rozwój
 
-Venom 1.10 korzysta z FastAPI, Next.js i Microsoft Agent Framework. Studio ma własny frontend i podzbiór współdzielonego API. Logika rozmów, kontrakty dostawców i dane środowiska są wspólne. W Direct odpowiedź trafia przez adapter wybranego modelu, a przepływy agentowe korzystają z orkiestracji i narzędzi. [Architektura backendu](docs/PL/BACKEND_ARCHITECTURE.md) · [Kontrakt MAF](docs/MAF_RUNTIME_CONTRACT.md)
+Venom 1.11 korzysta z FastAPI, Next.js i Microsoft Agent Framework. Studio ma własny frontend i podzbiór współdzielonego API. Logika rozmów, kontrakty dostawców i dane środowiska są wspólne. W Direct odpowiedź trafia przez adapter wybranego modelu, a przepływy agentowe korzystają z orkiestracji i narzędzi. [Architektura backendu](docs/PL/BACKEND_ARCHITECTURE.md) · [Kontrakt MAF](docs/MAF_RUNTIME_CONTRACT.md)
 
 ```text
 venom_core/

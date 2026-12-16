@@ -10,8 +10,7 @@ and a smaller FastAPI entry point: [Venom/Studio instructions](STUDIO.md).
 
 For the standalone application, use `make start-studio` and the matching
 `make stop-studio`. Return with `make start-venom` after stopping Studio.
-Explicit variants select their own frontend/API composition. Studio contains
-only the conversation routes and has no classic `/chat` link.
+Explicit variants select their own frontend/API composition. Studio offers Chat 2.0 and, with Smart Life enabled, [Remote](STUDIO.md) at `/chat2/pilot`. It has no classic `/chat` link.
 
 The optional route inside the existing `web-next` still uses
 `NEXT_PUBLIC_FEATURE_CHAT2`, default `false`. Set the exact string `true` for

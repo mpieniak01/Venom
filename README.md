@@ -1,4 +1,4 @@
-# Venom 1.10.0
+# Venom 1.11.0
 
 [![GitGuardian](https://img.shields.io/badge/security-GitGuardian-blue)](https://www.gitguardian.com/)
 [![OpenAPI Contract](https://img.shields.io/github/actions/workflow/status/mpieniak01/Venom/ci.yml?branch=main&logo=swagger&logoColor=white&label=OpenAPI%20Contract)](https://github.com/mpieniak01/Venom/actions/workflows/ci.yml)
@@ -9,11 +9,11 @@
 
 **Venom** is an open-source AI platform for technical work, automation, and model experiments, designed for a single operator. It brings together text and voice conversations, document and image analysis, memory, and agents that use tools. Start with a question about a document, inspect a repository, trace how a task ran, and keep useful results for later work.
 
-With local Ollama, the model and conversation data can stay on your machine. Full Venom provides tools, a knowledge graph, diagnostics, configuration, and learning experiments. In 1.10, **Studio** provides a separate Chat 2.0 app for everyday conversations, materials, and voice. Both variants share the selected environment's data.
+With local Ollama, the model and conversation data can stay on your machine. Full Venom provides tools, a knowledge graph, diagnostics, configuration, and learning experiments. **Studio** provides a separate Chat 2.0 app for everyday conversations, materials, and voice. Both variants share the selected environment's data.
 
-The project also helps investigate which models are useful in practice. We compare answer quality, tool use, speech, memory use, and latency. The Gemma and Omni reports below document the results and the scope of each evaluation.
+In **Chat 2.0**, open **Drafts** to resume an unsent message, use **Dictate** to edit a transcript before sending, or choose **Voice** for a spoken conversation. In Full, switch between **Classic** and **Compact** next to the palette and language selectors. [Display settings](docs/DASHBOARD_GUIDE.md)
 
-The `main` branch uses version **1.10.0**. Tagged downloads and release history are available under Published releases.
+The `main` branch uses version **1.11.0**. Tagged downloads and release history are available under Published releases.
 
 ## What Venom provides
 
@@ -22,16 +22,58 @@ The `main` branch uses version **1.10.0**. Tagged downloads and release history 
 | Conversation and materials | Text, attached text files and images, voice, thread history, and stopping a response. Supported inputs depend on the selected model. | Studio `/chat2`, Full `/chat` and `/voice`. [Chat 2.0](docs/CHAT_2.md) |
 | Agents and tools | Planning multi-step tasks, working with code and files, reviewing results, and diagnosing services within operator permissions. | Normal and Complex in Full. [Agent catalog](docs/SYSTEM_AGENTS_CATALOG.md) |
 | Knowledge and memory | Explicit notes, RAG retrieval, lessons, and a graph of memory and code relationships. Follow connections between files, functions, and agent experience. | `/brain`. [Memory guide](docs/MEMORY_LAYER_GUIDE.md) |
+| Avatar | Preview a 3D model and effects. **Save for conversations** shares the profile across classic chat, Chat 2.0 and Orb on this server. | Full `/avatar`. [Avatar guide](docs/AVATAR.md) |
 | Inspector | Request history, flow diagrams, tool steps, and telemetry to inspect what the system executed. | `/inspector`. [Operator workflow](docs/CHAT_OPERATOR.md) |
 | Workflows and configuration | Execution and service graphs, configuration plans, compatibility checks, applying changes, and restart requirements. | `/workflow-control` and `/config`. [Workflow Control](docs/THE_WORKFLOW_CONTROL.md) |
 | Models and benchmarks | Model and provider catalogs, runtime selection, and quality and speed measurements. | `/models` and `/benchmark`. [Models and integrations](docs/INTEGRATIONS_OVERVIEW.md) |
 | Model introspection | Inspect answers and available internal model signals alongside probe readiness. The scope depends on the runtime and configured probes. | `/inspector/model-introspection`. [Guide](docs/MODEL_INTROSPECTION_GUIDE.md) |
-| Academy and learning | Data conversion, dataset preparation, training run and adapter management, and self-learning workflows. Training requires a separately prepared environment and evaluation. | `/academy`. [Academy](docs/THE_ACADEMY.md) |
+| Academy and learning (optional) | Data conversion, dataset preparation, training run and adapter management, and self-learning workflows. Training requires a separately prepared environment and evaluation. | `/academy`. [Academy](docs/THE_ACADEMY.md) |
 | Extensions and integrations | MCP tools, service integrations, and modules installed from separate repositories through manifests. Rider-Pi is one example of a local extension. | [Integrations](docs/EXTERNAL_INTEGRATIONS.md) · [Optional modules](docs/MODULES_OPTIONAL_REGISTRY.md) |
 
 In agent workflows, Architect breaks down the task, Researcher gathers information, Coder prepares code, Critic reviews it, and Librarian works with files. The repository also includes Ghost for GUI automation and Apprentice for recording demonstrations. These functions depend on enabled components, permissions, and available tools. [Agent roles](docs/SYSTEM_AGENTS_CATALOG.md) · [GUI automation](docs/GHOST_AGENT.md) · [Learning from demonstrations](docs/THE_APPRENTICE.md)
 
+## Optional modules
+
+Full discovers installed extensions through their manifests. See the [module directory and setup](docs/MODULES_OPTIONAL_REGISTRY.md) for individual API and frontend settings.
+
+- **Smart Life** (`/smart-life`) connects Home Assistant devices, scenes, history and TV controls to Venom. Open **Remote** in Chat 2.0 at `/chat2/pilot`.
+- **Cooperation Lab** (`/cooperation-lab`) compares two sessions of one model in conversations and games. **Academy** (`/academy`) prepares datasets and trains adapters.
+- **Brand Studio** (`/brand-studio`) helps rank topics and draft posts for manual publication.
+- **Loona** (`/loona`) and **Rider-Pi** (`/rider`) provide controls for the corresponding robots.
+
 ## Explore the modules
+
+Local Venom 1.11, December 16, 2026. Chat shows a sample conversation. Select an image to enlarge it.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Chat 2.0</strong><br>
+      <a href="docs/assets/venom-111-chat2-en.jpeg"><img src="docs/assets/venom-111-chat2-en.jpeg" alt="Compact chat with a sample meeting agenda and voice controls" width="100%"></a><br>
+      Compact chat with a sample meeting agenda and voice controls
+    </td>
+    <td width="50%" valign="top">
+      <strong>Avatar</strong><br>
+      <a href="docs/assets/venom-111-avatar-en.jpeg"><img src="docs/assets/venom-111-avatar-en.jpeg" alt="Tripo 2 preview with the effect library" width="100%"></a><br>
+      Tripo 2 preview with the effect library
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Smart Life Remote</strong><br>
+      <a href="docs/assets/venom-111-pilot-en.jpeg"><img src="docs/assets/venom-111-pilot-en.jpeg" alt="Lights, air purifiers and TV controls in Chat 2.0" width="100%"></a><br>
+      Lights, air purifiers and TV controls in Chat 2.0
+    </td>
+    <td width="50%" valign="top">
+      <strong>Cooperation Lab</strong><br>
+      <a href="docs/assets/venom-111-cooperation-lab-en.jpeg"><img src="docs/assets/venom-111-cooperation-lab-en.jpeg" alt="Conversation experiment with model selection and turn limits" width="100%"></a><br>
+      Conversation experiment with model selection and turn limits
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>Earlier screenshots from Full 1.10</summary>
 
 These screenshots were captured on November 11, 2026 in a local Full 1.10 instance. They show stored data and test scenarios. Click an image to inspect it.
 
@@ -59,11 +101,13 @@ These screenshots were captured on November 11, 2026 in a local Full 1.10 instan
 
 </details>
 
+</details>
+
 ## Choose an application
 
 | | Venom Studio | Venom Full |
 | --- | --- | --- |
-| Where to start | Chat 2.0 at `/chat2` | Chat at `/chat`, voice at `/voice` |
+| Where to start | Chat 2.0 at `/chat2` and optional Remote | Chat at `/chat`, voice at `/voice` |
 | What it runs | A dedicated web app and a subset of the shared API for chat, materials, voice, and model selection | The full web app and API with agent workflows, tools, configuration, and diagnostics |
 | Chat modes | Direct and Normal | Direct, Normal, and Complex |
 
@@ -127,7 +171,7 @@ requests to the backend pause while the API restarts. Confirm recovery with
 
 ## Architecture and development
 
-Venom 1.10 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)
+Venom 1.11 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)
 
 ```text
 venom_core/

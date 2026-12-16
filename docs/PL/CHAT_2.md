@@ -10,8 +10,7 @@ Obie używają jednego kontrolera rozmowy, adapterów dostawców i historii wybr
 
 Osobną aplikację uruchamia `make start-studio`, a zatrzymuje `make stop-studio`.
 Powrót: po zatrzymaniu Studio użyj `make start-venom`. Jawne warianty wybierają
-własną kompozycję frontendu/API. Studio zawiera wyłącznie trasy rozmowy
-i nie ma linku do klasycznego `/chat`.
+własną kompozycję frontendu/API. Studio udostępnia Chat 2.0, a po włączeniu Smart Life także [Pilota](STUDIO.md) pod adresem `/chat2/pilot`. Nie ma linku do klasycznego `/chat`.
 
 Opcjonalna trasa w obecnym `web-next` nadal używa `NEXT_PUBLIC_FEATURE_CHAT2`,
 domyślnie `false`. Ustaw dokładnie `true` dla tego UI. Flaga trafia do buildu

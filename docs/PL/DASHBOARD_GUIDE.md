@@ -4,6 +4,8 @@ Dokument opisuje dashboard Next.js (`web-next`).
 
 [Instrukcja panelu Awatar](AVATAR.md) opisuje import modeli, mimikę, efekty i przywracanie zapisów w `/avatar`.
 
+W pełnym Venomie rozwiń **Klasyczny** obok palety i języka na górnym pasku. Na telefonie szukaj tego menu przy ustawieniach. Wybierz **Kompaktowy**, aby uzyskać prostokątne karty i mniejsze odstępy. W [Chat 2.0](CHAT_2.md) znajdziesz to menu w nagłówku, a na telefonie w **Opcjach**. Przeglądarka zapamiętuje styl dla tego samego adresu i portu. Zmiana stylu zachowuje paletę, język i uruchomiony wariant aplikacji.
+
 Szczegółowe źródła danych, testy i zasady SCC znajdziesz również w `docs/PL/FRONTEND_NEXT_GUIDE.md`.
 Inspector ma dwie odrebne sciezki:
 - Flow Inspector: `/inspector`

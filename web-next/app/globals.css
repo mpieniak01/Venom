@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
+@import "../components/chat/compact.css";
 
 /* Optional modules are mirrored by the frontend launcher into an ignored directory. */
 @source "../optional-modules";

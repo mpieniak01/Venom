@@ -133,6 +133,7 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       state.calls.push({ path, method }); state.calls = state.calls.slice(-600); save();
       const body = await bodyOf(input, init);
       if (path === "/api/v1/system/status") return json({ status: "ok", boot_id: "chat2-b07-boot", version: "fixture" });
+      if (path === "/api/v1/avatar/profile" && method === "GET") return json(null);
       if (path === "/api/v1/config/runtime") return json({ status: "success", config: { UI_THEME_DEFAULT: "venom-dark" } });
       if (path === "/api/v1/llm/native-text/state") return json({ selection: null, previous: null, persistent: false });
       if (path === "/api/v1/llm/native-text/catalog") return json({ adapters: [] });
@@ -354,6 +355,7 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
       "/api/v1/system/llm-servers/active", "/api/v1/chat/materials", "/api/v1/chat/materials/capabilities",
       "/api/v1/memory/session/chat2-b07-session-a",
       "/api/v1/llm/native-text/state", "/api/v1/llm/native-text/catalog",
+      "/api/v1/avatar/profile",
     ]);
     const startupPaths = state.calls.filter(call => call.method === "GET").map(call => call.path);
     const startupCount = startupPaths.length;
@@ -371,6 +373,36 @@ export default async function chat2Acceptance(page, baseURL, { localAdminOrigin 
     check(state.lastAcceptedWire.history.some(turn => turn.content === "B07 synthetic turn one"), "second turn carries the same conversation history");
     check(state.lastAcceptedWire.session_id === originalSession, "text turns retain their session identity");
     check(state.notes.length === 0, "Direct never automatically indexes the answer");
+    const density = await page.getByTestId("chat2-thread").evaluate(async thread => {
+      await document.fonts.ready;
+      const root = document.documentElement;
+      const previous = root.dataset.uiStyle;
+      const messages = thread.querySelectorAll("[data-conversation-message]");
+      const editor = document.querySelector(".studio-compose");
+      const measure = () => ({
+        height: messages[messages.length - 1].getBoundingClientRect().bottom - messages[0].getBoundingClientRect().top,
+        radius: getComputedStyle(messages[0]).borderRadius,
+        editorRadius: getComputedStyle(editor).borderRadius,
+        font: getComputedStyle(thread.querySelector("[data-conversation-body]")).fontSize,
+      });
+      try {
+        delete root.dataset.uiStyle;
+        const baseline = measure();
+        root.dataset.uiStyle = "compact";
+        const compact = measure();
+        root.dataset.uiStyle = "classic";
+        return { baseline, compact, classic: measure() };
+      } finally {
+        if (previous === undefined) delete root.dataset.uiStyle;
+        else root.dataset.uiStyle = previous;
+      }
+    });
+    check(density.compact.radius === "0px" && density.compact.editorRadius === "0px",
+      "compact messages and editor have square corners");
+    check(density.compact.height <= density.baseline.height * 0.85 && density.compact.font === density.baseline.font,
+      "compact thread saves at least 15% height without shrinking message text");
+    check(JSON.stringify(density.classic) === JSON.stringify(density.baseline),
+      "classic restores original thread and editor geometry");
     await lastAssistant.getByRole("button", { name: "Zapisz jako notatkę" }).click();
     await lastAssistant.getByRole("button", { name: "Zapisano notatkę" }).waitFor();
     const savedNote = (await fixture()).notes[0];

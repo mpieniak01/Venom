@@ -186,7 +186,7 @@ function renderPolicyBlockedNotice(input: {
   const { policyBlocked, userMessage, t } = input;
   if (!policyBlocked) return null;
   return (
-    <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3">
+    <div data-conversation-notice className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3">
       <div className="flex items-start gap-2">
         <span className="text-lg">🚫</span>
         <div className="flex-1">
@@ -251,7 +251,7 @@ function renderBubbleFooter(input: {
     <div data-conversation-footer className="mt-4 border-t border-white/10 pt-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
         {footerActions && (
-          <span className="flex items-center gap-2">{footerActions}</span>
+          <span data-conversation-actions className="flex items-center gap-2">{footerActions}</span>
         )}
         {forcedLabel && <Badge tone="neutral">{forcedLabel}</Badge>}
         {sourceLabel && <Badge tone="neutral">{sourceLabel}</Badge>}
@@ -358,6 +358,7 @@ export function ConversationBubble({
 
   return (
     <div
+      data-conversation-message={role}
       data-testid={isUser ? "conversation-bubble-user" : "conversation-bubble-assistant"}
       className={`w-full min-w-0 overflow-hidden rounded-3xl border px-4 py-3 text-left text-sm shadow-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500/50 ${isUser
         ? "ml-auto border-violet-500/40 bg-gradient-to-r from-violet-500/20 via-violet-500/10 to-transparent text-violet-50"
@@ -368,7 +369,7 @@ export function ConversationBubble({
         <span>{isUser ? t("cockpit.chatLabels.user") : "Venom"}</span>
         <span>{timeLabel}</span>
       </div>
-      <div className="mt-3 min-w-0 overflow-hidden text-[15px] leading-relaxed text-white">
+      <div data-conversation-body className="mt-3 min-w-0 overflow-hidden text-[15px] leading-relaxed text-white">
         {showComputationLabel && (
           <p className="mb-2 text-xs uppercase tracking-[0.35em] text-emerald-200/80">
             {t("cockpit.chatLabels.computationResult")}

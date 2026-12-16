@@ -360,3 +360,89 @@
   color: var(--s-ink);
   text-decoration-thickness: 2px;
 }
+
+/* Studio controls are also rendered in a portalled mobile sheet. */
+[data-ui-style="compact"] :is(
+  .studio-brand, .studio-welcome-mark, .studio-area-link, .studio-icon,
+  .studio-button, .studio-model-line select, .studio-chip, .studio-session,
+  .studio-message-mobile-actions summary
+) {
+  border-radius: var(--ui-control-radius);
+}
+
+[data-ui-style="compact"] :is(
+  .studio-compose, .studio-error, .studio-detail-card, .studio-turn-cost,
+  .studio-file-list li, .studio-preview, .studio-voice, .studio-materials,
+  .studio-mobile-sheet, .studio-mobile-engine, .studio-mobile-advanced,
+  .studio-operation-simulator
+) {
+  border-radius: 0;
+}
+
+[data-ui-style="compact"] .studio-thread {
+  gap: var(--ui-thread-gap);
+  padding-block: var(--ui-panel-padding);
+}
+
+[data-ui-style="compact"] .studio-compose {
+  box-shadow: none;
+  padding: 6px 8px;
+}
+
+[data-ui-style="compact"] .studio-compose:focus-within {
+  border-color: var(--s-accent);
+}
+
+[data-ui-style="compact"] .studio-turn-cost {
+  padding: 4px 0;
+  border: 0;
+}
+
+[data-ui-style="compact"] :is(.studio-error, .studio-materials [role="alert"]) {
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--tone-danger-border);
+  color: var(--tone-danger-text);
+  background: var(--tone-danger-bg);
+}
+
+[data-ui-style="compact"] :is(.studio-preview, .studio-file-list li, .studio-session) {
+  padding: 8px;
+}
+
+[data-ui-style="compact"] .studio-voice {
+  padding: var(--ui-panel-padding);
+}
+
+@media (width > 800px) {
+  [data-ui-style="compact"] .studio-rail {
+    padding-top: 12px;
+    gap: 8px;
+  }
+
+  [data-ui-style="compact"] :is(.studio-top, .studio-models) {
+    padding: 8px 16px;
+  }
+
+  [data-ui-style="compact"] :is(.studio-model-info, .studio-compose-footer) {
+    margin-top: 4px;
+  }
+
+  [data-ui-style="compact"] .studio-compose-wrap {
+    padding-block: 4px 8px;
+  }
+
+  [data-ui-style="compact"] :is(.studio-materials, .studio-history) {
+    padding: var(--ui-panel-padding);
+    gap: 8px;
+  }
+}
+
+@media (width <= 800px), (pointer: coarse) {
+  [data-ui-style="compact"] :is(
+    .studio-button, .studio-icon, .studio-chip, .studio-session, .studio-copy,
+    .studio-model-line select, .studio-language select
+  ) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

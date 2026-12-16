@@ -107,4 +107,6 @@ const getContextMock = function getContext(this: HTMLCanvasElement, contextId: s
 window.HTMLCanvasElement.prototype.getContext =
   getContextMock as HTMLCanvasElement["getContext"];
 
+window.HTMLElement.prototype.scrollIntoView ??= () => {};
+
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

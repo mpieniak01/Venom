@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { UiStylePicker } from "@/components/ui/ui-style-picker";
 import { useMetrics, useQueueStatus } from "@/hooks/use-api";
 import { useTelemetryFeed } from "@/hooks/use-telemetry";
 import { useLanguage, useTranslation } from "@/lib/i18n";
@@ -25,7 +26,6 @@ import { getTelemetryContent, type TelemetryTab } from "./mobile-nav-helpers";
 
 export function MobileNav() {
   const [open, setOpen] = useState(false);
-  const [drawer, setDrawer] = useState<HTMLDivElement | null>(null);
   const t = useTranslation();
   const pathname = usePathname();
   const { language } = useLanguage();
@@ -56,14 +56,6 @@ export function MobileNav() {
         </Button>
       </SheetTrigger>
       <SheetContent
-        ref={setDrawer}
-        onEscapeKeyDown={(event) => {
-          if (event.target instanceof Element && event.target.closest(
-            '[role="listbox"], button[aria-haspopup="listbox"][aria-expanded="true"]',
-          )) {
-            event.preventDefault();
-          }
-        }}
         className="ui-mobile-nav glass-panel flex min-h-0 flex-col overflow-hidden overscroll-contain border-[color:var(--ui-border)] bg-[color:var(--bg-panel)] !px-4 !pt-[max(0.75rem,env(safe-area-inset-top))] !pb-[max(1rem,env(safe-area-inset-bottom))] text-[color:var(--text-primary)]"
         closeClassName="right-2 top-[max(0.75rem,env(safe-area-inset-top))] grid size-11 place-items-center"
       >
@@ -75,8 +67,8 @@ export function MobileNav() {
             {t("mobileNav.navTitle")}
           </SheetTitle>
           <div className="flex shrink-0 gap-1" data-testid="mobile-nav-preferences">
-            <ThemeSwitcher compact portalContainer={drawer} />
-            <LanguageSwitcher compact portalContainer={drawer} />
+            <ThemeSwitcher compact />
+            <LanguageSwitcher compact />
           </div>
           <SheetDescription className="sr-only">{t("mobileNav.navDescription")}</SheetDescription>
         </SheetHeader>
@@ -89,7 +81,10 @@ export function MobileNav() {
         </div>
 
         <footer className="mt-2 shrink-0 space-y-1.5 border-t border-[color:var(--ui-border)] pt-2">
-          <SettingsLink {...navigationProps} />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <SettingsLink {...navigationProps} />
+            <UiStylePicker showLabel />
+          </div>
           <SidebarStatusDock mobile systemDetails={<MobileSystemDetails />} />
         </footer>
       </SheetContent>

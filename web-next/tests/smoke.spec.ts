@@ -304,8 +304,10 @@ test.describe("Venom Next Cockpit Smoke", () => {
 
     const menuButton = topBar.getByRole("button", { name: /nawig|nav|menü/i });
     await menuButton.click();
+    const drawer = page.getByRole("dialog");
     await expect(preferences.getByTestId("topbar-theme-switcher")).toBeVisible();
-    const mobileStyle = preferences.getByTestId("ui-style-picker");
+    const mobileStyle = drawer.getByTestId("ui-style-picker");
+    await expect(mobileStyle).toHaveText(/^(Klasyczny|Classic|Klassisch)$/);
     await expect(mobileStyle).toBeInViewport({ ratio: 1 });
     const target = await mobileStyle.boundingBox();
     expect(target?.width).toBeGreaterThanOrEqual(44);
@@ -313,10 +315,10 @@ test.describe("Venom Next Cockpit Smoke", () => {
     await mobileStyle.click();
     await page.getByTestId("ui-style-option-compact").click();
     await expect(page.locator("html")).toHaveAttribute("data-ui-style", "compact");
+    await expect(mobileStyle).toHaveText(/^(Kompaktowy|Compact|Kompakt)$/);
     await mobileStyle.click();
     await page.getByTestId("ui-style-option-classic").click();
 
-    const drawer = page.getByRole("dialog");
     const groups = drawer.getByRole("navigation").getByRole("button");
     await expect(groups).toHaveCount(3);
     await expect(groups.first()).toHaveAttribute("aria-expanded", "true");
@@ -325,15 +327,16 @@ test.describe("Venom Next Cockpit Smoke", () => {
 
     const mobileTheme = preferences.getByTestId("topbar-theme-switcher");
     await mobileTheme.press("Enter");
-    await expect(drawer.getByRole("listbox").getByRole("option").first()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("listbox").getByRole("option").first()).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
-    await expect(drawer.getByRole("listbox")).toBeHidden();
+    await expect(page.getByRole("listbox")).toBeHidden();
     await expect(mobileTheme).toBeFocused();
     const status = drawer.getByTestId("system-status-panel");
     await expect(status).toBeInViewport({ ratio: 1 });
     await status.click();
     const telemetry = page.getByRole("dialog").filter({ hasText: /Mini terminal|Mini-Terminal/i });
     await expect(telemetry).toBeVisible();
+    await expect(telemetry.locator(":focus")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(telemetry).toBeHidden();
     await expect(status).toBeFocused();

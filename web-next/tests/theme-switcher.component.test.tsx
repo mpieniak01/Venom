@@ -3,6 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ThemeSwitcher } from "../components/layout/theme-switcher";
+import { UiStylePicker } from "../components/ui/ui-style-picker";
 import { ThemeProvider } from "../lib/theme";
 import { LanguageProvider } from "../lib/i18n";
 import { THEME_STORAGE_KEY } from "../lib/theme-registry";
@@ -23,15 +24,24 @@ describe("ThemeSwitcher", () => {
   it("persists both styles without changing the palette", () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, "venom-light");
     window.localStorage.setItem(UI_STYLE_STORAGE_KEY, "invalid");
-    render(<ThemeProvider><LanguageProvider><ThemeSwitcher /></LanguageProvider></ThemeProvider>);
+    render(
+      <ThemeProvider>
+        <LanguageProvider>
+          <ThemeSwitcher />
+          <UiStylePicker showLabel />
+        </LanguageProvider>
+      </ThemeProvider>,
+    );
     const picker = screen.getByRole("combobox", { name: "Styl interfejsu" });
     assert.equal(picker.dataset.style, "classic");
-    for (const value of ["compact", "classic"]) {
+    assert.equal(picker.textContent, "Klasyczny");
+    for (const [value, label] of [["compact", "Kompaktowy"], ["classic", "Klasyczny"]]) {
       fireEvent.keyDown(picker, { key: "ArrowDown" });
       fireEvent.click(screen.getByTestId(`ui-style-option-${value}`));
       assert.equal(document.documentElement.dataset.uiStyle, value);
       assert.equal(window.localStorage.getItem(UI_STYLE_STORAGE_KEY), value);
       assert.equal(window.localStorage.getItem(THEME_STORAGE_KEY), "venom-light");
+      assert.equal(picker.textContent, label);
     }
   });
 
@@ -45,7 +55,7 @@ describe("ThemeSwitcher", () => {
     );
 
     await act(async () => {
-      screen.getByTestId("topbar-theme-switcher").click();
+      fireEvent.keyDown(screen.getByTestId("topbar-theme-switcher"), { key: "ArrowDown" });
     });
 
     assert.ok(screen.getByTestId("theme-option-venom-dark"));
@@ -62,7 +72,7 @@ describe("ThemeSwitcher", () => {
     );
 
     await act(async () => {
-      screen.getByTestId("topbar-theme-switcher").click();
+      fireEvent.keyDown(screen.getByTestId("topbar-theme-switcher"), { key: "ArrowDown" });
     });
 
     await act(async () => {

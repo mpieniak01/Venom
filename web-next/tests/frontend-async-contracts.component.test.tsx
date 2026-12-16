@@ -102,7 +102,7 @@ describe("detached initialization preserves its error boundary", () => {
 describe("decorative language flags", () => {
   it("keeps the named control and hides its decorative flag", async () => {
     render(<LanguageProvider><LanguageSwitcher /></LanguageProvider>);
-    const button = screen.getByRole("button", { name: /language|język|sprache/i });
+    const button = screen.getByRole("combobox", { name: /language|język|sprache/i });
     assert.ok(button.textContent?.match(/PL|EN|DE/));
     const flag = button.querySelector('svg[viewBox="0 0 24 16"]');
     assert.ok(flag);

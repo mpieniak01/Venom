@@ -5,19 +5,32 @@
   align-items: center;
   justify-content: space-between;
   width: auto;
-  min-width: 36px;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 8px;
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-control-radius, 10px);
   color: var(--text-primary);
   font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .ui-select.ui-preference-picker:hover { background: var(--ui-surface-hover); }
 .ui-select.ui-preference-picker:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+@media (pointer: fine) {
+  .ui-top-bar .ui-top-bar-preferences .ui-select.ui-preference-picker {
+    height: var(--topbar-preference-height, 34px);
+    min-height: var(--topbar-preference-height, 34px);
+    padding-block: 0;
+  }
+}
+
 .ui-menu.ui-preference-menu {
   z-index: 100;
-  min-width: min(13rem, calc(100vw - 16px));
+  width: max(13rem, var(--radix-select-trigger-width));
+  min-width: 0;
+  max-width: var(--radix-select-content-available-width);
   max-height: var(--radix-select-content-available-height);
   border-color: var(--ui-border-strong);
   background: var(--bg-base);
@@ -50,6 +63,7 @@ html[data-ui-style="compact"] {
     box-shadow: none;
     backdrop-filter: none;
   }
+  .ui-top-bar-preferences { --topbar-preference-height: 26px; }
 
   :is(.ui-panel, .ui-card, .ui-kpi, .ui-list-card, .ui-empty, .ui-accordion,
       .ui-top-bar, .ui-status-bar, .ui-menu, .ui-dialog, .ui-sheet, .ui-commands,

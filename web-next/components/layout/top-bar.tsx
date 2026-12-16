@@ -6,6 +6,7 @@ import { Sparkles, BellRing, Cpu, Command as CommandIcon, Rows, ServerCog } from
 import { cn } from "@/lib/utils";
 import { ConversationAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
 import { Button } from "@/components/ui/button";
+import { UiStylePicker } from "@/components/ui/ui-style-picker";
 import { MobileNav } from "./mobile-nav";
 import { StatusPills, type StatusPillsInitialData } from "./status-pills";
 import { LanguageSwitcher } from "./language-switcher";
@@ -125,8 +126,9 @@ export function TopBar({ initialStatusData }: Readonly<{ initialStatusData?: Sta
               {t("topBar.commandCenter")}
             </span>
           </Button>
-          <div className="hidden lg:contents">
+          <div className="ui-top-bar-preferences hidden shrink-0 items-center gap-2 lg:flex">
             <ThemeSwitcher />
+            <UiStylePicker showLabel />
             <LanguageSwitcher />
           </div>
         </div>

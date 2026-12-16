@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
-import { Globe } from "lucide-react";
 import { useLanguage, useTranslation, type LanguageCode } from "@/lib/i18n";
-import { SelectMenu, type SelectMenuOption } from "@/components/ui/select-menu";
+import { isLanguageCode } from "@/lib/i18n/preferences";
+import { PreferenceSelect } from "@/components/ui/preference-select";
+import { SelectItem } from "@/components/ui/select";
 
 const LANGUAGE_OPTIONS = [
-  { code: "pl", flag: "🇵🇱", label: "PL", name: "Polski" },
-  { code: "en", flag: "🇬🇧", label: "EN", name: "English" },
-  { code: "de", flag: "🇩🇪", label: "DE", name: "Deutsch" },
+  { code: "pl", name: "Polski" },
+  { code: "en", name: "English" },
+  { code: "de", name: "Deutsch" },
 ] as const;
 
 function FlagIcon({ code }: Readonly<{ code: LanguageCode }>) {
@@ -45,61 +45,35 @@ function FlagIcon({ code }: Readonly<{ code: LanguageCode }>) {
 }
 
 export function LanguageSwitcher({
-  className,
   compact = false,
-  portalContainer,
 }: Readonly<{
-  className?: string;
   compact?: boolean;
-  portalContainer?: HTMLElement | null;
 }>) {
   const { language, setLanguage } = useLanguage();
   const t = useTranslation();
-  const options = useMemo<SelectMenuOption[]>(
-    () =>
-      LANGUAGE_OPTIONS.map((option) => ({
-        value: option.code,
-        label: option.label,
-        description: option.name,
-        icon: <FlagIcon code={option.code} />,
-      })),
-    [],
-  );
-  const currentLanguage = useMemo(
-    () => {
-      return options.find((option) => option.value === language) ?? options[0];
-    },
-    [language, options],
-  );
+  const current = LANGUAGE_OPTIONS.find(option => option.code === language) ?? LANGUAGE_OPTIONS[0];
 
   return (
-    <SelectMenu
-      value={language}
-      options={options}
-      onChange={(value) => setLanguage((value as LanguageCode) || "pl")}
-      ariaLabel={t("common.switchLanguage")}
-      className={className}
-      portalContainer={portalContainer}
-      menuWidth={compact ? "content" : "trigger"}
-      buttonClassName={compact ? "h-11 min-w-11 justify-center gap-1 px-1.5" : undefined}
-      renderButton={() => (
+    <PreferenceSelect
+      value={current.code}
+      onValueChange={value => {
+        if (isLanguageCode(value)) setLanguage(value);
+      }}
+      label={t("common.switchLanguage")}
+      currentLabel={current.name}
+      testId="topbar-language-switcher"
+      trigger={
         <>
-          {!compact && <Globe className="h-4 w-4 text-[color:var(--primary)]" aria-hidden />}
-          {currentLanguage?.icon}
-          {!compact && <span>{currentLanguage?.label}</span>}
+          <FlagIcon code={current.code} />
+          {!compact && <span>{current.code.toUpperCase()}</span>}
         </>
-      )}
-      renderOption={(option) => (
-        <>
-          {option.icon}
-          <div className="flex flex-col text-left">
-            <span className="text-xs uppercase tracking-[0.3em] text-[color:var(--ui-muted)]">
-              {option.label}
-            </span>
-            <span className="text-sm">{option.description}</span>
-          </div>
-        </>
-      )}
-    />
+      }
+    >
+      {LANGUAGE_OPTIONS.map(({ code, name }) => (
+        <SelectItem key={code} value={code}>
+          <span className="flex items-center gap-2"><FlagIcon code={code} />{name}</span>
+        </SelectItem>
+      ))}
+    </PreferenceSelect>
   );
 }

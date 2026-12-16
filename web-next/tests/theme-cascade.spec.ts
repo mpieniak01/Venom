@@ -144,13 +144,26 @@ for (const theme of ["venom-dark", "venom-light"]) {
     const classicRadius = await trigger.evaluate((node) => getComputedStyle(node).borderRadius);
 
     const stylePicker = bar.getByTestId("ui-style-picker");
+    const languagePicker = bar.getByTestId("topbar-language-switcher");
+    const commandCenter = bar.getByTestId("topbar-command-center");
+    const actionHeight = () => commandCenter.evaluate((node) => getComputedStyle(node).height);
+    for (const picker of [trigger, stylePicker, languagePicker]) {
+      await expect(picker).toHaveCSS("height", await actionHeight());
+      await expect(picker).toHaveCSS("border-radius", classicRadius);
+      await expect(picker).toHaveCSS("font-weight", "600");
+    }
+    await expect(stylePicker).toHaveText(/^(Klasyczny|Classic|Klassisch)$/);
     await trigger.press("Tab");
     await expect(stylePicker).toBeFocused();
     await expect(stylePicker).toHaveCSS("outline-style", "solid");
     await stylePicker.press("ArrowDown");
     await page.getByTestId("ui-style-option-compact").click();
+    await expect(stylePicker).toHaveText(/^(Kompaktowy|Compact|Kompakt)$/);
     await expect(stylePicker).toBeFocused();
-    await expect(trigger).toHaveCSS("border-radius", "2px");
+    for (const picker of [trigger, stylePicker, languagePicker]) {
+      await expect(picker).toHaveCSS("height", await actionHeight());
+      await expect(picker).toHaveCSS("border-radius", "2px");
+    }
     await expect(bar).toHaveCSS("backdrop-filter", "none");
     await trigger.press("ArrowDown");
     const menu = page.getByRole("listbox");
@@ -158,6 +171,12 @@ for (const theme of ["venom-dark", "venom-light"]) {
     await expect(menu.locator(":focus")).toHaveCSS("outline-style", "solid");
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
+
+    await languagePicker.press("ArrowDown");
+    await expect(menu).toHaveCSS("border-radius", "0px");
+    await menu.getByRole("option", { name: "English" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(languagePicker).toBeFocused();
 
     const commands = bar.getByTestId("topbar-command");
     await commands.click();

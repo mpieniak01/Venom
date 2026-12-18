@@ -183,6 +183,27 @@ function addProjectedUv(
   });
 }
 
+// Imported bounds can assume that morph weights sum to one. A full blink
+// drives both eyelids together, so also include the fully closed pose.
+function includeClosedEyes(mesh: Mesh, bindings: AvatarMorph[]) {
+  const lids = bindings.filter(binding => binding.channel === "blink");
+  if (lids.length < 2) return;
+  const geometry = mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds) return;
+  const previous = lids.map(({ weights, index }) => weights[index]);
+  const vertex = new Vector3();
+  try {
+    for (const { weights, index } of lids) weights[index] = 1;
+    for (let i = 0; i < geometry.attributes.position.count; i++) {
+      bounds.expandByPoint(mesh.getVertexPosition(i, vertex));
+    }
+  } finally {
+    lids.forEach(({ weights, index }, i) => { weights[index] = previous[i]; });
+  }
+}
+
 function collectFaceBindings(
   originals: ReadonlyMap<Mesh, Material | Material[]>,
   nativeUv: ReadonlySet<Mesh>,
@@ -192,7 +213,9 @@ function collectFaceBindings(
   const morphs: AvatarMorph[] = [];
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {
-    morphs.push(...facialMorphs(mesh));
+    const bindings = facialMorphs(mesh);
+    includeClosedEyes(mesh, bindings);
+    morphs.push(...bindings);
     if (mesh === faceMesh || !nativeUv.has(mesh) || mesh.name === mouthInteriorMeshName) continue;
     const matches = new Map<Material, AvatarFaceRegion>();
     for (const material of [original].flat()) {

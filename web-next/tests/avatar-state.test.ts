@@ -343,6 +343,22 @@ it("keeps authored jaw and blink channels intact and leaves unknown meshes alone
   assert.equal(mesh.geometry.morphAttributes.position, targets);
 });
 
+it("includes the combined eyelid displacement in the cached portrait bounds", () => {
+  const geometry = new PlaneGeometry();
+  geometry.computeBoundingBox();
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = ["eyeBlinkLeft", "eyeBlinkRight"].map(name => {
+    const target = new Float32BufferAttribute(new Float32Array(12), 3);
+    target.name = name;
+    target.setZ(0, 0.125);
+    return target;
+  });
+  const mesh = new Mesh(geometry);
+  prepareAvatarModel(mesh);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  assert.ok(geometry.boundingBox && geometry.boundingBox.max.z >= 0.25);
+});
+
 it("accepts supported, nonempty 3D model files", () => {
   assert.equal(isAvatarModelFile(new File(["model"], "head.GLB")), true);
   assert.equal(isAvatarModelFile(new File(["model"], "head.obj")), true);

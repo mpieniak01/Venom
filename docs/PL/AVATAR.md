@@ -193,7 +193,7 @@ PYTHONPATH="$patch_dir/python" .venv/bin/python -m piper.patch_voice_with_alignm
 
 ### Sterowanie z tej samej strony
 
-Gdy `AvatarStudio` jest zamontowany, można wywołać metodę lub wysłać zdarzenie na `window`. Poniższe polecenia kolejno uruchamiają animację mówienia i przywracają spoczynek. Wykonaj je osobno.
+Gdy `AvatarStudio` jest zamontowany, można wywołać metodę lub wysłać zdarzenie na `window`. Poniższe polecenia kolejno ustawiają stan mówienia i przywracają spoczynek. Wykonaj je osobno.
 
 ```js
 window.venomAvatar?.update({ state: "SPEAKING", jaw: null, blink: null })
@@ -205,7 +205,7 @@ window.dispatchEvent(new CustomEvent("venom:avatar", {
 }))
 ```
 
-Stany to `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` i `OFFLINE`. Pola `jaw` i `blink` przyjmują liczby w skali 0–1, np. `jaw: 0.5` odpowiada 50%. Liczby skończone są ograniczane do tego zakresu. `null` włącza automatykę danego kanału. Pominięte i niepoprawne wartości zachowują poprzedni stan. Samo `SPEAKING` nie odtwarza dźwięku.
+Stany to `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` i `OFFLINE`. Pola `jaw` i `blink` przyjmują liczby w skali 0–1, np. `jaw: 0.5` odpowiada 50%. Liczby skończone są ograniczane do tego zakresu. `null` włącza automatykę danego kanału. Pominięte i niepoprawne wartości zachowują poprzedni stan. Po ustawieniu samego `SPEAKING` żuchwa w trybie automatycznym pozostaje zamknięta i nie słychać dźwięku. Odtwórz próbkę Pipera, aby zsynchronizować ruch ust z mową. Ruch rytmiczny jest dostępny w porównaniu ruchu ust.
 
 ### Dane i rozszerzanie
 

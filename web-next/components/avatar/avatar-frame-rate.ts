@@ -3,12 +3,13 @@ import { avatarLighting, studioBlinkDelay, type AvatarDisplay, type AvatarState 
 // Milliseconds until the next visible change. An infinite delay sleeps until
 // the preview is invalidated by input, a new display or a scene change.
 export function studioFrameDelay(display: Pick<AvatarDisplay,
-  "state" | "jaw" | "blink" | "compareEffects" | "playComparedEffects" | "speed" | "surface">,
+  "state" | "jaw" | "blink" | "compareEffects" | "playComparedEffects" | "speed" | "surface" | "getSpeechJaw">,
   elapsed: number, effect: boolean, transitioning: boolean, hasBlink: boolean, hasJaw: boolean,
 ) {
   if (display.state === "OFFLINE") return transitioning ? 1000 / 36 : Infinity;
   const liveFace = !display.compareEffects;
-  if (liveFace && display.state === "SPEAKING" && display.jaw === null && hasJaw) return 1000 / 72;
+  const animatedJaw = liveFace || !!display.getSpeechJaw;
+  if (animatedJaw && display.state === "SPEAKING" && display.jaw === null && hasJaw) return 1000 / 72;
   const animated = effect && display.speed > 0 && (liveFace || display.playComparedEffects);
   if (transitioning || (animated && display.state !== "IDLE")) return 1000 / 36;
   if (animated) return 1000 / (display.surface || display.speed > 0.5 ? 24 : 18);

@@ -1155,9 +1155,11 @@ html[data-theme="venom-light"] body::after {
   [data-glass="true"][data-flow="thinking"] .voice-halo-layer.animate-orb-thinking {
     animation: none;
     transform: scale(1.12);
-    transition: transform 500ms ease-in-out;
+    transition: transform 500ms ease-in-out, opacity 250ms ease-out;
   }
-  [data-glass="true"][data-flow="tts"] .voice-halo-layer { transition: transform 350ms ease-out; }
+  [data-glass="true"][data-flow="tts"] .voice-halo-layer {
+    transition: transform 350ms ease-out, opacity 250ms ease-out;
+  }
   [data-glass="true"][data-flow="recording"] .voice-mic {
     transition: opacity 180ms ease-out, scale 300ms, border-color 300ms, box-shadow 300ms;
   }

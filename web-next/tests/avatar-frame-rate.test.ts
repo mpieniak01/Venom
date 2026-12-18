@@ -231,6 +231,11 @@ it("sleeps on static Studio materials, paused comparisons and settled offline po
   assert.equal(delay({ ...idle, surface: "cyber" }), 1000 / 24);
   assert.equal(delay({ ...idle, state: "THINKING" }), 1000 / 36);
   assert.equal(delay({ ...idle, state: "SPEAKING" }, false), 1000 / 72);
+  const paused = { ...idle, state: "SPEAKING", compareEffects: true } as const;
+  assert.equal(delay(paused), Infinity);
+  const playing = { ...paused, getSpeechJaw: () => 0.6 };
+  assert.equal(delay(playing), 1000 / 72);
+  assert.equal(delay({ ...playing, jaw: 0 }), Infinity);
 });
 
 it("wakes a static face for automatic blinks only when the model supports them", () => {

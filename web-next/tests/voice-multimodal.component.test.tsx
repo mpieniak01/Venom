@@ -4,6 +4,7 @@ import { it, type TestContext } from "node:test";
 import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConversationAvatarControlSlot, ConversationAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
+import { watchAvatar } from "../lib/avatar/conversation-profile";
 import { VoiceCommandCenter } from "../components/voice/voice-command-center";
 
 class VoiceSocket {
@@ -115,6 +116,7 @@ function installVoiceEnvironment(test: TestContext, ttsModelRequest?: (init?: Re
 
 it("stops avatar profile work on minimize and remembers a closed window across mounts", async test => {
   installVoiceEnvironment(test);
+  test.after(replaceProperty(document, "hidden", false));
   const requests: AbortSignal[] = [];
   const original = globalThis.fetch;
   test.after(replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
@@ -146,6 +148,35 @@ it("stops avatar profile work on minimize and remembers a closed window across m
   fireEvent.click(screen.getByRole("button", { name: "Pokaż awatara" }));
   await screen.findByTestId("conversation-avatar");
   assert.equal(requests.length, count + 2);
+});
+
+it("reuses the current profile assets across watcher restarts until the revision changes", async test => {
+  test.after(replaceProperty(document, "hidden", false));
+  let revision = "a";
+  let downloads = 0;
+  let changes = 0;
+  const saved = { current: undefined as string | null | undefined };
+  test.after(replaceProperty(globalThis, "fetch", async (url: string) => {
+    if (url.includes("/assets/")) {
+      downloads++;
+      return new Response("mesh");
+    }
+    return Response.json({ revision, profile: { appearance: {} }, assets: { model: "head.glb" } });
+  }));
+  const start = () => watchAvatar(() => { changes++; }, true, () => assert.fail("profile unavailable"), saved);
+  const first = start();
+  test.after(first);
+  await waitFor(() => assert.equal(changes, 1));
+  first();
+  const resumed = start();
+  test.after(resumed);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(changes, 1);
+  assert.equal(downloads, 1);
+  revision = "b";
+  fireEvent.focus(window);
+  await waitFor(() => assert.equal(changes, 2));
+  assert.equal(downloads, 2);
 });
 
 it("keeps Orb voice available with its avatar disabled", async (test) => {
@@ -186,15 +217,20 @@ it("streams every chunk without rendering the closed diagnostics and stays busy 
   }
   assert.equal(commits, before);
   assert.deepEqual(socket.sent.slice(-3), chunks);
+  test.mock.timers.enable({ apis: ["setTimeout"] });
   await act(async () => fireEvent.pointerUp(record));
   assert.ok(socket.sent.at(-2) instanceof window.Blob);
   assert.equal(JSON.parse(socket.sent.at(-1) as string).command, "stop_recording");
+  act(() => test.mock.timers.tick(1500));
+  test.mock.timers.reset();
+  assert.deepEqual(busy, [false, true]);
   await act(async () => socket.receive({ type: "processing", status: "stt" }));
   assert.deepEqual(busy, [false, true]);
   await act(async () => socket.receive({ type: "complete" }));
   assert.deepEqual(busy, [false, true, false]);
   fireEvent.click(screen.getByLabelText(/diagnostyka dev/i));
   assert.ok(await screen.findByText("Chunki: 4"));
+  assert.ok(screen.getByText("media:5B"));
 });
 
 it("plays identical signed PCM16 samples with native and fallback Base64 decoding", async (test) => {

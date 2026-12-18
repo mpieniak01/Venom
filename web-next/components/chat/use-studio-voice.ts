@@ -81,16 +81,19 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
     const current = playback.current;
     if (!current) return;
     if (options.animateAvatar === false) {
+      current.decoding?.abort();
+      current.decoding = undefined;
       current.envelope = undefined;
       return;
     }
-    if (!audioPlaying || current.envelope) return;
+    if (!audioPlaying || current.envelope || current.decoding) return;
     const controller = new AbortController();
     current.decoding = controller;
     void decodeStudioVoiceEnvelope(current.blob, controller.signal).then(envelope => {
       if (!controller.signal.aborted) current.envelope = envelope;
-    }).catch(() => undefined);
-    return () => controller.abort();
+    }).catch(() => undefined).finally(() => {
+      if (current.decoding === controller) current.decoding = undefined;
+    });
   }, [audioPlaying, options.animateAvatar]);
   const getSpeechJaw = useCallback(() => {
     const current = playback.current;

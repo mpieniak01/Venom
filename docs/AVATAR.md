@@ -194,7 +194,7 @@ PYTHONPATH="$patch_dir/python" .venv/bin/python -m piper.patch_voice_with_alignm
 
 ### Same-page control
 
-While `AvatarStudio` is mounted, call the method or dispatch an event on `window`. Run these examples separately to start the speaking animation and return to idle.
+While `AvatarStudio` is mounted, call the method or dispatch an event on `window`. Run these examples separately to select the speaking state and return to idle.
 
 ```js
 window.venomAvatar?.update({ state: "SPEAKING", jaw: null, blink: null })
@@ -206,7 +206,7 @@ window.dispatchEvent(new CustomEvent("venom:avatar", {
 }))
 ```
 
-States are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` and `OFFLINE`. The `jaw` and `blink` fields use the 0–1 scale, so `jaw: 0.5` means 50%. Finite values are clamped to this range. `null` releases a channel to automatic control. Missing or invalid values leave the corresponding field unchanged. Setting `SPEAKING` alone produces no sound.
+States are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `SWARM`, `ERROR` and `OFFLINE`. The `jaw` and `blink` fields use the 0–1 scale, so `jaw: 0.5` means 50%. Finite values are clamped to this range. `null` releases a channel to automatic control. Missing or invalid values leave the corresponding field unchanged. Setting `SPEAKING` alone leaves the automatic jaw closed and produces no sound. Play the Piper sample for synchronized mouth movement. Rhythmic motion is available in the lip comparison.
 
 ### Storage and extensions
 

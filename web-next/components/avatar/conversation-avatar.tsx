@@ -35,11 +35,12 @@ const defaultAvatar: ResolvedProfile = {
 
 function useConversationAvatar(active: boolean) {
   const [avatar, setAvatar] = useState<ResolvedProfile>();
+  const revision = useRef<string | null | undefined>(undefined);
   useEffect(() => active ? watchAvatar((shared) => {
     if (!shared) return setAvatar(defaultAvatar);
     const { profile, model } = shared;
     setAvatar({ profile, source: model ?? tripo.url });
-  }, true, () => setAvatar(previous => previous ?? defaultAvatar)) : undefined, [active]);
+  }, true, () => setAvatar(previous => previous ?? defaultAvatar), revision) : undefined, [active]);
   return avatar;
 }
 

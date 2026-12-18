@@ -2688,20 +2688,33 @@ function useMultimodalConversation(generationMode: NativeVoiceGenerationMode | n
 }
 
 // Audio packets are sent immediately. Only the open diagnostics drawer needs byte counts.
-function useChunkDiagnostics(open: boolean) {
+function useChunkDiagnostics(open: boolean, dryRun: boolean) {
   const latest = useRef({ count: 0, bytes: 0 });
   const [snapshot, setSnapshot] = useState({ count: 0, bytes: 0 });
   const reportAudioChunk = useCallback((bytes: number) => {
     latest.current = { count: bytes ? latest.current.count + 1 : 0, bytes };
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || dryRun) return;
     const publish = () => setSnapshot(latest.current);
     publish();
     const timer = globalThis.setInterval(publish, 250);
     return () => globalThis.clearInterval(timer);
-  }, [open]);
-  return { reportAudioChunk, snapshot };
+  }, [open, dryRun]);
+  return { reportAudioChunk, snapshot, lastChunkBytes: dryRun ? 0 : snapshot.bytes };
+}
+
+function useTurnSignal() {
+  const [lastAudioSignal, setSignal] = useState("idle");
+  const [waitingForServer, setWaitingForServer] = useState(false);
+  const setLastAudioSignal = useCallback<Dispatch<SetStateAction<string>>>((signal) => {
+    // A visual reset or a late recording_started cannot acknowledge stop_recording.
+    if (typeof signal === "string" && signal !== "recording:started") {
+      setWaitingForServer(awaitingTranscription(signal));
+    }
+    setSignal(signal);
+  }, []);
+  return { lastAudioSignal, setLastAudioSignal, waitingForServer };
 }
 
 function supportsVoiceMultimodal(
@@ -2747,16 +2760,16 @@ function VoiceCommandCenterPanel({
   const [playbackState, setPlaybackState] = useState<PlaybackState>("idle");
   const [ttsMuted, setTtsMuted] = useState(false);
   const [hasReplayAudio, setHasReplayAudio] = useState(false);
-  const [lastAudioSignal, setLastAudioSignal] = useState("idle");
+  const { lastAudioSignal, setLastAudioSignal, waitingForServer } = useTurnSignal();
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
   // Keep the pipeline locked while the recorder flushes and the server starts STT.
   const turnBusy = greetingPending || recordingStarting || recording || multimodalPending ||
-    Boolean(processingStatus) || playbackState === "playing" || awaitingTranscription(lastAudioSignal);
+    Boolean(processingStatus) || playbackState === "playing" || waitingForServer;
   useEffect(() => {
     onTurnBusy?.(turnBusy);
   }, [onTurnBusy, turnBusy]);
   const [devDrawerOpen, setDevDrawerOpen] = useState(false);
-  const { reportAudioChunk, snapshot } = useChunkDiagnostics(devDrawerOpen && !debugDryRunActive);
+  const { reportAudioChunk, snapshot, lastChunkBytes } = useChunkDiagnostics(devDrawerOpen, debugDryRunActive);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<number | null>(null);
@@ -2791,6 +2804,8 @@ function VoiceCommandCenterPanel({
   const setVoiceConnected = useCallback((value: boolean) => {
     setConnected(value);
     if (!value) {
+      setLastAudioSignal("idle");
+      setProcessingStatus(null);
       endMultimodal();
       setMultimodalPending(false);
       setNativeCancelling(false);
@@ -2798,7 +2813,7 @@ function VoiceCommandCenterPanel({
       deferredNativeMessages.current = [];
       imageInFlightRef.current = false;
     }
-  }, [endMultimodal]);
+  }, [endMultimodal, setLastAudioSignal]);
 
   useVoiceCommandCenterCompleteReset({
     debugDryRunRequested,
@@ -3011,7 +3026,7 @@ function VoiceCommandCenterPanel({
         setGreetingPending(false);
       }
     }
-  }, [ensurePlaybackContext, language, playAudioResponse, t]);
+  }, [ensurePlaybackContext, language, playAudioResponse, setLastAudioSignal, t]);
 
   // Image selection must not reconnect the socket that owns the current turn.
   const emptyInputGreeting = useRef<(() => Promise<void>) | null>(null);
@@ -3031,9 +3046,10 @@ function VoiceCommandCenterPanel({
     setHasReplayAudio(false);
     setMultimodalPending(false);
     setProcessingStatus(null);
+    setLastAudioSignal("idle");
     setStatusMessage(t("voice.nativeDialogue.cancelled"));
     endMultimodal();
-  }, [endMultimodal, setStatusMessage, t]);
+  }, [endMultimodal, setLastAudioSignal, setStatusMessage, t]);
 
   const applyAudioMessage = useCallback(
     (data: Record<string, unknown>) => {
@@ -3667,7 +3683,8 @@ function VoiceCommandCenterPanel({
         isOpen={devDrawerOpen}
         onClose={() => setDevDrawerOpen(false)}
         audioStatus={viewState.effectiveAudioStatus}
-        lastAudioSignal={recording && snapshot.bytes ? `media:${snapshot.bytes}B` : viewState.effectiveLastAudioSignal}
+        lastAudioSignal={viewState.effectiveLastAudioSignal}
+        lastChunkBytes={lastChunkBytes}
         audioChunkCount={viewState.effectiveAudioChunkCount}
         statusMessage={viewState.effectiveStatusMessage}
         renderDiagnosticMode={renderDiagnostics.mode}

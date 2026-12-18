@@ -239,7 +239,11 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
   assert.equal(contexts, 0);
   playback.currentTime = 0.55;
   hook.rerender(true);
+  // A transient stall during the first decode must keep the same audio context.
+  act(() => playback.onwaiting?.());
+  act(() => playback.onplaying?.());
   await waitFor(() => assert.ok(hook.result.current.getSpeechJaw() > 0.5));
+  assert.equal(contexts, 1);
   hook.rerender(false);
   assert.equal(hook.result.current.getSpeechJaw(), 0);
   hook.rerender(true);

@@ -68,8 +68,8 @@ async function resolveSnapshot(snapshot: Snapshot, signal: AbortSignal): Promise
 
 // Studio only needs the asset payload on first load.
 export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAssets: boolean | "initial",
-                            onFailure: () => void) {
-  let revision: string | null | undefined;
+                            onFailure: () => void, savedRevision?: { current: string | null | undefined }) {
+  let revision = savedRevision?.current;
   let generation = 0;
   let offline = false;
   let timer: number;
@@ -91,6 +91,7 @@ export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAs
       const avatar = snapshot && downloadAssets ? await resolveSnapshot(snapshot, signal) : snapshot;
       if (current !== generation) return;
       revision = next;
+      if (savedRevision) savedRevision.current = next;
       offline = false;
       onChange(avatar ?? undefined);
     } catch {

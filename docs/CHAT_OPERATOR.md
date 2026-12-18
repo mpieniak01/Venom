@@ -290,6 +290,8 @@ Chat 2.0 saves thread history in both Studio and Full. In Normal, select **Use n
 
 In Direct, give an event a name in quotes when recording its room and time. Subsequent messages can refer to that name to propose, accept or reject changes. To retrieve the current arrangements and any pending proposals, ask for the current arrangements for that event in the same thread, for example `Dla „Ceramika”: Podaj aktualne ustalenia.`.
 
+In Full Direct Voice, releasing the record button sends the last audio chunk. The pipeline selector stays locked while Venom waits for the server, processes the turn or plays back audio. You can switch pipelines once the turn is idle.
+
 In Studio voice conversation and Full Direct Voice, the Omni response-mode picker offers experimental **Native text and speech** and **Native speech** when local Ollama uses LFM3-Omni-2B and a pinned snapshot with regular files is configured through `OMNI_NATIVE_SNAPSHOT` on a Linux CUDA host. Either mode accepts a Polish recording of up to 30 seconds, with an optional image. To return to the standard voice path after a native error, select **Existing voice pipeline**. Venom keeps the selected mode when a turn fails.
 
 In Polish voice conversation in Studio or Full Direct, a request to read a screen notice without an image can return a local request for a photo or screenshot. This response reports `response_source: missing_visual_input` and uses no model generation. It applies to a plain Direct request on host-local Ollama with notes and custom system instructions disabled. An unrelated prior turn does not prevent the response. Referenced materials or history that may contain the notice stay on the ordinary path.

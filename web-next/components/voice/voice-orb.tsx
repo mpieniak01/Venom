@@ -776,6 +776,17 @@ function VoiceOrbCore({
   );
 }
 
+function orbButtonStyle(noAnim: boolean, tilt: boolean) {
+  return {
+    width: ORB_SIZE,
+    height: ORB_SIZE,
+    borderRadius: "50%",
+    transition: noAnim ? undefined : "transform 150ms ease-out",
+    transform: tilt ? "perspective(600px) rotateX(calc(var(--mouse-y, 0) * -8deg)) rotateY(calc(var(--mouse-x, 0) * 8deg)) translate3d(calc(var(--mouse-x, 0) * 6px), calc(var(--mouse-y, 0) * 6px), 0)" : undefined,
+    willChange: tilt ? "transform" : undefined,
+  };
+}
+
 function VoiceOrbScene(props: VoiceOrbSceneProps) {
   const {
     listeningTail,
@@ -826,14 +837,7 @@ function VoiceOrbScene(props: VoiceOrbSceneProps) {
       aria-disabled={!cfg.clickShockwave || !interactions.shouldInteract}
       aria-label="Trigger voice orb effect"
       className="group relative flex appearance-none items-center justify-center border-0 bg-transparent p-0 text-inherit"
-      style={{
-        width: ORB_SIZE,
-        height: ORB_SIZE,
-        borderRadius: "50%",
-        transition: noAnim ? undefined : "transform 150ms ease-out",
-        transform: interactions.shouldApplyTilt ? "perspective(600px) rotateX(calc(var(--mouse-y, 0) * -8deg)) rotateY(calc(var(--mouse-x, 0) * 8deg)) translate3d(calc(var(--mouse-x, 0) * 6px), calc(var(--mouse-y, 0) * 6px), 0)" : undefined,
-        willChange: interactions.shouldApplyTilt ? "transform" : undefined,
-      }}
+      style={orbButtonStyle(noAnim, interactions.shouldApplyTilt)}
     >
       {cfg.clickShockwave && interactions.shouldInteract &&
         interactions.shockwaves.map((sw) => (

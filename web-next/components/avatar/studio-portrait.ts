@@ -139,7 +139,7 @@ export function createStudioPortrait(renderer: WebGLRenderer, uniforms: Uniforms
   let skipped = false;
 
   function bloomRegion(display: AvatarDisplay, rect: Vector4, camera: PerspectiveCamera, width: number, height: number) {
-    if (display.surface === "cyber") return portraitBloomBounds(rect, width, height, undefined);
+    if (display.surface === "cyber") return portraitBloomBounds(rect, width, height);
     if (display.origin) return;
     // Visible lattice seeds start at view x > .29, drift by at most .26
     // before scaling outwards and have a maximum sprite radius of 20 px.

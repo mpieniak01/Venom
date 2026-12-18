@@ -140,7 +140,7 @@ it("opens the personality tab from a legacy URL and saves only the edited prefer
   setup("?tab=parameters&parameter=AGENT_PERSONALITY_LANGUAGE");
   render(<ConfigHome />);
   const language = await screen.findByRole("combobox", { name: "Preferowany język" });
-  assert.ok(document.activeElement === language, "The language selector should receive focus");
+  await waitFor(() => assert.ok(document.activeElement === language, "The language selector should receive focus"));
   assert.equal(screen.getByRole("tab", { name: "Osobowość" }).getAttribute("aria-selected"), "true");
   fireEvent.change(language, { target: { value: "de" } });
   fireEvent.click(screen.getByRole("tab", { name: "Parametry" }));

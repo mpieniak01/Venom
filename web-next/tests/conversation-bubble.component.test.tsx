@@ -58,3 +58,23 @@ test("finished chat turns open web sources separately and preserve code and loca
     cleanup();
   }
 });
+
+test("streamed replies replace the placeholder immediately and track each update", () => {
+  function turn(text: string) {
+    return (
+      <LanguageProvider initialLanguage="pl" initialDictionary={pl}>
+        <ConversationBubble role="assistant" timestamp="" text={text} status="PROCESSING" pending />
+      </LanguageProvider>
+    );
+  }
+  try {
+    const view = render(turn(""));
+    for (const fragment of ["Pierwszy fragment", "Pierwszy fragment + reszta", "Korekta"]) {
+      view.rerender(turn(fragment));
+      const body = view.container.querySelector(".typing-dots")?.parentElement;
+      assert.equal(body?.textContent, fragment);
+    }
+  } finally {
+    cleanup();
+  }
+});

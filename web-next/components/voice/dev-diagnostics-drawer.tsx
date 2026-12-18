@@ -100,6 +100,7 @@ type DevDiagnosticsDrawerProps = Readonly<{
   audioStatus: AudioStatus | null;
   lastAudioSignal: string;
   audioChunkCount: number;
+  lastChunkBytes?: number;
   statusMessage: string | null;
   renderDiagnosticMode?: string;
 }>;
@@ -133,6 +134,7 @@ export function DevDiagnosticsDrawer({
   audioStatus,
   lastAudioSignal,
   audioChunkCount,
+  lastChunkBytes,
   statusMessage,
   renderDiagnosticMode,
 }: DevDiagnosticsDrawerProps) {
@@ -162,6 +164,7 @@ export function DevDiagnosticsDrawer({
           audioStatus={audioStatus}
           lastAudioSignal={lastAudioSignal}
           audioChunkCount={audioChunkCount}
+          lastChunkBytes={lastChunkBytes}
           statusMessage={statusMessage}
           renderDiagnosticMode={renderDiagnosticMode}
           onClose={onClose}
@@ -175,6 +178,7 @@ type DevDiagnosticsDrawerContentProps = Readonly<{
   audioStatus: AudioStatus | null;
   lastAudioSignal: string;
   audioChunkCount: number;
+  lastChunkBytes?: number;
   statusMessage: string | null;
   renderDiagnosticMode?: string;
   onClose: () => void;
@@ -184,6 +188,7 @@ export function DevDiagnosticsDrawerContent({
   audioStatus,
   lastAudioSignal,
   audioChunkCount,
+  lastChunkBytes,
   statusMessage,
   renderDiagnosticMode,
   onClose,
@@ -211,6 +216,7 @@ export function DevDiagnosticsDrawerContent({
         <Badge tone="neutral">
           {t("voice.controls.chunks")}: {audioChunkCount}
         </Badge>
+        {!!lastChunkBytes && <Badge tone="neutral">media:{lastChunkBytes}B</Badge>}
         {renderDiagnosticMode && renderDiagnosticMode !== "off" && (
           <Badge tone="neutral">render: {renderDiagnosticMode}</Badge>
         )}

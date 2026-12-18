@@ -1355,7 +1355,7 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
     profile = {
         "modelId": "local",
         "modelName": "Ada",
-        "view": {"azimuth": -0.75, "polar": 1.65},
+        "view": {"azimuth": -0.75, "polar": 1.65, "distanceScale": 1.25},
         "jaw": 0.3,
         "blink": 0,
         "effectsVisible": False,
@@ -1402,6 +1402,8 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
     for invalid in (
         {"view": {"azimuth": 4, "polar": 1}},
         {"view": {"azimuth": 0, "polar": 0}},
+        {"view": {"azimuth": 0, "polar": 1, "distanceScale": 0.59}},
+        {"view": {"azimuth": 0, "polar": 1, "distanceScale": 2.01}},
         {"view": {"azimuth": 0}},
         {"jaw": -0.01},
         {"blink": 1.01},
@@ -1421,6 +1423,10 @@ def test_shared_avatar_snapshot(monkeypatch, tmp_path):
         client.post(url, data=data, files={"model": ("m.exe", b"x")}).status_code == 422
     )
     assert client.get(url).json() == saved.json()
+    del profile["view"]["distanceScale"]
+    legacy_view = client.post(url, data={"profile": json.dumps(profile)}, files=files)
+    assert legacy_view.status_code == 200
+    assert client.get(url).json()["profile"]["view"] == profile["view"]
     for key in ("view", "jaw", "blink"):
         del profile[key]
     profile["modelId"] = avatar_profile.BUILTIN

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { OrbFrequencyRing } from "@/components/voice/orb-frequency-ring";
+import { subscribeOrbFrames } from "@/components/voice/orb-frames";
+import { restingRibbon, ribbonKeyframes } from "@/components/voice/orb-ribbon";
 import { shouldRenderOrbMetricsBars } from "@/components/voice/orb-visibility";
 import { useAudioLevel } from "@/components/voice/use-audio-level";
 import type { OrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
@@ -34,18 +36,6 @@ const ORB_VISUALS: Record<VoiceOrbState, OrbVisual> = {
   tts: { coreColor: "bg-cyan-500", glowColor: "bg-cyan-400/30", ringAnimation: "", coreAnimation: "" },
   complete: { coreColor: "bg-teal-500", glowColor: "bg-teal-400/12", ringAnimation: "animate-pulse", coreAnimation: "" },
   error: { coreColor: "bg-rose-600", glowColor: "bg-rose-500/20", ringAnimation: "", coreAnimation: "" },
-};
-
-// Three-layer ambient glow: [inner, mid, outer] RGBA strings.
-const ORB_GLOW: Record<VoiceOrbState, [string, string, string]> = {
-  offline: ["rgba(113,113,122,0.08)", "rgba(113,113,122,0.03)", "transparent"],
-  ready: ["rgba(99,102,241,0.38)", "rgba(99,102,241,0.13)", "rgba(99,102,241,0.04)"],
-  recording: ["rgba(52,211,153,0.48)", "rgba(52,211,153,0.18)", "rgba(52,211,153,0.06)"],
-  stt: ["rgba(251,191,36,0.38)", "rgba(251,191,36,0.13)", "rgba(251,191,36,0.04)"],
-  thinking: ["rgba(139,92,246,0.48)", "rgba(139,92,246,0.18)", "rgba(139,92,246,0.06)"],
-  tts: ["rgba(34,211,238,0.48)", "rgba(34,211,238,0.18)", "rgba(34,211,238,0.06)"],
-  complete: ["rgba(20,184,166,0.38)", "rgba(20,184,166,0.13)", "rgba(20,184,166,0.04)"],
-  error: ["rgba(225,29,72,0.38)", "rgba(225,29,72,0.13)", "rgba(225,29,72,0.04)"],
 };
 
 const FFT_RING_COLOR: Partial<Record<VoiceOrbState, string>> = {
@@ -95,32 +85,6 @@ function getOrbAnalyser(
   if (state === "recording") return micAnalyserRef;
   if (state === "tts") return ttsAnalyserRef;
   return undefined;
-}
-
-function getOrbGlowShadow(
-  enabled: boolean,
-  noAnim: boolean,
-  state: VoiceOrbState,
-  audioLevel: number,
-): string | undefined {
-  if (!enabled || noAnim || state === "offline") return undefined;
-
-  const [c1, c2, c3] = ORB_GLOW[state];
-  const level = Math.min(1, audioLevel);
-  const calm = state === "ready" || state === "complete";
-  const base1 = calm ? 8 : 16;
-  const base2 = calm ? 16 : 30;
-  const base3 = calm ? 0 : 52;
-  const scale1 = calm ? 8 : 18;
-  const scale2 = calm ? 16 : 32;
-  const scale3 = calm ? 0 : 62;
-  const r1 = (base1 + level * scale1).toFixed(0);
-  const r2 = (base2 + level * scale2).toFixed(0);
-  if (calm) {
-    return `0 0 ${r1}px ${c1}, 0 0 ${r2}px ${c2}`;
-  }
-  const r3 = (base3 + level * scale3).toFixed(0);
-  return `0 0 ${r1}px ${c1}, 0 0 ${r2}px ${c2}, 0 0 ${r3}px ${c3}`;
 }
 
 function shouldShowOrbEffect(enabled: boolean, noAnim: boolean, active: boolean): boolean {
@@ -274,22 +238,26 @@ function sectorPath(
 }
 
 type OrbMetricsBars2DProps = Readonly<{
+  frozen: boolean;
   metricsRef: RefObject<OrbMetrics> | null | undefined;
   orbSize: number;
   colorMode: boolean;
 }>;
 
-function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DProps) {
+function setPathAttribute(path: SVGPathElement, name: string, value: string) {
+  if (path.getAttribute(name) !== value) path.setAttribute(name, value);
+}
+
+const OrbMetricsBars2D = memo(function OrbMetricsBars2D({
+  metricsRef, orbSize, colorMode, frozen,
+}: OrbMetricsBars2DProps) {
   const sectorRefs = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const coreRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const glowRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const rippleRefs = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
-  const currents   = useRef([0, 0, 0, 0]);
-  const prevRadii  = useRef<number[]>([]);
-  const rippleSt   = useRef([0, 0, 0, 0]);
-  const lastTickRef = useRef(0);
 
   useEffect(() => {
+    if (frozen) return;
     const cx     = orbSize / 2;
     const cy     = orbSize / 2;
     const ORB_R  = orbSize / 2;
@@ -297,36 +265,30 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
     const MIN_R  = ORB_R * 1.08; // just outside the orb edge
     const MAX_R  = ORB_R * 1.95; // fully loaded: arcs nearly double the orb radius
     const PHASES = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]; // 90° stagger per arc
-    const TICK_MS = 40;
+    const TICK_MS = 1000 / 36;
+    // Match the former 12 Hz response (12% approach, 20 steps per ripple).
+    const RESPONSE_MS = 1000 / 12;
+    const RIPPLE_MS = 20 * RESPONSE_MS;
+    const radii = ARC_DEFS.map(() => MIN_R);
+    const rippleStarts = ARC_DEFS.map(() => -Infinity);
+    let lastTick: number | undefined;
 
-    currents.current  = [MIN_R, MIN_R, MIN_R, MIN_R];
-    prevRadii.current = [MIN_R, MIN_R, MIN_R, MIN_R];
-    lastTickRef.current = 0;
-
-    let rafId = 0;
-
-    const tick = (now: number) => {
-      if (now - lastTickRef.current < TICK_MS) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      lastTickRef.current = now;
+    return subscribeOrbFrames(TICK_MS, (now) => {
+      const elapsed = lastTick === undefined ? TICK_MS : now - lastTick;
+      lastTick = now;
+      const smoothing = 1 - 0.88 ** (elapsed / RESPONSE_MS);
 
       const t    = now / 1000;
       const m    = metricsRef?.current ?? { cpu: 0, gpu: 0, vram: 0, ram: 0 };
       const vals = [m.cpu, m.gpu, m.vram, m.ram];
 
-      currents.current = currents.current.map((c, i) => {
-        const pct = Number.isFinite(vals[i] ?? Number.NaN) ? (vals[i] as number) : 0;
-        const tgt = MIN_R + (pct / 100) * (MAX_R - MIN_R);
-        return c + (tgt - c) * 0.12;
-      });
-
-      currents.current.forEach((r, i) => {
-        const def = ARC_DEFS[i];
-        if (!def) return;
+      ARC_DEFS.forEach((def, i) => {
         const pctValue = Number.isFinite(vals[i] ?? Number.NaN) ? (vals[i] as number) : 0;
         const loadPct = Math.max(0, Math.min(1, pctValue / 100));
+        const previous = radii[i] ?? MIN_R;
+        const delta = MIN_R + loadPct * (MAX_R - MIN_R) - previous;
+        const r = previous + delta * smoothing;
+        radii[i] = r;
         const pct = Math.max(0, Math.min(1, (r - MIN_R) / (MAX_R - MIN_R)));
         const breathPhase = t * 2.1 + (PHASES[i] ?? 0);
         const breathe = Math.sin(breathPhase);
@@ -338,59 +300,49 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
         const sectorOpacity = 0.14 + 0.18 * Math.max(pct, loadPct);
         const sector = sectorRefs.current[i];
         if (sector) {
-          sector.setAttribute("d", sectorPath(cx, cy, SECTOR_INNER_R, sectorOuter, def.startDeg, def.endDeg));
-          sector.setAttribute("fill", colorMode ? def.color : MONO_METRIC_COLOR);
-          sector.setAttribute("fill-opacity", String(sectorOpacity.toFixed(3)));
-          sector.setAttribute("stroke", "none");
+          setPathAttribute(sector, "d", sectorPath(cx, cy, SECTOR_INNER_R, sectorOuter, def.startDeg, def.endDeg));
+          setPathAttribute(sector, "fill-opacity", sectorOpacity.toFixed(3));
         }
 
         const core = coreRefs.current[i];
         if (core) {
-          core.setAttribute("d",            d);
-          core.setAttribute("stroke-width", String(Math.max(1.2, sw).toFixed(2)));
-          core.setAttribute("opacity",      String(opa.toFixed(3)));
+          setPathAttribute(core, "d", d);
+          setPathAttribute(core, "stroke-width", Math.max(1.2, sw).toFixed(2));
+          setPathAttribute(core, "opacity", opa.toFixed(3));
         }
 
         const glow = glowRefs.current[i];
         if (glow) {
-          glow.setAttribute("d",            d);
-          glow.setAttribute("stroke-width", String(Math.max(4, sw * 3.5).toFixed(2)));
-          glow.setAttribute("opacity",      String((0.1 + 0.22 * Math.max(pct, loadPct)).toFixed(3)));
+          setPathAttribute(glow, "d", d);
+          setPathAttribute(glow, "stroke-width", Math.max(4, sw * 3.5).toFixed(2));
+          setPathAttribute(glow, "opacity", (0.1 + 0.22 * Math.max(pct, loadPct)).toFixed(3));
         }
 
-        // Ripple arc: spawns when radius spikes (load surge)
-        const prev = prevRadii.current[i] ?? MIN_R;
-        const rp   = rippleSt.current[i] ?? 0;
-        if (r - prev > (MAX_R - MIN_R) * 0.06 && Math.max(pct, loadPct) > 0.15 && rp === 0) {
-          rippleSt.current[i] = 1;
+        // Detect a surge by the target gap, independent of display refresh rate.
+        let age = now - (rippleStarts[i] ?? -Infinity);
+        if (age >= RIPPLE_MS && delta > (MAX_R - MIN_R) * 0.5) {
+          rippleStarts[i] = now;
+          age = 0;
         }
-        prevRadii.current[i] = r;
 
         const ripple = rippleRefs.current[i];
         if (ripple) {
-          if (rp > 0) {
+          if (age < RIPPLE_MS) {
+            const rp = 1 - age / RIPPLE_MS;
             const rOuter = effR + (1 - rp) * orbSize * 0.28;
-            ripple.setAttribute("d",            arcPath(cx, cy, Math.max(MIN_R, rOuter), def.startDeg, def.endDeg));
-            ripple.setAttribute("stroke-width", "2");
-            ripple.setAttribute("opacity",      String((rp * 0.65).toFixed(3)));
-            rippleSt.current[i] = Math.max(0, rp - 0.05);
+            setPathAttribute(ripple, "d", arcPath(cx, cy, Math.max(MIN_R, rOuter), def.startDeg, def.endDeg));
+            setPathAttribute(ripple, "opacity", (rp * 0.65).toFixed(3));
           } else {
-            ripple.setAttribute("opacity", "0");
+            setPathAttribute(ripple, "opacity", "0");
           }
         }
       });
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      globalThis.cancelAnimationFrame(rafId);
-    };
-  }, [colorMode, metricsRef, orbSize]);
+    });
+  }, [metricsRef, orbSize, frozen]);
 
   return (
     <svg
+      className="voice-metrics"
       style={{
         position: "absolute",
         left: "50%",
@@ -403,11 +355,6 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
       height={orbSize}
       aria-hidden="true"
     >
-      <defs>
-        <filter id="orb-arc-glow" x="-200%" y="-200%" width="500%" height="500%">
-          <feGaussianBlur stdDeviation="3.0" in="SourceGraphic" />
-        </filter>
-      </defs>
 
       {/* Filled quarter sectors — translucent outer layer */}
       {ARC_DEFS.map(({ key, color }, i) => (
@@ -420,15 +367,15 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
         />
       ))}
 
-      {/* Glow bloom — wide blurred arc copies */}
+      {/* Soft edge without a per-frame SVG blur */}
       {ARC_DEFS.map(({ key, color }, i) => (
         <path
           key={`g-${key}`}
           ref={(el) => { glowRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
           strokeLinecap="round"
-          filter="url(#orb-arc-glow)"
+          strokeOpacity={0.45}
         />
       ))}
 
@@ -438,7 +385,7 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
           key={`c-${key}`}
           ref={(el) => { coreRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
           strokeLinecap="round"
         />
       ))}
@@ -449,14 +396,15 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
           key={`r-${key}`}
           ref={(el) => { rippleRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
+          strokeWidth={2}
           strokeLinecap="round"
           opacity={0}
         />
       ))}
     </svg>
   );
-}
+});
 
 type VoiceOrbProps = Readonly<{
   state: VoiceOrbState;
@@ -465,6 +413,7 @@ type VoiceOrbProps = Readonly<{
   outputLevel?: number;
   disabled?: boolean;
   reducedMotion?: boolean;
+  calmIdle?: boolean;
   label?: string;
   effectsConfig?: OrbEffectsConfig;
   micAnalyserRef?: RefObject<AnalyserNode | null>;
@@ -512,8 +461,9 @@ function useOrbInteractions(
     if (!shouldInteract || !cfg.clickShockwave) return;
 
     const rect = container.getBoundingClientRect();
-    const x = typeof clientX === "number" ? clientX - rect.left : rect.width / 2;
-    const y = typeof clientY === "number" ? clientY - rect.top : rect.height / 2;
+    // Pointer coordinates include the visual scale, but shockwaves use scene pixels.
+    const x = clientX !== undefined && rect.width ? (clientX - rect.left) * ORB_SIZE / rect.width : ORB_SIZE / 2;
+    const y = clientY !== undefined && rect.height ? (clientY - rect.top) * ORB_SIZE / rect.height : ORB_SIZE / 2;
 
     const id = shockwaveIdRef.current++;
     setShockwaves((current) => [...current, { id, x, y }]);
@@ -586,15 +536,16 @@ function useOrbInteractions(
 }
 
 type VoiceOrbSceneProps = Readonly<{
+  listeningTail: boolean;
+  fading: boolean;
+  afterSpeech: boolean;
   visual: OrbVisual;
   cfg: OrbEffectsConfig;
   noAnim: boolean;
   effectiveState: VoiceOrbState;
   containerRef: RefObject<HTMLButtonElement | null>;
   interactions: OrbInteractions;
-  glowShadow: string | undefined;
   ringAnimation: string;
-  glowClassName: string;
   showRipple: boolean;
   rippleColors: [string, string, string] | undefined;
   showFreqRing: boolean;
@@ -608,7 +559,7 @@ type VoiceOrbSceneProps = Readonly<{
   coreAnimation: string;
   blobClass: string;
   flashClass: string;
-  showAmbientMotion: boolean;
+  glassMotion: GlassMotion;
   showParticles: boolean;
   particles: ReturnType<typeof useOrbParticles>;
   particleColor: string;
@@ -616,39 +567,266 @@ type VoiceOrbSceneProps = Readonly<{
   metricsRef: RefObject<OrbMetrics> | undefined;
 }>;
 
-function VoiceOrbScene({
-  visual,
-  cfg,
-  noAnim,
-  effectiveState,
-  containerRef,
-  interactions,
-  glowShadow,
-  ringAnimation,
-  glowClassName,
-  showRipple,
-  rippleColors,
-  showFreqRing,
-  activeAnalyser,
-  fftColor,
-  showBurst,
-  burstKey,
-  audioLevel,
-  coreScale,
-  hasMotion,
-  coreAnimation,
-  blobClass,
-  flashClass,
-  showAmbientMotion,
-  showParticles,
-  particles,
-  particleColor,
-  showMetricsBars,
-  metricsRef,
+const SPEECH_FADE_MS = 3000;
+
+// Keep the outgoing layer mounted for its CSS transition. Changing between
+// eligible states (e.g. short STT -> thinking) must not restart the clock.
+function useLayerExit(active: boolean, canExit: boolean, duration: number) {
+  const [present, setPresent] = useState(active);
+  if ((active || !canExit) && present !== active) setPresent(active);
+  const exiting = present && !active && canExit;
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = setTimeout(() => setPresent(false), duration);
+    return () => clearTimeout(timer);
+  }, [exiting, duration]);
+  return exiting;
+}
+
+// Keep the last speech layers through complete -> ready, independently of
+// microphone availability. A new turn cancels the tail before the next paint.
+function useSpeechFade(state: VoiceOrbState, enabled: boolean) {
+  const [phase, setPhase] = useState<"off" | "armed" | "settled">("off");
+  const resting = enabled && (state === "complete" || state === "ready");
+  const next = enabled && state === "tts" ? "armed" : "off";
+  if (!resting && phase !== next) setPhase(next);
+  const fading = resting && phase === "armed";
+  useEffect(() => {
+    if (!fading) return;
+    const timer = setTimeout(() => setPhase("settled"), SPEECH_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [fading]);
+  return { fading, afterSpeech: resting && phase !== "off" };
+}
+
+// Multipliers of the fixed CSS periods. Changing a period would reinterpret
+// all elapsed time and move the wave to a different point in its cycle.
+const GLASS_SPEEDS = {
+  idle:     { primary: 0.4, secondary: 0, glow: 0, ms: 1200 },
+  live:     { primary: 1, secondary: 1, glow: 1, ms: 350 },
+  listening: { primary: 1, secondary: 1, glow: 1, ms: 700 },
+  thinking: { primary: 1, secondary: 1, glow: 2.8, ms: 500 },
+  settling: { primary: 0.55, secondary: 0.3, glow: 0.3, ms: 800 },
+  fading:   { primary: 0.4, secondary: 0, glow: 0, ms: SPEECH_FADE_MS },
+};
+type GlassMotion = "still" | keyof typeof GLASS_SPEEDS;
+
+function useGlassMotion(motion: GlassMotion) {
+  const glass = useRef<HTMLDivElement>(null);
+  const initialized = useRef(false);
+  const still = motion === "still";
+  useLayoutEffect(() => {
+    const svg = glass.current?.querySelector(".voice-silk svg:first-child");
+    if (still || !svg?.animate) return;
+    const frames = ribbonKeyframes();
+    const animations = Array.from(svg.querySelectorAll("path"), (path, i) =>
+      path.animate(frames[i], {
+        id: "voice-ribbon", duration: 4800, iterations: Infinity, easing: "steps(180)",
+      }),
+    );
+    return () => animations.forEach(animation => animation.cancel());
+  }, [still]);
+
+  useLayoutEffect(() => {
+    if (motion === "still") {
+      initialized.current = false;
+      return;
+    }
+    const target = GLASS_SPEEDS[motion];
+    const tracks = [
+      [".voice-silk svg:first-child", target.primary],
+      [".voice-silk svg + svg", target.secondary],
+      [".voice-current", target.glow],
+    ] as const;
+    const changes = tracks.flatMap(([selector, to]) => {
+      const element = glass.current?.querySelector(selector);
+      const animations = element?.getAnimations?.({ subtree: true }) ?? [];
+      return animations.flatMap(animation => {
+        if (animation.id !== "voice-ribbon" && !("animationName" in animation)) {
+          return [];
+        }
+        const from = animation.playbackRate;
+        return from === to ? [] : [{ animation, from, to, fast: from >= 0.8 }];
+      });
+    });
+    const ramp = initialized.current;
+    initialized.current = true;
+    if (!changes.length) return;
+
+    // Only run JS during a speed change. A new state starts at the current
+    // rate, even when it interrupts a previous ramp.
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = ramp ? Math.min(1, Math.max(0, (now - start) / target.ms)) : 1;
+      const ease = t * t * (3 - 2 * t);
+      for (const change of changes) {
+        const { animation, from, to } = change;
+        const speed = t === 1 ? to : from + (to - from) * ease;
+        // Keep at least 30 steps/s during acceleration. Switching at the
+        // start of recording would cut the slow wave to 15 steps/s.
+        if (animation.id === "voice-ribbon" && (speed >= 0.8) !== change.fast) {
+          change.fast = speed >= 0.8;
+          animation.effect?.updateTiming({ easing: change.fast ? "steps(180)" : "steps(360)" });
+        }
+        animation.updatePlaybackRate(speed);
+      }
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    tick(start);
+    return () => cancelAnimationFrame(frame);
+  }, [motion]);
+  return glass;
+}
+
+
+// Two identical periods with matching tangents let CSS scroll by one period
+// without rebuilding SVG paths or reversing direction at the loop boundary.
+const filaments = Array.from({ length: 14 }, (_, i) => {
+  const y = 47 + i * 0.55;
+  const amplitude = 20 - i * 1.15;
+  const period = `c16 ${-amplitude} 34 ${-amplitude} 50 0 s34 ${amplitude} 50 0`;
+  return (
+    <path
+      key={i}
+      d={`M0 ${y} ${period} ${period}`}
+      strokeOpacity={i === 0 ? 0.9 : 0.28}
+      strokeWidth={i === 0 ? 1 : 0.5}
+    />
+  );
+});
+
+
+function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: number }>) {
+  const glass = useGlassMotion(motion);
+  const mode = motion === "thinking" || motion === "listening" ? "live" : motion;
+  return (
+    <div ref={glass} aria-hidden="true" className={`voice-glass voice-glass-${mode}`}>
+      <div className="voice-current" />
+      <div className="voice-silk" style={{ transform: `scaleY(${1 + level * 0.5})` }}>
+        <svg viewBox="0 0 100 100" fill="none" stroke="white">
+          <path d={restingRibbon[0]} strokeOpacity={0.9} />
+          <path d={restingRibbon[1]} strokeOpacity={0.28} strokeWidth={0.5} />
+        </svg>
+        <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
+      </div>
+    </div>
+  );
+}
+
+function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMotion {
+  if (reducedMotion) return "still";
+  if (state === "ready") return "idle";
+  if (state === "complete") return "settling";
+  if (state === "thinking") return "thinking";
+  if (state === "recording" || state === "stt") return "listening";
+  return state === "tts" ? "live" : "still";
+}
+
+function coreTransition(fading: boolean, noAnim: boolean) {
+  if (fading) return "transform 700ms ease-out, background-color 1600ms ease-in-out, border-radius 400ms";
+  if (noAnim) return "background-color 300ms, border-radius 400ms";
+  return "transform 80ms linear, background-color var(--orb-color-time, 300ms), border-radius 400ms ease-in-out";
+}
+
+function VoiceOrbCore({
+  visual, coreAnimation, blobClass, flashClass, cfg, coreScale, hasMotion, fading, noAnim,
+  glassMotion, audioLevel, interactions, effectiveState,
 }: VoiceOrbSceneProps) {
+  const size = cfg.glassCore ? 110 : CORE_SIZE;
+  return (
+    <div
+      data-testid="voice-orb-core"
+      className={`relative overflow-hidden rounded-full shadow-lg transition-colors duration-300 ${visual.coreColor} ${coreAnimation} ${blobClass} ${flashClass}`}
+      style={{
+        width: size,
+        height: size,
+        transform: `scale(${formatCoreScale(coreScale)})`,
+        willChange: hasMotion ? "transform" : undefined,
+        transition: coreTransition(fading, noAnim),
+      }}
+    >
+      {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
+      {cfg.coreTexture && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: "radial-gradient(circle at 33% 28%, rgba(255,255,255,0.22) 0%, transparent 58%)",
+          }}
+        />
+      )}
+
+      {(cfg.coreTexture || cfg.glassCore) && interactions.shouldApplyInteractiveGlow && (
+        <div
+          className="pointer-events-none absolute inset-0 transition-transform duration-150 ease-out"
+          style={{
+            background: "radial-gradient(circle at center, rgba(255,255,255,0.18) 0%, transparent 60%)",
+            mixBlendMode: "overlay",
+            transform: "translate3d(calc(var(--mouse-x, 0) * 16px), calc(var(--mouse-y, 0) * 16px), 0)",
+            willChange: "transform",
+          }}
+        />
+      )}
+
+      {cfg.coreTexture && !noAnim && effectiveState === "thinking" && (
+        <div className="pointer-events-none absolute inset-0 animate-orb-plasma-gradient" />
+      )}
+
+    </div>
+  );
+}
+
+function orbButtonStyle(noAnim: boolean, tilt: boolean) {
+  return {
+    width: ORB_SIZE,
+    height: ORB_SIZE,
+    borderRadius: "50%",
+    transition: noAnim ? undefined : "transform 150ms ease-out",
+    transform: tilt ? "perspective(600px) rotateX(calc(var(--mouse-y, 0) * -8deg)) rotateY(calc(var(--mouse-x, 0) * 8deg)) translate3d(calc(var(--mouse-x, 0) * 6px), calc(var(--mouse-y, 0) * 6px), 0)" : undefined,
+    willChange: tilt ? "transform" : undefined,
+  };
+}
+
+function VoiceOrbScene(props: VoiceOrbSceneProps) {
+  const {
+    listeningTail,
+    fading,
+    afterSpeech,
+    visual,
+    cfg,
+    noAnim,
+    effectiveState,
+    containerRef,
+    interactions,
+    ringAnimation,
+    showRipple,
+    rippleColors,
+    showFreqRing,
+    activeAnalyser,
+    fftColor,
+    showBurst,
+    burstKey,
+    audioLevel,
+    showParticles,
+    particles,
+    particleColor,
+    showMetricsBars,
+    metricsRef,
+  } = props;
+  const transcribing = effectiveState === "stt" && !noAnim;
+  const spinnerTail = useLayerExit(
+    transcribing,
+    Boolean(cfg.glassCore && !noAnim && (effectiveState === "thinking" || effectiveState === "tts")),
+    500,
+  );
   return (
     <button
       ref={containerRef}
+      data-flow={noAnim ? "still" : effectiveState}
+      data-glass={Boolean(cfg.glassCore)}
+      data-fading={fading || undefined}
+      data-listening-tail={listeningTail || undefined}
+      data-after-speech={afterSpeech || undefined}
       type="button"
       onMouseMove={interactions.handleMouseMove}
       onMouseLeave={interactions.handleMouseLeave}
@@ -659,15 +837,7 @@ function VoiceOrbScene({
       aria-disabled={!cfg.clickShockwave || !interactions.shouldInteract}
       aria-label="Trigger voice orb effect"
       className="group relative flex appearance-none items-center justify-center border-0 bg-transparent p-0 text-inherit"
-      style={{
-        width: ORB_SIZE,
-        height: ORB_SIZE,
-        borderRadius: "50%",
-        boxShadow: glowShadow,
-        transition: noAnim ? "box-shadow 220ms ease" : "box-shadow 220ms ease, transform 150ms ease-out",
-        transform: interactions.shouldApplyTilt ? "perspective(600px) rotateX(calc(var(--mouse-y, 0) * -8deg)) rotateY(calc(var(--mouse-x, 0) * 8deg)) translate3d(calc(var(--mouse-x, 0) * 6px), calc(var(--mouse-y, 0) * 6px), 0)" : undefined,
-        willChange: interactions.shouldApplyTilt ? "transform" : undefined,
-      }}
+      style={orbButtonStyle(noAnim, interactions.shouldApplyTilt)}
     >
       {cfg.clickShockwave && interactions.shouldInteract &&
         interactions.shockwaves.map((sw) => (
@@ -686,22 +856,38 @@ function VoiceOrbScene({
         ))}
 
       {showRipple && rippleColors && (
-        <>
+        <div className="voice-ripples absolute inset-0 pointer-events-none">
           <div className={`absolute inset-0 rounded-full ${rippleColors[0]} animate-orb-ripple`} style={{ animationDelay: "0s" }} />
           <div className={`absolute inset-1 rounded-full ${rippleColors[1]} animate-orb-ripple`} style={{ animationDelay: "0.44s" }} />
-        </>
+        </div>
       )}
 
       {cfg.glow && (
-        <div className={`absolute inset-0 rounded-full ${glowClassName} transition-colors duration-500 ${visual.glowColor} ${ringAnimation}`} />
+        <div className={`voice-halo-layer pointer-events-none absolute inset-0 ${ringAnimation}`}>
+          <div
+            className={`voice-halo ${visual.glowColor}`}
+            style={{ transform: `scale(${noAnim ? 1 : 1 + audioLevel * 0.26})` }}
+          />
+        </div>
+      )}
+
+      {cfg.glassCore && cfg.particles && !noAnim && (isOrbActive(effectiveState) || fading || listeningTail) && (
+        <div className="voice-orbit" aria-hidden="true" />
       )}
 
       {showFreqRing && activeAnalyser && (
-        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} color={fftColor} size={ORB_SIZE} />
+        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} frozen={fading || listeningTail} color={fftColor} size={ORB_SIZE} />
       )}
 
-      {effectiveState === "stt" && !noAnim && (
-        <div className="absolute inset-4 rounded-full border-2 border-amber-400/40 border-t-amber-400 animate-spin" />
+      {(transcribing || spinnerTail) && (
+        <div aria-hidden="true" className="voice-transcription absolute inset-4 animate-spin">
+          {/* Uniform circles avoid the expensive first raster of a two-tone rounded border.
+              Clipping the top 15% leaves approximately a quarter of the circumference. */}
+          <div className="absolute inset-0 rounded-full border-2 border-amber-400/40" />
+          <div className="absolute inset-x-0 top-0 h-[15%] overflow-hidden">
+            <div className="aspect-square w-full rounded-full border-2 border-amber-400" />
+          </div>
+        </div>
       )}
 
       {showBurst && (
@@ -711,9 +897,9 @@ function VoiceOrbScene({
         />
       )}
 
-      {effectiveState === "recording" && (
+      {(effectiveState === "recording" || listeningTail) && (
         <div
-          className={`absolute -inset-2 rounded-full border border-emerald-400/20 ${
+          className={`voice-mic absolute -inset-2 rounded-full border border-emerald-400/20 ${
             noAnim ? "" : "transition-all duration-300"
           } ${
             audioLevel > 0.05 && !noAnim
@@ -724,69 +910,7 @@ function VoiceOrbScene({
         />
       )}
 
-      <div
-        data-testid="voice-orb-core"
-        className={`relative overflow-hidden rounded-full shadow-lg transition-colors duration-300 ${visual.coreColor} ${coreAnimation} ${blobClass} ${flashClass}`}
-        style={{
-          width: CORE_SIZE,
-          height: CORE_SIZE,
-          transform: `scale(${formatCoreScale(coreScale)})`,
-          willChange: hasMotion ? "transform" : undefined,
-          transition: noAnim
-            ? "background-color 300ms, border-radius 400ms"
-            : "transform 80ms linear, background-color 300ms, border-radius 400ms ease-in-out",
-        }}
-      >
-        {cfg.coreTexture && (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: "radial-gradient(circle at 33% 28%, rgba(255,255,255,0.22) 0%, transparent 58%)",
-            }}
-          />
-        )}
-
-        {cfg.coreTexture && interactions.shouldApplyInteractiveGlow && (
-          <div
-            className="pointer-events-none absolute inset-0 transition-transform duration-150 ease-out"
-            style={{
-              background: "radial-gradient(circle at center, rgba(255,255,255,0.18) 0%, transparent 60%)",
-              mixBlendMode: "overlay",
-              transform: "translate3d(calc(var(--mouse-x, 0) * 16px), calc(var(--mouse-y, 0) * 16px), 0)",
-              willChange: "transform",
-            }}
-          />
-        )}
-
-        {cfg.coreTexture && !noAnim && effectiveState === "thinking" && (
-          <div className="pointer-events-none absolute inset-0 animate-orb-plasma-gradient" />
-        )}
-
-        {cfg.coreTexture && showAmbientMotion && (
-          <>
-            <div
-              className="pointer-events-none absolute rounded-full opacity-[0.18] animate-orb-plasma-slow"
-              style={{
-                width: "58%",
-                height: "58%",
-                top: "21%",
-                left: "21%",
-                border: "1px solid rgba(255,255,255,0.5)",
-              }}
-            />
-            <div
-              className="pointer-events-none absolute rounded-full opacity-[0.13] animate-orb-plasma-fast"
-              style={{
-                width: "80%",
-                height: "80%",
-                top: "10%",
-                left: "10%",
-                border: "1px solid rgba(255,255,255,0.3)",
-              }}
-            />
-          </>
-        )}
-      </div>
+      <VoiceOrbCore {...props} />
 
       {showParticles &&
         particles.map((particle) => {
@@ -811,10 +935,27 @@ function VoiceOrbScene({
         })}
 
       {showMetricsBars && (
-        <OrbMetricsBars2D metricsRef={metricsRef} orbSize={ORB_SIZE} colorMode />
+        <OrbMetricsBars2D metricsRef={metricsRef} orbSize={ORB_SIZE} colorMode frozen={fading} />
       )}
     </button>
   );
+}
+
+function sourceForOrb(state: VoiceOrbState, listeningTail: boolean, fading: boolean): VoiceOrbState {
+  if (listeningTail) return "recording";
+  return fading ? "tts" : state;
+}
+
+function useGlassLayers(effectiveState: VoiceOrbState, glassCore: boolean, reducedMotion: boolean, noAnim: boolean) {
+  const { fading, afterSpeech } = useSpeechFade(effectiveState, glassCore && !reducedMotion);
+  const glassActive = glassCore && !noAnim;
+  const listeningTail = useLayerExit(
+    glassActive && effectiveState === "recording",
+    glassActive && (effectiveState === "stt" || effectiveState === "thinking"),
+    450,
+  );
+  const sourceState = sourceForOrb(effectiveState, listeningTail, fading);
+  return { fading, afterSpeech, glassActive, listeningTail, sourceState };
 }
 
 export function VoiceOrb({
@@ -823,6 +964,7 @@ export function VoiceOrb({
   outputLevel: outputLevelProp,
   disabled = false,
   reducedMotion = false,
+  calmIdle = false,
   label,
   effectsConfig,
   micAnalyserRef,
@@ -830,9 +972,9 @@ export function VoiceOrb({
   metricsRef,
 }: VoiceOrbProps) {
   const effectiveState: VoiceOrbState = disabled ? "offline" : state;
-  const visual = ORB_VISUALS[effectiveState];
-  const noAnim = reducedMotion;
+  const noAnim = reducedMotion || calmIdle;
   const cfg = effectsConfig ?? {
+    glassCore: true,
     ripple: true,
     blob: true,
     glow: true,
@@ -848,58 +990,61 @@ export function VoiceOrb({
   };
   const containerRef = useRef<HTMLButtonElement>(null);
 
+  const { fading, afterSpeech, glassActive, listeningTail, sourceState } =
+    useGlassLayers(effectiveState, !!cfg.glassCore, reducedMotion, noAnim);
+  const visual = ORB_VISUALS[afterSpeech ? "ready" : effectiveState];
   const interactions = useOrbInteractions(effectiveState, cfg, noAnim, containerRef);
 
   // Audio level is computed here so the parent does not re-render at 60fps.
   const fallbackRef = useRef<AnalyserNode | null>(null);
-  const inputLevelHook = useAudioLevel(micAnalyserRef ?? fallbackRef, effectiveState === "recording");
-  const outputLevelHook = useAudioLevel(ttsAnalyserRef ?? fallbackRef, effectiveState === "tts");
+  const inputLevelHook = useAudioLevel(micAnalyserRef ?? fallbackRef, !noAnim && effectiveState === "recording" && inputLevelProp === undefined);
+  const outputLevelHook = useAudioLevel(ttsAnalyserRef ?? fallbackRef, !noAnim && effectiveState === "tts" && outputLevelProp === undefined);
   const inputLevel = inputLevelProp ?? inputLevelHook;
   const outputLevel = outputLevelProp ?? outputLevelHook;
 
   const audioLevel = getOrbAudioLevel(effectiveState, inputLevel, outputLevel);
-  const activeAnalyser = getOrbAnalyser(effectiveState, micAnalyserRef, ttsAnalyserRef);
+  const activeAnalyser = getOrbAnalyser(sourceState, micAnalyserRef, ttsAnalyserRef);
   const showParticles = shouldShowOrbEffect(cfg.particles, noAnim, effectiveState === "thinking");
-  const showRipple = shouldShowOrbEffect(cfg.ripple, noAnim, isOrbActive(effectiveState));
+  const showRipple = shouldShowOrbEffect(cfg.ripple, noAnim, isOrbActive(sourceState));
   const showBlob = shouldShowOrbEffect(cfg.blob, noAnim, isOrbThinking(effectiveState));
   const showFreqRing = shouldShowOrbEffect(cfg.frequencyRing, noAnim, activeAnalyser !== undefined);
   const particles = useOrbParticles(effectiveState);
-  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim);
-  const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && metricsRef), effectiveState, noAnim);
-  const showAmbientMotion = !noAnim && effectiveState !== "ready" && effectiveState !== "offline";
+  const skipFlash = afterSpeech || (glassActive && effectiveState === "recording");
+  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim || skipFlash);
+  const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && (metricsRef || fading)), sourceState, noAnim);
 
-  const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * 0.35;
+  const amplitude = cfg.glassCore ? 0.14 : 0.35;
+  const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * amplitude;
   const hasMotion = coreScale !== 1;
-  const glowShadow = getOrbGlowShadow(cfg.glow, noAnim, effectiveState, audioLevel);
-  const ringAnimation =
-    !noAnim && (effectiveState === "ready" || showAmbientMotion)
-      ? getMotionClass(noAnim, visual.ringAnimation)
-      : "";
-  const coreAnimation = getMotionClass(noAnim, visual.coreAnimation);
+  // Only the amber ring should spin. Pulsing the entire core also dims the
+  // waves and causes an opacity jump when transcription finishes mid-pulse.
+  const steadyCore = glassActive && effectiveState === "stt";
+  const ringAnimation = getMotionClass(noAnim || afterSpeech || steadyCore, visual.ringAnimation);
+  const coreAnimation = getMotionClass(noAnim || steadyCore, visual.coreAnimation);
   const blobClass = showBlob ? "animate-orb-blob" : "";
-  const rippleColors = RIPPLE_COLORS[effectiveState];
+  const rippleColors = RIPPLE_COLORS[sourceState];
   const particleColor = PARTICLE_COLORS[effectiveState] ?? "rgba(255,255,255,0.5)";
-  const fftColor = FFT_RING_COLOR[effectiveState] ?? "transparent";
-  const glowClassName = effectiveState === "ready" || effectiveState === "complete" ? "blur-lg" : "blur-2xl";
+  const fftColor = FFT_RING_COLOR[sourceState] ?? "transparent";
 
   return (
     <div
       role="img"
       aria-label={label ?? effectiveState}
       data-orb-state={effectiveState}
-      className="flex flex-col items-center gap-3 py-2"
-      style={{ minHeight: "220px" }}
+      className={`flex flex-col items-center gap-3 py-2 ${cfg.glassCore ? "voice-orb-layout" : ""}`}
+      style={{ minHeight: "calc(220px + var(--orb-extra, 0px))" }}
     >
       <VoiceOrbScene
+        listeningTail={listeningTail}
+        fading={fading}
+        afterSpeech={afterSpeech}
         visual={visual}
         cfg={cfg}
         noAnim={noAnim}
         effectiveState={effectiveState}
         containerRef={containerRef}
         interactions={interactions}
-        glowShadow={glowShadow}
         ringAnimation={ringAnimation}
-        glowClassName={glowClassName}
         showRipple={showRipple}
         rippleColors={rippleColors}
         showFreqRing={showFreqRing}
@@ -913,7 +1058,7 @@ export function VoiceOrb({
         coreAnimation={coreAnimation}
         blobClass={blobClass}
         flashClass={flashClass}
-        showAmbientMotion={showAmbientMotion}
+        glassMotion={fading ? "fading" : getGlassMotion(effectiveState, reducedMotion)}
         showParticles={showParticles}
         particles={particles}
         particleColor={particleColor}

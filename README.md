@@ -1,4 +1,4 @@
-# Venom 1.11.0
+# Venom 1.12.0
 
 [![GitGuardian](https://img.shields.io/badge/security-GitGuardian-blue)](https://www.gitguardian.com/)
 [![OpenAPI Contract](https://img.shields.io/github/actions/workflow/status/mpieniak01/Venom/ci.yml?branch=main&logo=swagger&logoColor=white&label=OpenAPI%20Contract)](https://github.com/mpieniak01/Venom/actions/workflows/ci.yml)
@@ -13,7 +13,7 @@ With local Ollama, the model and conversation data can stay on your machine. Ful
 
 In **Chat 2.0**, open **Drafts** to resume an unsent message, use **Dictate** to edit a transcript before sending, or choose **Voice** for a spoken conversation. In Full, switch between **Classic** and **Compact** next to the palette and language selectors. [Display settings](docs/DASHBOARD_GUIDE.md)
 
-The `main` branch uses version **1.11.0**. Tagged downloads and release history are available under Published releases.
+The `main` branch uses version **1.12.0**. Tagged downloads and release history are available under Published releases.
 
 ## What Venom provides
 
@@ -171,7 +171,7 @@ requests to the backend pause while the API restarts. Confirm recovery with
 
 ## Architecture and development
 
-Venom 1.11 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)
+Venom 1.12 uses FastAPI, Next.js, and Microsoft Agent Framework. Studio has its own frontend and a subset of the shared API. Conversation logic, provider contracts, and environment data are shared. Direct sends the response through the selected model adapter. Agent workflows use orchestration and tools. [Backend architecture](docs/BACKEND_ARCHITECTURE.md) · [MAF contract](docs/MAF_RUNTIME_CONTRACT.md)
 
 ```text
 venom_core/

@@ -110,6 +110,8 @@ class AvatarView(ProfileFields):
     # OrbitControls angles in radians, independent of the viewport size.
     azimuth: float = Field(ge=-pi, le=pi)
     polar: float = Field(ge=0.15 * pi, le=0.85 * pi)
+    # Relative to the preset distance for the current viewport.
+    distance_scale: float | None = Field(default=None, ge=0.6, le=2)
 
 
 class ConversationProfile(ProfileFields):

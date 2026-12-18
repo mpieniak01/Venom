@@ -1,4 +1,62 @@
-import { avatarLighting, type AvatarState } from "./avatar-state";
+import { avatarLighting, studioBlinkDelay, type AvatarDisplay, type AvatarState } from "./avatar-state";
+
+// Milliseconds until the next visible change. An infinite delay sleeps until
+// the preview is invalidated by input, a new display or a scene change.
+export function studioFrameDelay(display: Pick<AvatarDisplay,
+  "state" | "jaw" | "blink" | "compareEffects" | "playComparedEffects" | "speed" | "surface" | "getSpeechJaw">,
+  elapsed: number, effect: boolean, transitioning: boolean, hasBlink: boolean, hasJaw: boolean,
+) {
+  if (display.state === "OFFLINE") return transitioning ? 1000 / 36 : Infinity;
+  const liveFace = !display.compareEffects;
+  const animatedJaw = liveFace || !!display.getSpeechJaw;
+  if (animatedJaw && display.state === "SPEAKING" && display.jaw === null && hasJaw) return 1000 / 72;
+  const animated = effect && display.speed > 0 && (liveFace || display.playComparedEffects);
+  if (transitioning || (animated && display.state !== "IDLE")) return 1000 / 36;
+  if (animated) return 1000 / (display.surface || display.speed > 0.5 ? 24 : 18);
+  if (liveFace && display.state !== "IDLE" && display.blink === null && hasBlink) {
+    return Math.max(1000 / 36, studioBlinkDelay(elapsed));
+  }
+  return Infinity;
+}
+
+export function createStudioFrameLoop(draw: (now: number) => number) {
+  let visible = false;
+  let frame: number | undefined;
+  let timer: number | undefined;
+  let deadline = 0;
+  function tick(now: number) {
+    if (now + 0.1 < deadline) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    frame = undefined;
+    const delay = draw(now);
+    // A camera change during draw may have already requested another frame.
+    if (!visible || frame !== undefined || !Number.isFinite(delay)) return;
+    if (delay > 100) {
+      timer = window.setTimeout(invalidate, delay);
+      return;
+    }
+    // Carry fractional display intervals forward, dropping missed deadlines.
+    deadline = (now - deadline >= delay ? now : deadline) + delay;
+    frame = requestAnimationFrame(tick);
+  }
+  function invalidate() {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = undefined;
+    deadline = 0;
+    if (visible && frame === undefined) frame = requestAnimationFrame(tick);
+  }
+  function setVisible(next: boolean) {
+    visible = next;
+    if (!visible && frame !== undefined) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+    invalidate();
+  }
+  return { invalidate, setVisible };
+}
 
 const conversationFps: Record<AvatarState, number> = {
   IDLE: 8,

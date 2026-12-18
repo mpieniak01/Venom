@@ -25,6 +25,8 @@ type StudioPlayback = {
   audio: HTMLAudioElement;
   url: string;
   playing: boolean;
+  blob: Blob;
+  decoding?: AbortController;
   envelope?: (time: number) => number;
 };
 const MAX_VOICE_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -68,12 +70,31 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
   const releasePlayback = useCallback(() => {
     const current = playback.current; playback.current = null;
     if (!current) return;
+    current.decoding?.abort();
     const { audio, url } = current;
     audio.onplaying = audio.onpause = audio.onwaiting = audio.onended = audio.onerror = null;
     audio.pause();
     audio.removeAttribute("src");
     URL.revokeObjectURL(url);
   }, []);
+  useEffect(() => {
+    const current = playback.current;
+    if (!current) return;
+    if (options.animateAvatar === false) {
+      current.decoding?.abort();
+      current.decoding = undefined;
+      current.envelope = undefined;
+      return;
+    }
+    if (!audioPlaying || current.envelope || current.decoding) return;
+    const controller = new AbortController();
+    current.decoding = controller;
+    void decodeStudioVoiceEnvelope(current.blob, controller.signal).then(envelope => {
+      if (!controller.signal.aborted) current.envelope = envelope;
+    }).catch(() => undefined).finally(() => {
+      if (current.decoding === controller) current.decoding = undefined;
+    });
+  }, [audioPlaying, options.animateAvatar]);
   const getSpeechJaw = useCallback(() => {
     const current = playback.current;
     if (!current?.playing || current.audio.paused || current.audio.ended) return 0;
@@ -116,7 +137,7 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
     releasePlayback();
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
-    const current: StudioPlayback = { audio, url, playing: false };
+    const current: StudioPlayback = { audio, url, blob, playing: false };
     playback.current = current;
     setAudioPlaying(false);
     setStatus("speaking");
@@ -128,11 +149,6 @@ export function useStudioVoice(options: StudioVoiceOptions, captureFactory?: typ
     };
     audio.onplaying = () => updatePlaying(true);
     audio.onpause = audio.onwaiting = () => updatePlaying(false);
-    if (latest.current.animateAvatar !== false) {
-      void decodeStudioVoiceEnvelope(blob).then(envelope => {
-        if (isActive()) current.envelope = envelope;
-      }).catch(() => undefined);
-    }
     audio.onended = () => {
       if (!isActive()) return;
       releasePlayback();

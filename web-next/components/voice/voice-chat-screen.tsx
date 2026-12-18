@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useCallback } from "react";
+import { memo, startTransition, useState, useCallback } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ArrowLeft, Brain, MessageSquareText, Sparkles, ListTodo } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,8 +74,14 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
   const [statusRefreshSignal, setStatusRefreshSignal] = useState(0);
   const t = useTranslation();
 
+  const refreshStatus = useCallback(() => setStatusRefreshSignal(current => current + 1), []);
+  const selectMode = useCallback((mode: VoiceModePreset) => {
+    if (mode !== "direct") setGenerationMode(null);
+    setVoiceModePreset(mode);
+  }, []);
+
   const handleStatusUpdate = useCallback((s: VoiceStatusUpdate | null) => {
-    setVoiceStatus(s);
+    startTransition(() => setVoiceStatus(s));
   }, []);
 
   return (
@@ -109,64 +115,71 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
         />
         <div className="min-w-0 space-y-4">
           <VoicePipelinePicker surface="voice" disabled={voiceBusy} onSwitching={setPipelineSwitching}
-            refreshKey={statusRefreshSignal} onApplied={() => setStatusRefreshSignal(current => current + 1)}
+            refreshKey={statusRefreshSignal} onApplied={refreshStatus}
             nativeDialogueEnabled={voiceModePreset === "direct"} generationMode={generationMode}
             onGenerationModeChange={setGenerationMode} />
           {/* Mode selector */}
-          <div className="rounded-3xl box-muted p-4">
-            <p className="eyebrow">{t("voice.modes.title")}</p>
-            <p className="mt-1 text-sm text-zinc-300">{t("voice.modes.description")}</p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-              {VOICE_MODES.map((item) => {
-                const Icon = item.icon;
-                const selected = voiceModePreset === item.mode;
-                const title = t(item.titleKey);
-                const description = t(item.descriptionKey);
-                return (
-                  <Button
-                    key={item.mode}
-                    type="button"
-                    variant={selected ? "primary" : "outline"}
-                    className="h-auto justify-start rounded-2xl px-4 py-3 text-left"
-                    disabled={voiceBusy && generationMode !== null}
-                    onClick={() => {
-                      if (item.mode !== "direct") setGenerationMode(null);
-                      setVoiceModePreset(item.mode);
-                    }}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="flex flex-col items-start gap-0.5">
-                      <span className="font-semibold">{title}</span>
-                      <span className="text-[11px] leading-snug opacity-80">{description}</span>
-                    </span>
-                  </Button>
-                );
-              })}
-            </div>
-            <p className="mt-3 text-xs text-zinc-400">{t("voice.modes.hint")}</p>
-          </div>
+          <VoiceModes voiceModePreset={voiceModePreset} disabled={voiceBusy && generationMode !== null} onSelect={selectMode} />
 
-          {/* F3-01: System status bar */}
-          <VoiceSystemStatusBar status={voiceStatus} />
-
-          {/* Obsługa obrazu — osobny box bezpośrednio po Tryby voice */}
-          {isMultiRuntime(voiceStatus?.runtime_snapshot?.provider ?? "") && (
-            <ImageProbeCard />
-          )}
-
-          {/* STT/TTS + Runtime status — compact info boxes for tuning */}
-          <VoiceStatusSidebar
-            status={voiceStatus}
-            isDevMode={isDevMode}
-            onRuntimeApplied={() => {
-              setStatusRefreshSignal((current) => current + 1);
-            }}
-          />
+          <VoiceRuntimePanels voiceStatus={voiceStatus} isDevMode={isDevMode} onRuntimeApplied={refreshStatus} />
         </div>
       </div>
     </div>
   );
 }
+
+const VoiceModes = memo(function VoiceModes({ voiceModePreset, disabled, onSelect }: Readonly<{
+  voiceModePreset: VoiceModePreset;
+  disabled: boolean;
+  onSelect: (mode: VoiceModePreset) => void;
+}>) {
+  const t = useTranslation();
+  return (
+    <div className="rounded-3xl box-muted p-4">
+      <p className="eyebrow">{t("voice.modes.title")}</p>
+      <p className="mt-1 text-sm text-zinc-300">{t("voice.modes.description")}</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
+        {VOICE_MODES.map((item) => {
+          const Icon = item.icon;
+          const selected = voiceModePreset === item.mode;
+          const title = t(item.titleKey);
+          const description = t(item.descriptionKey);
+          return (
+            <Button
+              key={item.mode}
+              type="button"
+              variant={selected ? "primary" : "outline"}
+              className="h-auto justify-start rounded-2xl px-4 py-3 text-left"
+              disabled={disabled}
+              onClick={() => onSelect(item.mode)}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="flex flex-col items-start gap-0.5">
+                <span className="font-semibold">{title}</span>
+                <span className="text-[11px] leading-snug opacity-80">{description}</span>
+              </span>
+            </Button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-zinc-400">{t("voice.modes.hint")}</p>
+    </div>
+  );
+});
+
+const VoiceRuntimePanels = memo(function VoiceRuntimePanels({ voiceStatus, isDevMode, onRuntimeApplied }: Readonly<{
+  voiceStatus: VoiceStatusUpdate | null;
+  isDevMode: boolean;
+  onRuntimeApplied: () => void;
+}>) {
+  return (
+    <>
+      <VoiceSystemStatusBar status={voiceStatus} />
+      {isMultiRuntime(voiceStatus?.runtime_snapshot?.provider ?? "") && <ImageProbeCard />}
+      <VoiceStatusSidebar status={voiceStatus} isDevMode={isDevMode} onRuntimeApplied={onRuntimeApplied} />
+    </>
+  );
+});
 
 function VoiceSystemStatusBar({ status }: Readonly<{ status: VoiceStatusUpdate | null }>) {
   const t = useTranslation();

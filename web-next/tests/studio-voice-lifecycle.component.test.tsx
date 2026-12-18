@@ -167,9 +167,11 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
     removeAttribute: () => {},
   };
   const audioDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Audio");
+  let contexts = 0;
   const audioContextDescriptor = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: function () { return playback; } });
   Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: function () {
+    contexts++;
     return {
       decodeAudioData: async () => ({
         sampleRate: 1000, length: waveform.length, numberOfChannels: 1, getChannelData: () => waveform,
@@ -205,7 +207,8 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
     onMultimodalBusy: (busy: boolean) => { activity.push(busy); },
     onMultimodalCommit: () => { commits++; },
   };
-  const hook = renderHook(() => useStudioVoice(props, async () => ({ finish: async () => recorded(), dispose: () => {} })));
+  const hook = renderHook(animateAvatar => useStudioVoice({ ...props, animateAvatar },
+    async () => ({ finish: async () => recorded(), dispose: () => {} })), { initialProps: false });
   act(() => hook.result.current.selectImage(new File(["snapshot"], "screen.png", { type: "image/png" })));
   await act(async () => { await hook.result.current.start(); await hook.result.current.finish(); });
   assert.equal(hook.result.current.error, "silence");
@@ -233,7 +236,17 @@ test("the first image turn sends raw PCM and image together, then speaks a follo
   act(() => playback.onplaying?.());
   assert.equal(hook.result.current.audioPlaying, true);
   assert.equal(hook.result.current.getSpeechJaw(), 0);
+  assert.equal(contexts, 0);
   playback.currentTime = 0.55;
+  hook.rerender(true);
+  // A transient stall during the first decode must keep the same audio context.
+  act(() => playback.onwaiting?.());
+  act(() => playback.onplaying?.());
+  await waitFor(() => assert.ok(hook.result.current.getSpeechJaw() > 0.5));
+  assert.equal(contexts, 1);
+  hook.rerender(false);
+  assert.equal(hook.result.current.getSpeechJaw(), 0);
+  hook.rerender(true);
   await waitFor(() => assert.ok(hook.result.current.getSpeechJaw() > 0.5));
   act(() => playback.onwaiting?.());
   assert.equal(hook.result.current.audioPlaying, false);

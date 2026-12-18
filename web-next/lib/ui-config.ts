@@ -5,16 +5,6 @@
  */
 
 /**
- * Timing efektów wizualnych
- */
-export const TYPING_EFFECT = {
-  /** Opóźnienie między krokami efektu pisania (ms) */
-  INTERVAL_MS: 20,
-  /** Maksymalna liczba kroków dla efektu pisania */
-  MAX_STEPS: 120,
-} as const;
-
-/**
  * Interwały pollingu i synchronizacji
  */
 export const POLLING = {

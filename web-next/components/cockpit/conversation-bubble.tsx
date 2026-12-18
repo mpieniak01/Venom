@@ -5,10 +5,8 @@ import { MarkdownPreview } from "@/components/ui/markdown";
 import { isComputationContent } from "@/lib/markdown-format";
 import { getPolicyBlockBadgeLabel } from "@/lib/policy-utils";
 import { statusTone } from "@/lib/status";
-import { TYPING_EFFECT } from "@/lib/ui-config";
 import { useTranslation } from "@/lib/i18n";
 import { normalizeAssistantDisplayText } from "@/components/cockpit/cockpit-utils";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 type ConversationBubbleProps = Readonly<{
@@ -92,16 +90,15 @@ function resolveTimeLabel(timestamp: string) {
 
 function renderMessageBody(input: {
   showTyping: boolean;
-  visibleText: string;
   text: string;
   emptyLabel?: string;
   t: ReturnType<typeof useTranslation>;
 }): ReactNode {
-  const { showTyping, visibleText, text, emptyLabel, t } = input;
+  const { showTyping, text, emptyLabel, t } = input;
   if (showTyping) {
     return (
       <p className="whitespace-pre-wrap text-sm text-white/90">
-        {visibleText}
+        {text.trim() ? text : t("cockpit.chatLabels.generating")}
         <span className="typing-dots" aria-hidden="true">
           <span className="typing-dot" />
           <span className="typing-dot" />
@@ -116,23 +113,6 @@ function renderMessageBody(input: {
     );
   }
   return emptyLabel ? <p className="text-sm text-zinc-400">{emptyLabel}</p> : null;
-}
-
-function useVisibleTypingText(text: string, active: boolean, displayText: string) {
-  const [visibleText, setVisibleText] = useState(displayText);
-  useEffect(() => {
-    if (!active) return;
-    const timer = globalThis.setInterval(() => {
-      setVisibleText((previous) => {
-        if (!text.startsWith(previous)) return "";
-        if (previous.length >= text.length) return previous;
-        const step = Math.max(1, Math.ceil(text.length / TYPING_EFFECT.MAX_STEPS));
-        return text.slice(0, previous.length + step);
-      });
-    }, TYPING_EFFECT.INTERVAL_MS);
-    return () => globalThis.clearInterval(timer);
-  }, [active, text]);
-  return visibleText;
 }
 
 function emptyResponseAnnouncement(
@@ -329,9 +309,6 @@ export function ConversationBubble({
   const showComputationLabel =
     !isUser && !showTyping && isComputationContent(displayText);
   const disabled = isPending || !onSelect;
-  const typingText =
-    displayText.trim().length > 0 ? displayText : t("cockpit.chatLabels.generating");
-  const visibleText = useVisibleTypingText(typingText, showTyping, displayText);
   const announcement = emptyResponseAnnouncement(isUser, normalizedStatus, displayText, t);
   const statusLabel = resolveStatusLabel(status, t);
   const modeLabelText = resolveModeLabelText(modeLabel, t);
@@ -350,7 +327,6 @@ export function ConversationBubble({
   const emptyLabel = isUser ? "…" : t("cockpit.chatLabels.emptyContent");
   const messageBody = renderMessageBody({
     showTyping,
-    visibleText,
     text: displayText,
     emptyLabel: announcement ? undefined : emptyLabel,
     t,

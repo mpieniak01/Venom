@@ -1,10 +1,11 @@
 ARG NODE_IMAGE=node:24.22.0-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
 FROM ${NODE_IMAGE} AS deps
-ARG APP_VERSION=1.11.0
+ARG APP_VERSION=1.12.0
 LABEL org.opencontainers.image.title="venom-frontend" \
       org.opencontainers.image.version="${APP_VERSION}"
 WORKDIR /app/web-next
 COPY web-next/package.json web-next/package-lock.json ./
+COPY web-next/scripts/prepare-optional-module-node-paths.mjs web-next/scripts/generate-optional-modules.mjs ./scripts/
 RUN npm ci
 
 FROM ${NODE_IMAGE} AS builder
@@ -16,7 +17,7 @@ RUN npm run build
 
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app/web-next
-ARG APP_VERSION=1.11.0
+ARG APP_VERSION=1.12.0
 LABEL org.opencontainers.image.title="venom-frontend" \
       org.opencontainers.image.version="${APP_VERSION}"
 ENV NODE_ENV=production \

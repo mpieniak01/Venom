@@ -875,6 +875,27 @@ a {
   pointer-events: none;
 }
 
+/* Limit blur to the two lights so orb updates stay local to the voice controls. */
+[data-console-shell]:has(.console-voice) > [data-console-lights] {
+  filter: none;
+}
+
+[data-console-shell]:has(.console-voice) > [data-console-lights] > div {
+  filter: blur(var(--blur-3xl, 64px));
+}
+
+/* Preserve the panel tint without resampling the backdrop on each frame. */
+html:not([data-ui-style="compact"]) .console-voice .voice-command-panel {
+  isolation: isolate;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html:not([data-ui-style="compact"]) .console-voice .voice-command-panel::before {
+  z-index: -1;
+  background: var(--bg-panel);
+}
+
 /* TOP FLARE - Rozświetlona góra boksów */
 .glass-panel::after {
   content: "";
@@ -1006,9 +1027,6 @@ html[data-theme="venom-light"] body::after {
 }
 
 /* ── Voice Orb WOW effects ──────────────────────────────────────────── */
-/* orb-ripple / orb-blob / orb-flash / orb-burst are defined in            */
-/* tailwind.config.ts (keyframes + animation utilities). Only the three    */
-/* effects NOT representable in Tailwind (plasma rotations, particle-rise) */
 /* live here as plain CSS classes.                                         */
 
 @keyframes orb-particle-rise {
@@ -1017,20 +1035,166 @@ html[data-theme="venom-light"] body::after {
   100% { transform: translateY(-72px)  scale(0.18); opacity: 0; }
 }
 
-@keyframes orb-plasma-slow {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
+/* Keep the 160px scene in one coordinate system, including the spectrum ring.
+   The glass core is 143px at rest (132px or 121px on narrow screens). */
+.voice-orb-layout {
+  --orb-zoom: 1.3;
+  --orb-extra: calc(160px * (var(--orb-zoom) - 1));
+}
+@media (max-width: 399px) {
+  .voice-orb-layout { --orb-zoom: 1.2; }
+}
+@media (max-width: 375px) {
+  .voice-orb-layout { --orb-zoom: 1.1; }
+}
+.voice-orb-layout > button {
+  scale: var(--orb-zoom);
+  margin-block: calc(var(--orb-extra) / 2);
 }
 
-@keyframes orb-plasma-fast {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(-360deg); }
+/* The halo uses a static alpha mask. Voice changes its scale, never its blur. */
+.voice-halo {
+  position: absolute;
+  inset: -35%;
+  border-radius: 50%;
+  mask-image: radial-gradient(closest-side, black 28%, #0009 52%, transparent 100%);
+  transition: transform 140ms ease-out, background-color 400ms;
 }
-
+.voice-glass, .voice-glass::after, .voice-current, .voice-silk, .voice-silk svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.voice-glass {
+  background: radial-gradient(circle closest-side, #09053599, #030425cb 62%, #08073580 85%, transparent 98%);
+}
+.voice-glass::after {
+  content: "";
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 29% 18% at 29% 17%, #fff9, transparent),
+    radial-gradient(ellipse 37% 29% at 65% 94%, #dcffffee, #a4efff38 55%, transparent),
+    radial-gradient(circle closest-side, transparent 87%, #e0ffff66 98%, white);
+}
+.voice-current {
+  background:
+    radial-gradient(circle at 18% 47%, #87ffffaa, transparent 40%),
+    radial-gradient(circle at 80% 54%, #9984ffb0, transparent 46%),
+    radial-gradient(circle at 52% 85%, #00ccff77, transparent 48%);
+}
+.voice-silk { rotate: -17deg; transition: transform 95ms linear; }
+.voice-silk svg { width: 100%; height: 100%; }
+.voice-silk svg + svg { width: 200%; opacity: .7; transform: translateX(-24%); }
+@keyframes voice-stream {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes voice-wave {
+  0% { transform: scale(.78); opacity: 0; }
+  38% { opacity: 1; }
+  100% { transform: scale(1.23); opacity: 0; }
+}
+@keyframes voice-current-turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: no-preference) {
-  .animate-orb-particle-rise { animation: orb-particle-rise  3.8s ease-out infinite; }
-  .animate-orb-plasma-slow   { animation: orb-plasma-slow    9s   linear infinite; }
-  .animate-orb-plasma-fast   { animation: orb-plasma-fast    5.5s linear infinite; }
+  .animate-orb-particle-rise { animation: orb-particle-rise 3.8s ease-out infinite; }
+  .voice-orbit {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: voice-current-turn 18s linear infinite;
+  }
+  .voice-orbit::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1px);
+    top: calc(50% - 1px);
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    box-shadow: -72px -18px #efffff, -72px -18px 5px 1px #8dfaff,
+      54px 53px #fff, 54px 53px 5px 1px #a5eaff, 18px -76px #fff9,
+      -32px 66px #fffa, -56px -45px #fffa, 76px -15px #fff9;
+  }
+  .voice-glass:not(.voice-glass-still) .voice-current { animation: voice-current-turn 14s linear infinite; }
+  .voice-glass:not(.voice-glass-still) .voice-silk svg + svg {
+    animation: voice-stream 3.7s linear -1.9s infinite reverse;
+    transition: opacity var(--ribbon-fade, 350ms) ease;
+  }
+  .voice-glass-idle { --ribbon-fade: 1200ms; }
+  .voice-glass-fading { --ribbon-fade: 3000ms; }
+  [data-flow="recording"] .voice-silk svg + svg { opacity: .18; }
+  [data-flow="stt"] .voice-silk svg + svg { opacity: .38; }
+  [data-flow="stt"] .voice-glass-live { --ribbon-fade: 450ms; }
+  [data-flow="thinking"] .voice-glass-live { --ribbon-fade: 500ms; }
+  .voice-glass-settling .voice-silk svg + svg { opacity: .3; --ribbon-fade: 800ms; }
+  .voice-glass-fading .voice-silk { transition-duration: 700ms; }
+  .voice-glass-fading .voice-silk svg + svg,
+  .voice-glass-idle .voice-silk svg + svg { opacity: 0; }
+  [data-glass="true"]:is([data-flow="recording"], [data-listening-tail]) .animate-orb-ripple {
+    animation-direction: reverse;
+  }
+  [data-glass="true"] .animate-orb-ripple {
+    mask-image: radial-gradient(closest-side, transparent 91%, black 97%, transparent);
+    animation: voice-wave 2s ease-in-out infinite backwards;
+  }
+  /* Fade the last speech frame in stages. A new turn can reverse the fade. */
+  .voice-ripples, .voice-orbit, .voice-metrics, .voice-spectrum, .voice-halo-layer {
+    transition: opacity 250ms ease-out;
+  }
+  /* The microphone is live immediately. Only decoration ramps up. */
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) {
+    --orb-color-time: 450ms;
+    --ribbon-fade: 700ms;
+  }
+  [data-glass="true"][data-flow="thinking"] { --orb-color-time: 500ms; }
+  [data-glass="true"][data-flow="tts"] { --orb-color-time: 350ms; }
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-halo {
+    transition: transform 140ms ease-out, background-color 650ms ease-in-out;
+  }
+  [data-glass="true"][data-flow="recording"] .voice-halo-layer { transition-duration: 650ms; }
+  [data-glass="true"][data-flow="thinking"] .voice-halo-layer.animate-orb-thinking {
+    animation: none;
+    transform: scale(1.12);
+    transition: transform 500ms ease-in-out, opacity 250ms ease-out;
+  }
+  [data-glass="true"][data-flow="tts"] .voice-halo-layer {
+    transition: transform 350ms ease-out, opacity 250ms ease-out;
+  }
+  [data-glass="true"][data-flow="recording"] .voice-mic {
+    transition: opacity 180ms ease-out, scale 300ms, border-color 300ms, box-shadow 300ms;
+  }
+  [data-glass="true"][data-flow="recording"] .voice-spectrum { transition-duration: 300ms; }
+  [data-glass="true"][data-flow="recording"] .voice-orbit { transition-duration: 550ms; }
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-metrics {
+    transition-duration: 450ms;
+  }
+  [data-listening-tail] .animate-orb-ripple { animation-play-state: paused; }
+  [data-listening-tail] :is(.voice-mic, .voice-spectrum, .voice-ripples, .voice-orbit) {
+    opacity: 0;
+    transition: opacity 400ms ease-out;
+  }
+  [data-glass="true"] .voice-transcription {
+    opacity: 0;
+    transition: opacity 450ms ease-out;
+  }
+  [data-glass="true"][data-flow="stt"] .voice-transcription {
+    opacity: 1;
+    transition: opacity 300ms ease-in-out 100ms;
+  }
+  @starting-style {
+    [data-glass="true"][data-flow="recording"] :is(.voice-mic, .voice-spectrum, .voice-orbit, .voice-ripples),
+    [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-metrics,
+    [data-glass="true"][data-flow="stt"] .voice-transcription { opacity: 0; }
+  }
+  [data-fading] .animate-orb-ripple { animation-play-state: paused; }
+  [data-fading] .voice-spectrum { opacity: 0; transition-duration: 700ms; }
+  [data-fading] .voice-ripples { opacity: 0; transition-duration: 1200ms; }
+  [data-fading] .voice-metrics { opacity: 0; transition-duration: 1400ms; }
+  [data-fading] .voice-orbit { opacity: 0; transition-duration: 1600ms; }
+  [data-after-speech] .voice-halo-layer { opacity: .32; transition-duration: 2000ms; }
+  [data-after-speech] .voice-halo {
+    transition: transform 2000ms ease-out, background-color 2000ms ease-in-out;
+  }
 }
 
 /* OrbDialogWindow enter animations */
@@ -1072,16 +1236,15 @@ html[data-theme="venom-light"] body::after {
 }
 
 @keyframes orb-plasma-gradient {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
+  from { transform: translateX(-30%); }
+  to { transform: translateX(30%); }
 }
 .animate-orb-plasma-gradient {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.08) 100%);
-  background-size: 200% 200%;
+  background: linear-gradient(135deg, transparent, #ffffff24, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .animate-orb-plasma-gradient {
-    animation: orb-plasma-gradient 6s ease infinite;
+    animation: orb-plasma-gradient 6s ease infinite alternate;
     transition: animation-duration 0.4s ease, opacity 0.4s ease;
   }
   .group:hover .animate-orb-plasma-gradient {

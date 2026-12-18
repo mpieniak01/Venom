@@ -12,6 +12,7 @@ import {
 } from "@/lib/avatar/model-library";
 import { watchAvatar } from "@/lib/avatar/conversation-profile";
 import { useAvatarAppearanceTextures } from "./avatar-appearance-textures";
+import type { AvatarVisibility } from "./use-conversation-avatar-visibility";
 import { AvatarStage } from "./avatar-stage";
 import type { AvatarModelSource } from "./avatar-model";
 import { avatarLayers, avatarStageEffects, type AvatarState } from "./avatar-state";
@@ -32,13 +33,14 @@ const defaultAvatar: ResolvedProfile = {
   },
 };
 
-function useConversationAvatar() {
+function useConversationAvatar(active: boolean) {
   const [avatar, setAvatar] = useState<ResolvedProfile>();
-  useEffect(() => watchAvatar((shared) => {
+  const revision = useRef<string | null | undefined>(undefined);
+  useEffect(() => active ? watchAvatar((shared) => {
     if (!shared) return setAvatar(defaultAvatar);
     const { profile, model } = shared;
     setAvatar({ profile, source: model ?? tripo.url });
-  }, true, () => setAvatar(previous => previous ?? defaultAvatar)), []);
+  }, true, () => setAvatar(previous => previous ?? defaultAvatar), revision) : undefined, [active]);
   return avatar;
 }
 
@@ -137,18 +139,18 @@ function ConversationAvatarHeader({
   );
 }
 
-export function ConversationAvatar({ state, getSpeechJaw, layout = "float", preferSidebar = false, onLayoutChange, onClose, id }: Readonly<{
+export function ConversationAvatar({ visibility, state, getSpeechJaw, layout = "float", preferSidebar = false, onLayoutChange, id }: Readonly<{
   state: AvatarState;
   getSpeechJaw?: () => number | undefined;
   layout?: "dock" | "float";
   preferSidebar?: boolean;
   onLayoutChange?: (layout: "dock" | "float") => void;
-  onClose: () => void;
+  visibility: AvatarVisibility;
   id?: string;
 }>) {
   const t = useTranslation();
-  const avatar = useConversationAvatar();
-  const [minimized, setMinimized] = useState(false);
+  const { active, minimized, setMinimized } = visibility;
+  const avatar = useConversationAvatar(active);
   const [position, setPosition] = useState<Position | undefined>(savedPosition);
   const [sidebarPosition, setSidebarPosition] = useState<Position>();
   const panel = useRef<HTMLElement>(null);
@@ -229,8 +231,8 @@ export function ConversationAvatar({ state, getSpeechJaw, layout = "float", pref
       style={floating && floatingPosition ? { left: floatingPosition.x, top: floatingPosition.y, right: "auto", bottom: "auto" } : undefined}>
       <ConversationAvatarHeader modelName={avatar.profile.modelName} floating={floating} minimized={minimized}
         startDrag={startDrag} moveDrag={moveDrag} endDrag={endDrag}
-        toggleMinimized={() => setMinimized((previous) => !previous)} onLayoutChange={onLayoutChange} onClose={onClose} />
-      {!minimized && <ConversationScene avatar={avatar} state={state} getSpeechJaw={getSpeechJaw} />}
+        toggleMinimized={() => setMinimized((previous) => !previous)} onLayoutChange={onLayoutChange} onClose={() => visibility.setOpen(false)} />
+      {active && <ConversationScene avatar={avatar} state={state} getSpeechJaw={getSpeechJaw} />}
     </aside>
   );
   // Transformed cockpit and Orb ancestors would otherwise anchor fixed positioning to the page.

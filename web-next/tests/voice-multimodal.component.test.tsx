@@ -1,8 +1,10 @@
 import "./component-test-setup";
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConversationAvatarControlSlot, ConversationAvatarControlSlots } from "../components/avatar/conversation-avatar-controls";
+import { watchAvatar } from "../lib/avatar/conversation-profile";
 import { VoiceCommandCenter } from "../components/voice/voice-command-center";
 
 class VoiceSocket {
@@ -112,6 +114,71 @@ function installVoiceEnvironment(test: TestContext, ttsModelRequest?: (init?: Re
   });
 }
 
+it("stops avatar profile work on minimize and remembers a closed window across mounts", async test => {
+  installVoiceEnvironment(test);
+  test.after(replaceProperty(document, "hidden", false));
+  const requests: AbortSignal[] = [];
+  const original = globalThis.fetch;
+  test.after(replaceProperty(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api/v1/avatar/profile") return original(url, init);
+    assert.ok(init?.signal);
+    requests.push(init.signal);
+    return Response.json(null);
+  }));
+  test.after(() => window.localStorage.removeItem("venom.conversation-avatar.visible"));
+  const mount = () => render(<ConversationAvatarControlSlots>
+    <ConversationAvatarControlSlot placement="sidebar" />
+    <VoiceCommandCenter />
+  </ConversationAvatarControlSlots>);
+  const view = mount();
+  const panel = await screen.findByTestId("conversation-avatar");
+  fireEvent.click(within(panel).getByRole("button", { name: "Zwiń awatara" }));
+  assert.ok(requests.at(-1)?.aborted);
+  const count = requests.length;
+  fireEvent.focus(window);
+  assert.equal(requests.length, count);
+  fireEvent.click(within(panel).getByRole("button", { name: "Pokaż awatara" }));
+  assert.equal(requests.length, count + 1);
+  fireEvent.click(within(panel).getByRole("button", { name: "Ukryj awatara" }));
+  assert.ok(requests.at(-1)?.aborted);
+  view.unmount();
+  mount();
+  assert.equal(screen.queryByTestId("conversation-avatar"), null);
+  assert.equal(requests.length, count + 1);
+  fireEvent.click(screen.getByRole("button", { name: "Pokaż awatara" }));
+  await screen.findByTestId("conversation-avatar");
+  assert.equal(requests.length, count + 2);
+});
+
+it("reuses the current profile assets across watcher restarts until the revision changes", async test => {
+  test.after(replaceProperty(document, "hidden", false));
+  let revision = "a";
+  let downloads = 0;
+  let changes = 0;
+  const saved = { current: undefined as string | null | undefined };
+  test.after(replaceProperty(globalThis, "fetch", async (url: string) => {
+    if (url.includes("/assets/")) {
+      downloads++;
+      return new Response("mesh");
+    }
+    return Response.json({ revision, profile: { appearance: {} }, assets: { model: "head.glb" } });
+  }));
+  const start = () => watchAvatar(() => { changes++; }, true, () => assert.fail("profile unavailable"), saved);
+  const first = start();
+  test.after(first);
+  await waitFor(() => assert.equal(changes, 1));
+  first();
+  const resumed = start();
+  test.after(resumed);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(changes, 1);
+  assert.equal(downloads, 1);
+  revision = "b";
+  fireEvent.focus(window);
+  await waitFor(() => assert.equal(changes, 2));
+  assert.equal(downloads, 2);
+});
+
 it("keeps Orb voice available with its avatar disabled", async (test) => {
   installVoiceEnvironment(test);
   test.after(replaceProperty(process.env, "NEXT_PUBLIC_ORB_AVATAR_ENABLED", "false"));
@@ -123,6 +190,80 @@ it("keeps Orb voice available with its avatar disabled", async (test) => {
   const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
   await waitFor(() => assert.equal(record.disabled, false));
   assert.equal(screen.queryByTestId("conversation-avatar"), null);
+});
+
+it("streams every chunk without rendering the closed diagnostics and stays busy through the final flush", async test => {
+  installVoiceEnvironment(test);
+  const starts = test.mock.method(VoiceRecorder.prototype, "start");
+  const busy: boolean[] = [];
+  let commits = 0;
+  await act(async () => render(
+    <Profiler id="voice" onRender={() => { commits += 1; }}>
+      <VoiceCommandCenter onTurnBusy={value => busy.push(value)} />
+    </Profiler>,
+  ));
+  const socket = VoiceSocket.instances.at(-1);
+  assert.ok(socket);
+  await act(async () => socket.open());
+  const record = screen.getByRole<HTMLButtonElement>("button", { name: /Przytrzymaj i mów/ });
+  await waitFor(() => assert.equal(record.disabled, false));
+  await act(async () => fireEvent.pointerDown(record));
+  const recorder = starts.mock.calls.at(-1)?.this;
+  assert.ok(recorder instanceof VoiceRecorder);
+  const before = commits;
+  const chunks = ["a", "bb", "ccc"].map(text => new window.Blob([text]));
+  for (const data of chunks) {
+    await act(async () => recorder.ondataavailable?.({ data }));
+  }
+  assert.equal(commits, before);
+  assert.deepEqual(socket.sent.slice(-3), chunks);
+  test.mock.timers.enable({ apis: ["setTimeout"] });
+  await act(async () => fireEvent.pointerUp(record));
+  assert.ok(socket.sent.at(-2) instanceof window.Blob);
+  assert.equal(JSON.parse(socket.sent.at(-1) as string).command, "stop_recording");
+  act(() => test.mock.timers.tick(1500));
+  test.mock.timers.reset();
+  assert.deepEqual(busy, [false, true]);
+  await act(async () => socket.receive({ type: "processing", status: "stt" }));
+  assert.deepEqual(busy, [false, true]);
+  await act(async () => socket.receive({ type: "complete" }));
+  assert.deepEqual(busy, [false, true, false]);
+  fireEvent.click(screen.getByLabelText(/diagnostyka dev/i));
+  assert.ok(await screen.findByText("Chunki: 4"));
+  assert.ok(screen.getByText("media:5B"));
+});
+
+it("plays identical signed PCM16 samples with native and fallback Base64 decoding", async (test) => {
+  installVoiceEnvironment(test);
+  const channels: Float32Array[] = [];
+  test.mock.method(VoiceAudioContext.prototype, "createBuffer", (_channels: number, count: number) => {
+    const channel = new Float32Array(count);
+    channels.push(channel);
+    return { getChannelData: () => channel };
+  });
+  await act(async () => render(<VoiceCommandCenter />));
+  const [socket] = VoiceSocket.instances;
+  await act(async () => socket.open());
+  const receive = (audio: string) => act(async () => {
+    socket.receive({ type: "audio_response", audio, sample_rate: 24000 });
+  });
+  const encoded = "AID//wAA/38=";
+  const expected = new Float32Array([-1, -1 / 32768, 0, 32767 / 32768]);
+  const native = test.mock.fn((input: string) => {
+    const bytes = Buffer.from(input, "base64");
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  });
+  const restore = replaceProperty(Uint8Array, "fromBase64", native);
+  test.after(restore);
+  await receive(encoded);
+  assert.equal(native.mock.callCount(), 1);
+  assert.deepEqual(channels, [expected]);
+
+  replaceProperty(Uint8Array, "fromBase64", undefined);
+  await receive(encoded);
+  assert.deepEqual(channels, [expected, expected]);
+  await receive("AA==");
+  assert.equal(channels.length, 2, "an incomplete PCM16 sample must not start playback");
 });
 
 it("returns the avatar to idle when changing the TTS voice interrupts playback", async (test) => {

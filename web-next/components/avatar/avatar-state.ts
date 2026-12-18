@@ -137,6 +137,19 @@ function speechJaw(display: Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number
   return display.getSpeechJaw?.() ?? (0.5 + 0.5 * Math.sin(elapsed * 21)) * 0.8;
 }
 
+const blinkPeriod = 5.1;
+const blinkPeak = 4.8;
+const blinkHalfWidth = 0.12;
+
+// Wake just before the next blink when nothing else moves.
+export function studioBlinkDelay(elapsed: number) {
+  const phase = elapsed % blinkPeriod;
+  const start = blinkPeak - blinkHalfWidth;
+  if (phase < start) return (start - phase) * 1000;
+  if (phase < blinkPeak + blinkHalfWidth) return 0;
+  return (blinkPeriod + start - phase) * 1000;
+}
+
 export function animateAvatarFace(
   display: AvatarPose & Pick<AvatarDisplay, "getSpeechJaw">, elapsed: number, reducedMotion: boolean,
   conversationBlink?: number,
@@ -154,6 +167,7 @@ export function animateAvatarFace(
     jaw: display.jaw ?? (display.state === "SPEAKING" && !reducedMotion
       ? speechJaw(display, elapsed)
       : 0),
-    blink: display.blink ?? (resting || reducedMotion ? 0 : Math.max(0, 1 - Math.abs(elapsed % 5.1 - 4.8) / 0.12)),
+    blink: display.blink ?? (resting || reducedMotion ? 0
+      : Math.max(0, 1 - Math.abs(elapsed % blinkPeriod - blinkPeak) / blinkHalfWidth)),
   };
 }

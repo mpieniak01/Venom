@@ -1,7 +1,9 @@
 "use client";
 
 import { Suspense, useCallback, useRef, type ReactNode, type RefObject } from "react";
+import type { AvatarVisibility } from "@/components/avatar/use-conversation-avatar-visibility";
 import type { AvatarState } from "@/components/avatar/avatar-state";
+import { advanceVoiceJaw } from "@/components/avatar/avatar-speech-timeline";
 import { VoiceOrb, type VoiceOrbState } from "@/components/voice/voice-orb";
 import { OrbDialogWindow } from "@/components/voice/orb-dialog-window";
 import { computeAudioRms } from "@/components/voice/use-audio-level";
@@ -19,6 +21,7 @@ type OrbZoneProps = Readonly<{
   isSpeechPlaying: boolean;
   effectsConfig: OrbEffectsConfig;
   reducedMotion: boolean;
+  calmIdle?: boolean;
   audioEnabled: boolean;
   micAnalyserRef: RefObject<AnalyserNode | null>;
   ttsAnalyserRef: RefObject<AnalyserNode | null>;
@@ -27,7 +30,7 @@ type OrbZoneProps = Readonly<{
   showOrb?: boolean;
   showDialogs?: boolean;
   plainOrbWrapper?: boolean;
-  onHideAvatar?: () => void;
+  avatar?: AvatarVisibility;
   diagnosticMode?: VoiceRenderDiagnosticMode;
 }>;
 
@@ -42,26 +45,8 @@ const avatarStatesByOrbState: Record<VoiceOrbState, AvatarState> = {
   error: "ERROR",
 };
 
-export function OrbZone({
-  transcription,
-  response,
-  orbState,
-  isSpeechPlaying,
-  effectsConfig,
-  reducedMotion,
-  audioEnabled,
-  micAnalyserRef,
-  ttsAnalyserRef,
-  label,
-  metricsRef,
-  showOrb = true,
-  showDialogs = true,
-  plainOrbWrapper = false,
-  onHideAvatar,
-  diagnosticMode = "off",
-}: OrbZoneProps) {
-  const t = useTranslation();
-  const speechSamplesRef = useRef<Float32Array | null>(null);
+function VoiceAvatar({ avatar, ttsAnalyserRef, isSpeechPlaying, orbState }:
+  Pick<OrbZoneProps, "ttsAnalyserRef" | "isSpeechPlaying" | "orbState"> & { avatar: AvatarVisibility }) {
   const speechEnvelope = useRef<{ analyser: AnalyserNode; time: number; jaw: number } | null>(null);
   const getSpeechJaw = useCallback(() => {
     const analyser = ttsAnalyserRef.current;
@@ -71,15 +56,37 @@ export function OrbZone({
       speechEnvelope.current = { analyser, time: time - 1 / 60, jaw: 0 };
     }
     const envelope = speechEnvelope.current;
-    const rms = computeAudioRms(analyser, speechSamplesRef);
-    const target = Math.max(0, Math.min(1, (rms - 0.012) * 5));
-    const seconds = target > envelope.jaw ? 0.03 : 0.075;
-    envelope.jaw = target + (envelope.jaw - target) * Math.exp(-(time - envelope.time) / seconds);
+    envelope.jaw = advanceVoiceJaw(envelope.jaw, computeAudioRms(analyser), time - envelope.time);
     envelope.time = time;
     return envelope.jaw;
   }, [ttsAnalyserRef]);
-  const avatarState = isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
+  const liveState = isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
     ? "SPEAKING" : avatarStatesByOrbState[orbState];
+  const avatarState = avatar.active ? liveState : "IDLE";
+  return <LazyConversationAvatar preferSidebar visibility={avatar}
+    state={avatarState} getSpeechJaw={getSpeechJaw} />;
+}
+
+export function OrbZone({
+  transcription,
+  response,
+  orbState,
+  isSpeechPlaying,
+  effectsConfig,
+  reducedMotion,
+  calmIdle = false,
+  audioEnabled,
+  micAnalyserRef,
+  ttsAnalyserRef,
+  label,
+  metricsRef,
+  showOrb = true,
+  showDialogs = true,
+  plainOrbWrapper = false,
+  avatar,
+  diagnosticMode = "off",
+}: OrbZoneProps) {
+  const t = useTranslation();
   const orbLabel = label ?? t(`voice.orb.stateLabel.${orbState}`);
   const orbWrapperClass = plainOrbWrapper
     ? "flex w-[360px] max-w-full aspect-square items-center justify-center rounded-2xl border border-dashed border-white/10 bg-transparent py-8 px-10 overflow-visible"
@@ -99,7 +106,7 @@ export function OrbZone({
             role="user"
             text={transcription}
             orbState={orbState}
-            reducedMotion={reducedMotion}
+            reducedMotion={reducedMotion || calmIdle}
             emptyLabel={t("voice.status.waitingForVoiceCommand")}
           />
         </div>
@@ -114,6 +121,7 @@ export function OrbZone({
                 state={orbState}
                 disabled={!audioEnabled}
                 reducedMotion={reducedMotion}
+                calmIdle={calmIdle}
                 label={orbLabel}
                 effectsConfig={effectsConfig}
                 micAnalyserRef={micAnalyserRef}
@@ -139,14 +147,14 @@ export function OrbZone({
             role="assistant"
             text={response}
             orbState={orbState}
-            reducedMotion={reducedMotion}
+            reducedMotion={reducedMotion || calmIdle}
             emptyLabel={t("voice.status.noResponseYet")}
           />
         </div>
       )}
-      {onHideAvatar && (
+      {avatar && (
         <Suspense fallback={null}>
-          <LazyConversationAvatar preferSidebar onClose={onHideAvatar} state={avatarState} getSpeechJaw={getSpeechJaw} />
+          <VoiceAvatar avatar={avatar} ttsAnalyserRef={ttsAnalyserRef} isSpeechPlaying={isSpeechPlaying} orbState={orbState} />
         </Suspense>
       )}
     </div>

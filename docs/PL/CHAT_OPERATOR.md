@@ -292,6 +292,8 @@ W Chat 2.0 historia wątku jest zapisywana w Studio i Full. W Normal zaznacz **U
 
 W Direct, zapisując salę i godzinę wydarzenia, podaj jego nazwę w cudzysłowie. W kolejnych wiadomościach możesz użyć tej nazwy, aby zaproponować, zatwierdzić lub odrzucić zmianę. Aby odczytać aktualne ustalenia i oczekujące propozycje, napisz w tym samym wątku np. `Dla „Ceramika”: Podaj aktualne ustalenia.`.
 
+W trybie Direct w panelu Głos w Full zwolnienie przycisku nagrywania wysyła ostatni fragment dźwięku. Wybór toru głosowego pozostaje zablokowany podczas oczekiwania na serwer, przetwarzania tury i odtwarzania odpowiedzi. Tor można zmienić po zakończeniu tych czynności.
+
 W rozmowie głosowej Studio i w trybie Direct w panelu Głos w Full selektor trybu odpowiedzi Omni udostępnia eksperymentalne opcje **Natywny tekst i mowa** oraz **Natywna mowa**. Wymagają one lokalnego Ollama z aktywnym LFM3-Omni-2B i przypiętego zestawu plików modelu bez dowiązań, wskazanego przez `OMNI_NATIVE_SNAPSHOT` na hoście Linux z CUDA. Oba tryby przyjmują polskie nagranie do 30 sekund i opcjonalny obraz. Aby po błędzie wrócić do standardowej ścieżki, wybierz **Dotychczasowy tor głosowy**. Venom zachowuje wybrany tryb po błędzie tury.
 
 W polskiej rozmowie głosowej w Studio lub Full Direct pytanie o komunikat z ekranu bez obrazu może zwrócić lokalną prośbę o zdjęcie lub zrzut. Odpowiedź ma `response_source: missing_visual_input` i powstaje bez generowania przez model. Dotyczy zwykłego żądania Direct na lokalnej Ollamie bez notatek i własnych instrukcji systemowych. Wcześniejsza rozmowa niezwiązana z widokiem nie blokuje tej odpowiedzi. Dołączone materiały lub historia, która może zawierać treść komunikatu, trafiają zwykłą ścieżką.

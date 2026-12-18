@@ -1,6 +1,33 @@
 "use client";
 
 import { RefObject, useEffect, useRef } from "react";
+import { subscribeOrbFrames } from "./orb-frames";
+
+const N = 40;
+const directions = Array.from({ length: N }, (_, index) => {
+  const angle = (2 * Math.PI * index) / N - Math.PI / 2;
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+});
+
+// Concentrate samples on speech. A peak per band preserves narrow harmonics
+// even when microphone and playback use different FFT sizes.
+export function speechBands(data: Uint8Array, sampleRate: number): number[] {
+  const binsPerHz = 2 * data.length / sampleRate;
+  let start = Math.round(80 * binsPerHz);
+  return directions.map((_, i) => {
+    const end = Math.round(80 * 100 ** ((i + 1) / N) * binsPerHz);
+    let peak = 0;
+    for (let bin = start; bin < Math.max(start + 1, end) && bin < data.length; bin++) {
+      peak = Math.max(peak, data[bin]);
+    }
+    start = end;
+    return (peak / 255) ** 0.72;
+  });
+}
+
+export function approachRadius(radius: number, target: number): number {
+  return radius + (target - radius) * (target > radius ? 0.55 : 0.22);
+}
 
 type OrbPoint = Readonly<{ x: number; y: number }>;
 
@@ -34,56 +61,51 @@ function buildSmoothClosedPath(points: readonly OrbPoint[]): string {
 type OrbFrequencyRingProps = Readonly<{
   analyserRef: RefObject<AnalyserNode | null>;
   active: boolean;
+  frozen?: boolean;
   color: string;
   size: number;
 }>;
 
-export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFrequencyRingProps) {
+export function OrbFrequencyRing({ analyserRef, active, frozen = false, color, size }: OrbFrequencyRingProps) {
   const bufferRef = useRef<Uint8Array | null>(null);
   const currentRadiiRef = useRef<number[]>([]);
   const targetRadiiRef = useRef<number[]>([]);
-  const lastSampleRef = useRef(0);
   const lastFrameRef = useRef(0);
   const pathRef = useRef<SVGPathElement | null>(null);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || frozen) return;
 
-    const N = 40;
     const cx = size / 2;
     const cy = size / 2;
     const baseR = size * 0.41;
     const safeMaxR = size * 0.46;
     const maxDisp = Math.min(size * 0.085, safeMaxR - baseR);
-    const SAMPLE_MS = 44;
+    const FRAME_MS = 1000 / 30;
 
     currentRadiiRef.current = Array.from({ length: N }, () => baseR);
     targetRadiiRef.current = Array.from({ length: N }, () => baseR);
-    lastSampleRef.current = 0;
     lastFrameRef.current = 0;
 
-    const draw = (now: number) => {
+    let waitingForAudio = true;
+    return subscribeOrbFrames(FRAME_MS, (now) => {
       const analyser = analyserRef.current;
-      const shouldSample = now - lastSampleRef.current >= SAMPLE_MS || lastSampleRef.current === 0;
-
-      if (analyser && shouldSample) {
-        lastSampleRef.current = now;
+      // Draw the resting outline once during TTS preparation. After playback
+      // starts keep the usual decay when the analyser is disconnected.
+      if (!analyser && waitingForAudio && lastFrameRef.current) return;
+      if (analyser) {
+        waitingForAudio = false;
         const binCount = analyser.frequencyBinCount;
         if (!bufferRef.current || bufferRef.current.length !== binCount) {
           bufferRef.current = new Uint8Array(new ArrayBuffer(binCount));
         }
         analyser.getByteFrequencyData(bufferRef.current as Uint8Array<ArrayBuffer>);
-        const data = bufferRef.current;
-        const step = Math.max(1, Math.floor(binCount / N));
-
-        targetRadiiRef.current = targetRadiiRef.current.map((radius, index) => {
-          const raw = data[Math.min(index * step, binCount - 1)] / 255;
-          const val = Math.pow(raw, 0.72);
-          const target = Math.min(safeMaxR, baseR + val * maxDisp);
-          return target > radius ? radius + (target - radius) * 0.55 : radius * 0.88;
-        });
-      } else if (!analyser) {
-        targetRadiiRef.current = targetRadiiRef.current.map((radius) => Math.max(baseR, Math.min(safeMaxR, radius * 0.86)));
+        const bands = speechBands(bufferRef.current, analyser.context.sampleRate);
+        targetRadiiRef.current = targetRadiiRef.current.map((radius, index) =>
+          approachRadius(radius, baseR + bands[index] * maxDisp),
+        );
+      } else {
+        targetRadiiRef.current.fill(baseR);
       }
 
       const frameDelta = lastFrameRef.current === 0 ? 16 : Math.max(8, now - lastFrameRef.current);
@@ -94,10 +116,9 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
         const targetRadius = targetRadiiRef.current[index] ?? baseR;
         const nextRadius = currentRadius + (targetRadius - currentRadius) * smoothing;
         currentRadiiRef.current[index] = Math.min(safeMaxR, Math.max(baseR, nextRadius));
-        const angle = (2 * Math.PI * index) / N - Math.PI / 2;
         return {
-          x: cx + currentRadiiRef.current[index] * Math.cos(angle),
-          y: cy + currentRadiiRef.current[index] * Math.sin(angle),
+          x: cx + currentRadiiRef.current[index] * directions[index].x,
+          y: cy + currentRadiiRef.current[index] * directions[index].y,
         };
       });
 
@@ -106,18 +127,8 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
       if (pathEl && pathEl.getAttribute("d") !== d) {
         pathEl.setAttribute("d", d);
       }
-    };
-
-    const frame = (now: number) => {
-      draw(now);
-      rafId = requestAnimationFrame(frame);
-    };
-
-    let rafId = requestAnimationFrame(frame);
-    return () => {
-      globalThis.cancelAnimationFrame(rafId);
-    };
-  }, [active, analyserRef, size]);
+    });
+  }, [active, frozen, analyserRef, size]);
 
   if (!active) return null;
 
@@ -125,7 +136,7 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
     <svg
       width={size}
       height={size}
-      className="pointer-events-none absolute inset-0"
+      className="voice-spectrum pointer-events-none absolute inset-0"
       aria-hidden="true"
     >
       <path

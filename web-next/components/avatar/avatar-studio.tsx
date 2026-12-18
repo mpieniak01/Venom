@@ -2,7 +2,7 @@
 
 import { publishAvatar, watchAvatar, type SharedAvatar } from "@/lib/avatar/conversation-profile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AudioLines, ChevronDown, Crosshair, Save, Square } from "lucide-react";
+import { ChevronDown, Crosshair, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n";
 import { horizontalAvatarEffect, restoredAvatarEffect, type AvatarEffect, type AvatarEffectSettings } from "@/lib/avatar/effect-presets";
@@ -14,7 +14,7 @@ import { AvatarLibraryControls, avatarLibraryModelLabel, useAvatarLibrary } from
 import type { AvatarModelSource } from "./avatar-model";
 import { AvatarStage, type AvatarStageHandle } from "./avatar-stage";
 import { AvatarSkin } from "./avatar-skin";
-import { AvatarSpeechComparison, useAvatarSpeech } from "./avatar-speech";
+import { AvatarSpeechComparison, AvatarSpeechPlayer, useAvatarSpeech } from "./avatar-speech";
 import { useAvatarOperation } from "./use-avatar-operation";
 import {
   avatarAppearance, readConversationAvatarProfile,
@@ -106,8 +106,6 @@ function AvatarPoseControls({ pose, setPose, state, sample }: Readonly<{
   sample: ReturnType<typeof useAvatarSpeech>;
 }>) {
   const { t } = useLanguage();
-  const { speech, speak, stopSpeech } = sample;
-  const speaking = speech?.source === "browser" && speech.status !== "error";
   return (
     <AvatarSettingsSection title={t("avatar.face")}>
       <div className="flex justify-end">
@@ -120,11 +118,7 @@ function AvatarPoseControls({ pose, setPose, state, sample }: Readonly<{
         onChange={(jaw) => setPose((current) => ({ ...current, jaw }))} />
       <AvatarSlider label={t("avatar.blink")} value={animateAvatarFace({ ...pose, state }, 0, true).blink}
         onChange={(blink) => setPose((current) => ({ ...current, blink }))} />
-      <Button className="w-full" variant="secondary" size="sm" onClick={speaking ? stopSpeech : speak}>
-        {speaking ? <Square className="size-4" aria-hidden="true" /> : <AudioLines className="size-4" aria-hidden="true" />}
-        {t(speaking ? "avatar.stopSpeech" : "avatar.testSpeech")}
-      </Button>
-      {speech?.source === "browser" && speech.status === "error" && <output className="text-sm">{t("avatar.speechError")}</output>}
+      <AvatarSpeechPlayer sample={sample} source="test" manualJaw={pose.jaw !== null} />
     </AvatarSettingsSection>
   );
 }
@@ -323,10 +317,10 @@ function StudioEditor({ conversation, initial }: Readonly<{
 }>) {
   const profile = initial?.profile;
   const [view, setView] = useState(profile?.view);
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const [stage, setStage] = useState<AvatarStageHandle | null>(null);
   const { pose, setPose } = useAvatarPose(profile);
-  const sample = useAvatarSpeech(t("avatar.speechSample"), language);
+  const sample = useAvatarSpeech();
   const operation = useAvatarOperation();
   const library = useAvatarLibrary(resetPreview, operation, initial);
   const selectedModel = library.selection?.entry;
@@ -540,8 +534,10 @@ function StudioEditor({ conversation, initial }: Readonly<{
             </div>}
             <AvatarSettingsSection title={t("avatar.state")} open>
               <div className="flex flex-wrap gap-2">
+                {/* Keep hover motion without repainting the glow throughout each state change. */}
                 {stateNames.map((name) => (
                   <Button key={name} variant={state === name ? "primary" : "secondary"} size="sm"
+                    className="transition-transform"
                     aria-pressed={state === name} onClick={() => {
                       sample.stopSpeech();
                       setPose((current) => ({ ...current, state: name }));

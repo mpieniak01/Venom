@@ -1,4 +1,4 @@
-# Venom 1.11.0
+# Venom 1.12.0
 
 [![GitGuardian](https://img.shields.io/badge/security-GitGuardian-blue)](https://www.gitguardian.com/)
 [![OpenAPI Contract](https://img.shields.io/github/actions/workflow/status/mpieniak01/Venom/ci.yml?branch=main&logo=swagger&logoColor=white&label=OpenAPI%20Contract)](https://github.com/mpieniak01/Venom/actions/workflows/ci.yml)
@@ -13,7 +13,7 @@ Przy lokalnej Ollamie model i dane rozmowy mogą pozostać na własnym komputerz
 
 W **Chat 2.0** otwórz **Szkice**, aby wrócić do niewysłanej wiadomości. Wybierz **Dyktuj**, jeśli chcesz poprawić tekst przed wysłaniem, lub **Głos**, aby rozpocząć rozmowę głosową. W pełnym Venomie obok palety i języka możesz przełączać styl między **Klasycznym** i **Kompaktowym**. [Ustawienia wyglądu](docs/PL/DASHBOARD_GUIDE.md)
 
-Gałąź `main` używa wersji **1.11.0**. Paczki oznaczone tagami i historia wydań są dostępne w opublikowanych wydaniach.
+Gałąź `main` używa wersji **1.12.0**. Paczki oznaczone tagami i historia wydań są dostępne w opublikowanych wydaniach.
 
 [Portfolio techniczne Venoma i Rider-Pi](https://github.com/mpieniak01/mpieniak01/blob/main/portfolio/venom/README.md#dokumenty) obejmuje przegląd architektury, suplement inżynierski i studium kontroli jakości zmian. Każdy materiał jest dostępny po polsku w Markdownie i PDF.
 
@@ -164,7 +164,7 @@ Przykłady korzystają z pełnego zestawu zależności, żeby można było póź
 
 ## Architektura i rozwój
 
-Venom 1.11 korzysta z FastAPI, Next.js i Microsoft Agent Framework. Studio ma własny frontend i podzbiór współdzielonego API. Logika rozmów, kontrakty dostawców i dane środowiska są wspólne. W Direct odpowiedź trafia przez adapter wybranego modelu, a przepływy agentowe korzystają z orkiestracji i narzędzi. [Architektura backendu](docs/PL/BACKEND_ARCHITECTURE.md) · [Kontrakt MAF](docs/MAF_RUNTIME_CONTRACT.md)
+Venom 1.12 korzysta z FastAPI, Next.js i Microsoft Agent Framework. Studio ma własny frontend i podzbiór współdzielonego API. Logika rozmów, kontrakty dostawców i dane środowiska są wspólne. W Direct odpowiedź trafia przez adapter wybranego modelu, a przepływy agentowe korzystają z orkiestracji i narzędzi. [Architektura backendu](docs/PL/BACKEND_ARCHITECTURE.md) · [Kontrakt MAF](docs/MAF_RUNTIME_CONTRACT.md)
 
 ```text
 venom_core/

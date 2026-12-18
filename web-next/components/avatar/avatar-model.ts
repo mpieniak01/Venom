@@ -1,5 +1,5 @@
 import {
-  Box3, Float32BufferAttribute, InstancedMesh, Line, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, MeshPhongMaterial,
+  Box3, Float32BufferAttribute, FrontSide, InstancedMesh, Line, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, MeshPhongMaterial,
   MeshStandardMaterial, Points, Quaternion, TextureLoader, Vector3,
 } from "three";
 import type { BufferGeometry, Material, Object3D, Texture } from "three";
@@ -183,6 +183,27 @@ function addProjectedUv(
   });
 }
 
+// Imported bounds can assume that morph weights sum to one. A full blink
+// drives both eyelids together, so also include the fully closed pose.
+function includeClosedEyes(mesh: Mesh, bindings: AvatarMorph[]) {
+  const lids = bindings.filter(binding => binding.channel === "blink");
+  if (lids.length < 2) return;
+  const geometry = mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds) return;
+  const previous = lids.map(({ weights, index }) => weights[index]);
+  const vertex = new Vector3();
+  try {
+    for (const { weights, index } of lids) weights[index] = 1;
+    for (let i = 0; i < geometry.attributes.position.count; i++) {
+      bounds.expandByPoint(mesh.getVertexPosition(i, vertex));
+    }
+  } finally {
+    lids.forEach(({ weights, index }, i) => { weights[index] = previous[i]; });
+  }
+}
+
 function collectFaceBindings(
   originals: ReadonlyMap<Mesh, Material | Material[]>,
   nativeUv: ReadonlySet<Mesh>,
@@ -192,7 +213,9 @@ function collectFaceBindings(
   const morphs: AvatarMorph[] = [];
   const nativeRegions = new Map<Mesh, Map<Material, AvatarFaceRegion>>();
   for (const [mesh, original] of originals) {
-    morphs.push(...facialMorphs(mesh));
+    const bindings = facialMorphs(mesh);
+    includeClosedEyes(mesh, bindings);
+    morphs.push(...bindings);
     if (mesh === faceMesh || !nativeUv.has(mesh) || mesh.name === mouthInteriorMeshName) continue;
     const matches = new Map<Material, AvatarFaceRegion>();
     for (const material of [original].flat()) {
@@ -246,6 +269,25 @@ function prepareFaceRig(
   return { faceMesh, regionFit: setAvatarFaceRegionCoordinates(faceMesh, profile, faceToPortrait) };
 }
 
+// A cached overlay resolves one depth layer. Keep native cutouts, glass and
+// two-sided surfaces on the live path where the actual depth buffer is shared.
+function originalSweepReady(materials: Set<Material>) {
+  const pending = new Set<Texture>();
+  for (const material of materials) {
+    if (material.transparent || material.alphaTest || !material.depthWrite || material.side !== FrontSide
+      || ("transmission" in material && material.transmission)) return () => false;
+    // FBX can finish parsing before embedded images have decoded.
+    for (const value of Object.values(material)) {
+      if (value?.isTexture && !value.image) pending.add(value);
+    }
+  }
+  return () => {
+    if (!pending.size) return true;
+    for (const texture of pending) if (texture.image) pending.delete(texture);
+    return pending.size === 0;
+  };
+}
+
 export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", flipY = true) {
   root.updateMatrixWorld(true);
   const box = new Box3().setFromObject(root, true);
@@ -255,11 +297,17 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid model bounds");
   const originals = new Map<Mesh, Material | Material[]>();
   const nativeUv = new Set<Mesh>();
+  let meshOnly = true;
+  const nativeMaterials = new Set<Material>();
   let vertices = 0;
   root.traverse((object) => {
+    if (object instanceof Line || object instanceof Points) meshOnly = false;
     if (!(object instanceof Mesh) || !object.geometry.attributes.position) return;
     vertices += object.geometry.attributes.position.count;
     originals.set(object, object.material);
+    if (object.name !== mouthInteriorMeshName) {
+      for (const material of [object.material].flat()) nativeMaterials.add(material);
+    }
     if (object.geometry.attributes.uv) nativeUv.add(object);
   });
   if (!originals.size) throw new Error("Missing model geometry");
@@ -288,5 +336,8 @@ export function prepareAvatarModel(root: Object3D, front: AvatarFront = "+Z", fl
   }
   root.scale.multiplyScalar(scale);
   root.position.multiplyScalar(scale).addScaledVector(center, -scale);
-  return { root, morphs, applyMaterial, faceSupport, regionFit, faceFit: fitAvatarFace(size, vertices) };
+  return {
+    root, morphs, applyMaterial, faceSupport, regionFit, faceFit: fitAvatarFace(size, vertices),
+    meshOnly, originalSweepReady: originalSweepReady(nativeMaterials),
+  };
 }

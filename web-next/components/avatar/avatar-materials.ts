@@ -423,7 +423,13 @@ export function createAvatarFaceMaterial(
         // Portrait effects can supply their own outgoing light independently
         // of the material's diffuse color, so carry the finish into that light.
         shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
-          if (uSurface != 0) {
+          // Store the two coefficients of the painted finish separately. Its
+          // luminance clamp must still run after the moving light and tint.
+          if (uCachePass == 6) {
+            outgoingLight = avatarPaint.rgb * avatarPaint.a * ${isProjected ? "(1. - lidShadow)" : "1."};
+          } else if (portraitWeight) {
+            outgoingLight.z = (1. - 0.35 * avatarPaint.a) * ${isProjected ? "(1. - lidShadow)" : "1."};
+          } else if (uSurface != 0 && uCachePass == 0) {
             float faceLight = 0.21 + min(0.65, dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)));
             outgoingLight = mix(outgoingLight, outgoingLight * 0.65 + avatarPaint.rgb * faceLight, avatarPaint.a);
           }
@@ -431,7 +437,7 @@ export function createAvatarFaceMaterial(
       }
       if (isProjected) {
         shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
-          outgoingLight *= 1. - lidShadow;
+          ${isNeural ? "if (uCachePass < 3)" : ""} outgoingLight *= 1. - lidShadow;
           #include <opaque_fragment>`);
       }
     };

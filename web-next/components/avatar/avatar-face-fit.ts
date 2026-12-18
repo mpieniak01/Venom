@@ -102,10 +102,25 @@ export function portraitFraming(face: NonNullable<ReturnType<typeof fitAvatarFac
 
 export const cameraPitch = 0.034;
 
-export function readAvatarView(controls: OrbitControls): AvatarView {
+const minDistanceScale = 0.6;
+const maxDistanceScale = 2;
+
+// Keep the user's framing relative to the preset, even in a narrower chat tile.
+export function avatarDistanceScale(controls: OrbitControls, radius: number) {
+  return MathUtils.clamp(controls.getDistance() / radius, minDistanceScale, maxDistanceScale);
+}
+
+export function avatarCameraRadius(controls: OrbitControls, radius: number, scale = 1) {
+  controls.minDistance = radius * minDistanceScale;
+  controls.maxDistance = radius * maxDistanceScale;
+  return radius * MathUtils.clamp(scale, minDistanceScale, maxDistanceScale);
+}
+
+export function readAvatarView(controls: OrbitControls, radius: number): AvatarView {
   const { x, z } = controls.object.position;
   // OrbitControls can retain an unwrapped azimuth for one frame after a drag.
-  return { azimuth: Math.atan2(x, z), polar: controls.getPolarAngle() };
+  return { azimuth: Math.atan2(x, z), polar: controls.getPolarAngle(),
+    distanceScale: Number(avatarDistanceScale(controls, radius).toFixed(5)) };
 }
 
 export function applyAvatarView(controls: OrbitControls, radius: number, yaw: number, view?: AvatarView) {
@@ -115,7 +130,8 @@ export function applyAvatarView(controls: OrbitControls, radius: number, yaw: nu
   controls.update();
   controls.enableDamping = damping;
   controls.object.position.setFromSphericalCoords(
-    radius, view?.polar ?? Math.atan2(1, cameraPitch), view?.azimuth ?? yaw,
+    avatarCameraRadius(controls, radius, view?.distanceScale),
+    view?.polar ?? Math.atan2(1, cameraPitch), view?.azimuth ?? yaw,
   );
   controls.update();
 }

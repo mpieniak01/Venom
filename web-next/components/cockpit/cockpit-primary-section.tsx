@@ -90,7 +90,7 @@ export function CockpitPrimarySection({
   const showDashboard = showArtifacts && !chatFullscreen;
   const systemStatus = <CockpitKpiSection {...metricsProps} />;
   const { chatMessages } = chatThreadProps;
-  const avatarState = chatAvatarState(chatMessages, composerProps.sending || chatMessages.some(message => message.pending));
+  const getAvatarState = () => chatAvatarState(chatMessages, composerProps.sending || chatMessages.some(message => message.pending));
 
   return (
     <section
@@ -108,7 +108,7 @@ export function CockpitPrimarySection({
           }`}
       >
         <CockpitChatConsole
-          avatarState={avatarState}
+          getAvatarState={getAvatarState}
           chatFullscreen={chatFullscreen}
           onToggleFullscreen={() => setChatFullscreen(!chatFullscreen)}
           labMode={labMode}

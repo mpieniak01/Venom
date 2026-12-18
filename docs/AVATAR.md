@@ -37,7 +37,7 @@ Keep the FBX export filenames during import. The panel uses them to label Mira, 
 | Jaw opening | Lips together | Maximum opening |
 | Eyelid closure | Eyes open | Eyes closed |
 
-A manual slider value, including 0%, overrides animation for that channel across state changes. **Automatic** releases both overrides. **Test speech** uses browser speech synthesis in the panel language. The jaw moves rhythmically during speech without analyzing the audio. Automatic blinking stops in **Idle** and **Offline**. The system preference for reduced motion disables automatic facial animation and pulse motion.
+A manual slider value, including 0%, overrides animation for that channel across state changes. **Automatic** releases both overrides. **Test speech with Piper (Polish)** plays a Polish sample using local Piper. The jaw follows the phoneme timings. Use **Lip animation comparison** to compare this with rhythmic movement on the same recording. Automatic blinking stops in **Idle** and **Offline**. The system preference for reduced motion disables automatic facial animation and pulse motion.
 
 ## HumanForge as an experimental source of faces
 
@@ -49,7 +49,7 @@ The **Visual effects** switch in the Studio preview temporarily hides the effect
 
 In **Avatar → Studio → 3D preview**, use **Save for conversations** to publish the current model, orientation, material, eye and lip appearance, and effect settings and visibility to the Venom server. Classic chat, Chat 2.0 and Orb use the published profile across browsers and phones connected to the same Venom instance. Tripo 2 is the default until you save a profile.
 
-Studio opens the conversation profile with its model, textures, camera angles and slider values. Background updates preserve the current draft. Without a published profile, Studio uses the local library.
+Studio opens the conversation profile with its model, textures, camera angles, relative camera distance and slider values. Use the mouse wheel to zoom before saving. Background updates preserve the current draft. Without a published profile, Studio uses the local library.
 
 You can try settings in the Studio preview before saving. **Reset camera** restores the default framing and keeps your edits. Reopen Studio to reload the published profile. The conversation profile also includes resting jaw and eyelid positions. During conversations, the chat state and audio playback drive the animation.
 
@@ -69,7 +69,7 @@ The avatar opens in a floating window by default. Drag the model name bar to mov
 
 The conversation avatar targets 8 FPS at rest and 4 FPS after 15 seconds of inactivity. Blinks briefly raise the rate to 24 FPS. Camera interaction raises it to 30 FPS. The base rates are 12 FPS offline, 15 when thinking, in swarm mode or on error, 20 when listening and 30 when speaking. State changes bypass the limit for the first frame. Hidden tabs skip rendering. Collapsing or closing the window releases the 3D scene.
 
-Conversation windows cap the pixel ratio at 1.25, use 12,000 samples for particle effects and simplify bloom. Studio on `/avatar` retains a pixel ratio up to 1.75, 18,000 samples and full bloom without the conversation frame cap. Both views use the same geometry and facial animation.
+Conversation windows cap the pixel ratio at 1.25, use 12,000 samples for particle effects and simplify bloom. Studio on `/avatar` retains a pixel ratio up to 1.75, 18,000 samples and full bloom. Studio adjusts the frame rate to the animation and pauses rendering when the preview is static. Both views use the same geometry and facial animation.
 
 
 ### Earlier standalone trial

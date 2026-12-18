@@ -37,7 +37,7 @@ Zachowaj nazwy eksportów FBX przy imporcie. Panel na ich podstawie nadaje nazwy
 | Otwarcie ust | Wargi stykają się | Maksymalne otwarcie |
 | Zamknięcie powiek | Oczy otwarte | Oczy zamknięte |
 
-Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego kanału. Zmiana stanu zachowuje ustawienie. **Tryb automatyczny** oddaje sterowanie oboma kanałami. **Próba mowy** korzysta z syntezy mowy przeglądarki w języku panelu. Ruch żuchwy podczas mówienia jest rytmiczny, bez analizy dźwięku. W spoczynku i stanie **Offline** automatyczne mruganie ustaje. Ustawienie systemowe ograniczające ruch wyłącza automatyczną mimikę i ruch impulsów.
+Ręczne ustawienie suwaka, także na 0%, ma pierwszeństwo przed animacją tego kanału. Zmiana stanu zachowuje ustawienie. **Tryb automatyczny** oddaje sterowanie oboma kanałami. **Próba mowy z Piperem** odtwarza polską próbkę z lokalnego Pipera. Żuchwa porusza się zgodnie z czasem trwania fonemów. W sekcji **Porównanie ruchu ust** możesz porównać ten ruch z animacją rytmiczną na tym samym nagraniu. W spoczynku i stanie **Offline** automatyczne mruganie ustaje. Ustawienie systemowe ograniczające ruch wyłącza automatyczną mimikę i ruch impulsów.
 
 ## HumanForge jako eksperymentalne źródło twarzy
 
@@ -49,7 +49,7 @@ Przełącznik **Efekty wizualne** w podglądzie Studio tymczasowo ukrywa efekty.
 
 W **Awatar → Studio → Podgląd 3D awatara** wybierz **Zapisz do rozmów**, aby opublikować na serwerze Venoma aktualny model, jego orientację, materiał, wygląd oczu i ust oraz konfigurację i widoczność efektów. Klasyczny czat, Chat 2.0 i Orb używają opublikowanego profilu w przeglądarkach i na telefonach połączonych z tą samą instancją Venoma. Przed pierwszym zapisem w rozmowach pojawia się Tripo 2.
 
-Studio przy otwarciu wczytuje profil rozmów wraz z modelem, teksturami, ustawieniem kamery i suwakami. Odświeżanie profilu w tle pozostawia bieżące eksperymenty bez zmian. Przy braku profilu Studio korzysta z lokalnej biblioteki.
+Studio przy otwarciu wczytuje profil rozmów wraz z modelem, teksturami, kątami i względną odległością kamery oraz ustawieniami suwaków. Przed zapisem możesz zmienić zbliżenie kółkiem myszy. Odświeżanie profilu w tle pozostawia bieżące eksperymenty bez zmian. Przy braku profilu Studio korzysta z lokalnej biblioteki.
 
 Zmiany w podglądzie Studio możesz sprawdzić przed zapisaniem. **Resetuj kamerę** przywraca domyślny kadr i zachowuje zmiany wyglądu. Ponowne otwarcie Studio wczytuje zapisany profil. Zapis do rozmów obejmuje też spoczynkowe ustawienia ust i powiek. W rozmowie mimiką steruje stan czatu i odtwarzany dźwięk.
 
@@ -69,7 +69,7 @@ Awatar domyślnie otwiera się w pływającym oknie. Przeciągnij je za pasek z 
 
 Awatar w rozmowie renderuje 8 klatek/s w spoczynku i 4 po 15 sekundach bezczynności. Podczas mrugnięcia tempo chwilowo rośnie do 24 klatek/s, a przy poruszaniu kamerą do 30. Pozostałe wartości bazowe to 12 klatek/s w trybie offline, 15 podczas myślenia, pracy roju i błędu, 20 podczas słuchania i 30 podczas mówienia. Zmiana stanu omija limit pierwszej klatki. Ukryta karta pomija renderowanie. Zwinięcie lub zamknięcie okna zwalnia scenę 3D.
 
-Okno rozmowy ogranicza skalę pikseli do 1,25, wykorzystuje 12 000 próbek dla efektów cząsteczkowych i upraszcza poświatę. Studio na stronie `/avatar` zachowuje skalę do 1,75, 18 000 próbek i pełną poświatę bez limitu klatek rozmowy. Oba widoki korzystają z tej samej geometrii i mimiki.
+Okno rozmowy ogranicza skalę pikseli do 1,25, wykorzystuje 12 000 próbek dla efektów cząsteczkowych i upraszcza poświatę. Studio na stronie `/avatar` zachowuje skalę do 1,75, 18 000 próbek i pełną poświatę. Studio dostosowuje liczbę klatek do animacji i wstrzymuje renderowanie nieruchomego podglądu. Oba widoki korzystają z tej samej geometrii i mimiki.
 
 ### Wcześniejsza próba z osobnym generatorem
 

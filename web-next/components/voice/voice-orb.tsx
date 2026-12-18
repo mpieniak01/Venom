@@ -547,6 +547,7 @@ function useOrbInteractions(
 }
 
 type VoiceOrbSceneProps = Readonly<{
+  listeningTail: boolean;
   fading: boolean;
   afterSpeech: boolean;
   visual: OrbVisual;
@@ -579,6 +580,20 @@ type VoiceOrbSceneProps = Readonly<{
 
 const SPEECH_FADE_MS = 3000;
 
+// Keep the outgoing layer mounted for its CSS transition. Changing between
+// eligible states (e.g. short STT -> thinking) must not restart the clock.
+function useLayerExit(active: boolean, canExit: boolean, duration: number) {
+  const [present, setPresent] = useState(active);
+  if ((active || !canExit) && present !== active) setPresent(active);
+  const exiting = present && !active && canExit;
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = setTimeout(() => setPresent(false), duration);
+    return () => clearTimeout(timer);
+  }, [exiting, duration]);
+  return exiting;
+}
+
 // Keep the last speech layers through complete -> ready, independently of
 // microphone availability. A new turn cancels the tail before the next paint.
 function useSpeechFade(state: VoiceOrbState, enabled: boolean) {
@@ -600,6 +615,7 @@ function useSpeechFade(state: VoiceOrbState, enabled: boolean) {
 const GLASS_SPEEDS = {
   idle:     { primary: 0.4, secondary: 0, glow: 0, ms: 1200 },
   live:     { primary: 1, secondary: 1, glow: 1, ms: 350 },
+  listening: { primary: 1, secondary: 1, glow: 1, ms: 700 },
   thinking: { primary: 1, secondary: 1, glow: 2.8, ms: 500 },
   settling: { primary: 0.55, secondary: 0.3, glow: 0.3, ms: 800 },
   fading:   { primary: 0.4, secondary: 0, glow: 0, ms: SPEECH_FADE_MS },
@@ -667,7 +683,7 @@ const filaments = Array.from({ length: 14 }, (_, i) => {
 
 function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: number }>) {
   const glass = useGlassMotion(motion);
-  const mode = motion === "thinking" ? "live" : motion;
+  const mode = motion === "thinking" || motion === "listening" ? "live" : motion;
   return (
     <div ref={glass} aria-hidden="true" className={`voice-glass voice-glass-${mode}`}>
       <div className="voice-current" />
@@ -684,10 +700,12 @@ function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMoti
   if (state === "ready") return "idle";
   if (state === "complete") return "settling";
   if (state === "thinking") return "thinking";
-  return isOrbActive(state) || state === "stt" ? "live" : "still";
+  if (state === "recording" || state === "stt") return "listening";
+  return state === "tts" ? "live" : "still";
 }
 
 function VoiceOrbScene({
+  listeningTail,
   fading,
   afterSpeech,
   visual,
@@ -717,12 +735,19 @@ function VoiceOrbScene({
   showMetricsBars,
   metricsRef,
 }: VoiceOrbSceneProps) {
+  const transcribing = effectiveState === "stt" && !noAnim;
+  const spinnerTail = useLayerExit(
+    transcribing,
+    Boolean(cfg.glassCore && !noAnim && (effectiveState === "thinking" || effectiveState === "tts")),
+    500,
+  );
   return (
     <button
       ref={containerRef}
       data-flow={noAnim ? "still" : effectiveState}
       data-glass={Boolean(cfg.glassCore)}
       data-fading={fading || undefined}
+      data-listening-tail={listeningTail || undefined}
       data-after-speech={afterSpeech || undefined}
       type="button"
       onMouseMove={interactions.handleMouseMove}
@@ -775,16 +800,16 @@ function VoiceOrbScene({
         </div>
       )}
 
-      {cfg.glassCore && cfg.particles && !noAnim && (isOrbActive(effectiveState) || fading) && (
+      {cfg.glassCore && cfg.particles && !noAnim && (isOrbActive(effectiveState) || fading || listeningTail) && (
         <div className="voice-orbit" aria-hidden="true" />
       )}
 
       {showFreqRing && activeAnalyser && (
-        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} frozen={fading} color={fftColor} size={ORB_SIZE} />
+        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} frozen={fading || listeningTail} color={fftColor} size={ORB_SIZE} />
       )}
 
-      {effectiveState === "stt" && !noAnim && (
-        <div className="absolute inset-4 rounded-full border-2 border-amber-400/40 border-t-amber-400 animate-spin" />
+      {(transcribing || spinnerTail) && (
+        <div className="voice-transcription absolute inset-4 rounded-full border-2 border-amber-400/40 border-t-amber-400 animate-spin" />
       )}
 
       {showBurst && (
@@ -794,9 +819,9 @@ function VoiceOrbScene({
         />
       )}
 
-      {effectiveState === "recording" && (
+      {(effectiveState === "recording" || listeningTail) && (
         <div
-          className={`absolute -inset-2 rounded-full border border-emerald-400/20 ${
+          className={`voice-mic absolute -inset-2 rounded-full border border-emerald-400/20 ${
             noAnim ? "" : "transition-all duration-300"
           } ${
             audioLevel > 0.05 && !noAnim
@@ -819,7 +844,7 @@ function VoiceOrbScene({
             ? "transform 700ms ease-out, background-color 1600ms ease-in-out, border-radius 400ms"
             : noAnim
               ? "background-color 300ms, border-radius 400ms"
-              : "transform 80ms linear, background-color 300ms, border-radius 400ms ease-in-out",
+              : "transform 80ms linear, background-color var(--orb-color-time, 300ms), border-radius 400ms ease-in-out",
         }}
       >
         {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
@@ -912,8 +937,14 @@ export function VoiceOrb({
   const containerRef = useRef<HTMLButtonElement>(null);
 
   const { fading, afterSpeech } = useSpeechFade(effectiveState, Boolean(cfg.glassCore && !reducedMotion));
+  const glassActive = Boolean(cfg.glassCore && !noAnim);
+  const listeningTail = useLayerExit(
+    glassActive && effectiveState === "recording",
+    glassActive && (effectiveState === "stt" || effectiveState === "thinking"),
+    450,
+  );
   const visual = ORB_VISUALS[afterSpeech ? "ready" : effectiveState];
-  const sourceState = fading ? "tts" : effectiveState;
+  const sourceState = listeningTail ? "recording" : fading ? "tts" : effectiveState;
   const interactions = useOrbInteractions(effectiveState, cfg, noAnim, containerRef);
 
   // Audio level is computed here so the parent does not re-render at 60fps.
@@ -930,13 +961,17 @@ export function VoiceOrb({
   const showBlob = shouldShowOrbEffect(cfg.blob, noAnim, isOrbThinking(effectiveState));
   const showFreqRing = shouldShowOrbEffect(cfg.frequencyRing, noAnim, activeAnalyser !== undefined);
   const particles = useOrbParticles(effectiveState);
-  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim || afterSpeech);
+  const skipFlash = afterSpeech || (glassActive && effectiveState === "recording");
+  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim || skipFlash);
   const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && (metricsRef || fading)), sourceState, noAnim);
 
   const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * (cfg.glassCore ? 0.14 : 0.35);
   const hasMotion = coreScale !== 1;
-  const ringAnimation = getMotionClass(noAnim || afterSpeech, visual.ringAnimation);
-  const coreAnimation = getMotionClass(noAnim, visual.coreAnimation);
+  // Only the amber ring should spin. Pulsing the entire core also dims the
+  // waves and causes an opacity jump when transcription finishes mid-pulse.
+  const steadyCore = glassActive && effectiveState === "stt";
+  const ringAnimation = getMotionClass(noAnim || afterSpeech || steadyCore, visual.ringAnimation);
+  const coreAnimation = getMotionClass(noAnim || steadyCore, visual.coreAnimation);
   const blobClass = showBlob ? "animate-orb-blob" : "";
   const rippleColors = RIPPLE_COLORS[sourceState];
   const particleColor = PARTICLE_COLORS[effectiveState] ?? "rgba(255,255,255,0.5)";
@@ -951,6 +986,7 @@ export function VoiceOrb({
       style={{ minHeight: "220px" }}
     >
       <VoiceOrbScene
+        listeningTail={listeningTail}
         fading={fading}
         afterSpeech={afterSpeech}
         visual={visual}

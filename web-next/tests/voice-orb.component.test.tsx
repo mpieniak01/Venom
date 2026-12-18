@@ -478,6 +478,52 @@ describe("VoiceOrb", () => {
 });
 
 describe("glass orb", () => {
+  it("keeps the last microphone frame through short STT without delaying the status", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    const cancel = t.mock.method(globalThis, "cancelAnimationFrame", () => {});
+    const mic = { current: null };
+    const view = (state: VoiceOrbState) => (
+      <VoiceOrb state={state} inputLevel={0.25} micAnalyserRef={mic} />
+    );
+    const { container, rerender } = render(view("ready"));
+    rerender(view("recording"));
+    act(() => t.mock.timers.tick(100));
+    assert.equal(container.querySelector(".animate-orb-flash"), null);
+    const layers = ".voice-mic, .voice-ripples, .voice-spectrum, .voice-orbit";
+    const nodes = container.querySelectorAll(layers);
+    assert.equal(nodes.length, 4);
+    const before = cancel.mock.callCount();
+    rerender(view("stt"));
+    assert.ok(cancel.mock.callCount() > before);
+    assert.ok(container.querySelector('[data-orb-state="stt"] [data-listening-tail] .voice-transcription'));
+    assert.equal(container.querySelector(".animate-pulse"), null);
+    act(() => t.mock.timers.tick(63));
+    rerender(view("thinking"));
+    act(() => t.mock.timers.tick(386));
+    nodes.forEach(node => assert.ok(container.contains(node)));
+    act(() => t.mock.timers.tick(1));
+    assert.equal(container.querySelector(layers), null);
+    act(() => t.mock.timers.tick(113));
+    assert.equal(container.querySelector(".voice-transcription"), null);
+  });
+
+  it("interrupts the listening fade on renewed recording and respects reduced motion", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const view = (state: VoiceOrbState, reducedMotion = false) => (
+      <VoiceOrb state={state} inputLevel={0} reducedMotion={reducedMotion} />
+    );
+    const { container, rerender } = render(view("recording"));
+    const orbit = container.querySelector(".voice-orbit");
+    rerender(view("stt"));
+    rerender(view("recording"));
+    act(() => t.mock.timers.tick(500));
+    assert.equal(container.querySelector(".voice-orbit"), orbit);
+    assert.equal(container.querySelector("[data-listening-tail], .voice-transcription"), null);
+    rerender(view("stt", true));
+    assert.equal(container.querySelector(".voice-mic, .voice-transcription, .voice-orbit"), null);
+  });
+
   it("fades the last speech frame once across complete and ready", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     t.mock.method(globalThis, "requestAnimationFrame", () => 1);
@@ -553,7 +599,9 @@ describe("glass orb", () => {
     rerender(view("ready"));
     assert.deepEqual(rates(), [0.4, 0, 0]);
     rerender(view("recording"));
-    frame(175);
+    frame(350);
+    assert.deepEqual(rates(), [0.7, 0.5, 0.5]);
+    rerender(view("stt"));
     assert.deepEqual(rates(), [0.7, 0.5, 0.5]);
     rerender(view("thinking"));
     assert.deepEqual(rates(), [0.7, 0.5, 0.5]);

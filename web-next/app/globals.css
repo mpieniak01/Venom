@@ -1091,7 +1091,9 @@ html[data-theme="venom-light"] body::after {
   .voice-glass-idle .voice-silk svg + svg { opacity: 0; --ribbon-fade: 1200ms; }
   /* At 0.4x the period is 6s, so idle updates 30 times per second. */
   .voice-glass-idle .voice-silk svg:first-child { animation-timing-function: steps(180); }
-  [data-glass="true"][data-flow="recording"] .animate-orb-ripple { animation-direction: reverse; }
+  [data-glass="true"]:is([data-flow="recording"], [data-listening-tail]) .animate-orb-ripple {
+    animation-direction: reverse;
+  }
   [data-glass="true"] .animate-orb-ripple {
     mask-image: radial-gradient(closest-side, transparent 91%, black 97%, transparent);
     animation: voice-wave 2s ease-in-out infinite;
@@ -1099,6 +1101,49 @@ html[data-theme="venom-light"] body::after {
   /* Fade the last speech frame in stages. A new turn can reverse the fade. */
   .voice-ripples, .voice-orbit, .voice-metrics, .voice-spectrum, .voice-halo-layer {
     transition: opacity 250ms ease-out;
+  }
+  /* The microphone is live immediately. Only decoration ramps up. */
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) {
+    --orb-color-time: 450ms;
+    --ribbon-fade: 700ms;
+  }
+  [data-glass="true"][data-flow="thinking"] { --orb-color-time: 500ms; }
+  [data-glass="true"][data-flow="tts"] { --orb-color-time: 350ms; }
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-halo {
+    transition: transform 140ms ease-out, background-color 650ms ease-in-out;
+  }
+  [data-glass="true"][data-flow="recording"] .voice-halo-layer { transition-duration: 650ms; }
+  [data-glass="true"][data-flow="thinking"] .voice-halo-layer.animate-orb-thinking {
+    animation: none;
+    transform: scale(1.12);
+    transition: transform 500ms ease-in-out;
+  }
+  [data-glass="true"][data-flow="tts"] .voice-halo-layer { transition: transform 350ms ease-out; }
+  [data-glass="true"][data-flow="recording"] .voice-mic {
+    transition: opacity 180ms ease-out, scale 300ms, border-color 300ms, box-shadow 300ms;
+  }
+  [data-glass="true"][data-flow="recording"] .voice-spectrum { transition-duration: 300ms; }
+  [data-glass="true"][data-flow="recording"] .voice-orbit { transition-duration: 550ms; }
+  [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-metrics {
+    transition-duration: 450ms;
+  }
+  [data-listening-tail] .animate-orb-ripple { animation-play-state: paused; }
+  [data-listening-tail] :is(.voice-mic, .voice-spectrum, .voice-ripples, .voice-orbit) {
+    opacity: 0;
+    transition: opacity 400ms ease-out;
+  }
+  [data-glass="true"] .voice-transcription {
+    opacity: 0;
+    transition: opacity 450ms ease-out;
+  }
+  [data-glass="true"][data-flow="stt"] .voice-transcription {
+    opacity: 1;
+    transition: opacity 300ms ease-in-out 100ms;
+  }
+  @starting-style {
+    [data-glass="true"][data-flow="recording"] :is(.voice-mic, .voice-spectrum, .voice-orbit, .voice-ripples),
+    [data-glass="true"]:is([data-flow="recording"], [data-flow="stt"]) .voice-metrics,
+    [data-glass="true"][data-flow="stt"] .voice-transcription { opacity: 0; }
   }
   [data-fading] .animate-orb-ripple { animation-play-state: paused; }
   [data-fading] .voice-spectrum { opacity: 0; transition-duration: 700ms; }

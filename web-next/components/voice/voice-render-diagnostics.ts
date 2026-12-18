@@ -38,6 +38,7 @@ export type VoiceRenderDiagnostics = Readonly<{
 }>;
 
 const EFFECT_QUERY_KEYS: Record<keyof OrbEffectsConfig, string> = {
+  glassCore: "voiceFxGlassCore",
   ripple: "voiceFxRipple",
   blob: "voiceFxBlob",
   glow: "voiceFxGlow",
@@ -225,6 +226,7 @@ export function applyOrbDiagnosticProfile(
   const { mode, effectOverrides } = diagnostics;
   const buildDisabledProfile = (glow: boolean): OrbEffectsConfig => ({
     ...config,
+    glassCore: false,
     ripple: false,
     blob: false,
     glow,

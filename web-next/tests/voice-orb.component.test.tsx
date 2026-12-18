@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { cleanup, render, fireEvent } from "@testing-library/react";
 import type { OrbEffectsConfig } from "../components/voice/use-orb-effects-config";
+import { approachRadius, speechBands } from "../components/voice/orb-frequency-ring";
 import { VoiceOrb, type VoiceOrbState } from "../components/voice/voice-orb";
 
 afterEach(() => cleanup());
@@ -473,5 +474,66 @@ describe("VoiceOrb", () => {
       rerender(<VoiceOrb state="offline" inputLevel={0} outputLevel={0} effectsConfig={clickConfigEnabled} />);
       assert.ok(!container.innerHTML.includes("animate-orb-shockwave"), "shockwave hidden in non-interactive state");
     });
+  });
+});
+
+describe("glass orb", () => {
+  it("switches direction and responds only to the active audio source", () => {
+    const { container, rerender } = render(<VoiceOrb state="recording" inputLevel={0.5} outputLevel={1} />);
+    const silk = () => container.querySelector<HTMLElement>(".voice-silk")?.style.transform;
+    assert.ok(container.querySelector('[data-flow="recording"] .voice-glass-live'));
+    assert.equal(silk(), "scaleY(1.25)");
+    rerender(<VoiceOrb state="tts" inputLevel={0.5} outputLevel={1} />);
+    assert.ok(container.querySelector('[data-flow="tts"] .voice-glass-live'));
+    assert.equal(silk(), "scaleY(1.5)");
+    rerender(<VoiceOrb state="tts" outputLevel={1} reducedMotion />);
+    assert.ok(container.querySelector('[data-flow="still"] .voice-glass'));
+    assert.equal(container.querySelector(".voice-glass-live"), null);
+    assert.equal(silk(), "scaleY(1)");
+    rerender(<VoiceOrb state="ready" effectsConfig={{ ...NO_GLOW_CONFIG, glassCore: false }} />);
+    assert.equal(container.querySelector(".voice-glass"), null);
+  });
+
+  it("limits FFT frames, draws a closed ring and stops for reduced motion", (t) => {
+    let frame: FrameRequestCallback = () => assert.fail("frame missing");
+    t.mock.method(globalThis, "requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 42;
+    });
+    const cancel = t.mock.method(globalThis, "cancelAnimationFrame", () => {});
+    let samples = 0;
+    const mic = { current: {
+      context: { sampleRate: 48000 },
+      frequencyBinCount: 1024,
+      getByteFrequencyData(data: Uint8Array) { samples++; data.fill(128); },
+    } as unknown as AnalyserNode };
+    const { container, rerender } = render(<VoiceOrb state="recording" inputLevel={0.4} micAnalyserRef={mic} />);
+    frame(100);
+    frame(116);
+    assert.equal(samples, 1);
+    frame(134);
+    assert.equal(samples, 2);
+    assert.match(container.querySelector("button > svg path")?.getAttribute("d") ?? "", /^M .* Z$/);
+    assert.ok(container.querySelector(".voice-orbit"));
+    rerender(<VoiceOrb state="recording" reducedMotion inputLevel={0.4} micAnalyserRef={mic} />);
+    assert.equal(container.querySelector(".voice-orbit"), null);
+    assert.equal(container.querySelector("button > svg"), null);
+    assert.ok(cancel.mock.calls.some(call => call.arguments[0] === 42));
+  });
+
+  it("retains speech peaks across FFT sizes and ignores high frequency noise", () => {
+    for (const size of [256, 1024]) {
+      const bins = new Uint8Array(size);
+      bins[size / 2] = 255;
+      assert.deepEqual(speechBands(bins, 48000), Array(40).fill(0));
+      bins[size / 16] = 255;
+      assert.equal(Math.max(...speechBands(bins, 48000)), 1);
+    }
+  });
+
+  it("decays towards the target without dipping below the base radius", () => {
+    assert.equal(approachRadius(66, 66), 66);
+    assert.ok(approachRadius(67, 66) > 66);
+    assert.ok(approachRadius(66, 67) > 66);
   });
 });

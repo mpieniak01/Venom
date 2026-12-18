@@ -1006,9 +1006,6 @@ html[data-theme="venom-light"] body::after {
 }
 
 /* ── Voice Orb WOW effects ──────────────────────────────────────────── */
-/* orb-ripple / orb-blob / orb-flash / orb-burst are defined in            */
-/* tailwind.config.ts (keyframes + animation utilities). Only the three    */
-/* effects NOT representable in Tailwind (plasma rotations, particle-rise) */
 /* live here as plain CSS classes.                                         */
 
 @keyframes orb-particle-rise {
@@ -1017,20 +1014,76 @@ html[data-theme="venom-light"] body::after {
   100% { transform: translateY(-72px)  scale(0.18); opacity: 0; }
 }
 
-@keyframes orb-plasma-slow {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
+/* The halo uses a static alpha mask. Voice changes its scale, never its blur. */
+.voice-halo {
+  position: absolute;
+  inset: -35%;
+  border-radius: 50%;
+  mask-image: radial-gradient(closest-side, black 28%, #0009 52%, transparent 100%);
+  transition: transform 140ms ease-out, background-color 400ms;
 }
-
-@keyframes orb-plasma-fast {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(-360deg); }
+.voice-glass, .voice-glass::after, .voice-current, .voice-silk, .voice-silk svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-
+.voice-glass {
+  background: radial-gradient(circle closest-side, #09053599, #030425cb 62%, #08073580 85%, transparent 98%);
+}
+.voice-glass::after {
+  content: "";
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 29% 18% at 29% 17%, #fff9, transparent),
+    radial-gradient(ellipse 37% 29% at 65% 94%, #dcffffee, #a4efff38 55%, transparent),
+    radial-gradient(circle closest-side, transparent 87%, #e0ffff66 98%, white);
+}
+.voice-current {
+  background:
+    radial-gradient(circle at 18% 47%, #87ffffaa, transparent 40%),
+    radial-gradient(circle at 80% 54%, #9984ffb0, transparent 46%),
+    radial-gradient(circle at 52% 85%, #00ccff77, transparent 48%);
+}
+.voice-silk { transition: transform 95ms linear; }
+.voice-silk svg { width: 100%; height: 100%; transform: rotate(-24deg); }
+.voice-silk svg + svg { transform: rotate(164deg); opacity: .7; }
+@keyframes voice-wave {
+  0% { transform: scale(.78); opacity: 0; }
+  38% { opacity: 1; }
+  100% { transform: scale(1.23); opacity: 0; }
+}
+@keyframes voice-current-turn { to { transform: rotate(1turn); } }
+@keyframes voice-drift { to { transform: translateY(9%) rotate(-4deg); } }
+@keyframes voice-counter { to { transform: translateY(-7%) rotate(194deg); } }
 @media (prefers-reduced-motion: no-preference) {
-  .animate-orb-particle-rise { animation: orb-particle-rise  3.8s ease-out infinite; }
-  .animate-orb-plasma-slow   { animation: orb-plasma-slow    9s   linear infinite; }
-  .animate-orb-plasma-fast   { animation: orb-plasma-fast    5.5s linear infinite; }
+  .animate-orb-particle-rise { animation: orb-particle-rise 3.8s ease-out infinite; }
+  .voice-orbit {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: voice-current-turn 18s linear infinite;
+  }
+  .voice-orbit::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1px);
+    top: calc(50% - 1px);
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    box-shadow: -72px -18px #efffff, -72px -18px 5px 1px #8dfaff,
+      54px 53px #fff, 54px 53px 5px 1px #a5eaff, 18px -76px #fff9,
+      -32px 66px #fffa, -56px -45px #fffa, 76px -15px #fff9;
+  }
+  .voice-glass-live .voice-current { animation: voice-current-turn 14s linear infinite; }
+  .voice-glass-live .voice-silk svg { animation: voice-drift 3.1s ease-in-out infinite alternate; }
+  .voice-glass-live .voice-silk svg + svg { animation-name: voice-counter; animation-duration: 4.7s; }
+  [data-flow="thinking"] .voice-current { animation-duration: 5s; }
+  [data-glass="true"][data-flow="recording"] .animate-orb-ripple { animation-direction: reverse; }
+  [data-glass="true"] .animate-orb-ripple {
+    mask-image: radial-gradient(closest-side, transparent 91%, black 97%, transparent);
+    animation: voice-wave 2s ease-in-out infinite;
+  }
 }
 
 /* OrbDialogWindow enter animations */
@@ -1072,16 +1125,15 @@ html[data-theme="venom-light"] body::after {
 }
 
 @keyframes orb-plasma-gradient {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
+  from { transform: translateX(-30%); }
+  to { transform: translateX(30%); }
 }
 .animate-orb-plasma-gradient {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.08) 100%);
-  background-size: 200% 200%;
+  background: linear-gradient(135deg, transparent, #ffffff24, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .animate-orb-plasma-gradient {
-    animation: orb-plasma-gradient 6s ease infinite;
+    animation: orb-plasma-gradient 6s ease infinite alternate;
     transition: animation-duration 0.4s ease, opacity 0.4s ease;
   }
   .group:hover .animate-orb-plasma-gradient {

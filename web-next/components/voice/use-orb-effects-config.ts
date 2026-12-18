@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 export type OrbEffectsConfig = {
+  glassCore?: boolean;
   // 2D CSS effects (from PR 206B)
   ripple: boolean;
   blob: boolean;
@@ -21,6 +22,7 @@ export type OrbEffectsConfig = {
 };
 
 const ALL_OFF: OrbEffectsConfig = {
+  glassCore: false,
   ripple: false,
   blob: false,
   glow: false,
@@ -36,6 +38,7 @@ const ALL_OFF: OrbEffectsConfig = {
 };
 
 const MINIMAL_PROFILE: OrbEffectsConfig = {
+  glassCore: false,
   ripple: false,
   blob: false,
   glow: true,
@@ -61,6 +64,7 @@ export function useOrbEffectsConfig(): OrbEffectsConfig {
   return useMemo(() => {
     if (process.env.NEXT_PUBLIC_ORB_EFFECTS === "off") return ALL_OFF;
     const baseConfig: OrbEffectsConfig = {
+      glassCore:           !isOff(process.env.NEXT_PUBLIC_ORB_GLASS_CORE),
       ripple:              !isOff(process.env.NEXT_PUBLIC_ORB_RIPPLE),
       blob:                !isOff(process.env.NEXT_PUBLIC_ORB_BLOB),
       glow:                !isOff(process.env.NEXT_PUBLIC_ORB_GLOW),

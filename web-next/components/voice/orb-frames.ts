@@ -15,7 +15,7 @@ function tick(now: number) {
 
 export function subscribeOrbFrames(period: number, draw: FrameRequestCallback) {
   layers.set(draw, { period, next: 0 });
-  if (frame === undefined) frame = requestAnimationFrame(tick);
+  frame ??= requestAnimationFrame(tick);
   return () => {
     layers.delete(draw);
     if (!layers.size && frame !== undefined) {

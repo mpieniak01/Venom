@@ -723,37 +723,85 @@ function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMoti
   return state === "tts" ? "live" : "still";
 }
 
-function VoiceOrbScene({
-  listeningTail,
-  fading,
-  afterSpeech,
-  visual,
-  cfg,
-  noAnim,
-  effectiveState,
-  containerRef,
-  interactions,
-  ringAnimation,
-  showRipple,
-  rippleColors,
-  showFreqRing,
-  activeAnalyser,
-  fftColor,
-  showBurst,
-  burstKey,
-  audioLevel,
-  coreScale,
-  hasMotion,
-  coreAnimation,
-  blobClass,
-  flashClass,
-  glassMotion,
-  showParticles,
-  particles,
-  particleColor,
-  showMetricsBars,
-  metricsRef,
+function coreTransition(fading: boolean, noAnim: boolean) {
+  if (fading) return "transform 700ms ease-out, background-color 1600ms ease-in-out, border-radius 400ms";
+  if (noAnim) return "background-color 300ms, border-radius 400ms";
+  return "transform 80ms linear, background-color var(--orb-color-time, 300ms), border-radius 400ms ease-in-out";
+}
+
+function VoiceOrbCore({
+  visual, coreAnimation, blobClass, flashClass, cfg, coreScale, hasMotion, fading, noAnim,
+  glassMotion, audioLevel, interactions, effectiveState,
 }: VoiceOrbSceneProps) {
+  const size = cfg.glassCore ? 110 : CORE_SIZE;
+  return (
+    <div
+      data-testid="voice-orb-core"
+      className={`relative overflow-hidden rounded-full shadow-lg transition-colors duration-300 ${visual.coreColor} ${coreAnimation} ${blobClass} ${flashClass}`}
+      style={{
+        width: size,
+        height: size,
+        transform: `scale(${formatCoreScale(coreScale)})`,
+        willChange: hasMotion ? "transform" : undefined,
+        transition: coreTransition(fading, noAnim),
+      }}
+    >
+      {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
+      {cfg.coreTexture && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: "radial-gradient(circle at 33% 28%, rgba(255,255,255,0.22) 0%, transparent 58%)",
+          }}
+        />
+      )}
+
+      {(cfg.coreTexture || cfg.glassCore) && interactions.shouldApplyInteractiveGlow && (
+        <div
+          className="pointer-events-none absolute inset-0 transition-transform duration-150 ease-out"
+          style={{
+            background: "radial-gradient(circle at center, rgba(255,255,255,0.18) 0%, transparent 60%)",
+            mixBlendMode: "overlay",
+            transform: "translate3d(calc(var(--mouse-x, 0) * 16px), calc(var(--mouse-y, 0) * 16px), 0)",
+            willChange: "transform",
+          }}
+        />
+      )}
+
+      {cfg.coreTexture && !noAnim && effectiveState === "thinking" && (
+        <div className="pointer-events-none absolute inset-0 animate-orb-plasma-gradient" />
+      )}
+
+    </div>
+  );
+}
+
+function VoiceOrbScene(props: VoiceOrbSceneProps) {
+  const {
+    listeningTail,
+    fading,
+    afterSpeech,
+    visual,
+    cfg,
+    noAnim,
+    effectiveState,
+    containerRef,
+    interactions,
+    ringAnimation,
+    showRipple,
+    rippleColors,
+    showFreqRing,
+    activeAnalyser,
+    fftColor,
+    showBurst,
+    burstKey,
+    audioLevel,
+    showParticles,
+    particles,
+    particleColor,
+    showMetricsBars,
+    metricsRef,
+  } = props;
   const transcribing = effectiveState === "stt" && !noAnim;
   const spinnerTail = useLayerExit(
     transcribing,
@@ -858,48 +906,7 @@ function VoiceOrbScene({
         />
       )}
 
-      <div
-        data-testid="voice-orb-core"
-        className={`relative overflow-hidden rounded-full shadow-lg transition-colors duration-300 ${visual.coreColor} ${coreAnimation} ${blobClass} ${flashClass}`}
-        style={{
-          width: cfg.glassCore ? 110 : CORE_SIZE,
-          height: cfg.glassCore ? 110 : CORE_SIZE,
-          transform: `scale(${formatCoreScale(coreScale)})`,
-          willChange: hasMotion ? "transform" : undefined,
-          transition: fading
-            ? "transform 700ms ease-out, background-color 1600ms ease-in-out, border-radius 400ms"
-            : noAnim
-              ? "background-color 300ms, border-radius 400ms"
-              : "transform 80ms linear, background-color var(--orb-color-time, 300ms), border-radius 400ms ease-in-out",
-        }}
-      >
-        {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
-        {cfg.coreTexture && (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: "radial-gradient(circle at 33% 28%, rgba(255,255,255,0.22) 0%, transparent 58%)",
-            }}
-          />
-        )}
-
-        {(cfg.coreTexture || cfg.glassCore) && interactions.shouldApplyInteractiveGlow && (
-          <div
-            className="pointer-events-none absolute inset-0 transition-transform duration-150 ease-out"
-            style={{
-              background: "radial-gradient(circle at center, rgba(255,255,255,0.18) 0%, transparent 60%)",
-              mixBlendMode: "overlay",
-              transform: "translate3d(calc(var(--mouse-x, 0) * 16px), calc(var(--mouse-y, 0) * 16px), 0)",
-              willChange: "transform",
-            }}
-          />
-        )}
-
-        {cfg.coreTexture && !noAnim && effectiveState === "thinking" && (
-          <div className="pointer-events-none absolute inset-0 animate-orb-plasma-gradient" />
-        )}
-
-      </div>
+      <VoiceOrbCore {...props} />
 
       {showParticles &&
         particles.map((particle) => {
@@ -928,6 +935,23 @@ function VoiceOrbScene({
       )}
     </button>
   );
+}
+
+function sourceForOrb(state: VoiceOrbState, listeningTail: boolean, fading: boolean): VoiceOrbState {
+  if (listeningTail) return "recording";
+  return fading ? "tts" : state;
+}
+
+function useGlassLayers(effectiveState: VoiceOrbState, glassCore: boolean, reducedMotion: boolean, noAnim: boolean) {
+  const { fading, afterSpeech } = useSpeechFade(effectiveState, glassCore && !reducedMotion);
+  const glassActive = glassCore && !noAnim;
+  const listeningTail = useLayerExit(
+    glassActive && effectiveState === "recording",
+    glassActive && (effectiveState === "stt" || effectiveState === "thinking"),
+    450,
+  );
+  const sourceState = sourceForOrb(effectiveState, listeningTail, fading);
+  return { fading, afterSpeech, glassActive, listeningTail, sourceState };
 }
 
 export function VoiceOrb({
@@ -962,15 +986,9 @@ export function VoiceOrb({
   };
   const containerRef = useRef<HTMLButtonElement>(null);
 
-  const { fading, afterSpeech } = useSpeechFade(effectiveState, Boolean(cfg.glassCore && !reducedMotion));
-  const glassActive = Boolean(cfg.glassCore && !noAnim);
-  const listeningTail = useLayerExit(
-    glassActive && effectiveState === "recording",
-    glassActive && (effectiveState === "stt" || effectiveState === "thinking"),
-    450,
-  );
+  const { fading, afterSpeech, glassActive, listeningTail, sourceState } =
+    useGlassLayers(effectiveState, !!cfg.glassCore, reducedMotion, noAnim);
   const visual = ORB_VISUALS[afterSpeech ? "ready" : effectiveState];
-  const sourceState = listeningTail ? "recording" : fading ? "tts" : effectiveState;
   const interactions = useOrbInteractions(effectiveState, cfg, noAnim, containerRef);
 
   // Audio level is computed here so the parent does not re-render at 60fps.
@@ -991,7 +1009,8 @@ export function VoiceOrb({
   const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim || skipFlash);
   const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && (metricsRef || fading)), sourceState, noAnim);
 
-  const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * (cfg.glassCore ? 0.14 : 0.35);
+  const amplitude = cfg.glassCore ? 0.14 : 0.35;
+  const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * amplitude;
   const hasMotion = coreScale !== 1;
   // Only the amber ring should spin. Pulsing the entire core also dims the
   // waves and causes an opacity jump when transcription finishes mid-pulse.

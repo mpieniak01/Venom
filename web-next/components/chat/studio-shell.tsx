@@ -289,7 +289,8 @@ function useStudioConversationAvatar({ desktop, pilotActive, voiceActive, offlin
   const running = avatarOpen && visibility.active;
   const avatarFloating = !desktop || avatarLayout === "float";
   const currentVoiceAvatarState = voiceActive ? voiceAvatarState : "IDLE";
-  const textAvatarState = !running ? "IDLE" : offline ? "OFFLINE" : chatAvatarState(messages, active);
+  let textAvatarState: AvatarState = "IDLE";
+  if (running) textAvatarState = offline ? "OFFLINE" : chatAvatarState(messages, active);
   const avatarState = currentVoiceAvatarState === "IDLE" || (currentVoiceAvatarState === "ERROR" && active)
     ? textAvatarState : currentVoiceAvatarState;
   return {

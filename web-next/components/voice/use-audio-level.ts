@@ -15,7 +15,7 @@ export function computeAudioRms(analyser: AnalyserNode): number {
   const now = analyser.context.currentTime;
   const period = 1 / 24;
   let sample = rmsSamples.get(analyser);
-  if (!sample || sample.buffer.length !== analyser.fftSize) {
+  if (sample?.buffer.length !== analyser.fftSize) {
     sample = { buffer: new Float32Array(analyser.fftSize), next: now, rms: 0 };
     rmsSamples.set(analyser, sample);
   }

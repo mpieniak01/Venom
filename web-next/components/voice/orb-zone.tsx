@@ -60,8 +60,9 @@ function VoiceAvatar({ avatar, ttsAnalyserRef, isSpeechPlaying, orbState }:
     envelope.time = time;
     return envelope.jaw;
   }, [ttsAnalyserRef]);
-  const avatarState = !avatar.active ? "IDLE" : isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
+  const liveState = isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
     ? "SPEAKING" : avatarStatesByOrbState[orbState];
+  const avatarState = avatar.active ? liveState : "IDLE";
   return <LazyConversationAvatar preferSidebar visibility={avatar}
     state={avatarState} getSpeechJaw={getSpeechJaw} />;
 }

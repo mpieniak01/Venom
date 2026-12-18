@@ -138,6 +138,16 @@ export function createStudioPortrait(renderer: WebGLRenderer, uniforms: Uniforms
   let bounds: Vector4 | undefined;
   let skipped = false;
 
+  function bloomRegion(display: AvatarDisplay, rect: Vector4, camera: PerspectiveCamera, width: number, height: number) {
+    if (display.surface === "cyber") return portraitBloomBounds(rect, width, height, undefined);
+    if (display.origin) return;
+    // Visible lattice seeds start at view x > .29, drift by at most .26
+    // before scaling outwards and have a maximum sprite radius of 20 px.
+    // A user-defined origin can send them anywhere on the canvas.
+    const sparkLeft = (1 - camera.projectionMatrix.elements[8]) * width / 2 - 20;
+    return portraitBloomBounds(rect, width, height, sparkLeft);
+  }
+
   function capture(display: AvatarDisplay, root: Object3D, scene: Scene, camera: PerspectiveCamera,
     mouth: MeshBasicMaterial, sparks: Object3D | undefined, painted: boolean) {
     const { width, height } = renderer.domElement;
@@ -173,18 +183,14 @@ export function createStudioPortrait(renderer: WebGLRenderer, uniforms: Uniforms
       uniforms.uCachePass.value = 0;
       renderer.setRenderTarget(previous);
     }
-    // Visible lattice seeds start at view x > .29, drift by at most .26
-    // before scaling outwards and have a maximum sprite radius of 20 px.
-    // A user-defined origin can send them anywhere on the canvas.
-    const sparkLeft = (1 - camera.projectionMatrix.elements[8]) * width / 2 - 20;
-    bounds = !cyber && display.origin ? undefined
-      : portraitBloomBounds(rect, width, height, cyber ? undefined : sparkLeft);
+    bounds = bloomRegion(display, rect, camera, width, height);
     return true;
   }
 
   return {
     render(display: AvatarDisplay, root: Object3D, scene: Scene, camera: PerspectiveCamera,
-      mouth: MeshBasicMaterial, sparks: Object3D | undefined, painted: boolean, draw: (bounds?: Vector4) => void) {
+      layers: { mouth: MeshBasicMaterial; sparks?: Object3D; painted: boolean }, draw: (bounds?: Vector4) => void) {
+      const { mouth, sparks, painted } = layers;
       if (!cached || cached.surface !== display.surface || !sameSweepBase(cached, display)
         || cached.origin !== display.origin || cached.view !== display.view || painted !== shader.uniforms.painted.value) {
         skipped = !capture(display, root, scene, camera, mouth, sparks, painted);

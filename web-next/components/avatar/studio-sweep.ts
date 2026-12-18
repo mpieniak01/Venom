@@ -23,7 +23,7 @@ type Region = NonNullable<Base["face"]>["iris"];
 
 // Eligibility follows the active layers and mesh capabilities, never the asset name.
 export function canCacheStudioSweep(display: AvatarDisplay,
-  plan: { overlay: number; detailStrength: number; staticNeural: boolean; surface?: AvatarDisplay["surface"] },
+  plan: { overlay: number; detailStrength: number; staticNeural: boolean; surface?: NonNullable<AvatarDisplay["surface"]> },
   model: { meshOnly: boolean; originalSweepReady: () => boolean }, hasJaw: boolean,
 ) {
   if (!model.meshOnly || plan.surface || display.origin || display.sourcePicking || display.compareEffects

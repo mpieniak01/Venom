@@ -131,7 +131,7 @@ it("keeps paint and depth across listening, restores the live scene and invalida
     assert.equal(mouth.color.getHex(), 0xffffff);
   };
   const render = (display: Parameters<typeof cache.render>[0]) =>
-    cache.render(display, root, scene, camera, mouth, sparks, true, draw);
+    cache.render(display, root, scene, camera, { mouth, sparks, painted: true }, draw);
   assert.ok(render(idle));
   assert.ok(render({ ...idle, state: "LISTENING", glow: 0.5, tint: "#eeeeee" }));
   assert.ok(render(idle));

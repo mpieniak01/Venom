@@ -42,9 +42,9 @@ export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readon
     onBusyChange(true);
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
-  const avatarState = onAvatarActivity && studioVoiceAvatarState(voice.audioPlaying, !!voice.error, capturing, processing);
+  const avatarState = studioVoiceAvatarState(voice.audioPlaying, !!voice.error, capturing, processing);
   useEffect(() => {
-    if (avatarState) onAvatarActivity?.(avatarState, voice.getSpeechJaw);
+    onAvatarActivity?.(avatarState, voice.getSpeechJaw);
   }, [avatarState, onAvatarActivity, voice.getSpeechJaw]);
   useEffect(() => () => { onAvatarActivity?.("IDLE"); }, [onAvatarActivity]);
   const recordButton = useRef<HTMLButtonElement>(null);

@@ -466,6 +466,115 @@ export function mountAvatarScene(
     previousReduced = motion.matches;
     return true;
   }
+  type RenderPlan = ReturnType<typeof avatarRenderPlan>;
+
+  function updateSweep(display: AvatarDisplay, plan: RenderPlan, effect: boolean, delta: number, tempo: number) {
+    if ((compact || effect) && !motion.matches && (!display.compareEffects || display.playComparedEffects)) {
+      const rate = display.speed * 7;
+      phase = (phase + delta * tempo * rate) % (2 * Math.PI);
+      const sweep = uniforms.uSweepTime;
+      const vertical = !plan.surface && display.direction === "vertical" && !display.origin;
+      const step = avatarSweepStep(delta, display.state, compact, vertical);
+      sweep.value = (sweep.value + step * rate) % (2 * Math.PI);
+    }
+    uniforms.uTime.value = phase;
+  }
+
+  function updateOpacity(display: AvatarDisplay, response: number, detailStrength: number) {
+    const targetOpacity = display.state === "OFFLINE" ? 0 : 1;
+    const nextOpacity = MathUtils.lerp(material.opacity, targetOpacity, response);
+    const opacity = Math.abs(nextOpacity - targetOpacity) < 0.001 ? targetOpacity : nextOpacity;
+    // Skin textures, face paints and lighting are independent of the sweep and jaw.
+    // A fade also needs to propagate to cloned face materials.
+    if (opacity !== material.opacity) materialDisplay = undefined;
+    material.opacity = opacity;
+    neuralBase.opacity = opacity;
+    clay.opacity = opacity;
+    mouth.opacity = opacity;
+    uniforms.uOpacity.value = opacity * (detailStrength || 1);
+    turntable.visible = opacity > 0.01;
+    return opacity;
+  }
+
+  function updateAppearance(display: AvatarDisplay, plan: RenderPlan, delta: number) {
+    const { overlay, surface, staticNeural, detailStrength } = plan;
+    uniforms.uDetailStrength.value = detailStrength;
+    if (materialDisplay?.front !== display.front) updateFaceFit(display.front);
+    uniforms.uOverlay.value = overlay > 0;
+    uniforms.uSurface.value = surface ? surfaces[surface].id : 0;
+    const { color, activity, tempo } = avatarLighting(display.state, compact);
+    const response = motion.matches || display.compareEffects ? 1 : 1 - Math.exp(-delta * 5);
+    const effect = overlay > 0 || (display.material === "neural" && !staticNeural);
+    updateSweep(display, plan, effect, delta, tempo);
+    uniforms.uDensity.value = display.density;
+    uniforms.uGlow.value = display.glow;
+    uniforms.uVertical.value = display.direction === "vertical";
+    uniforms.uGradation.value = display.gradation;
+    uniforms.uActivity.value = MathUtils.lerp(uniforms.uActivity.value, activity, response);
+    uniforms.uCustomTint.value = !!display.tint;
+    if (display.tint) uniforms.uTint.value.set(display.tint);
+    else uniforms.uTint.value.lerp(tint.setHex(color), response);
+    const opacity = updateOpacity(display, response, detailStrength);
+    turntable.rotation.y = avatarFrontAngles[display.front];
+    uniforms.uHasOrigin.value = !!display.origin;
+    if (display.origin) {
+      turntable.localToWorld(uniforms.uOrigin.value.fromArray(display.origin.point));
+    }
+    return { opacity, effect, activity };
+  }
+
+  function renderSweep(display: AvatarDisplay, plan: RenderPlan, cacheable: boolean, neutral: boolean) {
+    if (!cacheable || !model || !canCacheStudioSweep(display, plan, model, hasJaw)) {
+      sweepCache?.invalidate();
+      return false;
+    }
+    if (sweepCache === undefined) sweepCache = createStudioSweep(renderer, uniforms) ?? null;
+    return sweepCache?.render(display, model.root, scene, camera, mouth, neutral,
+      plan.overlay > 0 ? withOverlay : undefined) ?? false;
+  }
+
+  function renderPortrait(display: AvatarDisplay, plan: RenderPlan, cacheable: boolean, neutral: boolean) {
+    if (!cacheable || !model || !canCachePortrait(display, model.meshOnly)) {
+      portraitCache?.invalidate();
+      return false;
+    }
+    // Blinks and jaw movement use the live mesh without replacing the neutral maps.
+    if (!neutral) return false;
+    if (portraitCache === undefined) portraitCache = createStudioPortrait(renderer, uniforms) ?? null;
+    return portraitCache?.render(display, model.root, scene, camera, { mouth, sparks, painted: faceActive },
+      (bounds) => renderFrame(plan.surface, plan.overlay, display.glow, camera, bounds)) ?? false;
+  }
+
+  function renderModel(display: AvatarDisplay, plan: RenderPlan, elapsed: number, delta: number, opacity: number) {
+    const { surface, overlay, staticNeural } = plan;
+    const chosenMaterial = materialDisplay === display && currentMaterial !== null
+      ? currentMaterial : avatarMaterial(display, opacity, staticNeural);
+    const pose = animateConversation?.(camera, display.state, elapsed, delta, motion.matches, hasBlink && display.blink !== 1);
+    blinking = !!pose?.blinking;
+    const neutral = updateModel(display, elapsed, surface, chosenMaterial, pose?.blink);
+    if (studio && sparks?.visible) {
+      sparks.selectLattice(surface === "lattice" && !display.origin && !damping ? camera : undefined);
+    }
+    sourcePicking.update(!!display.sourcePicking && turntable.visible, display.origin);
+    const cacheable = !!studio && !damping && !motion.matches && opacity === 1;
+    const swept = renderSweep(display, plan, cacheable, !!neutral);
+    const portrait = renderPortrait(display, plan, cacheable, !!neutral);
+    if (!swept && !portrait) renderFrame(surface, overlay, display.glow, pose?.camera ?? camera);
+  }
+
+  function nextFrameDelay(display: AvatarDisplay, elapsed: number, opacity: number, effect: boolean, activity: number) {
+    if (compact || !model) return Infinity;
+    if (damping || sampling) return 0;
+    if (motion.matches) return Infinity;
+    const fading = display.state === "OFFLINE" ? turntable.visible : opacity < 0.999;
+    const light = uniforms.uTint.value;
+    const tintChanging = !display.tint && Math.max(
+      Math.abs(light.r - tint.r), Math.abs(light.g - tint.g), Math.abs(light.b - tint.b),
+    ) > 0.001;
+    const lighting = effect && (tintChanging || Math.abs(uniforms.uActivity.value - activity) > 0.001);
+    return studioFrameDelay(display, elapsed, effect, fading || lighting, hasBlink, hasJaw);
+  }
+
   function drawFrame(now: number) {
     const display = getDisplay();
     // OrbitControls handles pointer input itself. Only advance inertia while
@@ -479,88 +588,10 @@ export function mountAvatarScene(
     const delta = Math.max(0, Math.min(compact ? 0.3 : 0.1, (now - lastFrame) / 1000));
     lastFrame = now;
     const plan = avatarRenderPlan(display);
-    const { overlay, view, surface, staticNeural, detailStrength } = plan;
-    uniforms.uDetailStrength.value = detailStrength;
-    if (materialDisplay?.front !== display.front) updateFaceFit(display.front);
-    uniforms.uOverlay.value = overlay > 0;
-    const elapsed = comparisonElapsed(now, !!display.compareEffects, view);
-    uniforms.uSurface.value = surface ? surfaces[surface].id : 0;
-    const { color, activity, tempo } = avatarLighting(display.state, compact);
-    const response = motion.matches || display.compareEffects ? 1 : 1 - Math.exp(-delta * 5);
-    const effect = overlay > 0 || (display.material === "neural" && !staticNeural);
-    if ((compact || effect) && !motion.matches && (!display.compareEffects || display.playComparedEffects)) {
-      const rate = display.speed * 7;
-      phase = (phase + delta * tempo * rate) % (2 * Math.PI);
-      const sweep = uniforms.uSweepTime;
-      const vertical = !surface && display.direction === "vertical" && !display.origin;
-      const step = avatarSweepStep(delta, display.state, compact, vertical);
-      sweep.value = (sweep.value + step * rate) % (2 * Math.PI);
-    }
-    uniforms.uTime.value = phase;
-    uniforms.uDensity.value = display.density;
-    uniforms.uGlow.value = display.glow;
-    uniforms.uVertical.value = display.direction === "vertical";
-    uniforms.uGradation.value = display.gradation;
-    uniforms.uActivity.value = MathUtils.lerp(uniforms.uActivity.value, activity, response);
-    uniforms.uCustomTint.value = !!display.tint;
-    if (display.tint) uniforms.uTint.value.set(display.tint);
-    else uniforms.uTint.value.lerp(tint.setHex(color), response);
-    const targetOpacity = display.state === "OFFLINE" ? 0 : 1;
-    const nextOpacity = MathUtils.lerp(material.opacity, targetOpacity, response);
-    const opacity = Math.abs(nextOpacity - targetOpacity) < 0.001 ? targetOpacity : nextOpacity;
-    // Skin textures, face paints and lighting are independent of the sweep and jaw.
-    // A fade also needs to propagate to cloned face materials.
-    if (opacity !== material.opacity) materialDisplay = undefined;
-    material.opacity = opacity;
-    neuralBase.opacity = opacity;
-    clay.opacity = opacity;
-    mouth.opacity = opacity;
-    uniforms.uOpacity.value = opacity * (detailStrength || 1);
-    turntable.visible = opacity > 0.01;
-    turntable.rotation.y = avatarFrontAngles[display.front];
-    uniforms.uHasOrigin.value = !!display.origin;
-    if (display.origin) {
-      turntable.localToWorld(uniforms.uOrigin.value.fromArray(display.origin.point));
-    }
-    const chosenMaterial = materialDisplay === display && currentMaterial !== null
-      ? currentMaterial : avatarMaterial(display, opacity, staticNeural);
-    const pose = animateConversation?.(camera, display.state, elapsed, delta, motion.matches, hasBlink && display.blink !== 1);
-    blinking = !!pose?.blinking;
-    const neutral = updateModel(display, elapsed, surface, chosenMaterial, pose?.blink);
-    if (studio && sparks?.visible) {
-      sparks.selectLattice(surface === "lattice" && !display.origin && !damping ? camera : undefined);
-    }
-    sourcePicking.update(!!display.sourcePicking && turntable.visible, display.origin);
-    let rendered = false;
-    if (studio && model && !damping && !motion.matches && opacity === 1 && canCacheStudioSweep(display, plan, model, hasJaw)) {
-      if (sweepCache === undefined) sweepCache = createStudioSweep(renderer, uniforms) ?? null;
-      rendered = sweepCache?.render(display, model.root, scene, camera, mouth, !!neutral,
-        overlay > 0 ? withOverlay : undefined) ?? false;
-    } else {
-      sweepCache?.invalidate();
-    }
-    if (studio && model && !damping && !motion.matches && opacity === 1
-      && canCachePortrait(display, model.meshOnly)) {
-      // Blinks and jaw movement use the live mesh without replacing the neutral maps.
-      if (neutral) {
-        if (portraitCache === undefined) portraitCache = createStudioPortrait(renderer, uniforms) ?? null;
-        rendered = portraitCache?.render(display, model.root, scene, camera, mouth, sparks, faceActive,
-          (bounds) => renderFrame(surface, overlay, display.glow, camera, bounds)) ?? false;
-      }
-    } else {
-      portraitCache?.invalidate();
-    }
-    if (!rendered) renderFrame(surface, overlay, display.glow, pose?.camera ?? camera);
-    if (compact || !model) return Infinity;
-    if (damping || sampling) return 0;
-    if (motion.matches) return Infinity;
-    const fading = display.state === "OFFLINE" ? turntable.visible : opacity < 0.999;
-    const light = uniforms.uTint.value;
-    const tintChanging = !display.tint && Math.max(
-      Math.abs(light.r - tint.r), Math.abs(light.g - tint.g), Math.abs(light.b - tint.b),
-    ) > 0.001;
-    const lighting = effect && (tintChanging || Math.abs(uniforms.uActivity.value - activity) > 0.001);
-    return studioFrameDelay(display, elapsed, effect, fading || lighting, hasBlink, hasJaw);
+    const elapsed = comparisonElapsed(now, !!display.compareEffects, plan.view);
+    const { opacity, effect, activity } = updateAppearance(display, plan, delta);
+    renderModel(display, plan, elapsed, delta, opacity);
+    return nextFrameDelay(display, elapsed, opacity, effect, activity);
   }
   // Stop scheduling frames (including camera updates) outside the viewport.
   let disposed = false;

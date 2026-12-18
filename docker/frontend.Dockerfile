@@ -5,6 +5,7 @@ LABEL org.opencontainers.image.title="venom-frontend" \
       org.opencontainers.image.version="${APP_VERSION}"
 WORKDIR /app/web-next
 COPY web-next/package.json web-next/package-lock.json ./
+COPY web-next/scripts/prepare-optional-module-node-paths.mjs web-next/scripts/generate-optional-modules.mjs ./scripts/
 RUN npm ci
 
 FROM ${NODE_IMAGE} AS builder

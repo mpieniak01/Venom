@@ -309,7 +309,7 @@ function decodeBase64Bytes(base64Audio: string): Uint8Array {
   // Avoid a callback per byte on the main thread in older browsers.
   const binary = globalThis.atob(base64Audio);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.codePointAt(i) ?? 0;
   return bytes;
 }
 
@@ -2704,6 +2704,12 @@ function useChunkDiagnostics(open: boolean) {
   return { reportAudioChunk, snapshot };
 }
 
+function supportsVoiceMultimodal(
+  runtime: ReturnType<typeof buildVoiceRuntimeStateView>["active"], dryRun: boolean, enabled: boolean,
+) {
+  return !dryRun && enabled && runtime.runtimeId === "ollama" && runtime.modelName.toLowerCase() === "lfm3-omni:2b";
+}
+
 function VoiceCommandCenterPanel({
   onTranscriptReady,
   voiceModePreset = "standard",
@@ -2774,10 +2780,7 @@ function VoiceCommandCenterPanel({
   const playbackRequestRef = useRef(0);
 
   const activeRuntime = buildVoiceRuntimeStateView(audioStatus).active;
-  const multimodalAvailable = !debugDryRunActive
-    && isVoiceModeEnabled
-    && activeRuntime.runtimeId === "ollama"
-    && activeRuntime.modelName.toLowerCase() === "lfm3-omni:2b";
+  const multimodalAvailable = supportsVoiceMultimodal(activeRuntime, debugDryRunActive, isVoiceModeEnabled);
 
   const endMultimodal = useCallback(() => {
     clearImage();

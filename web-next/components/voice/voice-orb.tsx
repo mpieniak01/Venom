@@ -236,12 +236,13 @@ function sectorPath(
 }
 
 type OrbMetricsBars2DProps = Readonly<{
+  frozen: boolean;
   metricsRef: RefObject<OrbMetrics> | null | undefined;
   orbSize: number;
   colorMode: boolean;
 }>;
 
-function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DProps) {
+function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetricsBars2DProps) {
   const sectorRefs = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const coreRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const glowRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
@@ -252,6 +253,7 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
   const lastTickRef = useRef(0);
 
   useEffect(() => {
+    if (frozen) return;
     const cx     = orbSize / 2;
     const cy     = orbSize / 2;
     const ORB_R  = orbSize / 2;
@@ -349,10 +351,11 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode }: OrbMetricsBars2DPr
     return () => {
       globalThis.cancelAnimationFrame(rafId);
     };
-  }, [colorMode, metricsRef, orbSize]);
+  }, [colorMode, metricsRef, orbSize, frozen]);
 
   return (
     <svg
+      className="voice-metrics"
       style={{
         position: "absolute",
         left: "50%",
@@ -544,6 +547,8 @@ function useOrbInteractions(
 }
 
 type VoiceOrbSceneProps = Readonly<{
+  fading: boolean;
+  afterSpeech: boolean;
   visual: OrbVisual;
   cfg: OrbEffectsConfig;
   noAnim: boolean;
@@ -572,6 +577,24 @@ type VoiceOrbSceneProps = Readonly<{
   metricsRef: RefObject<OrbMetrics> | undefined;
 }>;
 
+const SPEECH_FADE_MS = 3000;
+
+// Keep the last speech layers through complete -> ready, independently of
+// microphone availability. A new turn cancels the tail before the next paint.
+function useSpeechFade(state: VoiceOrbState, enabled: boolean) {
+  const [phase, setPhase] = useState<"off" | "armed" | "settled">("off");
+  const resting = enabled && (state === "complete" || state === "ready");
+  const next = enabled && state === "tts" ? "armed" : "off";
+  if (!resting && phase !== next) setPhase(next);
+  const fading = resting && phase === "armed";
+  useEffect(() => {
+    if (!fading) return;
+    const timer = setTimeout(() => setPhase("settled"), SPEECH_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [fading]);
+  return { fading, afterSpeech: resting && phase !== "off" };
+}
+
 // Multipliers of the fixed CSS periods. Changing a period would reinterpret
 // all elapsed time and move the wave to a different point in its cycle.
 const GLASS_SPEEDS = {
@@ -579,6 +602,7 @@ const GLASS_SPEEDS = {
   live:     { primary: 1, secondary: 1, glow: 1, ms: 350 },
   thinking: { primary: 1, secondary: 1, glow: 2.8, ms: 500 },
   settling: { primary: 0.55, secondary: 0.3, glow: 0.3, ms: 800 },
+  fading:   { primary: 0.4, secondary: 0, glow: 0, ms: SPEECH_FADE_MS },
 };
 type GlassMotion = "still" | keyof typeof GLASS_SPEEDS;
 
@@ -664,6 +688,8 @@ function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMoti
 }
 
 function VoiceOrbScene({
+  fading,
+  afterSpeech,
   visual,
   cfg,
   noAnim,
@@ -696,6 +722,8 @@ function VoiceOrbScene({
       ref={containerRef}
       data-flow={noAnim ? "still" : effectiveState}
       data-glass={Boolean(cfg.glassCore)}
+      data-fading={fading || undefined}
+      data-after-speech={afterSpeech || undefined}
       type="button"
       onMouseMove={interactions.handleMouseMove}
       onMouseLeave={interactions.handleMouseLeave}
@@ -732,14 +760,14 @@ function VoiceOrbScene({
         ))}
 
       {showRipple && rippleColors && (
-        <>
+        <div className="voice-ripples absolute inset-0 pointer-events-none">
           <div className={`absolute inset-0 rounded-full ${rippleColors[0]} animate-orb-ripple`} style={{ animationDelay: "0s" }} />
           <div className={`absolute inset-1 rounded-full ${rippleColors[1]} animate-orb-ripple`} style={{ animationDelay: "0.44s" }} />
-        </>
+        </div>
       )}
 
       {cfg.glow && (
-        <div className={`pointer-events-none absolute inset-0 ${ringAnimation}`}>
+        <div className={`voice-halo-layer pointer-events-none absolute inset-0 ${ringAnimation}`}>
           <div
             className={`voice-halo ${visual.glowColor}`}
             style={{ transform: `scale(${noAnim ? 1 : 1 + audioLevel * 0.26})` }}
@@ -747,12 +775,12 @@ function VoiceOrbScene({
         </div>
       )}
 
-      {cfg.glassCore && cfg.particles && !noAnim && isOrbActive(effectiveState) && (
+      {cfg.glassCore && cfg.particles && !noAnim && (isOrbActive(effectiveState) || fading) && (
         <div className="voice-orbit" aria-hidden="true" />
       )}
 
       {showFreqRing && activeAnalyser && (
-        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} color={fftColor} size={ORB_SIZE} />
+        <OrbFrequencyRing analyserRef={activeAnalyser} active={showFreqRing} frozen={fading} color={fftColor} size={ORB_SIZE} />
       )}
 
       {effectiveState === "stt" && !noAnim && (
@@ -787,9 +815,11 @@ function VoiceOrbScene({
           height: cfg.glassCore ? 110 : CORE_SIZE,
           transform: `scale(${formatCoreScale(coreScale)})`,
           willChange: hasMotion ? "transform" : undefined,
-          transition: noAnim
-            ? "background-color 300ms, border-radius 400ms"
-            : "transform 80ms linear, background-color 300ms, border-radius 400ms ease-in-out",
+          transition: fading
+            ? "transform 700ms ease-out, background-color 1600ms ease-in-out, border-radius 400ms"
+            : noAnim
+              ? "background-color 300ms, border-radius 400ms"
+              : "transform 80ms linear, background-color 300ms, border-radius 400ms ease-in-out",
         }}
       >
         {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
@@ -843,7 +873,7 @@ function VoiceOrbScene({
         })}
 
       {showMetricsBars && (
-        <OrbMetricsBars2D metricsRef={metricsRef} orbSize={ORB_SIZE} colorMode />
+        <OrbMetricsBars2D metricsRef={metricsRef} orbSize={ORB_SIZE} colorMode frozen={fading} />
       )}
     </button>
   );
@@ -863,7 +893,6 @@ export function VoiceOrb({
   metricsRef,
 }: VoiceOrbProps) {
   const effectiveState: VoiceOrbState = disabled ? "offline" : state;
-  const visual = ORB_VISUALS[effectiveState];
   const noAnim = reducedMotion || calmIdle;
   const cfg = effectsConfig ?? {
     glassCore: true,
@@ -882,6 +911,9 @@ export function VoiceOrb({
   };
   const containerRef = useRef<HTMLButtonElement>(null);
 
+  const { fading, afterSpeech } = useSpeechFade(effectiveState, Boolean(cfg.glassCore && !reducedMotion));
+  const visual = ORB_VISUALS[afterSpeech ? "ready" : effectiveState];
+  const sourceState = fading ? "tts" : effectiveState;
   const interactions = useOrbInteractions(effectiveState, cfg, noAnim, containerRef);
 
   // Audio level is computed here so the parent does not re-render at 60fps.
@@ -892,23 +924,23 @@ export function VoiceOrb({
   const outputLevel = outputLevelProp ?? outputLevelHook;
 
   const audioLevel = getOrbAudioLevel(effectiveState, inputLevel, outputLevel);
-  const activeAnalyser = getOrbAnalyser(effectiveState, micAnalyserRef, ttsAnalyserRef);
+  const activeAnalyser = getOrbAnalyser(sourceState, micAnalyserRef, ttsAnalyserRef);
   const showParticles = shouldShowOrbEffect(cfg.particles, noAnim, effectiveState === "thinking");
-  const showRipple = shouldShowOrbEffect(cfg.ripple, noAnim, isOrbActive(effectiveState));
+  const showRipple = shouldShowOrbEffect(cfg.ripple, noAnim, isOrbActive(sourceState));
   const showBlob = shouldShowOrbEffect(cfg.blob, noAnim, isOrbThinking(effectiveState));
   const showFreqRing = shouldShowOrbEffect(cfg.frequencyRing, noAnim, activeAnalyser !== undefined);
   const particles = useOrbParticles(effectiveState);
-  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim);
-  const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && metricsRef), effectiveState, noAnim);
+  const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim || afterSpeech);
+  const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && (metricsRef || fading)), sourceState, noAnim);
 
   const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * (cfg.glassCore ? 0.14 : 0.35);
   const hasMotion = coreScale !== 1;
-  const ringAnimation = getMotionClass(noAnim, visual.ringAnimation);
+  const ringAnimation = getMotionClass(noAnim || afterSpeech, visual.ringAnimation);
   const coreAnimation = getMotionClass(noAnim, visual.coreAnimation);
   const blobClass = showBlob ? "animate-orb-blob" : "";
-  const rippleColors = RIPPLE_COLORS[effectiveState];
+  const rippleColors = RIPPLE_COLORS[sourceState];
   const particleColor = PARTICLE_COLORS[effectiveState] ?? "rgba(255,255,255,0.5)";
-  const fftColor = FFT_RING_COLOR[effectiveState] ?? "transparent";
+  const fftColor = FFT_RING_COLOR[sourceState] ?? "transparent";
 
   return (
     <div
@@ -919,6 +951,8 @@ export function VoiceOrb({
       style={{ minHeight: "220px" }}
     >
       <VoiceOrbScene
+        fading={fading}
+        afterSpeech={afterSpeech}
         visual={visual}
         cfg={cfg}
         noAnim={noAnim}
@@ -939,7 +973,7 @@ export function VoiceOrb({
         coreAnimation={coreAnimation}
         blobClass={blobClass}
         flashClass={flashClass}
-        glassMotion={getGlassMotion(effectiveState, reducedMotion)}
+        glassMotion={fading ? "fading" : getGlassMotion(effectiveState, reducedMotion)}
         showParticles={showParticles}
         particles={particles}
         particleColor={particleColor}

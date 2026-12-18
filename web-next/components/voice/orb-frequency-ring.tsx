@@ -60,11 +60,12 @@ function buildSmoothClosedPath(points: readonly OrbPoint[]): string {
 type OrbFrequencyRingProps = Readonly<{
   analyserRef: RefObject<AnalyserNode | null>;
   active: boolean;
+  frozen?: boolean;
   color: string;
   size: number;
 }>;
 
-export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFrequencyRingProps) {
+export function OrbFrequencyRing({ analyserRef, active, frozen = false, color, size }: OrbFrequencyRingProps) {
   const bufferRef = useRef<Uint8Array | null>(null);
   const currentRadiiRef = useRef<number[]>([]);
   const targetRadiiRef = useRef<number[]>([]);
@@ -72,7 +73,7 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
   const pathRef = useRef<SVGPathElement | null>(null);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || frozen) return;
 
     const cx = size / 2;
     const cy = size / 2;
@@ -131,7 +132,7 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
     return () => {
       globalThis.cancelAnimationFrame(rafId);
     };
-  }, [active, analyserRef, size]);
+  }, [active, frozen, analyserRef, size]);
 
   if (!active) return null;
 
@@ -139,7 +140,7 @@ export function OrbFrequencyRing({ analyserRef, active, color, size }: OrbFreque
     <svg
       width={size}
       height={size}
-      className="pointer-events-none absolute inset-0"
+      className="voice-spectrum pointer-events-none absolute inset-0"
       aria-hidden="true"
     >
       <path

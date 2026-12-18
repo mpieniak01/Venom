@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { cleanup, render, fireEvent } from "@testing-library/react";
+import { act, cleanup, render, fireEvent } from "@testing-library/react";
 import type { OrbEffectsConfig } from "../components/voice/use-orb-effects-config";
 import { approachRadius, speechBands } from "../components/voice/orb-frequency-ring";
 import { VoiceOrb, type VoiceOrbState } from "../components/voice/voice-orb";
@@ -478,6 +478,51 @@ describe("VoiceOrb", () => {
 });
 
 describe("glass orb", () => {
+  it("fades the last speech frame once across complete and ready", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    t.mock.method(globalThis, "cancelAnimationFrame", () => {});
+    const config = {
+      ...METRICS_ENABLED_CONFIG, glassCore: true, ripple: true, particles: true,
+      frequencyRing: true, transitions: true, glow: true,
+    };
+    const metrics = { current: { cpu: 12, gpu: 4, vram: 8, ram: 16 } };
+    const view = (state: VoiceOrbState) => (
+      <VoiceOrb state={state} effectsConfig={config} outputLevel={0.4}
+        ttsAnalyserRef={{ current: null }} metricsRef={state === "ready" ? undefined : metrics} />
+    );
+    const { container, rerender } = render(view("tts"));
+    const layers = ".voice-ripples, .voice-orbit, .voice-spectrum, .voice-metrics";
+    const original = container.querySelectorAll(layers);
+    assert.equal(original.length, 4);
+    rerender(view("complete"));
+    act(() => t.mock.timers.tick(1200));
+    rerender(view("ready"));
+    act(() => t.mock.timers.tick(1799));
+    assert.ok(container.querySelector('[data-orb-state="ready"] [data-fading]'));
+    assert.equal(container.querySelector(".animate-orb-burst, .animate-orb-flash"), null);
+    original.forEach(node => assert.ok(container.contains(node)));
+    act(() => t.mock.timers.tick(1));
+    assert.equal(container.querySelector(layers), null);
+    assert.ok(container.querySelector("[data-after-speech] .voice-glass-idle"));
+    assert.equal(container.querySelector(".animate-orb-breath"), null);
+  });
+
+  it("cancels the fade for a new turn and skips it with reduced motion", () => {
+    const view = (state: VoiceOrbState, reducedMotion = false) => (
+      <VoiceOrb state={state} outputLevel={0} inputLevel={0} reducedMotion={reducedMotion} />
+    );
+    const { container, rerender } = render(view("tts"));
+    rerender(view("ready"));
+    assert.ok(container.querySelector(".voice-glass-fading"));
+    rerender(view("recording"));
+    assert.equal(container.querySelector("[data-after-speech]"), null);
+    assert.ok(container.querySelector(".voice-glass-live"));
+    rerender(view("tts"));
+    rerender(view("complete", true));
+    assert.equal(container.querySelector("[data-fading], .voice-ripples, .voice-orbit"), null);
+  });
+
   it("ramps the same animations across interruptions, settling and calm idle", (t) => {
     const config = { ...NO_GLOW_CONFIG, glassCore: true };
     const view = (state: VoiceOrbState, reducedMotion = false) => (
@@ -519,10 +564,10 @@ describe("glass orb", () => {
     frame(350);
     assert.deepEqual(rates(), [1, 1, 1]);
     rerender(view("complete"));
-    frame(800);
-    assert.deepEqual(rates(), [0.55, 0.3, 0.3]);
+    frame(1500);
+    assert.deepEqual(rates(), [0.7, 0.5, 0.5]);
     rerender(view("ready"));
-    frame(1200);
+    frame(3000);
     assert.deepEqual(rates(), [0.4, 0, 0]);
     rerender(view("recording"));
     const before = cancel.mock.callCount();

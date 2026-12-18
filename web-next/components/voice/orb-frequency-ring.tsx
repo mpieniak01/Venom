@@ -1,6 +1,7 @@
 "use client";
 
 import { RefObject, useEffect, useRef } from "react";
+import { subscribeOrbFrames } from "./orb-frames";
 
 const N = 40;
 const directions = Array.from({ length: N }, (_, index) => {
@@ -86,9 +87,14 @@ export function OrbFrequencyRing({ analyserRef, active, frozen = false, color, s
     targetRadiiRef.current = Array.from({ length: N }, () => baseR);
     lastFrameRef.current = 0;
 
-    const draw = (now: number) => {
+    let waitingForAudio = true;
+    return subscribeOrbFrames(FRAME_MS, (now) => {
       const analyser = analyserRef.current;
+      // Draw the resting outline once during TTS preparation. After playback
+      // starts keep the usual decay when the analyser is disconnected.
+      if (!analyser && waitingForAudio && lastFrameRef.current) return;
       if (analyser) {
+        waitingForAudio = false;
         const binCount = analyser.frequencyBinCount;
         if (!bufferRef.current || bufferRef.current.length !== binCount) {
           bufferRef.current = new Uint8Array(new ArrayBuffer(binCount));
@@ -121,17 +127,7 @@ export function OrbFrequencyRing({ analyserRef, active, frozen = false, color, s
       if (pathEl && pathEl.getAttribute("d") !== d) {
         pathEl.setAttribute("d", d);
       }
-    };
-
-    const frame = (now: number) => {
-      if (now - lastFrameRef.current >= FRAME_MS - 0.5) draw(now);
-      rafId = requestAnimationFrame(frame);
-    };
-
-    let rafId = requestAnimationFrame(frame);
-    return () => {
-      globalThis.cancelAnimationFrame(rafId);
-    };
+    });
   }, [active, frozen, analyserRef, size]);
 
   if (!active) return null;

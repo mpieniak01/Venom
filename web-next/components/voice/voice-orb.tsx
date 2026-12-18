@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { OrbFrequencyRing } from "@/components/voice/orb-frequency-ring";
+import { subscribeOrbFrames } from "@/components/voice/orb-frames";
+import { restingRibbon, ribbonKeyframes } from "@/components/voice/orb-ribbon";
 import { shouldRenderOrbMetricsBars } from "@/components/voice/orb-visibility";
 import { useAudioLevel } from "@/components/voice/use-audio-level";
 import type { OrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
@@ -242,15 +244,17 @@ type OrbMetricsBars2DProps = Readonly<{
   colorMode: boolean;
 }>;
 
-function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetricsBars2DProps) {
+function setPathAttribute(path: SVGPathElement, name: string, value: string) {
+  if (path.getAttribute(name) !== value) path.setAttribute(name, value);
+}
+
+const OrbMetricsBars2D = memo(function OrbMetricsBars2D({
+  metricsRef, orbSize, colorMode, frozen,
+}: OrbMetricsBars2DProps) {
   const sectorRefs = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const coreRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const glowRefs   = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
   const rippleRefs = useRef<Array<SVGPathElement | null>>([null, null, null, null]);
-  const currents   = useRef([0, 0, 0, 0]);
-  const prevRadii  = useRef<number[]>([]);
-  const rippleSt   = useRef([0, 0, 0, 0]);
-  const lastTickRef = useRef(0);
 
   useEffect(() => {
     if (frozen) return;
@@ -261,36 +265,30 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetrics
     const MIN_R  = ORB_R * 1.08; // just outside the orb edge
     const MAX_R  = ORB_R * 1.95; // fully loaded: arcs nearly double the orb radius
     const PHASES = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]; // 90° stagger per arc
-    const TICK_MS = 80;
+    const TICK_MS = 1000 / 36;
+    // Match the former 12 Hz response (12% approach, 20 steps per ripple).
+    const RESPONSE_MS = 1000 / 12;
+    const RIPPLE_MS = 20 * RESPONSE_MS;
+    const radii = ARC_DEFS.map(() => MIN_R);
+    const rippleStarts = ARC_DEFS.map(() => -Infinity);
+    let lastTick: number | undefined;
 
-    currents.current  = [MIN_R, MIN_R, MIN_R, MIN_R];
-    prevRadii.current = [MIN_R, MIN_R, MIN_R, MIN_R];
-    lastTickRef.current = 0;
-
-    let rafId = 0;
-
-    const tick = (now: number) => {
-      if (now - lastTickRef.current < TICK_MS) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      lastTickRef.current = now;
+    return subscribeOrbFrames(TICK_MS, (now) => {
+      const elapsed = lastTick === undefined ? TICK_MS : now - lastTick;
+      lastTick = now;
+      const smoothing = 1 - 0.88 ** (elapsed / RESPONSE_MS);
 
       const t    = now / 1000;
       const m    = metricsRef?.current ?? { cpu: 0, gpu: 0, vram: 0, ram: 0 };
       const vals = [m.cpu, m.gpu, m.vram, m.ram];
 
-      currents.current = currents.current.map((c, i) => {
-        const pct = Number.isFinite(vals[i] ?? Number.NaN) ? (vals[i] as number) : 0;
-        const tgt = MIN_R + (pct / 100) * (MAX_R - MIN_R);
-        return c + (tgt - c) * 0.12;
-      });
-
-      currents.current.forEach((r, i) => {
-        const def = ARC_DEFS[i];
-        if (!def) return;
+      ARC_DEFS.forEach((def, i) => {
         const pctValue = Number.isFinite(vals[i] ?? Number.NaN) ? (vals[i] as number) : 0;
         const loadPct = Math.max(0, Math.min(1, pctValue / 100));
+        const previous = radii[i] ?? MIN_R;
+        const delta = MIN_R + loadPct * (MAX_R - MIN_R) - previous;
+        const r = previous + delta * smoothing;
+        radii[i] = r;
         const pct = Math.max(0, Math.min(1, (r - MIN_R) / (MAX_R - MIN_R)));
         const breathPhase = t * 2.1 + (PHASES[i] ?? 0);
         const breathe = Math.sin(breathPhase);
@@ -302,56 +300,45 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetrics
         const sectorOpacity = 0.14 + 0.18 * Math.max(pct, loadPct);
         const sector = sectorRefs.current[i];
         if (sector) {
-          sector.setAttribute("d", sectorPath(cx, cy, SECTOR_INNER_R, sectorOuter, def.startDeg, def.endDeg));
-          sector.setAttribute("fill", colorMode ? def.color : MONO_METRIC_COLOR);
-          sector.setAttribute("fill-opacity", String(sectorOpacity.toFixed(3)));
-          sector.setAttribute("stroke", "none");
+          setPathAttribute(sector, "d", sectorPath(cx, cy, SECTOR_INNER_R, sectorOuter, def.startDeg, def.endDeg));
+          setPathAttribute(sector, "fill-opacity", sectorOpacity.toFixed(3));
         }
 
         const core = coreRefs.current[i];
         if (core) {
-          core.setAttribute("d",            d);
-          core.setAttribute("stroke-width", String(Math.max(1.2, sw).toFixed(2)));
-          core.setAttribute("opacity",      String(opa.toFixed(3)));
+          setPathAttribute(core, "d", d);
+          setPathAttribute(core, "stroke-width", Math.max(1.2, sw).toFixed(2));
+          setPathAttribute(core, "opacity", opa.toFixed(3));
         }
 
         const glow = glowRefs.current[i];
         if (glow) {
-          glow.setAttribute("d",            d);
-          glow.setAttribute("stroke-width", String(Math.max(4, sw * 3.5).toFixed(2)));
-          glow.setAttribute("opacity",      String((0.1 + 0.22 * Math.max(pct, loadPct)).toFixed(3)));
+          setPathAttribute(glow, "d", d);
+          setPathAttribute(glow, "stroke-width", Math.max(4, sw * 3.5).toFixed(2));
+          setPathAttribute(glow, "opacity", (0.1 + 0.22 * Math.max(pct, loadPct)).toFixed(3));
         }
 
-        // Ripple arc: spawns when radius spikes (load surge)
-        const prev = prevRadii.current[i] ?? MIN_R;
-        const rp   = rippleSt.current[i] ?? 0;
-        if (r - prev > (MAX_R - MIN_R) * 0.06 && Math.max(pct, loadPct) > 0.15 && rp === 0) {
-          rippleSt.current[i] = 1;
+        // Detect a surge by the target gap, independent of display refresh rate.
+        let age = now - (rippleStarts[i] ?? -Infinity);
+        if (age >= RIPPLE_MS && delta > (MAX_R - MIN_R) * 0.5) {
+          rippleStarts[i] = now;
+          age = 0;
         }
-        prevRadii.current[i] = r;
 
         const ripple = rippleRefs.current[i];
         if (ripple) {
-          if (rp > 0) {
+          if (age < RIPPLE_MS) {
+            const rp = 1 - age / RIPPLE_MS;
             const rOuter = effR + (1 - rp) * orbSize * 0.28;
-            ripple.setAttribute("d",            arcPath(cx, cy, Math.max(MIN_R, rOuter), def.startDeg, def.endDeg));
-            ripple.setAttribute("stroke-width", "2");
-            ripple.setAttribute("opacity",      String((rp * 0.65).toFixed(3)));
-            rippleSt.current[i] = Math.max(0, rp - 0.05);
+            setPathAttribute(ripple, "d", arcPath(cx, cy, Math.max(MIN_R, rOuter), def.startDeg, def.endDeg));
+            setPathAttribute(ripple, "opacity", (rp * 0.65).toFixed(3));
           } else {
-            ripple.setAttribute("opacity", "0");
+            setPathAttribute(ripple, "opacity", "0");
           }
         }
       });
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      globalThis.cancelAnimationFrame(rafId);
-    };
-  }, [colorMode, metricsRef, orbSize, frozen]);
+    });
+  }, [metricsRef, orbSize, frozen]);
 
   return (
     <svg
@@ -386,7 +373,7 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetrics
           key={`g-${key}`}
           ref={(el) => { glowRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
           strokeLinecap="round"
           strokeOpacity={0.45}
         />
@@ -398,7 +385,7 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetrics
           key={`c-${key}`}
           ref={(el) => { coreRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
           strokeLinecap="round"
         />
       ))}
@@ -409,14 +396,15 @@ function OrbMetricsBars2D({ metricsRef, orbSize, colorMode, frozen }: OrbMetrics
           key={`r-${key}`}
           ref={(el) => { rippleRefs.current[i] = el; }}
           fill="none"
-        stroke={colorMode ? color : MONO_METRIC_COLOR}
+          stroke={colorMode ? color : MONO_METRIC_COLOR}
+          strokeWidth={2}
           strokeLinecap="round"
           opacity={0}
         />
       ))}
     </svg>
   );
-}
+});
 
 type VoiceOrbProps = Readonly<{
   state: VoiceOrbState;
@@ -473,8 +461,9 @@ function useOrbInteractions(
     if (!shouldInteract || !cfg.clickShockwave) return;
 
     const rect = container.getBoundingClientRect();
-    const x = typeof clientX === "number" ? clientX - rect.left : rect.width / 2;
-    const y = typeof clientY === "number" ? clientY - rect.top : rect.height / 2;
+    // Pointer coordinates include the visual scale, but shockwaves use scene pixels.
+    const x = clientX !== undefined && rect.width ? (clientX - rect.left) * ORB_SIZE / rect.width : ORB_SIZE / 2;
+    const y = clientY !== undefined && rect.height ? (clientY - rect.top) * ORB_SIZE / rect.height : ORB_SIZE / 2;
 
     const id = shockwaveIdRef.current++;
     setShockwaves((current) => [...current, { id, x, y }]);
@@ -625,6 +614,19 @@ type GlassMotion = "still" | keyof typeof GLASS_SPEEDS;
 function useGlassMotion(motion: GlassMotion) {
   const glass = useRef<HTMLDivElement>(null);
   const initialized = useRef(false);
+  const still = motion === "still";
+  useLayoutEffect(() => {
+    const svg = glass.current?.querySelector(".voice-silk svg:first-child");
+    if (still || !svg?.animate) return;
+    const frames = ribbonKeyframes();
+    const animations = Array.from(svg.querySelectorAll("path"), (path, i) =>
+      path.animate(frames[i], {
+        id: "voice-ribbon", duration: 4800, iterations: Infinity, easing: "steps(180)",
+      }),
+    );
+    return () => animations.forEach(animation => animation.cancel());
+  }, [still]);
+
   useLayoutEffect(() => {
     if (motion === "still") {
       initialized.current = false;
@@ -638,10 +640,14 @@ function useGlassMotion(motion: GlassMotion) {
     ] as const;
     const changes = tracks.flatMap(([selector, to]) => {
       const element = glass.current?.querySelector(selector);
-      // Ignore the independent opacity transition on the second ribbon.
-      const animation = element?.getAnimations?.().find(a => "animationName" in a);
-      if (!animation || animation.playbackRate === to) return [];
-      return [{ animation, from: animation.playbackRate, to }];
+      const animations = element?.getAnimations?.({ subtree: true }) ?? [];
+      return animations.flatMap(animation => {
+        if (animation.id !== "voice-ribbon" && !("animationName" in animation)) {
+          return [];
+        }
+        const from = animation.playbackRate;
+        return from === to ? [] : [{ animation, from, to, fast: from >= 0.8 }];
+      });
     });
     const ramp = initialized.current;
     initialized.current = true;
@@ -654,8 +660,16 @@ function useGlassMotion(motion: GlassMotion) {
     const tick = (now: number) => {
       const t = ramp ? Math.min(1, Math.max(0, (now - start) / target.ms)) : 1;
       const ease = t * t * (3 - 2 * t);
-      for (const { animation, from, to } of changes) {
-        animation.updatePlaybackRate(t === 1 ? to : from + (to - from) * ease);
+      for (const change of changes) {
+        const { animation, from, to } = change;
+        const speed = t === 1 ? to : from + (to - from) * ease;
+        // Keep at least 30 steps/s during acceleration. Switching at the
+        // start of recording would cut the slow wave to 15 steps/s.
+        if (animation.id === "voice-ribbon" && (speed >= 0.8) !== change.fast) {
+          change.fast = speed >= 0.8;
+          animation.effect?.updateTiming({ easing: change.fast ? "steps(180)" : "steps(360)" });
+        }
+        animation.updatePlaybackRate(speed);
       }
       if (t < 1) frame = requestAnimationFrame(tick);
     };
@@ -664,6 +678,7 @@ function useGlassMotion(motion: GlassMotion) {
   }, [motion]);
   return glass;
 }
+
 
 // Two identical periods with matching tangents let CSS scroll by one period
 // without rebuilding SVG paths or reversing direction at the loop boundary.
@@ -681,6 +696,7 @@ const filaments = Array.from({ length: 14 }, (_, i) => {
   );
 });
 
+
 function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: number }>) {
   const glass = useGlassMotion(motion);
   const mode = motion === "thinking" || motion === "listening" ? "live" : motion;
@@ -688,7 +704,10 @@ function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: numb
     <div ref={glass} aria-hidden="true" className={`voice-glass voice-glass-${mode}`}>
       <div className="voice-current" />
       <div className="voice-silk" style={{ transform: `scaleY(${1 + level * 0.5})` }}>
-        <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
+        <svg viewBox="0 0 100 100" fill="none" stroke="white">
+          <path d={restingRibbon[0]} strokeOpacity={0.9} />
+          <path d={restingRibbon[1]} strokeOpacity={0.28} strokeWidth={0.5} />
+        </svg>
         <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
       </div>
     </div>
@@ -809,7 +828,14 @@ function VoiceOrbScene({
       )}
 
       {(transcribing || spinnerTail) && (
-        <div className="voice-transcription absolute inset-4 rounded-full border-2 border-amber-400/40 border-t-amber-400 animate-spin" />
+        <div aria-hidden="true" className="voice-transcription absolute inset-4 animate-spin">
+          {/* Uniform circles avoid the expensive first raster of a two-tone rounded border.
+              Clipping the top 15% leaves approximately a quarter of the circumference. */}
+          <div className="absolute inset-0 rounded-full border-2 border-amber-400/40" />
+          <div className="absolute inset-x-0 top-0 h-[15%] overflow-hidden">
+            <div className="aspect-square w-full rounded-full border-2 border-amber-400" />
+          </div>
+        </div>
       )}
 
       {showBurst && (
@@ -982,8 +1008,8 @@ export function VoiceOrb({
       role="img"
       aria-label={label ?? effectiveState}
       data-orb-state={effectiveState}
-      className="flex flex-col items-center gap-3 py-2"
-      style={{ minHeight: "220px" }}
+      className={`flex flex-col items-center gap-3 py-2 ${cfg.glassCore ? "voice-orb-layout" : ""}`}
+      style={{ minHeight: "calc(220px + var(--orb-extra, 0px))" }}
     >
       <VoiceOrbScene
         listeningTail={listeningTail}

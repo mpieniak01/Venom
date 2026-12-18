@@ -12367,6 +12367,19 @@
             "maximum": 2.670353755551324,
             "minimum": 0.47123889803846897,
             "title": "Polar"
+          },
+          "distanceScale": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 2.0,
+                "minimum": 0.6
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distancescale"
           }
         },
         "type": "object",

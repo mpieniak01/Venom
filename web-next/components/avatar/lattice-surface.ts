@@ -1,3 +1,13 @@
+export const latticeLighting = `
+vec3 latticeLight(vec3 skin, vec3 weights, vec2 travel) {
+  float wave = pow(0.5 + 0.5 * cos(9.0 * travel.x - uSweepTime), 5.0);
+  float energy = (0.19 + uGlow) * (0.75 + (0.42 + 0.46 * uActivity) * wave);
+  vec3 blue = mix(vec3(0.13, 0.23, 0.78), uTint, 0.03);
+  vec3 light = mix(blue, vec3(0.54, 0.71, 1.0), travel.y);
+  return skin + energy * (blue * weights.x + light * weights.y + vec3(0.29, 0.49, 1.) * weights.z);
+}
+`;
+
 // Wrap the rows around the resting mesh so each light follows facial morphs.
 export const latticeSurface = `
 {
@@ -61,13 +71,13 @@ export const latticeSurface = `
     travel = length((p - avatarFace(uOrigin)) * stretch);
     field = 0.47 + 2.5 * (1.0 - smoothstep(0.04, mix(1.3, 0.42, uGradation), travel));
   }
-  float wave = pow(0.5 + 0.5 * cos(9.0 * travel - uSweepTime), 5.0);
-  float energy = field * (0.19 + uGlow) * (0.75 + (0.42 + 0.46 * uActivity) * wave);
-  vec3 blue = mix(vec3(0.13, 0.23, 0.78), uTint, 0.03);
-  vec3 light = mix(blue, vec3(0.54, 0.71, 1.0), smoothstep(0.42, 2.2, details));
-  outgoingLight = uDetailStrength > 0.0 ? vec3(0.) : vec3(0.0006, 0.0009, 0.0026);
-  outgoingLight += blue * energy * (0.059 * edge + 0.026 * details + 0.28 * edge * silhouette);
-  outgoingLight += light * energy * relief * (core * (0.83 + seed) + 0.014 * net + 0.027 * halo);
-  outgoingLight += vec3(0.29, 0.49, 1.) * energy * features * (0.32 + 1.6 * core + 0.31 * net);
+  vec3 weights = field * vec3(0.059 * edge + 0.026 * details + 0.28 * edge * silhouette,
+    relief * (core * (0.83 + seed) + 0.014 * net + 0.027 * halo),
+    features * (0.32 + 1.6 * core + 0.31 * net));
+  vec2 path = vec2(travel, smoothstep(0.42, 2.2, details));
+  vec3 skin = uDetailStrength > 0.0 ? vec3(0.) : vec3(0.0006, 0.0009, 0.0026);
+  if (uCachePass == 3) outgoingLight = weights;
+  else if (uCachePass == 4) outgoingLight = vec3(path, 1.);
+  else outgoingLight = latticeLight(skin, weights, path);
 }
 `;

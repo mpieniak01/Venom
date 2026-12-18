@@ -12,7 +12,8 @@ export function createConversationMotion(random = Math.random) {
   let nextBlink = interval();
   let blinkStart = -1;
 
-  return (camera: PerspectiveCamera, state: AvatarState, elapsed: number, delta: number, reduced: boolean) => {
+  return (camera: PerspectiveCamera, state: AvatarState, elapsed: number, delta: number, reduced: boolean,
+    canBlink = true) => {
     if (reduced || state === "OFFLINE" || state === "ERROR") {
       listening = 0;
       blinkStart = -1;
@@ -20,7 +21,10 @@ export function createConversationMotion(random = Math.random) {
       return { camera, blink: 0, blinking: false };
     }
 
-    if (elapsed >= nextBlink) {
+    if (!canBlink) {
+      blinkStart = -1;
+      nextBlink = elapsed + 3;
+    } else if (elapsed >= nextBlink) {
       blinkStart = elapsed;
       nextBlink = elapsed + interval();
     }

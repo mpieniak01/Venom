@@ -18,12 +18,32 @@ import {
   animateAvatarFace, avatarLayers, avatarLighting, avatarStageEffects, avatarStates,
   chatAvatarState, initialAvatarPose, updateAvatarPose,
 } from "../components/avatar/avatar-state";
-import { avatarSpeechJaw } from "../components/avatar/avatar-speech-timeline";
+import { advanceVoiceJaw, avatarSpeechJaw, prepareSpeechCues } from "../components/avatar/avatar-speech-timeline";
 import { disposeAvatarModel, mouthInteriorMeshName, prepareAvatarModel, restoreTripoMaps } from "../components/avatar/avatar-model";
 import { createAvatarFaceMaterial } from "../components/avatar/avatar-materials";
 import { sampleAvatarSurface } from "../components/avatar/avatar-sampling";
 import { builtInAvatarEffects, cinematicAvatarEffects, resolveAvatarEffect, restoredAvatarEffect } from "../lib/avatar/effect-presets";
 import { avatarAppearance, builtInAvatarModels, importedAvatarLabel, isAvatarModelFile } from "../lib/avatar/model-library";
+
+it("classifies imported geometry and every native material before caching the Studio overlay", () => {
+  const prepare = (material: MeshStandardMaterial, extra = new Group()) => {
+    const body = new Mesh(new PlaneGeometry(), [new MeshPhongMaterial(), material]);
+    return prepareAvatarModel(new Group().add(body, new Mesh(new PlaneGeometry()), extra));
+  };
+  const solid = prepare(new MeshStandardMaterial());
+  assert.ok(solid.meshOnly && solid.originalSweepReady());
+  const map = new Texture();
+  const textured = prepare(new MeshStandardMaterial({ map }));
+  assert.equal(textured.originalSweepReady(), false);
+  map.image = { width: 16, height: 16 };
+  assert.equal(textured.originalSweepReady(), true);
+  for (const options of [{ transparent: true }, { alphaTest: 0.3 }, { depthWrite: false }]) {
+    assert.equal(prepare(new MeshStandardMaterial(options)).originalSweepReady(), false);
+  }
+  for (const primitive of [new Line(), new Points()]) {
+    assert.equal(prepare(new MeshStandardMaterial(), new Group().add(primitive)).meshOnly, false);
+  }
+});
 
 it("restores legacy effect selection and preserves customized settings independently of local presets", () => {
   for (const { id, name, ...settings } of builtInAvatarEffects) {
@@ -38,7 +58,8 @@ it("restores both Studio angles independently of chat framing and resets legacy 
   const studio = new OrbitControls(new PerspectiveCamera());
   studio.object.position.setFromSphericalCoords(4.71, 1.87, -0.91);
   studio.update();
-  const saved = readAvatarView(studio);
+  const saved = readAvatarView(studio, 4.71);
+  assert.equal(saved.distanceScale, 1);
   const chat = new OrbitControls(new PerspectiveCamera());
   chat.enableDamping = true;
   applyAvatarView(chat, 6, 0.154, saved);
@@ -53,6 +74,26 @@ it("restores both Studio angles independently of chat framing and resets legacy 
   applyAvatarView(chat, 4.22, 0.154);
   assert.ok(Math.abs(chat.getAzimuthalAngle() - 0.154) < 1e-10);
   assert.ok(Math.abs(chat.object.position.y / chat.object.position.z - 0.034 / Math.cos(0.154)) < 1e-10);
+});
+
+it("keeps relative zoom across portrait sizes and clamps wheel travel before saving", () => {
+  const camera = new PerspectiveCamera();
+  const controls = new OrbitControls(camera);
+  applyAvatarView(controls, 4.22, 0.154);
+  camera.position.setLength(4.22 * 1.25);
+  controls.update();
+  const view = readAvatarView(controls, 4.22);
+  assert.equal(view.distanceScale, 1.25);
+  applyAvatarView(controls, 6, 0, view);
+  assert.ok(Math.abs(controls.getDistance() - 7.5) < 1e-10);
+  for (const [radius, scale] of [[0.1, 0.6], [200, 2]]) {
+    camera.position.setLength(radius);
+    controls.update();
+    assert.ok(Math.abs(controls.getDistance() - 6 * scale) < 1e-10);
+    assert.equal(readAvatarView(controls, 6).distanceScale, scale);
+  }
+  applyAvatarView(controls, 4.71, 0);
+  assert.equal(readAvatarView(controls, 4.71).distanceScale, 1);
 });
 
 it("uses the saved chat pose between words and composes blinks without locking speech", () => {
@@ -754,6 +795,35 @@ it("Piper mouth motion follows the audio clock and honors manual and reduced-mot
   assert.equal(avatarSpeechJaw(cues, 300), 0);
   assert.equal(avatarSpeechJaw(cues, 350), 0);
   assert.equal(avatarSpeechJaw([], 50), 0);
+});
+
+it("uses the vowel hold for smoother movement without delaying consonants or changing the audio clock", () => {
+  const raw = [
+    { time_ms: 0, jaw: 0 }, { time_ms: 80, jaw: 0 },
+    { time_ms: 105, jaw: 0.63 }, { time_ms: 155, jaw: 0.63 }, { time_ms: 200, jaw: 0.63 },
+    { time_ms: 225, jaw: 0 }, { time_ms: 245, jaw: 0 },
+    { time_ms: 265, jaw: 0.63 }, { time_ms: 285, jaw: 0.63 },
+    { time_ms: 305, jaw: 0 }, { time_ms: 500, jaw: 0 },
+  ];
+  const cues = prepareSpeechCues(raw);
+  assert.ok(cues.every((cue, i) => !i || cue.time_ms > cues[i - 1].time_ms));
+  assert.ok(avatarSpeechJaw(cues, 105) < avatarSpeechJaw(raw, 105));
+  assert.ok(avatarSpeechJaw(cues, 200) < avatarSpeechJaw(raw, 200));
+  assert.ok(avatarSpeechJaw(cues, 150) > 0.55);
+  assert.ok(avatarSpeechJaw(cues, 275) > 0.35);
+  for (const t of [0, 80, 225, 235, 245, 305, 400, 500]) assert.equal(avatarSpeechJaw(cues, t), 0);
+  assert.deepEqual(prepareSpeechCues([]), []);
+});
+
+it("keeps live jaw motion responsive to loud syllables across different frame rates", () => {
+  const partial = advanceVoiceJaw(0, 0.3, 1 / 30);
+  const full = advanceVoiceJaw(0, 0.3, 1);
+  assert.ok(partial > 0.2 && partial < full);
+  assert.ok(full < advanceVoiceJaw(0, 0.5, 1));
+  assert.ok(advanceVoiceJaw(0, 1, 1) < 0.9);
+  assert.equal(advanceVoiceJaw(0, 0.012, 1), 0);
+  assert.ok(Math.abs(advanceVoiceJaw(partial, 0.3, 1 / 30) - advanceVoiceJaw(0, 0.3, 2 / 30)) < 1e-10);
+  assert.ok(advanceVoiceJaw(full, 0, 0.5) < 0.003);
 });
 
 it("softens short openings without reopening consonant closures", () => {

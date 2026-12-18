@@ -875,6 +875,27 @@ a {
   pointer-events: none;
 }
 
+/* Limit blur to the two lights so orb updates stay local to the voice controls. */
+[data-console-shell]:has(.console-voice) > [data-console-lights] {
+  filter: none;
+}
+
+[data-console-shell]:has(.console-voice) > [data-console-lights] > div {
+  filter: blur(var(--blur-3xl, 64px));
+}
+
+/* Preserve the panel tint without resampling the backdrop on each frame. */
+html:not([data-ui-style="compact"]) .console-voice .voice-command-panel {
+  isolation: isolate;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html:not([data-ui-style="compact"]) .console-voice .voice-command-panel::before {
+  z-index: -1;
+  background: var(--bg-panel);
+}
+
 /* TOP FLARE - Rozświetlona góra boksów */
 .glass-panel::after {
   content: "";
@@ -1014,6 +1035,23 @@ html[data-theme="venom-light"] body::after {
   100% { transform: translateY(-72px)  scale(0.18); opacity: 0; }
 }
 
+/* Keep the 160px scene in one coordinate system, including the spectrum ring.
+   The glass core is 143px at rest (132px or 121px on narrow screens). */
+.voice-orb-layout {
+  --orb-zoom: 1.3;
+  --orb-extra: calc(160px * (var(--orb-zoom) - 1));
+}
+@media (max-width: 399px) {
+  .voice-orb-layout { --orb-zoom: 1.2; }
+}
+@media (max-width: 375px) {
+  .voice-orb-layout { --orb-zoom: 1.1; }
+}
+.voice-orb-layout > button {
+  scale: var(--orb-zoom);
+  margin-block: calc(var(--orb-extra) / 2);
+}
+
 /* The halo uses a static alpha mask. Voice changes its scale, never its blur. */
 .voice-halo {
   position: absolute;
@@ -1045,8 +1083,8 @@ html[data-theme="venom-light"] body::after {
     radial-gradient(circle at 52% 85%, #00ccff77, transparent 48%);
 }
 .voice-silk { rotate: -17deg; transition: transform 95ms linear; }
-.voice-silk svg { width: 200%; height: 100%; }
-.voice-silk svg + svg { opacity: .7; transform: translateX(-24%); }
+.voice-silk svg { width: 100%; height: 100%; }
+.voice-silk svg + svg { width: 200%; opacity: .7; transform: translateX(-24%); }
 @keyframes voice-stream {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -1078,25 +1116,26 @@ html[data-theme="venom-light"] body::after {
       -32px 66px #fffa, -56px -45px #fffa, 76px -15px #fff9;
   }
   .voice-glass:not(.voice-glass-still) .voice-current { animation: voice-current-turn 14s linear infinite; }
-  .voice-glass:not(.voice-glass-still) .voice-silk svg { animation: voice-stream 2.4s linear infinite; }
   .voice-glass:not(.voice-glass-still) .voice-silk svg + svg {
-    animation-duration: 3.7s;
-    animation-direction: reverse;
-    animation-delay: -1.9s;
+    animation: voice-stream 3.7s linear -1.9s infinite reverse;
     transition: opacity var(--ribbon-fade, 350ms) ease;
   }
+  .voice-glass-idle { --ribbon-fade: 1200ms; }
+  .voice-glass-fading { --ribbon-fade: 3000ms; }
+  [data-flow="recording"] .voice-silk svg + svg { opacity: .18; }
+  [data-flow="stt"] .voice-silk svg + svg { opacity: .38; }
+  [data-flow="stt"] .voice-glass-live { --ribbon-fade: 450ms; }
+  [data-flow="thinking"] .voice-glass-live { --ribbon-fade: 500ms; }
   .voice-glass-settling .voice-silk svg + svg { opacity: .3; --ribbon-fade: 800ms; }
   .voice-glass-fading .voice-silk { transition-duration: 700ms; }
-  .voice-glass-fading .voice-silk svg + svg { opacity: 0; --ribbon-fade: 3000ms; }
-  .voice-glass-idle .voice-silk svg + svg { opacity: 0; --ribbon-fade: 1200ms; }
-  /* At 0.4x the period is 6s, so idle updates 30 times per second. */
-  .voice-glass-idle .voice-silk svg:first-child { animation-timing-function: steps(180); }
+  .voice-glass-fading .voice-silk svg + svg,
+  .voice-glass-idle .voice-silk svg + svg { opacity: 0; }
   [data-glass="true"]:is([data-flow="recording"], [data-listening-tail]) .animate-orb-ripple {
     animation-direction: reverse;
   }
   [data-glass="true"] .animate-orb-ripple {
     mask-image: radial-gradient(closest-side, transparent 91%, black 97%, transparent);
-    animation: voice-wave 2s ease-in-out infinite;
+    animation: voice-wave 2s ease-in-out infinite backwards;
   }
   /* Fade the last speech frame in stages. A new turn can reverse the fade. */
   .voice-ripples, .voice-orbit, .voice-metrics, .voice-spectrum, .voice-halo-layer {

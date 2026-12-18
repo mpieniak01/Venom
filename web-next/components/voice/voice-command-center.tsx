@@ -1,7 +1,7 @@
 "use client";
 
 import { VOICE_MICROPHONE_CONSTRAINTS, voiceRecorderMimeType } from "@/lib/voice-media-recorder";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   Dispatch,
   MutableRefObject,
@@ -29,8 +29,9 @@ import type { VoiceOrbState } from "@/components/voice/voice-orb";
 import { useOrbEffectsConfig } from "@/components/voice/use-orb-effects-config";
 import { useOrbMetrics } from "@/components/voice/use-orb-metrics";
 import { VoiceCameraButton } from "@/components/voice/voice-camera-button";
+import { useConversationAvatarVisibility } from "@/components/avatar/use-conversation-avatar-visibility";
 import { ConsoleAvatarToggle } from "@/components/avatar/conversation-avatar-controls";
-import { OrbZone } from "@/components/voice/orb-zone";
+import { OrbZone as VoiceOrbZone } from "@/components/voice/orb-zone";
 import { useVoiceImageSelection, VOICE_IMAGE_ACCEPT } from "@/components/voice/use-voice-image-selection";
 import { DevDiagnosticsDrawer } from "@/components/voice/dev-diagnostics-drawer";
 import {
@@ -299,10 +300,23 @@ const toPrimitiveString = (value: unknown): string | null => {
   return null;
 };
 
-const decodeBase64Pcm16 = (base64Audio: string): Int16Array => {
+function decodeBase64Bytes(base64Audio: string): Uint8Array {
+  const { fromBase64 } = Uint8Array as Uint8ArrayConstructor & {
+    fromBase64?: (input: string) => Uint8Array;
+  };
+  if (fromBase64) return fromBase64(base64Audio);
+
+  // Avoid a callback per byte on the main thread in older browsers.
   const binary = globalThis.atob(base64Audio);
-  const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
-  return new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+const decodeBase64Pcm16 = (base64Audio: string): Int16Array => {
+  const bytes = decodeBase64Bytes(base64Audio);
+  if (bytes.byteLength % 2 !== 0) return new Int16Array(0);
+  return new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
 };
 
 const formatTimingSeconds = (milliseconds?: number | null): string | null => {
@@ -517,7 +531,7 @@ type VoiceControlDeps = {
   setConnected: (value: boolean) => void;
   setRecording: (value: boolean) => void;
   setStatusMessage: (value: string | null) => void;
-  setAudioChunkCount: (value: number | ((current: number) => number)) => void;
+  reportAudioChunk: (bytes: number) => void;
   setLastAudioSignal: (value: string) => void;
   releaseRecordingResources: () => void;
   releaseAudioResources: () => void;
@@ -574,7 +588,7 @@ type VoiceCaptureDeps = Readonly<{
   stopRequestedRef: RefObject<boolean>;
   setRecording: (value: boolean) => void;
   setStatusMessage: (value: string | null) => void;
-  setAudioChunkCount: (value: number | ((current: number) => number)) => void;
+  reportAudioChunk: (bytes: number) => void;
   setLastAudioSignal: (value: string) => void;
   releaseRecordingResources: () => void;
   releaseAudioResources: () => void;
@@ -996,12 +1010,12 @@ const createVoiceCaptureEnvironment = async (
 };
 
 const sendRecordingStartMessages = (
-  deps: Pick<VoiceControlDeps, "sendControlMessage" | "setStatusMessage" | "setAudioChunkCount" | "setLastAudioSignal">,
+  deps: Pick<VoiceControlDeps, "sendControlMessage" | "setStatusMessage" | "reportAudioChunk" | "setLastAudioSignal">,
   audioContext: AudioContext,
   recorder: MediaRecorder,
   mimeType: string,
 ): boolean => {
-  deps.setAudioChunkCount(0);
+  deps.reportAudioChunk(0);
   deps.setLastAudioSignal("recording:start");
   const audioConfigured = deps.sendControlMessage({
     command: "audio_config",
@@ -1046,8 +1060,7 @@ const getVoiceCaptureStartError = (
 const attachRecordingStreamHandlers = (
   recorder: MediaRecorder,
   socket: WebSocket,
-  setAudioChunkCount: (value: number | ((current: number) => number)) => void,
-  setLastAudioSignal: (value: string) => void,
+  reportAudioChunk: (bytes: number) => void,
   sendControlMessage: (payload: Record<string, unknown>) => boolean,
   releaseRecordingResources: () => void,
 ) => {
@@ -1056,8 +1069,7 @@ const attachRecordingStreamHandlers = (
       return;
     }
     socket.send(event.data);
-    setAudioChunkCount((current) => current + 1);
-    setLastAudioSignal(`media:${event.data.size}B`);
+    reportAudioChunk(event.data.size);
   };
   recorder.onstop = () => {
     sendControlMessage({ command: "stop_recording" });
@@ -1081,7 +1093,7 @@ const startVoiceCapture = async (deps: VoiceCaptureDeps): Promise<void> => {
     mediaRecorderRef,
     mediaStreamRef,
     setRecording,
-    setAudioChunkCount,
+    reportAudioChunk,
     setLastAudioSignal,
     releaseRecordingResources,
     setStatusMessage,
@@ -1140,14 +1152,13 @@ const startVoiceCapture = async (deps: VoiceCaptureDeps): Promise<void> => {
     attachRecordingStreamHandlers(
       environment.recorder,
       socket,
-      setAudioChunkCount,
-      setLastAudioSignal,
+      reportAudioChunk,
       sendForRecording,
       releaseRecordingResources,
     );
 
     sentRecordingStart = sendRecordingStartMessages(
-      { sendControlMessage: sendForRecording, setStatusMessage, setAudioChunkCount, setLastAudioSignal },
+      { sendControlMessage: sendForRecording, setStatusMessage, reportAudioChunk, setLastAudioSignal },
       environment.audioContext,
       environment.recorder,
       environment.mimeType,
@@ -1219,6 +1230,47 @@ function getTtsModelStatusText(
   return t("voice.controls.ttsVoiceAuto");
 }
 
+const TtsVoicePicker = memo(function TtsVoicePicker({
+  audioEnabled, debugDryRunActive, selectedTtsModelPath, ttsModelChanging, ttsModelOptions, onChange,
+}: Readonly<{
+  audioEnabled: boolean;
+  debugDryRunActive: boolean;
+  selectedTtsModelPath: string;
+  ttsModelChanging: boolean;
+  ttsModelOptions: TtsModelOption[];
+  onChange: (value: string) => void;
+}>) {
+  const t = useTranslation();
+  return (
+    <div className="rounded-2xl box-muted p-3 text-xs text-zinc-300">
+      <p className="text-caption">{t("voice.controls.ttsVoice")}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-auto basis-[260px]">
+          <Select
+            value={selectedTtsModelPath}
+            onValueChange={onChange}
+            disabled={!audioEnabled || ttsModelChanging || ttsModelOptions.length === 0}
+          >
+            <SelectTrigger aria-label={t("voice.controls.ttsVoice")} className="h-8 border-white/10 bg-white/5 text-xs text-zinc-100">
+              <SelectValue placeholder={t("voice.controls.ttsVoiceSelect")} />
+            </SelectTrigger>
+            <SelectContent className="border-white/10 bg-zinc-950 text-zinc-100">
+              {ttsModelOptions.map((option) => (
+                <SelectItem key={option.path} value={option.path}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <span className="text-[11px] text-zinc-400">
+          {getTtsModelStatusText(t, debugDryRunActive, ttsModelChanging)}
+        </span>
+      </div>
+    </div>
+  );
+});
+
 function useVoiceCommandCenterDebugBootstrap(params: {
   debugDryRunRequested: boolean;
   debugRecording: boolean;
@@ -1261,7 +1313,7 @@ function useVoiceCommandCenterCompleteReset(params: {
       (lastAudioSignal !== "complete" && !awaitingTranscription(lastAudioSignal)) ||
       recording ||
       processingStatus !== null ||
-      playbackState !== "idle"
+      playbackState === "playing"
     ) {
       return;
     }
@@ -1450,7 +1502,7 @@ function createStartRecordingHandler(params: {
   stopRequestedRef: MutableRefObject<boolean>;
   setRecording: Dispatch<SetStateAction<boolean>>;
   setStatusMessage: Dispatch<SetStateAction<string | null>>;
-  setAudioChunkCount: Dispatch<SetStateAction<number>>;
+  reportAudioChunk: (bytes: number) => void;
   setLastAudioSignal: Dispatch<SetStateAction<string>>;
   releaseRecordingResources: () => void;
   releaseAudioResources: () => void;
@@ -1477,7 +1529,7 @@ function createStartRecordingHandler(params: {
     stopRequestedRef,
     setRecording,
     setStatusMessage,
-    setAudioChunkCount,
+    reportAudioChunk,
     setLastAudioSignal,
     releaseRecordingResources,
     releaseAudioResources,
@@ -1508,7 +1560,7 @@ function createStartRecordingHandler(params: {
       stopRequestedRef,
       setRecording,
       setStatusMessage,
-      setAudioChunkCount,
+      reportAudioChunk,
       setLastAudioSignal,
       releaseRecordingResources,
       releaseAudioResources,
@@ -2498,9 +2550,17 @@ function VoiceSessionDiagnostics({ audioStatus, runtimeStateView }: Readonly<{
   );
 }
 
-export function VoiceCommandCenter(props: VoiceCommandCenterProps) {
-  return <VoiceCommandCenterPanel {...props} />;
-}
+export const VoiceCommandCenter = memo(VoiceCommandCenterPanel);
+const OrbZone = memo(VoiceOrbZone);
+
+const SessionSummary = memo(function SessionSummary({ audioStatus }: Readonly<{ audioStatus: AudioStatus | null }>) {
+  return (
+    <>
+      <TimingStrip timings={audioStatus?.latest_voice_session?.timings_ms} session={audioStatus?.latest_voice_session} />
+      <VoiceSessionDiagnostics audioStatus={audioStatus} runtimeStateView={buildVoiceRuntimeStateView(audioStatus)} />
+    </>
+  );
+});
 
 function tryCapturePointer(element: HTMLButtonElement, pointerId: number): void {
   try {
@@ -2627,6 +2687,23 @@ function useMultimodalConversation(generationMode: NativeVoiceGenerationMode | n
   return { nativeAudioOnly, setNativeAudioOnly, multimodalActive, setMultimodalContextMode };
 }
 
+// Audio packets are sent immediately. Only the open diagnostics drawer needs byte counts.
+function useChunkDiagnostics(open: boolean) {
+  const latest = useRef({ count: 0, bytes: 0 });
+  const [snapshot, setSnapshot] = useState({ count: 0, bytes: 0 });
+  const reportAudioChunk = useCallback((bytes: number) => {
+    latest.current = { count: bytes ? latest.current.count + 1 : 0, bytes };
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const publish = () => setSnapshot(latest.current);
+    publish();
+    const timer = globalThis.setInterval(publish, 250);
+    return () => globalThis.clearInterval(timer);
+  }, [open]);
+  return { reportAudioChunk, snapshot };
+}
+
 function VoiceCommandCenterPanel({
   onTranscriptReady,
   voiceModePreset = "standard",
@@ -2664,13 +2741,16 @@ function VoiceCommandCenterPanel({
   const [playbackState, setPlaybackState] = useState<PlaybackState>("idle");
   const [ttsMuted, setTtsMuted] = useState(false);
   const [hasReplayAudio, setHasReplayAudio] = useState(false);
-  const [audioChunkCount, setAudioChunkCount] = useState(0);
   const [lastAudioSignal, setLastAudioSignal] = useState("idle");
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
+  // Keep the pipeline locked while the recorder flushes and the server starts STT.
+  const turnBusy = greetingPending || recordingStarting || recording || multimodalPending ||
+    Boolean(processingStatus) || playbackState === "playing" || awaitingTranscription(lastAudioSignal);
   useEffect(() => {
-    onTurnBusy?.(greetingPending || recordingStarting || recording || multimodalPending || Boolean(processingStatus) || playbackState === "playing");
-  }, [greetingPending, multimodalPending, onTurnBusy, playbackState, processingStatus, recording, recordingStarting]);
+    onTurnBusy?.(turnBusy);
+  }, [onTurnBusy, turnBusy]);
   const [devDrawerOpen, setDevDrawerOpen] = useState(false);
+  const { reportAudioChunk, snapshot } = useChunkDiagnostics(devDrawerOpen && !debugDryRunActive);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<number | null>(null);
@@ -2833,6 +2913,11 @@ function VoiceCommandCenterPanel({
       setTtsModelChanging,
     ],
   );
+
+  const selectTtsModel = useCallback((value: string) => {
+    setSelectedTtsModelPath(value);
+    applyTtsModel(value).catch(() => undefined);
+  }, [applyTtsModel]);
 
   const getMediaRecorderMimeType = voiceRecorderMimeType;
 
@@ -3165,7 +3250,7 @@ function VoiceCommandCenterPanel({
         stopRequestedRef,
         setRecording,
         setStatusMessage,
-        setAudioChunkCount,
+        reportAudioChunk,
         setLastAudioSignal,
         releaseRecordingResources,
         releaseAudioResources,
@@ -3192,7 +3277,7 @@ function VoiceCommandCenterPanel({
       t,
       setRecording,
       setStatusMessage,
-      setAudioChunkCount,
+      reportAudioChunk,
       setLastAudioSignal,
       recordingStartPendingRef,
       stopRequestedRef,
@@ -3268,7 +3353,7 @@ function VoiceCommandCenterPanel({
     transcription,
     response,
     statusMessage,
-    audioChunkCount,
+    audioChunkCount: snapshot.count,
     lastAudioSignal,
     processingStatus,
     playbackState,
@@ -3282,7 +3367,6 @@ function VoiceCommandCenterPanel({
     orbActivityWindow,
     metricsRef,
   });
-  const runtimeStateView = buildVoiceRuntimeStateView(viewState.effectiveAudioStatus ?? null);
 
   useEffect(() => bindRecordingReleaseListeners(viewState.effectiveRecording, stopRecording), [
     stopRecording,
@@ -3311,8 +3395,12 @@ function VoiceCommandCenterPanel({
       event.preventDefault();
       if (!recording && !recordingStartPendingRef.current && canStartRecording) {
         tryCapturePointer(event.currentTarget, event.pointerId);
-        setRecordingStarting(true);
+        // A warmed stream starts in the first microtask. Only expose a pending
+        // state if we are still waiting for the browser (e.g. permission).
         startRecording().catch(() => undefined).finally(() => setRecordingStarting(false));
+        queueMicrotask(() => {
+          if (recordingStartPendingRef.current) setRecordingStarting(true);
+        });
       }
     },
     [canStartRecording, recording, setRecordingStarting, startRecording],
@@ -3327,7 +3415,7 @@ function VoiceCommandCenterPanel({
     [stopRecording],
   );
 
-  const [avatarVisible, setAvatarVisible] = useState(true);
+  const avatar = useConversationAvatarVisibility(true);
   const avatarAvailable = !debugDryRunRequested && process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED !== "false"
     && viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && renderDiagnostics.mode === "off";
 
@@ -3346,10 +3434,10 @@ function VoiceCommandCenterPanel({
   return (
     <>
       {avatarAvailable && (
-        <ConsoleAvatarToggle visible={avatarVisible} onToggle={() => setAvatarVisible((value) => !value)} />
+        <ConsoleAvatarToggle visible={avatar.open} onToggle={() => avatar.setOpen(!avatar.open)} />
       )}
       <Panel
-        className="min-w-0 max-sm:px-3"
+        className="voice-command-panel min-w-0 max-sm:px-3"
         title={t("voice.controls.voiceChat")}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -3373,7 +3461,7 @@ function VoiceCommandCenterPanel({
         <div className="space-y-4">
           {viewState.effectiveIsVoiceModeEnabled && viewState.showOrbZone && (
             <OrbZone
-              onHideAvatar={avatarAvailable && avatarVisible ? () => setAvatarVisible(false) : undefined}
+              avatar={avatarAvailable && avatar.open ? avatar : undefined}
               transcription={viewState.effectiveTranscription}
               response={viewState.effectiveResponse}
               orbState={viewState.visualOrbState}
@@ -3543,35 +3631,14 @@ function VoiceCommandCenterPanel({
             </Button>
           </div>
 
-          <div className="rounded-2xl box-muted p-3 text-xs text-zinc-300">
-            <p className="text-caption">{t("voice.controls.ttsVoice")}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-auto basis-[260px]">
-                <Select
-                  value={selectedTtsModelPath}
-                  onValueChange={(value) => {
-                    setSelectedTtsModelPath(value);
-                    applyTtsModel(value).catch(() => undefined);
-                  }}
-                  disabled={!viewState.effectiveAudioEnabled || ttsModelChanging || ttsModelOptions.length === 0}
-                >
-                  <SelectTrigger aria-label={t("voice.controls.ttsVoice")} className="h-8 border-white/10 bg-white/5 text-xs text-zinc-100">
-                    <SelectValue placeholder={t("voice.controls.ttsVoiceSelect")} />
-                  </SelectTrigger>
-                  <SelectContent className="border-white/10 bg-zinc-950 text-zinc-100">
-                    {ttsModelOptions.map((option) => (
-                      <SelectItem key={option.path} value={option.path}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <span className="text-[11px] text-zinc-400">
-                {getTtsModelStatusText(t, debugDryRunActive, ttsModelChanging)}
-              </span>
-            </div>
-          </div>
+          <TtsVoicePicker
+            audioEnabled={viewState.effectiveAudioEnabled}
+            debugDryRunActive={debugDryRunActive}
+            selectedTtsModelPath={selectedTtsModelPath}
+            ttsModelChanging={ttsModelChanging}
+            ttsModelOptions={ttsModelOptions}
+            onChange={selectTtsModel}
+          />
 
           <div className="grid gap-2 sm:grid-cols-3 text-xs">
             <div className="rounded-2xl box-muted p-3 text-zinc-300">
@@ -3588,12 +3655,7 @@ function VoiceCommandCenterPanel({
             </div>
           </div>
 
-          <TimingStrip
-            timings={viewState.effectiveAudioStatus?.latest_voice_session?.timings_ms}
-            session={viewState.effectiveAudioStatus?.latest_voice_session}
-          />
-
-          <VoiceSessionDiagnostics audioStatus={viewState.effectiveAudioStatus} runtimeStateView={runtimeStateView} />
+          <SessionSummary audioStatus={viewState.effectiveAudioStatus} />
 
           <p className="text-hint text-xs">{viewState.effectiveStatusMessage ?? t("voice.status.channelReady")}</p>
         </div>
@@ -3602,7 +3664,7 @@ function VoiceCommandCenterPanel({
         isOpen={devDrawerOpen}
         onClose={() => setDevDrawerOpen(false)}
         audioStatus={viewState.effectiveAudioStatus}
-        lastAudioSignal={viewState.effectiveLastAudioSignal}
+        lastAudioSignal={recording && snapshot.bytes ? `media:${snapshot.bytes}B` : viewState.effectiveLastAudioSignal}
         audioChunkCount={viewState.effectiveAudioChunkCount}
         statusMessage={viewState.effectiveStatusMessage}
         renderDiagnosticMode={renderDiagnostics.mode}

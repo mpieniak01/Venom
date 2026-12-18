@@ -238,6 +238,9 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./studio.css": {},
   };
   imports["./studio-drafts"] = loadTsx(path.join(repositoryRoot, "web-next/components/chat/studio-drafts.tsx"), imports);
+  imports["@/components/avatar/use-conversation-avatar-visibility"] = loadTsx(
+    path.join(repositoryRoot, "web-next/components/avatar/use-conversation-avatar-visibility.ts"), {},
+  );
   imports["@/components/avatar/avatar-state"] = loadTsx(
     path.join(repositoryRoot, "web-next/components/avatar/avatar-state.ts"),
     { "@/lib/status": loadTsx(path.join(repositoryRoot, "web-next/lib/status.ts"), {}) },
@@ -362,11 +365,20 @@ test("shared Full shell retains its legacy navigation by default", () => {
 test("the Chat 2.0 avatar flag hides the control and card independently of Orb", () => {
   const keys = ["NEXT_PUBLIC_CHAT2_AVATAR_ENABLED", "NEXT_PUBLIC_ORB_AVATAR_ENABLED"] as const;
   const previous = keys.map(key => process.env[key]);
-  const StudioShell = shell();
+  const ServerShell = shell();
+  const StudioShell = shellExports(null, undefined, {
+    "@/components/avatar/use-conversation-avatar-visibility": {
+      useConversationAvatarVisibility: (open: boolean) => ({ open, active: open }),
+    },
+  }).StudioShell as typeof ServerShell;
   const renderShell = () => renderToStaticMarkup(createElement(StudioShell));
   try {
     delete process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED;
     process.env.NEXT_PUBLIC_ORB_AVATAR_ENABLED = "false";
+    // The server cannot read the saved preference. Only mount after hydration.
+    const initial = renderToStaticMarkup(createElement(ServerShell));
+    assert.match(initial, /chat2\.avatar/);
+    assert.doesNotMatch(initial, /aria-controls="studio-conversation-avatar"/);
     const defaultHtml = renderShell();
     assert.match(defaultHtml, /chat2\.avatar/);
     assert.match(defaultHtml, /aria-controls="studio-conversation-avatar"/);

@@ -3,6 +3,9 @@ import { afterEach, describe, it } from "node:test";
 import { act, cleanup, render, fireEvent } from "@testing-library/react";
 import type { OrbEffectsConfig } from "../components/voice/use-orb-effects-config";
 import { approachRadius, speechBands } from "../components/voice/orb-frequency-ring";
+import { subscribeOrbFrames } from "../components/voice/orb-frames";
+import { computeAudioRms } from "../components/voice/use-audio-level";
+import { restingRibbon, ribbonKeyframes } from "../components/voice/orb-ribbon";
 import { VoiceOrb, type VoiceOrbState } from "../components/voice/voice-orb";
 
 afterEach(() => cleanup());
@@ -79,6 +82,60 @@ const PARTICLES_ENABLED_CONFIG: OrbEffectsConfig = {
 };
 
 describe("VoiceOrb", () => {
+  it("shares RMS at 24 Hz across jaw and orb without leaking levels between sources", () => {
+    let reads = 0;
+    const context = { currentTime: 0 };
+    const analyser = {
+      context, fftSize: 512,
+      getFloatTimeDomainData(buffer: Float32Array) {
+        reads++;
+        assert.equal(buffer.length, this.fftSize);
+        buffer.fill(0.25);
+      },
+    };
+    const read = () => computeAudioRms(analyser as unknown as AnalyserNode);
+    for (let ms = 0; ms < 1000; ms++) {
+      context.currentTime = ms / 1000;
+      if (ms % 48 === 0) assert.equal(read(), 0.25);
+      if (ms % 100 === 0 || ms % 100 === 33 || ms % 100 === 67) read();
+    }
+    assert.equal(reads, 24);
+    computeAudioRms({ ...analyser } as unknown as AnalyserNode);
+    analyser.fftSize = 2048;
+    read();
+    assert.equal(reads, 26);
+    context.currentTime = 10;
+    read();
+    read();
+    assert.equal(reads, 27);
+  });
+
+  it("uses a single animation frame for independent 30 and 36 Hz SVG layers", (t) => {
+    let frame: FrameRequestCallback = () => assert.fail("frame missing");
+    const request = t.mock.method(globalThis, "requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 42;
+    });
+    const cancel = t.mock.method(globalThis, "cancelAnimationFrame", () => {});
+    let spectrum = 0;
+    let arcs = 0;
+    const stopSpectrum = subscribeOrbFrames(1000 / 30, () => spectrum++);
+    const stopArcs = subscribeOrbFrames(1000 / 36, () => arcs++);
+    try {
+      for (let i = 0; i < 144; i++) frame(i * 1000 / 144);
+      assert.deepEqual([spectrum, arcs, request.mock.callCount()], [30, 36, 145]);
+      stopSpectrum();
+      assert.equal(cancel.mock.callCount(), 0);
+      frame(3000);
+      frame(3001);
+      assert.deepEqual([spectrum, arcs], [30, 37]);
+    } finally {
+      stopSpectrum();
+      stopArcs();
+    }
+    assert.equal(cancel.mock.callCount(), 1);
+  });
+
   for (const state of ALL_STATES) {
     it(`renders state=${state} without crashing`, () => {
       const { container } = render(
@@ -125,6 +182,62 @@ describe("VoiceOrb", () => {
     );
 
     assert.equal(container.querySelectorAll("svg").length, 0);
+  });
+
+  it("only writes changed SVG attributes while preserving breathing and load ripples", (t) => {
+    let frame: FrameRequestCallback = () => assert.fail("Expected a metrics frame");
+    t.mock.method(globalThis, "requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 42;
+    });
+    const metricsRef = { current: { cpu: 0, gpu: 0, vram: 0, ram: 0 } };
+    const { container } = render(
+      <VoiceOrb
+        state="tts"
+        inputLevel={0}
+        outputLevel={0}
+        effectsConfig={{ ...METRICS_ENABLED_CONFIG, glassCore: false }}
+        metricsRef={metricsRef}
+      />,
+    );
+    const svg = container.querySelector(".voice-metrics");
+    assert.ok(svg);
+    const observer = new window.MutationObserver(() => {});
+    observer.observe(svg, { attributes: true, subtree: true, attributeOldValue: true });
+    frame(100);
+    observer.takeRecords();
+    frame(120.8);
+    assert.equal(observer.takeRecords().length, 0);
+    frame(127.7);
+    const updates = observer.takeRecords();
+    observer.disconnect();
+    assert.ok(updates.some((change) => change.attributeName === "d"));
+    for (const { target, attributeName, oldValue } of updates) {
+      assert.ok(attributeName);
+      assert.notEqual((target as Element).getAttribute(attributeName), oldValue);
+    }
+
+    for (const hz of [144, 60]) {
+      const start = hz === 144 ? 1000 : 3000;
+      frame(start);
+      observer.observe(svg, { attributes: true, subtree: true, attributeFilter: ["d"] });
+      let ticks = 0;
+      for (let i = 1; i <= hz; i++) {
+        frame(start + i * 1000 / hz);
+        if (observer.takeRecords().length) ticks++;
+      }
+      observer.disconnect();
+      assert.equal(ticks, 36);
+    }
+
+    metricsRef.current.cpu = 100;
+    frame(4100);
+    const ripple = svg.querySelector('path[stroke-width="2"][opacity="0.650"]');
+    assert.ok(ripple && ripple.getAttribute("d"));
+    frame(4100 + 1000 * 10 / 12);
+    assert.equal(ripple.getAttribute("opacity"), "0.325");
+    frame(5800);
+    assert.equal(ripple.getAttribute("opacity"), "0");
   });
 
   it("keeps the ready state visually calm without ambient motion classes", () => {
@@ -436,6 +549,21 @@ describe("VoiceOrb", () => {
       offline.unmount();
     });
 
+    it("maps pointer, touch and keyboard shockwaves into the unscaled scene", () => {
+      const { getByRole, container } = render(<VoiceOrb state="ready" />);
+      const button = getByRole("button");
+      button.getBoundingClientRect = () => ({ left: 20, top: 40, width: 208, height: 208 }) as DOMRect;
+
+      fireEvent.click(button, { clientX: 72, clientY: 196 });
+      fireEvent.touchStart(button, { touches: [{ clientX: 176, clientY: 92 }] });
+      fireEvent.keyDown(button, { key: "Enter" });
+
+      const waves = Array.from(container.querySelectorAll<HTMLElement>("[data-shockwave-id]"));
+      assert.deepEqual(waves.map(({ style }) => [style.left, style.top]), [
+        ["16px", "96px"], ["96px", "16px"], ["56px", "56px"],
+      ]);
+    });
+
     it("spawns shockwave on click when clickShockwave is enabled", () => {
       const clickConfigEnabled: OrbEffectsConfig = {
         ripple: false, blob: false, glow: false, transitions: false,
@@ -621,6 +749,37 @@ describe("glass orb", () => {
     const before = cancel.mock.callCount();
     unmount();
     assert.equal(cancel.mock.callCount(), before + 1);
+  });
+
+  it("changes the contour after one traverse and closes the full cycle without a seam", () => {
+    const tracks = ribbonKeyframes();
+    assert.equal(tracks.length, 2);
+    tracks.forEach((frames, index) => {
+      const start = `path("${restingRibbon[index]}")`;
+      assert.equal(frames[0].d, start);
+      assert.equal(frames.at(-1)?.d, start);
+      assert.notEqual(frames[(frames.length - 1) / 2].d, start);
+      for (const frame of frames) {
+        const path = String(frame.d);
+        assert.doesNotMatch(path, /NaN|Infinity/);
+        assert.equal(path.match(/M/g)?.length, index === 0 ? 1 : 13);
+      }
+    });
+  });
+
+  it("keeps the full ribbon mounted through a turn", () => {
+    const view = (state: VoiceOrbState) => <VoiceOrb state={state} calmIdle />;
+    const { container, rerender } = render(view("ready"));
+    const stream = () => container.querySelector(".voice-silk svg:first-child");
+    const first = stream();
+    assert.ok(first);
+    const paths = Array.from(first.querySelectorAll("path"));
+    assert.deepEqual(paths.map(path => path.getAttribute("d")?.match(/M/g)?.length), [1, 13]);
+    for (const state of ["recording", "stt", "thinking", "tts", "complete", "ready"] as const) {
+      rerender(view(state));
+      assert.equal(stream(), first);
+      first.querySelectorAll("path").forEach((path, i) => assert.equal(path, paths[i]));
+    }
   });
 
   it("keeps the inner stream during calm idle without waking the other effects", () => {

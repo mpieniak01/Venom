@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo } from "react";
+import { useConversationAvatarVisibility } from "@/components/avatar/use-conversation-avatar-visibility";
 import { ConsoleAvatarToggle, ConversationAvatarToggle, LazyConversationAvatar } from "@/components/avatar/conversation-avatar-controls";
 import type { AvatarState } from "@/components/avatar/avatar-state";
 import type { ReactNode, RefObject } from "react";
@@ -27,7 +28,7 @@ type ChatPreset = {
 };
 
 type CockpitChatConsoleProps = Readonly<{
-  avatarState: AvatarState;
+  getAvatarState: () => AvatarState;
   chatFullscreen: boolean;
   onToggleFullscreen: () => void;
   labMode: boolean;
@@ -48,7 +49,7 @@ type CockpitChatConsoleProps = Readonly<{
 }>;
 
 export function CockpitChatConsole({
-  avatarState,
+  getAvatarState,
   chatFullscreen,
   onToggleFullscreen,
   labMode,
@@ -68,11 +69,11 @@ export function CockpitChatConsole({
   onNewChat,
 }: CockpitChatConsoleProps) {
   const t = useTranslation();
-  const [avatarVisible, setAvatarVisible] = useState(true);
+  const avatar = useConversationAvatarVisibility(true);
   const avatarEnabled = process.env.NEXT_PUBLIC_CHAT_AVATAR_ENABLED !== "false";
-  const toggleAvatar = () => setAvatarVisible((value) => !value);
+  const toggleAvatar = () => avatar.setOpen(!avatar.open);
   const fullscreenAvatarToggle = avatarEnabled && chatFullscreen && (
-    <ConversationAvatarToggle visible={avatarVisible} onToggle={toggleAvatar} />
+    <ConversationAvatarToggle visible={avatar.open} onToggle={toggleAvatar} />
   );
   const daemon = useGemma4Daemon(12_000);
   const runtimeStatus = daemon.status;
@@ -163,12 +164,11 @@ export function CockpitChatConsole({
   return (
     <div data-cockpit-chat-console className="space-y-6">
       {avatarEnabled && !chatFullscreen && (
-        <ConsoleAvatarToggle visible={avatarVisible} onToggle={toggleAvatar} />
+        <ConsoleAvatarToggle visible={avatar.open} onToggle={toggleAvatar} />
       )}
-      {avatarEnabled && avatarVisible && (
+      {avatarEnabled && avatar.open && (
         <Suspense fallback={null}>
-          <LazyConversationAvatar state={avatarState}
-            onClose={() => setAvatarVisible(false)} />
+          <LazyConversationAvatar visibility={avatar} state={avatar.active ? getAvatarState() : "IDLE"} />
         </Suspense>
       )}
       <CockpitPanel3D fullscreen={chatFullscreen}>

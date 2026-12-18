@@ -1,11 +1,14 @@
 const ENVELOPE_RATE = 50;
 
 /** Sample speech energy separately from playback, which keeps its original output and clock. */
-export async function decodeStudioVoiceEnvelope(blob: Blob): Promise<((time: number) => number) | undefined> {
+export async function decodeStudioVoiceEnvelope(blob: Blob, signal?: AbortSignal): Promise<((time: number) => number) | undefined> {
   if (typeof AudioContext === "undefined") return undefined;
   const context = new AudioContext();
   try {
-    const audio = await context.decodeAudioData(await blob.arrayBuffer());
+    const data = await blob.arrayBuffer();
+    if (signal?.aborted) return undefined;
+    const audio = await context.decodeAudioData(data);
+    if (signal?.aborted) return undefined;
     const sampleRate = audio.sampleRate;
     const frames = Math.max(1, Math.round(sampleRate / ENVELOPE_RATE));
     const channels = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index));

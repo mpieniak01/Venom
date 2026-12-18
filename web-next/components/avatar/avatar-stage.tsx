@@ -17,9 +17,9 @@ type ModelStatus = { request: ModelRequest; error: boolean };
 const backgrounds = {
   crystal: "radial-gradient(ellipse at 77% 3%, #406072, #102634 39%, #040c15 79%)",
   eclipse: "radial-gradient(ellipse at 15% 0%, #496477, #1d2735 23%, transparent 58%), linear-gradient(115deg, #0b1019, #100508 78%)",
-  cyber: "radial-gradient(ellipse 20% 4% at 8% 23%, #8cf7ff, #328dba55 46%, transparent), radial-gradient(ellipse at 68% 46%, #15435c, transparent 58%), radial-gradient(ellipse at 32% 67%, #321e22, #060c14 58%)",
+  cyber: "radial-gradient(ellipse at 68% 46%, #15435c, transparent 58%), radial-gradient(ellipse at 32% 67%, #321e22, #060c14 58%)",
   lattice: "radial-gradient(ellipse at 58% 56%, #0b1331, #020310 48%, #010208 78%)",
-  nova: "radial-gradient(ellipse at 50% 75%, #061124 41%, transparent 77%), linear-gradient(#060a13, #255772 56%, #061228)",
+  nova: "radial-gradient(ellipse at 64% 38%, #174488, transparent 56%), radial-gradient(ellipse at 35% 52%, #25245a, #040818 70%)",
   hologram: "radial-gradient(ellipse at 50% 62%, #101b31, #050710 62%, #020308)",
 };
 
@@ -54,8 +54,12 @@ export function AvatarStage({ ref, source, display, modelName, effectsVisible, o
 
   useEffect(() => {
     liveDisplay.current = display;
+    scene?.invalidate?.();
+  }, [display, scene]);
+
+  useEffect(() => {
     liveSourcePicked.current = onSourcePicked;
-  }, [display, onSourcePicked]);
+  }, [onSourcePicked]);
 
   useEffect(() => {
     const element = container.current;

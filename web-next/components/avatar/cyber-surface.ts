@@ -1,11 +1,19 @@
+export const cyberLighting = `
+vec3 cyberLight(vec3 skin, vec3 optics, vec3 trace) {
+  vec3 cyan = mix(vec3(0.025, 0.72, 1.0), uTint, 0.17);
+  float energy = (0.18 + uGlow) * (0.85 + 0.31 * uActivity);
+  float pulse = pow(0.5 + 0.5 * cos(13.0 * trace.y - uSweepTime), 6.0);
+  float signal = trace.x * (0.35 + 0.9 * pulse + 0.9 * trace.z);
+  return skin + energy * (cyan * (optics.x + signal)
+      + vec3(1., 0.47, 0.13) * optics.y + vec3(1., 0.91, 0.79) * optics.z);
+}
+`;
+
 // Coordinates follow the normalized, forward-facing rest pose of Tripo P2.
 export const cyberSurface = `
 {
   vec3 p = avatarFace(vAvatarSurface);
   vec3 viewDir = normalize(vViewPosition);
-  vec3 cyan = mix(vec3(0.025, 0.72, 1.0), uTint, 0.17);
-  vec3 amber = vec3(1.0, 0.47, 0.13);
-  float energy = (0.18 + uGlow) * (0.85 + 0.31 * uActivity);
   float front = smoothstep(0.18, 0.46, p.z);
 
   // Narrow grazing lights keep the mid-face in shadow.
@@ -42,24 +50,20 @@ export const cyberSurface = `
   float browMask = exp(-850.0 * brow * brow - 48.0 * eye.x * eye.x);
   float lip = exp(-180.0 * pow(abs(p.y + 0.5), 2.0) - 13.0 * p.x * p.x);
   outgoingLight *= 1.0 - front * max(0.62 * lip, max(0.78 * browMask, 0.76 * socket));
-  vec3 optic = mix(cyan * 0.048, amber, left);
   float pupil = 1.0 - smoothstep(0.016, 0.027, radius);
   float sclera = smoothstep(0.047, 0.057, radius);
   float shadow = 1.0 - smoothstep(0.004, 0.048, abs(eye.y + 0.005));
-  outgoingLight += energy * front * uEyeOpen * (optic * (0.03 * socket
-      + lens * shadow * (0.18 * (1.0 - pupil) + 1.28 * iris * spokes))
-      + vec3(1.0, 0.91, 0.79) * (glint * 0.68 + left * lens * shadow * (0.24 * iris + 0.23 * sclera)));
+  float aperture = uEyeOpen * (0.03 * socket + lens * shadow * (0.18 * (1.0 - pupil) + 1.28 * iris * spokes));
   float arch = eye.y - 0.079 + 2.3 * eye.x * eye.x;
   float eyeRail = exp(-142.0 * abs(arch) - 33.0 * eye.x * eye.x) * (1.0 - smoothstep(0.14, 0.19, abs(eye.x)));
-  outgoingLight += cyan * front * energy * eyeRail * (0.08 + 1.24 * left);
+  vec3 optics = front * vec3(0.048 * (1. - left) * aperture + eyeRail * (0.08 + 1.24 * left),
+    left * aperture, uEyeOpen * (glint * 0.68 + left * lens * shadow * (0.24 * iris + 0.23 * sclera)));
 
   // The travelling signal branches from the cheek implant or a user-selected node.
   vec3 source = uHasOrigin ? avatarFace(uOrigin) : vec3(-0.342, -0.046, 0.62);
   vec3 delta = p - source;
   float reach = length(delta * (uVertical ? vec3(1.65, 1.0, 1.0) : vec3(1.0, 1.65, 1.0)));
-  float pulse = pow(0.5 + 0.5 * cos(13.0 * reach - uSweepTime), 6.0);
   float focus = 1.0 - smoothstep(0.04, mix(0.58, 0.26, uGradation), reach);
-  float signal = energy * (0.35 + 0.9 * pulse + 0.9 * focus);
 
   // Each pair of endpoints describes a trace on the brow, temple or cheek.
   const vec4 traces[] = vec4[](
@@ -89,12 +93,13 @@ export const cyberSurface = `
       * (1.0 - smoothstep(0.025, 0.1, p.y)) * (1.0 - smoothstep(-0.21, -0.14, p.x))
       * smoothstep(-0.54, -0.46, p.x);
   outgoingLight *= 1.0 - front * plate * 0.65;
+  optics *= 1.0 - front * plate * 0.65;
   float led = exp(-node * 14000.0) + 0.13 * exp(-node * 940.0);
   float tick = step(0.81, fract(p.y * 22.0 + p.x * 17.0));
   float rail = exp(-180.0 * abs(p.y + 0.458)) * smoothstep(0.34, 0.56, abs(p.x))
     * (1.0 - smoothstep(0.56, 0.63, abs(p.x)));
   float data = step(0.92, avatarHash(floor(p * 24.0))) * exp(-42.0 * dot(fract(p.xy * 24.0)-0.5, fract(p.xy * 24.0)-0.5));
-  outgoingLight += cyan * front * signal * uDensity * (line * (0.11 + tick * 0.2) + led * 1.95
+  float amplitude = front * uDensity * (line * (0.11 + tick * 0.2) + led * 1.95
       + 0.53 * rail + data * (0.06 + 0.62 * side) * smoothstep(-0.49, -0.07, p.y));
 
   // A skew grid folds around the selected point, including side and rear views.
@@ -106,7 +111,11 @@ export const cyberSurface = `
   float width = clamp(pixel * 9.0, 0.026, 0.16);
   float net = 1.0 - smoothstep(0.0, width, min(edges.z, min(edges.x, edges.y)));
   float junction = 1.0 - smoothstep(0.0, 0.12, length(edges.xy));
-  outgoingLight += cyan * signal * focus * (uDensity * (0.061 * net + 0.24 * junction)
+  amplitude += focus * (uDensity * (0.061 * net + 0.24 * junction)
       + 0.014 + 1.7 * exp(-reach * reach * 5200.0));
+  vec3 trace = vec3(amplitude, reach, focus);
+  if (uCachePass == 4) outgoingLight = optics;
+  else if (uCachePass == 5) outgoingLight = vec3(trace.xy, 1.);
+  else if (uCachePass == 0) outgoingLight = cyberLight(outgoingLight, optics, trace);
 }
 `;

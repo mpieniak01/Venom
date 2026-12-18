@@ -1,6 +1,6 @@
 import {
   HalfFloatType, LinearMipmapLinearFilter, ShaderMaterial, UnsignedByteType, WebGLRenderTarget,
-  type Camera, type Scene, type WebGLRenderer,
+  Vector4, type Camera, type Scene, type WebGLRenderer,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
@@ -78,21 +78,38 @@ export function createAvatarBloom(renderer: WebGLRenderer, compact = false) {
     `,
   });
   const quad = new FullScreenQuad(material);
+  const previousScissor = new Vector4();
+  const scissorBounds = new Vector4();
   return {
-    render(scene: Scene, camera: Camera, glow: number, brackets: number, overlay = 0) {
+    render(scene: Scene, camera: Camera, glow: number, brackets: number, overlay = 0, bounds?: Vector4) {
       frame.setSize(renderer.domElement.width, renderer.domElement.height);
       material.uniforms.strength.value = glow;
       material.uniforms.brackets.value = brackets;
       material.uniforms.overlay.value = overlay;
       const autoClear = renderer.autoClear;
       const target = renderer.getRenderTarget();
+      const scissor = renderer.getScissorTest();
+      if (bounds) renderer.getScissor(previousScissor);
       try {
         renderer.setRenderTarget(frame);
+        // Allocate the full mip chain on first use, then only refresh it when sampled.
+        frame.texture.generateMipmaps = glow > 0;
         renderer.render(scene, camera);
         renderer.setRenderTarget(target);
         if (overlay > 0) renderer.autoClear = false;
+        if (bounds) {
+          renderer.clear();
+          renderer.autoClear = false;
+          renderer.setScissor(scissorBounds.copy(bounds).divideScalar(renderer.getPixelRatio()));
+          renderer.setScissorTest(true);
+        }
         quad.render(renderer);
       } finally {
+        frame.texture.generateMipmaps = true;
+        if (bounds) {
+          renderer.setScissor(previousScissor);
+          renderer.setScissorTest(scissor);
+        }
         renderer.autoClear = autoClear;
         renderer.setRenderTarget(target);
       }

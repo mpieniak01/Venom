@@ -3,6 +3,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, Headphones, History, House, MessageCircle, Mic, Moon, Paperclip, Plus, ScanFace, Send, Settings, Square, X } from "lucide-react";
+import { useConversationAvatarVisibility } from "@/components/avatar/use-conversation-avatar-visibility";
 import { chatAvatarState, type AvatarState } from "@/components/avatar/avatar-state";
 import { useLanguage } from "@/lib/i18n";
 import { isLanguageCode } from "@/lib/i18n/preferences";
@@ -274,7 +275,7 @@ function useStudioConversationAvatar({ desktop, pilotActive, voiceActive, offlin
   messages: Parameters<typeof chatAvatarState>[0];
   active: boolean;
 }>) {
-  const [avatarOverride, setAvatarOverride] = useState<boolean | null>(null);
+  const visibility = useConversationAvatarVisibility(desktop);
   const [avatarLayout, setAvatarLayout] = useState<"dock" | "float">("float");
   const [voiceAvatarState, setVoiceAvatarState] = useState<AvatarState>("IDLE");
   const speechJaw = useRef<(() => number) | undefined>(undefined);
@@ -284,10 +285,11 @@ function useStudioConversationAvatar({ desktop, pilotActive, voiceActive, offlin
     setVoiceAvatarState(next);
   }, []);
   const avatarEnabled = process.env.NEXT_PUBLIC_CHAT2_AVATAR_ENABLED !== "false";
-  const avatarOpen = avatarEnabled && !pilotActive && (avatarOverride ?? desktop);
+  const avatarOpen = avatarEnabled && !pilotActive && visibility.open;
+  const running = avatarOpen && visibility.active;
   const avatarFloating = !desktop || avatarLayout === "float";
   const currentVoiceAvatarState = voiceActive ? voiceAvatarState : "IDLE";
-  const textAvatarState = offline ? "OFFLINE" : chatAvatarState(messages, active);
+  const textAvatarState = !running ? "IDLE" : offline ? "OFFLINE" : chatAvatarState(messages, active);
   const avatarState = currentVoiceAvatarState === "IDLE" || (currentVoiceAvatarState === "ERROR" && active)
     ? textAvatarState : currentVoiceAvatarState;
   return {
@@ -297,9 +299,10 @@ function useStudioConversationAvatar({ desktop, pilotActive, voiceActive, offlin
     docked: avatarOpen && !avatarFloating,
     state: avatarState,
     getSpeechJaw,
-    setOpen: setAvatarOverride,
+    visibility,
+    setOpen: visibility.setOpen,
     setLayout: setAvatarLayout,
-    onActivity: avatarEnabled ? setAvatarActivity : undefined,
+    onActivity: running ? setAvatarActivity : undefined,
   };
 }
 
@@ -323,8 +326,8 @@ function StudioAvatarWindow({ avatar, desktop }: Readonly<{
 }>) {
   if (!avatar.open) return null;
   return <div className={avatar.floating ? "contents" : "studio-conversation-avatar"}>
-    <ConversationAvatar id="studio-conversation-avatar" layout={avatar.floating ? "float" : "dock"}
-      state={avatar.state} getSpeechJaw={avatar.getSpeechJaw} onClose={() => avatar.setOpen(false)}
+    <ConversationAvatar visibility={avatar.visibility} id="studio-conversation-avatar" layout={avatar.floating ? "float" : "dock"}
+      state={avatar.state} getSpeechJaw={avatar.getSpeechJaw}
       onLayoutChange={desktop ? avatar.setLayout : undefined} />
   </div>;
 }

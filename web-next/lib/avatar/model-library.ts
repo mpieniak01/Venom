@@ -42,7 +42,7 @@ export type AvatarAppearance = {
   naturalFace?: AvatarFaceRegions;
 };
 
-export type AvatarView = { azimuth: number; polar: number };
+export type AvatarView = { azimuth: number; polar: number; distanceScale?: number };
 
 export type ConversationAvatarProfile = {
   modelId: string;

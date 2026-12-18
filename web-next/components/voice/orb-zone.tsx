@@ -1,7 +1,9 @@
 "use client";
 
 import { Suspense, useCallback, useRef, type ReactNode, type RefObject } from "react";
+import type { AvatarVisibility } from "@/components/avatar/use-conversation-avatar-visibility";
 import type { AvatarState } from "@/components/avatar/avatar-state";
+import { advanceVoiceJaw } from "@/components/avatar/avatar-speech-timeline";
 import { VoiceOrb, type VoiceOrbState } from "@/components/voice/voice-orb";
 import { OrbDialogWindow } from "@/components/voice/orb-dialog-window";
 import { computeAudioRms } from "@/components/voice/use-audio-level";
@@ -28,7 +30,7 @@ type OrbZoneProps = Readonly<{
   showOrb?: boolean;
   showDialogs?: boolean;
   plainOrbWrapper?: boolean;
-  onHideAvatar?: () => void;
+  avatar?: AvatarVisibility;
   diagnosticMode?: VoiceRenderDiagnosticMode;
 }>;
 
@@ -42,6 +44,27 @@ const avatarStatesByOrbState: Record<VoiceOrbState, AvatarState> = {
   complete: "IDLE",
   error: "ERROR",
 };
+
+function VoiceAvatar({ avatar, ttsAnalyserRef, isSpeechPlaying, orbState }:
+  Pick<OrbZoneProps, "ttsAnalyserRef" | "isSpeechPlaying" | "orbState"> & { avatar: AvatarVisibility }) {
+  const speechEnvelope = useRef<{ analyser: AnalyserNode; time: number; jaw: number } | null>(null);
+  const getSpeechJaw = useCallback(() => {
+    const analyser = ttsAnalyserRef.current;
+    if (analyser?.context.state !== "running") return 0;
+    const time = analyser.context.currentTime;
+    if (speechEnvelope.current?.analyser !== analyser) {
+      speechEnvelope.current = { analyser, time: time - 1 / 60, jaw: 0 };
+    }
+    const envelope = speechEnvelope.current;
+    envelope.jaw = advanceVoiceJaw(envelope.jaw, computeAudioRms(analyser), time - envelope.time);
+    envelope.time = time;
+    return envelope.jaw;
+  }, [ttsAnalyserRef]);
+  const avatarState = !avatar.active ? "IDLE" : isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
+    ? "SPEAKING" : avatarStatesByOrbState[orbState];
+  return <LazyConversationAvatar preferSidebar visibility={avatar}
+    state={avatarState} getSpeechJaw={getSpeechJaw} />;
+}
 
 export function OrbZone({
   transcription,
@@ -59,29 +82,10 @@ export function OrbZone({
   showOrb = true,
   showDialogs = true,
   plainOrbWrapper = false,
-  onHideAvatar,
+  avatar,
   diagnosticMode = "off",
 }: OrbZoneProps) {
   const t = useTranslation();
-  const speechSamplesRef = useRef<Float32Array | null>(null);
-  const speechEnvelope = useRef<{ analyser: AnalyserNode; time: number; jaw: number } | null>(null);
-  const getSpeechJaw = useCallback(() => {
-    const analyser = ttsAnalyserRef.current;
-    if (analyser?.context.state !== "running") return 0;
-    const time = analyser.context.currentTime;
-    if (speechEnvelope.current?.analyser !== analyser) {
-      speechEnvelope.current = { analyser, time: time - 1 / 60, jaw: 0 };
-    }
-    const envelope = speechEnvelope.current;
-    const rms = computeAudioRms(analyser, speechSamplesRef);
-    const target = Math.max(0, Math.min(1, (rms - 0.012) * 5));
-    const seconds = target > envelope.jaw ? 0.03 : 0.075;
-    envelope.jaw = target + (envelope.jaw - target) * Math.exp(-(time - envelope.time) / seconds);
-    envelope.time = time;
-    return envelope.jaw;
-  }, [ttsAnalyserRef]);
-  const avatarState = isSpeechPlaying && orbState !== "offline" && orbState !== "recording"
-    ? "SPEAKING" : avatarStatesByOrbState[orbState];
   const orbLabel = label ?? t(`voice.orb.stateLabel.${orbState}`);
   const orbWrapperClass = plainOrbWrapper
     ? "flex w-[360px] max-w-full aspect-square items-center justify-center rounded-2xl border border-dashed border-white/10 bg-transparent py-8 px-10 overflow-visible"
@@ -147,9 +151,9 @@ export function OrbZone({
           />
         </div>
       )}
-      {onHideAvatar && (
+      {avatar && (
         <Suspense fallback={null}>
-          <LazyConversationAvatar preferSidebar onClose={onHideAvatar} state={avatarState} getSpeechJaw={getSpeechJaw} />
+          <VoiceAvatar avatar={avatar} ttsAnalyserRef={ttsAnalyserRef} isSpeechPlaying={isSpeechPlaying} orbState={orbState} />
         </Suspense>
       )}
     </div>

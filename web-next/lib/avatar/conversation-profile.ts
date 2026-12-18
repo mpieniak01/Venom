@@ -43,10 +43,10 @@ export async function publishAvatar(profile: ConversationAvatarProfile, model?: 
   window.dispatchEvent(new Event(conversationAvatarProfileChangedEvent));
 }
 
-async function download(snapshot: Snapshot, key: Asset) {
+async function download(snapshot: Snapshot, key: Asset, signal: AbortSignal) {
   const name = snapshot.assets[key];
   if (!name) return undefined;
-  const response = await fetch(`${endpoint}/assets/${key}?revision=${snapshot.revision}`, { cache: "no-store" });
+  const response = await fetch(`${endpoint}/assets/${key}?revision=${snapshot.revision}`, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Avatar asset unavailable");
   const extension = name.split(".").pop();
   const imageSubtype = extension === "jpg" ? "jpeg" : extension;
@@ -54,11 +54,11 @@ async function download(snapshot: Snapshot, key: Asset) {
   return new File([await response.blob()], name, { type });
 }
 
-async function resolveSnapshot(snapshot: Snapshot): Promise<SharedAvatar> {
+async function resolveSnapshot(snapshot: Snapshot, signal: AbortSignal): Promise<SharedAvatar> {
   const { profile } = snapshot;
   const face = faceOf(profile);
   const [model, skin, iris, lips] = await Promise.all(
-    (["model", "skin", "iris", "lips"] as const).map(key => download(snapshot, key)),
+    (["model", "skin", "iris", "lips"] as const).map(key => download(snapshot, key, signal)),
   );
   if (skin) profile.appearance.texture = skin;
   if (iris && face?.iris) face.iris.texture = iris;
@@ -73,18 +73,22 @@ export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAs
   let generation = 0;
   let offline = false;
   let timer: number;
+  let pending: AbortController | undefined;
   async function refresh() {
     window.clearTimeout(timer);
+    pending?.abort();
     const current = ++generation;
     if (document.hidden && revision !== undefined) return;
+    pending = new AbortController();
+    const { signal } = pending;
     try {
-      const response = await fetch(endpoint, { cache: "no-store" });
+      const response = await fetch(endpoint, { cache: "no-store", signal });
       if (!response.ok) throw new Error("Avatar profile unavailable");
       const snapshot: Snapshot | null = await response.json();
       const next = snapshot?.revision ?? null;
       if (current !== generation || (revision === next && !offline)) return;
       const downloadAssets = includeAssets === true || (includeAssets === "initial" && revision === undefined);
-      const avatar = snapshot && downloadAssets ? await resolveSnapshot(snapshot) : snapshot;
+      const avatar = snapshot && downloadAssets ? await resolveSnapshot(snapshot, signal) : snapshot;
       if (current !== generation) return;
       revision = next;
       offline = false;
@@ -104,6 +108,7 @@ export function watchAvatar(onChange: (avatar?: SharedAvatar) => void, includeAs
   document.addEventListener("visibilitychange", refresh);
   return () => {
     generation++;
+    pending?.abort();
     window.clearTimeout(timer);
     window.removeEventListener(conversationAvatarProfileChangedEvent, refresh);
     window.removeEventListener("focus", refresh);

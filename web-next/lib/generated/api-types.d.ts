@@ -5638,6 +5638,8 @@ export interface components {
             azimuth: number;
             /** Polar */
             polar: number;
+            /** Distancescale */
+            distanceScale?: number | null;
         };
         /**
          * BenchmarkDeleteResponse

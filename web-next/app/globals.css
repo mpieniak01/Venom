@@ -1077,16 +1077,18 @@ html[data-theme="venom-light"] body::after {
       54px 53px #fff, 54px 53px 5px 1px #a5eaff, 18px -76px #fff9,
       -32px 66px #fffa, -56px -45px #fffa, 76px -15px #fff9;
   }
-  .voice-glass-live .voice-current { animation: voice-current-turn 14s linear infinite; }
-  .voice-glass-live .voice-silk svg { animation: voice-stream 2.4s linear infinite; }
-  .voice-glass-live .voice-silk svg + svg {
+  .voice-glass:not(.voice-glass-still) .voice-current { animation: voice-current-turn 14s linear infinite; }
+  .voice-glass:not(.voice-glass-still) .voice-silk svg { animation: voice-stream 2.4s linear infinite; }
+  .voice-glass:not(.voice-glass-still) .voice-silk svg + svg {
     animation-duration: 3.7s;
     animation-direction: reverse;
     animation-delay: -1.9s;
+    transition: opacity var(--ribbon-fade, 350ms) ease;
   }
-  /* One ribbon, 30 updates/sec even on high-refresh displays. */
-  .voice-glass-idle .voice-silk svg:first-child { animation: voice-stream 6s steps(180) infinite; }
-  [data-flow="thinking"] .voice-current { animation-duration: 5s; }
+  .voice-glass-settling .voice-silk svg + svg { opacity: .3; --ribbon-fade: 800ms; }
+  .voice-glass-idle .voice-silk svg + svg { opacity: 0; --ribbon-fade: 1200ms; }
+  /* At 0.4x the period is 6s, so idle updates 30 times per second. */
+  .voice-glass-idle .voice-silk svg:first-child { animation-timing-function: steps(180); }
   [data-glass="true"][data-flow="recording"] .animate-orb-ripple { animation-direction: reverse; }
   [data-glass="true"] .animate-orb-ripple {
     mask-image: radial-gradient(closest-side, transparent 91%, black 97%, transparent);

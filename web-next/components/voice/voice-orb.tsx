@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { OrbFrequencyRing } from "@/components/voice/orb-frequency-ring";
 import { shouldRenderOrbMetricsBars } from "@/components/voice/orb-visibility";
@@ -572,7 +572,58 @@ type VoiceOrbSceneProps = Readonly<{
   metricsRef: RefObject<OrbMetrics> | undefined;
 }>;
 
-type GlassMotion = "still" | "idle" | "live";
+// Multipliers of the fixed CSS periods. Changing a period would reinterpret
+// all elapsed time and move the wave to a different point in its cycle.
+const GLASS_SPEEDS = {
+  idle:     { primary: 0.4, secondary: 0, glow: 0, ms: 1200 },
+  live:     { primary: 1, secondary: 1, glow: 1, ms: 350 },
+  thinking: { primary: 1, secondary: 1, glow: 2.8, ms: 500 },
+  settling: { primary: 0.55, secondary: 0.3, glow: 0.3, ms: 800 },
+};
+type GlassMotion = "still" | keyof typeof GLASS_SPEEDS;
+
+function useGlassMotion(motion: GlassMotion) {
+  const glass = useRef<HTMLDivElement>(null);
+  const initialized = useRef(false);
+  useLayoutEffect(() => {
+    if (motion === "still") {
+      initialized.current = false;
+      return;
+    }
+    const target = GLASS_SPEEDS[motion];
+    const tracks = [
+      [".voice-silk svg:first-child", target.primary],
+      [".voice-silk svg + svg", target.secondary],
+      [".voice-current", target.glow],
+    ] as const;
+    const changes = tracks.flatMap(([selector, to]) => {
+      const element = glass.current?.querySelector(selector);
+      // Ignore the independent opacity transition on the second ribbon.
+      const animation = element?.getAnimations?.().find(a => "animationName" in a);
+      if (!animation || animation.playbackRate === to) return [];
+      return [{ animation, from: animation.playbackRate, to }];
+    });
+    const ramp = initialized.current;
+    initialized.current = true;
+    if (!changes.length) return;
+
+    // Only run JS during a speed change. A new state starts at the current
+    // rate, even when it interrupts a previous ramp.
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = ramp ? Math.min(1, Math.max(0, (now - start) / target.ms)) : 1;
+      const ease = t * t * (3 - 2 * t);
+      for (const { animation, from, to } of changes) {
+        animation.updatePlaybackRate(t === 1 ? to : from + (to - from) * ease);
+      }
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    tick(start);
+    return () => cancelAnimationFrame(frame);
+  }, [motion]);
+  return glass;
+}
 
 // Two identical periods with matching tangents let CSS scroll by one period
 // without rebuilding SVG paths or reversing direction at the loop boundary.
@@ -591,8 +642,10 @@ const filaments = Array.from({ length: 14 }, (_, i) => {
 });
 
 function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: number }>) {
+  const glass = useGlassMotion(motion);
+  const mode = motion === "thinking" ? "live" : motion;
   return (
-    <div aria-hidden="true" className={`voice-glass voice-glass-${motion}`}>
+    <div ref={glass} aria-hidden="true" className={`voice-glass voice-glass-${mode}`}>
       <div className="voice-current" />
       <div className="voice-silk" style={{ transform: `scaleY(${1 + level * 0.5})` }}>
         <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
@@ -605,7 +658,9 @@ function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: numb
 function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMotion {
   if (reducedMotion) return "still";
   if (state === "ready") return "idle";
-  return isOrbActive(state) || state === "stt" || state === "thinking" ? "live" : "still";
+  if (state === "complete") return "settling";
+  if (state === "thinking") return "thinking";
+  return isOrbActive(state) || state === "stt" ? "live" : "still";
 }
 
 function VoiceOrbScene({

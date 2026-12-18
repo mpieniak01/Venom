@@ -478,6 +478,58 @@ describe("VoiceOrb", () => {
 });
 
 describe("glass orb", () => {
+  it("ramps the same animations across interruptions, settling and calm idle", (t) => {
+    const config = { ...NO_GLOW_CONFIG, glassCore: true };
+    const view = (state: VoiceOrbState, reducedMotion = false) => (
+      <VoiceOrb state={state} effectsConfig={config} reducedMotion={reducedMotion} />
+    );
+    const { container, rerender, unmount } = render(view("ready", true));
+    const track = (selector: string) => {
+      const animation = {
+        animationName: "stream", playbackRate: 1,
+        updatePlaybackRate(rate: number) { this.playbackRate = rate; },
+      };
+      Object.defineProperty(container.querySelector(selector), "getAnimations", {
+        value: () => [{ transitionProperty: "opacity" }, animation],
+      });
+      return animation;
+    };
+    const first = track(".voice-silk svg:first-child");
+    const second = track(".voice-silk svg + svg");
+    const glow = track(".voice-current");
+    const rates = () => [first.playbackRate, second.playbackRate, glow.playbackRate];
+    let frame: FrameRequestCallback = () => assert.fail("missing ramp");
+    t.mock.method(globalThis, "requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 123;
+    });
+    const cancel = t.mock.method(globalThis, "cancelAnimationFrame", () => {});
+    t.mock.method(performance, "now", () => 0);
+    rerender(view("ready"));
+    assert.deepEqual(rates(), [0.4, 0, 0]);
+    rerender(view("recording"));
+    frame(175);
+    assert.deepEqual(rates(), [0.7, 0.5, 0.5]);
+    rerender(view("thinking"));
+    assert.deepEqual(rates(), [0.7, 0.5, 0.5]);
+    assert.ok(cancel.mock.calls.some(call => call.arguments[0] === 123));
+    frame(500);
+    assert.deepEqual(rates(), [1, 1, 2.8]);
+    rerender(view("tts"));
+    frame(350);
+    assert.deepEqual(rates(), [1, 1, 1]);
+    rerender(view("complete"));
+    frame(800);
+    assert.deepEqual(rates(), [0.55, 0.3, 0.3]);
+    rerender(view("ready"));
+    frame(1200);
+    assert.deepEqual(rates(), [0.4, 0, 0]);
+    rerender(view("recording"));
+    const before = cancel.mock.callCount();
+    unmount();
+    assert.equal(cancel.mock.callCount(), before + 1);
+  });
+
   it("keeps the inner stream during calm idle without waking the other effects", () => {
     const { container, rerender } = render(<VoiceOrb state="ready" calmIdle />);
     assert.ok(container.querySelector(".voice-glass-idle .voice-silk"));

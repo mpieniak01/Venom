@@ -1044,17 +1044,19 @@ html[data-theme="venom-light"] body::after {
     radial-gradient(circle at 80% 54%, #9984ffb0, transparent 46%),
     radial-gradient(circle at 52% 85%, #00ccff77, transparent 48%);
 }
-.voice-silk { transition: transform 95ms linear; }
-.voice-silk svg { width: 100%; height: 100%; transform: rotate(-24deg); }
-.voice-silk svg + svg { transform: rotate(164deg); opacity: .7; }
+.voice-silk { rotate: -17deg; transition: transform 95ms linear; }
+.voice-silk svg { width: 200%; height: 100%; }
+.voice-silk svg + svg { opacity: .7; transform: translateX(-24%); }
+@keyframes voice-stream {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
 @keyframes voice-wave {
   0% { transform: scale(.78); opacity: 0; }
   38% { opacity: 1; }
   100% { transform: scale(1.23); opacity: 0; }
 }
 @keyframes voice-current-turn { to { transform: rotate(1turn); } }
-@keyframes voice-drift { to { transform: translateY(9%) rotate(-4deg); } }
-@keyframes voice-counter { to { transform: translateY(-7%) rotate(194deg); } }
 @media (prefers-reduced-motion: no-preference) {
   .animate-orb-particle-rise { animation: orb-particle-rise 3.8s ease-out infinite; }
   .voice-orbit {
@@ -1076,8 +1078,14 @@ html[data-theme="venom-light"] body::after {
       -32px 66px #fffa, -56px -45px #fffa, 76px -15px #fff9;
   }
   .voice-glass-live .voice-current { animation: voice-current-turn 14s linear infinite; }
-  .voice-glass-live .voice-silk svg { animation: voice-drift 3.1s ease-in-out infinite alternate; }
-  .voice-glass-live .voice-silk svg + svg { animation-name: voice-counter; animation-duration: 4.7s; }
+  .voice-glass-live .voice-silk svg { animation: voice-stream 2.4s linear infinite; }
+  .voice-glass-live .voice-silk svg + svg {
+    animation-duration: 3.7s;
+    animation-direction: reverse;
+    animation-delay: -1.9s;
+  }
+  /* One ribbon, 30 updates/sec even on high-refresh displays. */
+  .voice-glass-idle .voice-silk svg:first-child { animation: voice-stream 6s steps(180) infinite; }
   [data-flow="thinking"] .voice-current { animation-duration: 5s; }
   [data-glass="true"][data-flow="recording"] .animate-orb-ripple { animation-direction: reverse; }
   [data-glass="true"] .animate-orb-ripple {

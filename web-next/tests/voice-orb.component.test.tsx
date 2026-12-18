@@ -478,6 +478,20 @@ describe("VoiceOrb", () => {
 });
 
 describe("glass orb", () => {
+  it("keeps the inner stream during calm idle without waking the other effects", () => {
+    const { container, rerender } = render(<VoiceOrb state="ready" calmIdle />);
+    assert.ok(container.querySelector(".voice-glass-idle .voice-silk"));
+    assert.equal(container.querySelector(".animate-orb-breath, .animate-orb-fluid-idle, .voice-orbit"), null);
+    rerender(<VoiceOrb state="ready" calmIdle reducedMotion />);
+    assert.ok(container.querySelector(".voice-glass-still"));
+    rerender(<VoiceOrb state="ready" calmIdle disabled />);
+    assert.ok(container.querySelector(".voice-glass-still"));
+    rerender(<VoiceOrb state="thinking" />);
+    assert.ok(container.querySelector(".voice-glass-live"));
+    rerender(<VoiceOrb state="ready" />);
+    assert.ok(container.querySelector(".voice-glass-idle"));
+  });
+
   it("switches direction and responds only to the active audio source", () => {
     const { container, rerender } = render(<VoiceOrb state="recording" inputLevel={0.5} outputLevel={1} />);
     const silk = () => container.querySelector<HTMLElement>(".voice-silk")?.style.transform;

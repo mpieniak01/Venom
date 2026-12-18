@@ -422,6 +422,7 @@ type VoiceOrbProps = Readonly<{
   outputLevel?: number;
   disabled?: boolean;
   reducedMotion?: boolean;
+  calmIdle?: boolean;
   label?: string;
   effectsConfig?: OrbEffectsConfig;
   micAnalyserRef?: RefObject<AnalyserNode | null>;
@@ -563,7 +564,7 @@ type VoiceOrbSceneProps = Readonly<{
   coreAnimation: string;
   blobClass: string;
   flashClass: string;
-  showAmbientMotion: boolean;
+  glassMotion: GlassMotion;
   showParticles: boolean;
   particles: ReturnType<typeof useOrbParticles>;
   particleColor: string;
@@ -571,26 +572,40 @@ type VoiceOrbSceneProps = Readonly<{
   metricsRef: RefObject<OrbMetrics> | undefined;
 }>;
 
-// Reuse fixed Bézier ribbons. Only the enclosing layers move with speech.
-const filaments = Array.from({ length: 14 }, (_, i) => (
-  <path
-    key={i}
-    d={`M-8 54 C28 ${-12 + i * 4} 64 ${120 - i * 3} 108 37`}
-    strokeOpacity={i === 0 ? 0.9 : 0.28}
-    strokeWidth={i === 0 ? 1 : 0.5}
-  />
-));
+type GlassMotion = "still" | "idle" | "live";
 
-function OrbGlass({ moving, level }: Readonly<{ moving: boolean; level: number }>) {
+// Two identical periods with matching tangents let CSS scroll by one period
+// without rebuilding SVG paths or reversing direction at the loop boundary.
+const filaments = Array.from({ length: 14 }, (_, i) => {
+  const y = 47 + i * 0.55;
+  const amplitude = 20 - i * 1.15;
+  const period = `c16 ${-amplitude} 34 ${-amplitude} 50 0 s34 ${amplitude} 50 0`;
   return (
-    <div aria-hidden="true" className={`voice-glass ${moving ? "voice-glass-live" : ""}`}>
+    <path
+      key={i}
+      d={`M0 ${y} ${period} ${period}`}
+      strokeOpacity={i === 0 ? 0.9 : 0.28}
+      strokeWidth={i === 0 ? 1 : 0.5}
+    />
+  );
+});
+
+function OrbGlass({ motion, level }: Readonly<{ motion: GlassMotion; level: number }>) {
+  return (
+    <div aria-hidden="true" className={`voice-glass voice-glass-${motion}`}>
       <div className="voice-current" />
       <div className="voice-silk" style={{ transform: `scaleY(${1 + level * 0.5})` }}>
-        <svg viewBox="0 0 100 100" fill="none" stroke="white">{filaments}</svg>
-        <svg viewBox="0 0 100 100" fill="none" stroke="white">{filaments}</svg>
+        <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
+        <svg viewBox="0 0 200 100" fill="none" stroke="white">{filaments}</svg>
       </div>
     </div>
   );
+}
+
+function getGlassMotion(state: VoiceOrbState, reducedMotion: boolean): GlassMotion {
+  if (reducedMotion) return "still";
+  if (state === "ready") return "idle";
+  return isOrbActive(state) || state === "stt" || state === "thinking" ? "live" : "still";
 }
 
 function VoiceOrbScene({
@@ -614,7 +629,7 @@ function VoiceOrbScene({
   coreAnimation,
   blobClass,
   flashClass,
-  showAmbientMotion,
+  glassMotion,
   showParticles,
   particles,
   particleColor,
@@ -722,7 +737,7 @@ function VoiceOrbScene({
             : "transform 80ms linear, background-color 300ms, border-radius 400ms ease-in-out",
         }}
       >
-        {cfg.glassCore && <OrbGlass moving={showAmbientMotion && effectiveState !== "error" && effectiveState !== "complete"} level={noAnim ? 0 : audioLevel} />}
+        {cfg.glassCore && <OrbGlass motion={glassMotion} level={noAnim ? 0 : audioLevel} />}
         {cfg.coreTexture && (
           <div
             className="pointer-events-none absolute inset-0"
@@ -785,6 +800,7 @@ export function VoiceOrb({
   outputLevel: outputLevelProp,
   disabled = false,
   reducedMotion = false,
+  calmIdle = false,
   label,
   effectsConfig,
   micAnalyserRef,
@@ -793,7 +809,7 @@ export function VoiceOrb({
 }: VoiceOrbProps) {
   const effectiveState: VoiceOrbState = disabled ? "offline" : state;
   const visual = ORB_VISUALS[effectiveState];
-  const noAnim = reducedMotion;
+  const noAnim = reducedMotion || calmIdle;
   const cfg = effectsConfig ?? {
     glassCore: true,
     ripple: true,
@@ -829,14 +845,10 @@ export function VoiceOrb({
   const particles = useOrbParticles(effectiveState);
   const { flashClass, showBurst, burstKey } = useOrbTransitionEffects(effectiveState, cfg.transitions, noAnim);
   const showMetricsBars = shouldRenderOrbMetricsBars(Boolean(cfg.orbMetricsBars && metricsRef), effectiveState, noAnim);
-  const showAmbientMotion = !noAnim && effectiveState !== "ready" && effectiveState !== "offline";
 
   const coreScale = noAnim ? 1 : 1 + Math.min(1, audioLevel) * (cfg.glassCore ? 0.14 : 0.35);
   const hasMotion = coreScale !== 1;
-  const ringAnimation =
-    !noAnim && (effectiveState === "ready" || showAmbientMotion)
-      ? getMotionClass(noAnim, visual.ringAnimation)
-      : "";
+  const ringAnimation = getMotionClass(noAnim, visual.ringAnimation);
   const coreAnimation = getMotionClass(noAnim, visual.coreAnimation);
   const blobClass = showBlob ? "animate-orb-blob" : "";
   const rippleColors = RIPPLE_COLORS[effectiveState];
@@ -872,7 +884,7 @@ export function VoiceOrb({
         coreAnimation={coreAnimation}
         blobClass={blobClass}
         flashClass={flashClass}
-        showAmbientMotion={showAmbientMotion}
+        glassMotion={getGlassMotion(effectiveState, reducedMotion)}
         showParticles={showParticles}
         particles={particles}
         particleColor={particleColor}

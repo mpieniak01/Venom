@@ -1891,6 +1891,7 @@ type VoiceCommandCenterViewState = Readonly<{
   visualOrbState: VoiceOrbState;
   effectiveEffectsConfig: ReturnType<typeof useOrbEffectsConfig>;
   orbReducedMotion: boolean;
+  orbCalmIdle: boolean;
   metricsRef: ReturnType<typeof useOrbMetrics> | null;
   recordingButtonClass: string;
   recordingButtonLabel: string;
@@ -2006,7 +2007,8 @@ function buildVoiceCommandCenterViewState(params: {
   const effectiveOrbState = resolveDiagnosticOrbState(orbState, renderDiagnostics);
   const visualOrbState = resolveVisualVoiceOrbState(effectiveOrbState, effectiveTranscription);
   const effectiveEffectsConfig = applyOrbDiagnosticProfile(effectsConfig, renderDiagnostics);
-  const orbReducedMotion = reducedMotion || !pageVisible || shouldUseOrbCalmIdle(effectiveOrbState, pageVisible, orbActivityWindow);
+  const orbReducedMotion = reducedMotion || !pageVisible;
+  const orbCalmIdle = shouldUseOrbCalmIdle(effectiveOrbState, pageVisible, orbActivityWindow);
   const metricsEnabled =
     renderDiagnostics.metricsEnabled &&
     pageVisible &&
@@ -2047,6 +2049,7 @@ function buildVoiceCommandCenterViewState(params: {
     visualOrbState,
     effectiveEffectsConfig,
     orbReducedMotion,
+    orbCalmIdle,
     metricsRef: metricsRefValue,
     recordingButtonClass,
     recordingButtonLabel,
@@ -3377,6 +3380,7 @@ function VoiceCommandCenterPanel({
               isSpeechPlaying={playbackState === "playing"}
               effectsConfig={viewState.effectiveEffectsConfig}
               reducedMotion={viewState.orbReducedMotion}
+              calmIdle={viewState.orbCalmIdle}
               audioEnabled={viewState.effectiveAudioEnabled}
               micAnalyserRef={analyserRef}
               ttsAnalyserRef={ttsAnalyserRef}

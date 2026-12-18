@@ -19,6 +19,7 @@ type OrbZoneProps = Readonly<{
   isSpeechPlaying: boolean;
   effectsConfig: OrbEffectsConfig;
   reducedMotion: boolean;
+  calmIdle?: boolean;
   audioEnabled: boolean;
   micAnalyserRef: RefObject<AnalyserNode | null>;
   ttsAnalyserRef: RefObject<AnalyserNode | null>;
@@ -49,6 +50,7 @@ export function OrbZone({
   isSpeechPlaying,
   effectsConfig,
   reducedMotion,
+  calmIdle = false,
   audioEnabled,
   micAnalyserRef,
   ttsAnalyserRef,
@@ -99,7 +101,7 @@ export function OrbZone({
             role="user"
             text={transcription}
             orbState={orbState}
-            reducedMotion={reducedMotion}
+            reducedMotion={reducedMotion || calmIdle}
             emptyLabel={t("voice.status.waitingForVoiceCommand")}
           />
         </div>
@@ -114,6 +116,7 @@ export function OrbZone({
                 state={orbState}
                 disabled={!audioEnabled}
                 reducedMotion={reducedMotion}
+                calmIdle={calmIdle}
                 label={orbLabel}
                 effectsConfig={effectsConfig}
                 micAnalyserRef={micAnalyserRef}
@@ -139,7 +142,7 @@ export function OrbZone({
             role="assistant"
             text={response}
             orbState={orbState}
-            reducedMotion={reducedMotion}
+            reducedMotion={reducedMotion || calmIdle}
             emptyLabel={t("voice.status.noResponseYet")}
           />
         </div>

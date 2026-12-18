@@ -2705,16 +2705,16 @@ function useChunkDiagnostics(open: boolean, dryRun: boolean) {
 }
 
 function useTurnSignal() {
-  const [lastAudioSignal, setSignal] = useState("idle");
+  const [displaySignal, setDisplaySignal] = useState("idle");
   const [waitingForServer, setWaitingForServer] = useState(false);
   const setLastAudioSignal = useCallback<Dispatch<SetStateAction<string>>>((signal) => {
     // A visual reset or a late recording_started cannot acknowledge stop_recording.
     if (typeof signal === "string" && signal !== "recording:started") {
       setWaitingForServer(awaitingTranscription(signal));
     }
-    setSignal(signal);
+    setDisplaySignal(signal);
   }, []);
-  return { lastAudioSignal, setLastAudioSignal, waitingForServer };
+  return { lastAudioSignal: displaySignal, setLastAudioSignal, waitingForServer };
 }
 
 function supportsVoiceMultimodal(

@@ -106,9 +106,9 @@
       "version": "1.9.0"
     },
     "fastapi": {
-      "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
-      "url": "https://files.pythonhosted.org/packages/e0/82/45359b62a067409bd929ae8a56b8ed13e5a8c8a61194b3c236920999ab83/fastapi-0.136.3-py3-none-any.whl",
-      "version": "0.136.3"
+      "sha256": "825a8fdd18d7bfcb1b86735e9805c59b7400d55c4060d3df5331b62ae452f004",
+      "url": "https://files.pythonhosted.org/packages/58/ef/bf79bc47e914dfabc56657bb6a2d33340b1faa5a514b0b92e842aa088d1e/fastapi-0.163.2-py3-none-any.whl",
+      "version": "0.163.2"
     },
     "frozenlist": {
       "sha256": "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2",
@@ -401,9 +401,9 @@
       "version": "3.7.0"
     },
     "starlette": {
-      "sha256": "c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6",
-      "url": "https://files.pythonhosted.org/packages/ec/bb/2799cc2ede3ed41131f8975621e7213dfc7ef4acbbaadfa440f32500c370/starlette-1.3.1-py3-none-any.whl",
-      "version": "1.3.1"
+      "sha256": "8cb07cbf96149c297a2fd9221b9c1e37e4d1e5a2878945ce86f8bf97ef5b1c5b",
+      "url": "https://files.pythonhosted.org/packages/f5/7c/92b0be7eacda6dc3203ae60091364d0ef3413cf7741c9ce039e3c413f142/starlette-1.11.0-py3-none-any.whl",
+      "version": "1.11.0"
     },
     "tenacity": {
       "sha256": "6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55",
@@ -471,15 +471,15 @@
       "version": "1.25.1"
     }
   },
-  "lock_sha256": "70eb2d11e4d6666c8541a85a02acee558827aa7c8771e74bfa4cb4e049c3b434",
+  "lock_sha256": "64f07df40a75952440c56fc524372c8260963374917afc6956c7c40b15b75de9",
   "platform": {
     "machine": "x86_64",
     "python": "3.14",
     "system": "Linux"
   },
-  "policy_sha256": "ccec1e3852e410ece9f89c002e7bd2c97109fc572d944e2c389c633e5ece3cdf",
+  "policy_sha256": "48abc35d06b65b7d38e5d56df550ee7b6ed59403797f6b929ea22104fa72377a",
   "profile": "light",
-  "profile_policy_sha256": "c3226246d449fb867a79fcd6cc5d269991923fbc94d278cc9ba0dd39219d9e77",
+  "profile_policy_sha256": "14c84c233a44151c3ee3cd1d4941bf62021fb80b59e4679c516dab9b1d209e11",
   "qualification": "RESOLVED_ONLY",
   "resolver": {
     "name": "pip",

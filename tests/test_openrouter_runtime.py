@@ -702,7 +702,17 @@ def test_isolated_rejects_before_dispatch(configured, monkeypatch, change, tmp_p
 )
 def test_isolated_preserves_payload_and_receipts(configured, monkeypatch, failure):
     core, ledger, _ = configured
+    from venom_core.services import remote_provider_control, vast_chat_runtime
+
     rt.clear_selection()
+    monkeypatch.setattr(vast_chat_runtime, "selection", lambda: {"model": "offline"})
+    enabled = remote_provider_control.enabled
+    monkeypatch.setattr(
+        remote_provider_control,
+        "enabled",
+        lambda server, *args, **kwargs: server != vast_chat_runtime.SERVER
+        and enabled(server, *args, **kwargs),
+    )
     monkeypatch.setattr(SETTINGS, "SIMPLE_MODE_SYSTEM_PROMPT", "never in isolated call")
     args = _isolated_args()
     quote = chat.quote_isolated(**args)
@@ -822,6 +832,23 @@ def test_lower_isolated_limit_keeps_direct_budget(configured):
     validated = rt._catalog_row(row, data["pricing_as_of"], core)
     assert validated["isolated_output_limit"] == 128
     assert validated["max_output_tokens"] == 1024
+
+
+@pytest.mark.asyncio
+async def test_http_headers_survive_caller_cancellation_and_short_deadline(monkeypatch):
+    async def cancel(response):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(chat, "_http_diagnostic", cancel)
+    response = httpx.Response(404)
+    state = {}
+    deadline = asyncio.get_running_loop().time() + 90
+    with pytest.raises(asyncio.CancelledError):
+        await chat._check_response(response, state, deadline)
+    assert state["http_error"] == {"http_status": 404}
+    now = asyncio.get_running_loop().time()
+    with pytest.raises(chat._UpstreamRejection):
+        await chat._check_response(response, {}, now)
 
 
 def test_http_diagnostic_excludes_raw_provider_data():

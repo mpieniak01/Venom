@@ -19,7 +19,13 @@ if ! command -v systemd-run >/dev/null || ! systemctl --user show-environment >/
   echo "[memory] WARNING: user systemd unavailable, running without a memory scope" >&2
   exec "$@"
 fi
+# Probe the same scope properties without ever retrying the actual command.
+limits=(-p MemoryMax="$limit" -p MemorySwapMax=0 -p OOMPolicy=kill)
+if ! systemd-run --user --scope --quiet --collect "${limits[@]}" -- /usr/bin/true >/dev/null; then
+  echo "[memory] WARNING: scope properties unavailable, running without a memory scope" >&2
+  exec "$@"
+fi
 unit="venom-$role-$$.scope"
 echo "[memory] $unit: RAM=$limit swap=0" >&2
 exec systemd-run --user --scope --quiet --collect --unit="$unit" \
-  -p MemoryMax="$limit" -p MemorySwapMax=0 -p OOMPolicy=kill -- "$@"
+  "${limits[@]}" -- "$@"

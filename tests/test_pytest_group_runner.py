@@ -168,7 +168,10 @@ def test_all_skipped_group_fails_the_gate(fake_checkout: Path):
 def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
     wrapper = RUNNER.parent / "dev/wsl_memory_scope.sh"
     for name, body in (
-        ("systemd-run", 'printf "%s\\n" "$@"'),
+        (
+            "systemd-run",
+            'if [[ "${!#}" == /usr/bin/true ]]; then exit "${NO_SCOPE:-0}"; fi; printf "%s\\n" "$@"',
+        ),
         ("systemctl", 'exit "${NO_MANAGER:-0}"'),
         ("grep", 'exit "$INSIDE_TEST"'),
     ):
@@ -191,5 +194,6 @@ def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
         dict(INSIDE_TEST="0"),
         dict(WSL_DISTRO_NAME=""),
         dict(INSIDE_TEST="1", NO_MANAGER="1"),
+        {"INSIDE_TEST": "1", "NO_SCOPE": "1"},
     ):
         assert subprocess.check_output(command, env=env | state, text=True) == "a b"

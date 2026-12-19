@@ -390,7 +390,9 @@ async def _active_request(
         ):
             from venom_core.services.vast_chat_runtime import preflight
 
-            await preflight()
+            # OpenRouter validates its own route, independent of global VAST selection.
+            if provider != "openrouter":
+                await preflight()
             if expected_runtime_id is not None or expected_config_hash is not None:
                 from venom_core.services.llm_runtime_selection import (
                     get_active_llm_runtime,

@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import time
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, suppress
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -365,26 +365,31 @@ def _provider_retry_delay(error: object) -> int | None:
     return None
 
 
-async def _check_response(response: httpx.Response, state: dict[str, Any]) -> None:
-    if response.status_code != 200:
-        try:
-            async with asyncio.timeout(2.0):
+async def _check_response(
+    response: httpx.Response, state: dict[str, Any], deadline: float
+) -> None:
+    if response.status_code == 200:
+        return
+    state["http_error"] = {"http_status": response.status_code}
+    # Keep header evidence even if body reading is cancelled by the caller.
+    now = asyncio.get_running_loop().time()
+    if deadline - now > 0.05:
+        with suppress(httpx.HTTPError, TimeoutError):
+            async with asyncio.timeout_at(min(now + 2.0, deadline - 0.05)):
                 state["http_error"] = await _http_diagnostic(response)
-        except (httpx.HTTPError, TimeoutError):
-            state["http_error"] = {"http_status": response.status_code}
     if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
         response.status_code == 429
         and _provider_retry_delay(state.get("http_error")) is not None
     ):
         raise _UpstreamRejection(response.status_code)
-    if response.status_code != 200:
-        raise HTTPException(502, "openrouter_http_" + str(response.status_code))
+    raise HTTPException(502, "openrouter_http_" + str(response.status_code))
 
 
 async def _upstream(turn, state):
+    deadline = asyncio.get_running_loop().time() + 90
     decoder = turn["core"].SSEDecoder()
     async with (
-        asyncio.timeout(90),
+        asyncio.timeout_at(deadline),
         client_factory(
             timeout=httpx.Timeout(90.0, connect=10.0), follow_redirects=False
         ) as client,
@@ -398,7 +403,7 @@ async def _upstream(turn, state):
             json=turn["payload"],
         ) as response,
     ):
-        await _check_response(response, state)
+        await _check_response(response, state, deadline)
         async for data in response.aiter_bytes():
             for item in decoder.feed(data):
                 output = _handle_packet(item, turn, state)

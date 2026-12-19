@@ -51,11 +51,14 @@ exclusive lease. A lease is never preempted by a chat or expired by a timer.
 The API supervisor checks the ledger before starting the local model and
 periodically thereafter. It defers startup during exclusive ownership. A
 reconciliation barrier requires an entirely attributable batch of interrupted
-host generations, no lease, no live request and no active switch. Linux process
+host generations or startup operations of a single kind, no lease, no live request and no active switch. Linux process
 lifetime fingerprints distinguish PID reuse. Only registered loopback endpoints
 are eligible. The legacy voice operator records the actual inference transport.
-Missing or conflicting targets require manual verification. Ollama is unloaded and checked for resident models and runner
-processes. Other local daemon workers must already be stopped. Unknown endpoints,
+Missing or conflicting targets require manual verification. Generation recovery unloads Ollama and checks for resident models and runner
+processes. For `runtime_startup`, the owner must have exited and the supervisor
+checks for runners without unloading Ollama. Any local Ollama runner can defer
+recovery until the next check in 15 seconds. Mixed startup and generation
+batches require manual verification. Other local daemon workers must already be stopped. Unknown endpoints,
 unverified exits, ambiguous operations and native subprocesses require explicit
 recovery. Automatic reconciliation never cancels a user job or resumes training.
 

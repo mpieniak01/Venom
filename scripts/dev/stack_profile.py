@@ -825,14 +825,19 @@ def component(root: Path, values: dict[str, str], name: str) -> None:
                     raise ValueError("API process exited before readiness")
                 if pid != receipt["pid"] or process_stamp(pid)[0] != receipt["stamp"]:
                     raise ValueError("Original API startup owner changed")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 try:
-                    with urllib.request.urlopen(url, timeout=1) as response:
-                        if response.status == 200:
+                    with urllib.request.urlopen(
+                        url, timeout=min(1, remaining)
+                    ) as response:
+                        if response.status == 200 and time.monotonic() < deadline:
                             print("API ready")
                             return
                 except (OSError, urllib.error.URLError):
                     pass
-                time.sleep(0.2)
+                time.sleep(max(0, min(0.2, deadline - time.monotonic())))
             raise ValueError("API readiness timeout")
         except BaseException:
             from scripts.dev.startup_rollback import rollback_api

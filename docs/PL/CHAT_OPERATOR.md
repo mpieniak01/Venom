@@ -369,6 +369,8 @@ Przy włączonej kontroli dostępu do silnika czat, głos, benchmarki i zmiany m
 
 Nadzorca może automatycznie odzyskać silnik, jeśli potwierdzi, że przerwane operacje należą do skonfigurowanego lokalnego endpointu i wszystkie aktywne żądania się zakończyły. Użyj **Recover LLM**, gdy endpoint lub właściciel wymaga ręcznej weryfikacji. Dev i preprod zachowują kwarantannę dla generowania bez przypisanego endpointu. [Kwarantanna i odzyskiwanie runtime](../RUNTIME_ADMISSION.md)
 
+Po przerwaniu `runtime_startup` nadzorca musi potwierdzić zakończenie procesu właściciela. Sprawdza procesy robocze bez wyładowania modelu Ollama. Aktywny proces na innym lokalnym endpoincie może opóźnić odzyskanie, bo kontrola obejmuje cały host. Nadzorca ponawia ją po 15 sekundach. Mieszane grupy operacji startu i generowania wymagają ręcznej weryfikacji.
+
 ### Diagnostyka Full
 
 W trybie Normal użyj **Sprawdź Venoma**, **Sprawdź Rider-Pi** lub **Sprawdź Venoma i Rider-Pi**. Odczyt wymaga dostępu operatora. Raport podaje źródło, czas pomiaru, zakres odczytu i następny krok. Końcówka logu jest ograniczona do 16 KiB. Raport zawiera liczniki ostrzeżeń i błędów.

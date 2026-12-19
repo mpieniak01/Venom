@@ -421,7 +421,7 @@ def test_success_or_legacy_start_never_retires_preexisting_engines(
         rollback.run_start_stack(tmp_path, {}, None)
 
 
-@pytest.mark.parametrize("ready_after", [18, 90])
+@pytest.mark.parametrize("ready_after", [18, 90, 59.5])
 def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_after):
     from contextlib import nullcontext
     from unittest.mock import Mock
@@ -437,6 +437,9 @@ def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_aft
     def status(url, timeout):
         if now < ready_after:
             raise ConnectionRefusedError
+        if ready_after == 59.5:
+            assert 0 < timeout <= 60 - now < 1
+            sleep(timeout + 0.1)
         return nullcontext(SimpleNamespace(status=200))
 
     monkeypatch.setattr(sp, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
@@ -450,7 +453,7 @@ def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_aft
     retire = Mock()
     monkeypatch.setattr(rollback, "rollback_api", retire)
     values = {"API_PROXY_TARGET": "http://127.0.0.1:8820"}
-    if ready_after < 60:
+    if ready_after == 18:
         sp.component(tmp_path, values, "api")
         retire.assert_not_called()
     else:

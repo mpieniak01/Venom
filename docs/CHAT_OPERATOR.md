@@ -369,6 +369,8 @@ With runtime admission enabled, chat, voice, benchmarks and model changes share 
 
 When the supervisor verifies an interrupted batch belongs to a configured local endpoint and all active work has drained, it can recover the runtime automatically. Use **Recover LLM** when the endpoint or owner needs manual verification. Dev and preprod retain quarantine for unattributed generation. [Runtime admission and recovery](RUNTIME_ADMISSION.md)
 
+After an interrupted `runtime_startup`, the supervisor must verify that the owner process exited. It checks the workers without unloading Ollama. A runner on another local endpoint can delay recovery because this check covers the entire host. The supervisor retries after 15 seconds. Mixed batches of startup and generation operations require manual verification.
+
 ### Full diagnostics
 
 In Normal, use **Check Venom**, **Check Rider-Pi**, or **Check Venom and Rider-Pi**. Operator access is required for reads. The report includes sources, observation times, available sections, and a next step. The Venom log sample is limited to 16 KiB.

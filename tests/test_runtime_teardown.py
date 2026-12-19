@@ -421,6 +421,87 @@ def test_success_or_legacy_start_never_retires_preexisting_engines(
         rollback.run_start_stack(tmp_path, {}, None)
 
 
+def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+    from threading import Event
+    from time import monotonic
+
+    entered, release, finished = Event(), Event(), Event()
+
+    def stalled(url, timeout):
+        entered.set()
+        release.wait()
+        finished.set()
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", stalled)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        try:
+            probe = executor.submit(
+                lambda: sp._api_ready_before("http://localhost", monotonic() + 2)
+            )
+            assert entered.wait(4)
+            assert not probe.result(timeout=5)
+            assert not finished.is_set()
+        finally:
+            release.set()
+    assert finished.wait(2)
+    assert not sp._api_ready_before("http://localhost", monotonic() - 1)
+
+
+def test_api_readiness_propagates_unexpected_failure(monkeypatch):
+    def invalid(url, timeout):
+        raise ValueError("invalid URL")
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", invalid)
+    deadline = sp.time.monotonic() + 2
+    with pytest.raises(ValueError, match="invalid URL"):
+        sp._api_ready_before("bad", deadline)
+
+
+@pytest.mark.parametrize("ready_after", [18, 90, 59.5])
+def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_after):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from scripts.dev import startup_rollback as rollback
+
+    now = 0.0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def status(url, timeout):
+        if now < ready_after:
+            raise ConnectionRefusedError
+        if ready_after == 59.5:
+            assert 0 < timeout <= 60 - now < 1
+            sleep(timeout + 0.1)
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(sp, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(sp, "preflight", lambda *_: None)
+    monkeypatch.setattr(sp, "owned_pid", lambda *_, reuse=False: None if reuse else 42)
+    monkeypatch.setattr(sp, "running", lambda _: True)
+    monkeypatch.setattr(sp, "process_stamp", lambda _: ("start",))
+    receipt = {"pid": 42, "stamp": "start"}
+    monkeypatch.setattr(sp, "spawn_api", lambda *_: receipt)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", status)
+    retire = Mock()
+    monkeypatch.setattr(rollback, "rollback_api", retire)
+    values = {"API_PROXY_TARGET": "http://127.0.0.1:8820"}
+    if ready_after == 18:
+        sp.component(tmp_path, values, "api")
+        retire.assert_not_called()
+    else:
+        with pytest.raises(ValueError, match="API readiness timeout"):
+            sp.component(tmp_path, values, "api")
+        assert 60 <= now < 61
+        retire.assert_called_once_with(tmp_path, values, receipt)
+
+
 @pytest.mark.parametrize("current_pid", [None, 43])
 def test_component_failure_rolls_back_original_spawn_never_current_pid(
     tmp_path, monkeypatch, current_pid

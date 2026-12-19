@@ -1570,7 +1570,10 @@ async def _ensure_local_llm_ready() -> None:
 
     admission = get_runtime_admission()
     with admission.operation(
-        kind="runtime_startup", mutation=True, confirm_quiescent=lambda: True
+        kind="runtime_startup",
+        runtime_identity=getattr(runtime, "runtime_id", None),
+        mutation=True,
+        confirm_quiescent=lambda: True,
     ):
         await _synchronize_startup_local_model(runtime)
     await _start_local_runtime_if_needed(runtime)

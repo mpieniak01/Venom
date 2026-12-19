@@ -31,6 +31,7 @@ _GENERATIONS = _LLM_RECOVERY_KINDS - {
     "llm_cleanup",
 }
 _PROBE_TIMEOUT = 15
+_STARTUP = frozenset({"runtime_startup"})
 
 
 def _no_ollama_runner() -> bool:
@@ -101,7 +102,7 @@ def _worker_absent(provider: str) -> bool:
     return True
 
 
-async def _verify(targets: set[tuple[str, str]]) -> bool:
+async def _verify(targets: set[tuple[str, str]], *, unload: bool = True) -> bool:
     # Never stop a running vLLM or multi-runtime service in the background.
     for provider, endpoint in targets:
         if provider != "ollama" and (
@@ -111,7 +112,7 @@ async def _verify(targets: set[tuple[str, str]]) -> bool:
             return False
     ollama = [endpoint for provider, endpoint in targets if provider == "ollama"]
     for endpoint in ollama:
-        if await _listening(endpoint):
+        if unload and await _listening(endpoint):
             await _unload_ollama(endpoint)
     return not ollama or await asyncio.to_thread(_no_ollama_runner)
 
@@ -135,17 +136,23 @@ async def reconcile(controller: Any) -> str:
     with admission.operation(
         kind="llm_cleanup", mutation=True, _cleanup=True, confirm_quiescent=lambda: True
     ):
-        pending = admission.recovery_targets(_GENERATIONS)
+        # Startup only synchronizes model metadata. Verify its abandoned
+        # process and idle worker without unloading a running model. Never
+        # combine this recovery with a batch of interrupted generations.
+        pending = admission.recovery_targets(_STARTUP)
+        kinds = _STARTUP if pending else _GENERATIONS
+        if not pending:
+            pending = admission.recovery_targets(_GENERATIONS)
         if not pending:
             return "manual_verification_required"
         matched = _targets(controller, pending)
         if pending != matched.keys():
             return "unknown_target"
         async with asyncio.timeout(_PROBE_TIMEOUT):
-            verified = await _verify(set(matched.values()))
+            verified = await _verify(set(matched.values()), unload=kinds != _STARTUP)
         if verified and admission.recover(
             confirm_quiescent=lambda: verified,
-            allowed_operation_kinds=_GENERATIONS,
+            allowed_operation_kinds=kinds,
             verified_runtime_ids=pending,
         ):
             return "recovered"

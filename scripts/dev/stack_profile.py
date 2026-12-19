@@ -816,7 +816,10 @@ def component(root: Path, values: dict[str, str], name: str) -> None:
         receipt = spawn_api(root, values)
         url = values["API_PROXY_TARGET"] + "/api/v1/system/status"
         try:
-            for _ in range(60):
+            # A refused connection returns immediately. Counting attempts
+            # gave a cold API only 12 seconds before forced rollback.
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
                 pid = owned_pid(root, values, "PID_FILE")
                 if pid is None or not running(pid):
                     raise ValueError("API process exited before readiness")
@@ -828,7 +831,8 @@ def component(root: Path, values: dict[str, str], name: str) -> None:
                             print("API ready")
                             return
                 except (OSError, urllib.error.URLError):
-                    time.sleep(0.2)
+                    pass
+                time.sleep(0.2)
             raise ValueError("API readiness timeout")
         except BaseException:
             from scripts.dev.startup_rollback import rollback_api

@@ -421,6 +421,45 @@ def test_success_or_legacy_start_never_retires_preexisting_engines(
         rollback.run_start_stack(tmp_path, {}, None)
 
 
+@pytest.mark.parametrize("ready_after", [18, 90])
+def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_after):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from scripts.dev import startup_rollback as rollback
+
+    now = 0.0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def status(url, timeout):
+        if now < ready_after:
+            raise ConnectionRefusedError
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(sp, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(sp, "preflight", lambda *_: None)
+    monkeypatch.setattr(sp, "owned_pid", lambda *_, reuse=False: None if reuse else 42)
+    monkeypatch.setattr(sp, "running", lambda _: True)
+    monkeypatch.setattr(sp, "process_stamp", lambda _: ("start",))
+    receipt = {"pid": 42, "stamp": "start"}
+    monkeypatch.setattr(sp, "spawn_api", lambda *_: receipt)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", status)
+    retire = Mock()
+    monkeypatch.setattr(rollback, "rollback_api", retire)
+    values = {"API_PROXY_TARGET": "http://127.0.0.1:8820"}
+    if ready_after < 60:
+        sp.component(tmp_path, values, "api")
+        retire.assert_not_called()
+    else:
+        with pytest.raises(ValueError, match="API readiness timeout"):
+            sp.component(tmp_path, values, "api")
+        assert 60 <= now < 61
+        retire.assert_called_once_with(tmp_path, values, receipt)
+
+
 @pytest.mark.parametrize("current_pid", [None, 43])
 def test_component_failure_rolls_back_original_spawn_never_current_pid(
     tmp_path, monkeypatch, current_pid

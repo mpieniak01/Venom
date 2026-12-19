@@ -1750,6 +1750,36 @@ async def test_reconcile_after_api_crash_checks_runner_and_alias(
 
 
 @pytest.mark.asyncio
+async def test_supervisor_recovers_identified_dead_startup_only(admission, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import runtime_supervisor as supervisor
+
+    controller = _recovery_controller()
+    unload = AsyncMock()
+    monkeypatch.setattr(supervisor, "_unload_ollama", unload)
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: False)
+    with (
+        pytest.raises(TimeoutError),
+        admission.operation(
+            kind="runtime_startup", runtime_identity="ollama@http://localhost:11434"
+        ),
+    ):
+        raise TimeoutError
+    assert await supervisor.check_runtime(controller) == "manual_verification_required"
+    with admission._transaction() as db:
+        db.execute(
+            "UPDATE operation SET uncertain=0,process_identity='previous-process'"
+        )
+    assert await supervisor.check_runtime(controller) == "worker_not_idle"
+    assert admission.snapshot()["active_operations"] == 1
+    monkeypatch.setattr(supervisor, "_no_ollama_runner", lambda: True)
+    assert await supervisor.check_runtime(controller) == "recovered"
+    assert admission.snapshot()["status"] == "available"
+    unload.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_supervisor_does_not_unload_unrelated_or_active_work(
     admission, monkeypatch
 ):

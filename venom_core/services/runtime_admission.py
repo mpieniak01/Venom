@@ -938,7 +938,7 @@ class RuntimeAdmission:
                 yield
 
     def recovery_targets(self, allowed: frozenset[str]) -> frozenset[str]:
-        """Only reconcile known interrupted generations inside our cleanup barrier."""
+        """Only reconcile known interrupted work inside our cleanup barrier."""
         with self._transaction() as db:
             ancestor = self._ancestor(db)
             if (
@@ -960,7 +960,7 @@ class RuntimeAdmission:
                 ):
                     return frozenset()
                 if _current_owner(row):
-                    if not row["uncertain"]:
+                    if row["kind"] == "runtime_startup" or not row["uncertain"]:
                         return frozenset()
                 elif not _owner_has_exited(row["pid"], row["process_identity"]):
                     return frozenset()

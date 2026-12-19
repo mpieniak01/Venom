@@ -448,8 +448,9 @@ def test_api_readiness_propagates_unexpected_failure(monkeypatch):
         raise ValueError("invalid URL")
 
     monkeypatch.setattr(sp.urllib.request, "urlopen", invalid)
+    deadline = sp.time.monotonic() + 2
     with pytest.raises(ValueError, match="invalid URL"):
-        sp._api_ready_before("bad", sp.time.monotonic() + 2)
+        sp._api_ready_before("bad", deadline)
 
 
 @pytest.mark.parametrize("ready_after", [18, 90, 59.5])

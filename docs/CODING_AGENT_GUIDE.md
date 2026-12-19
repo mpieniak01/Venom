@@ -21,6 +21,12 @@ Check `git rev-parse --show-toplevel` and `git status --short --branch`. Run the
 
 The explicit executable works across separate shell calls. A worktree may link `.venv` to a shared environment. Check the link before installing or upgrading dependencies. Use the repository's [Linux or WSL2 setup](../README.md#quick-start-on-linux-or-wsl2) for the application profile or `make ci-lite-bootstrap` for a fresh CI-lite environment. For frontend work, run `npm --prefix web-next ci` when dependencies are absent or the lockfile has changed, and follow any additional install requirement in CI.
 
+### WSL memory isolation
+
+On WSL with systemd the stack runs the API and Web in separate scopes with 5 GiB and 4 GiB RAM limits respectively and no swap. Use `make test-unit` for Python or `make test-web-unit` for the frontend. Each independent test scope gets 4 GiB. Keep parallel runs within the available memory budget.
+
+If startup reports an OOM in `init.scope`, inspect `systemctl status init.scope`, `cat /sys/fs/cgroup/init.scope/memory.events` and `journalctl -k -g 'Out of memory'`. A stopping scope can kill newly started processes. Before restarting WSL, save work in every distribution and check `wsl.exe --list --running` in PowerShell. In the Venom distribution, as the stack owner, run `venom-full status`, `venom-full stack-plan` and `venom-full stack-stop-check STOP_SCOPE=all`. Resolve any ownership or profile mismatch first. After successful checks run `venom-full stop`, stop other workloads and close WSL clients. PowerShell's `wsl.exe --shutdown` stops all distributions including Docker Desktop's backend. Restore the previously active services and profile, then verify stack status and API health. For React tests compare primitive values or use boolean assertions so failure messages do not format entire DOM trees.
+
 ## Validation Workflow
 
 Follow the [testing policy](TESTING_POLICY.md) for daily, PR, and release validation.

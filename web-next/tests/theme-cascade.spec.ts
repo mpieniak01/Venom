@@ -132,7 +132,9 @@ test("compact workflow keeps edge endpoints aligned with the handles", async ({ 
 });
 
 for (const theme of ["venom-dark", "venom-light"]) {
-  test(`keeps compact controls and portals keyboard accessible in ${theme}`, async ({ page }) => {
+  test(`keeps compact controls and portals keyboard accessible in ${theme}`, async ({ page }, testInfo) => {
+    // Cold compilation and two portal transitions share the scenario budget.
+    testInfo.setTimeout(Math.max(testInfo.timeout, 60_000));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route("**/api/v1/config/runtime", route => route.fulfill({ json: { status: "success", config: {} } }));
     await page.goto("/");

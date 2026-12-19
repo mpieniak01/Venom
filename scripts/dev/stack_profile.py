@@ -748,6 +748,9 @@ def spawn_api(root: Path, values: dict[str, str]) -> dict[str, int | str]:
     with Path(values["BACKEND_LOG"]).open("a") as log:
         child = subprocess.Popen(
             [
+                "bash",
+                str(ROOT / "scripts/dev/wsl_memory_scope.sh"),
+                "api",
                 python,
                 str(root / "scripts/llm/with_gpu_libraries.py"),
                 command,
@@ -934,6 +937,58 @@ def check_kept_ollama_compatibility(root: Path, values: Mapping[str, str]) -> No
         )
 
 
+def check_wsl_memory(
+    events: Path = Path("/sys/fs/cgroup/init.scope/memory.events"),
+) -> None:
+    """Detect a poisoned init.scope before starting any services."""
+    if not os.environ.get("WSL_DISTRO_NAME") or not events.is_file():
+        return
+    try:
+        counters = dict(line.split() for line in events.read_text().splitlines())
+        kills = int(counters["oom_kill"])
+    except (OSError, KeyError, ValueError) as exc:
+        raise ValueError(
+            f"Cannot read WSL memory counters from {events}: {exc}"
+        ) from exc
+    if not kills:
+        return
+    try:
+        result = subprocess.run(
+            [
+                "systemctl",
+                "show",
+                "init.scope",
+                "-p",
+                "ActiveState",
+                "-p",
+                "Result",
+                "-p",
+                "TimeoutStopUSec",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(
+            f"WSL init.scope oom_kill={kills}, cannot verify systemd state: {exc}"
+        ) from exc
+    state = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    diagnostic = f"WSL init.scope oom_kill={kills} " + " ".join(
+        result.stdout.splitlines()
+    )
+    if state.get("ActiveState") != "active" or state.get("Result") != "success":
+        raise ValueError(
+            diagnostic
+            + ". Stack startup blocked. Check journalctl -k -g 'Out of memory' "
+            "and follow docs/CODING_AGENT_GUIDE.md#wsl-memory-isolation before restarting WSL."
+        )
+    print(f"Warning: {diagnostic}", file=sys.stderr)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Full/Light in dev/preprod (prod reserved)"
@@ -955,6 +1010,19 @@ def main() -> None:
     parser.add_argument("component_name", nargs="?")
     args = parser.parse_args()
     try:
+        if args.action in {"start", "launch-api"} or (
+            args.action == "component"
+            and args.component_name
+            in {
+                "api",
+                "api-dev",
+                "web",
+                "web-dev",
+                "web-dev-turbo",
+                "web-dev-turbo-debug",
+            }
+        ):
+            check_wsl_memory()
         values = resolve(
             ROOT,
             os.environ,

@@ -1,7 +1,7 @@
 # Frozen release artifacts validated against official PyPI dependency metadata.
 # Profile: full; target: Linux x86_64 / Python 3.14.8
-# Profile policy SHA256: c684cf2a4606d3fe0b824946fc55c87ad65a5c4187317fbf92ddec1e120ae413
-# Policy SHA256: ccec1e3852e410ece9f89c002e7bd2c97109fc572d944e2c389c633e5ece3cdf
+# Profile policy SHA256: e77819006a9230b30f1c7896d59146ebfce28f9d9c0ee1209c0b763655a0b505
+# Policy SHA256: 48abc35d06b65b7d38e5d56df550ee7b6ed59403797f6b929ea22104fa72377a
 # Artifact hashes pin this platform; other platforms need separate qualification.
 --index-url https://pypi.org/simple
 accelerate==1.15.0 \
@@ -84,8 +84,8 @@ docker==7.2.0 \
     --hash=sha256:a3f45fdeb9165e2d25d9a1d02ddf3bc70fb572cf5ebbf9b58558c22caf29b71f
 evdev==2.0.0 \
     --hash=sha256:442fb3f4c8dfc9e61e901133c356220c02d663eca8f34722e0cecdd637eba504
-fastapi==0.136.3 \
-    --hash=sha256:3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620
+fastapi==0.163.2 \
+    --hash=sha256:825a8fdd18d7bfcb1b86735e9805c59b7400d55c4060d3df5331b62ae452f004
 faster-whisper==1.2.1 \
     --hash=sha256:79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7
 filelock==4.2.10 \
@@ -370,8 +370,8 @@ soupsieve==4.0.1 \
     --hash=sha256:2e68cf7dd5a0f29d81f9d485275ccf294e6475f615e211895d91cb81f8614f04
 sse-starlette==3.7.0 \
     --hash=sha256:f1d3136caa12d129284fca3d2ded79bc9af943320b6472712955fea52a6d3eea
-starlette==1.3.1 \
-    --hash=sha256:c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6
+starlette==1.11.0 \
+    --hash=sha256:8cb07cbf96149c297a2fd9221b9c1e37e4d1e5a2878945ce86f8bf97ef5b1c5b
 sympy==1.14.0 \
     --hash=sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
 tavily-python==0.8.5 \

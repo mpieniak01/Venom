@@ -131,6 +131,9 @@ def _catalog_row(row, as_of, core):
     zdr_required = row.get("zdr_required", False)
     if type(zdr_required) is not bool:
         raise ValueError("zdr_policy")
+    isolated = row.get("isolated_output_limit", output)
+    if type(isolated) is not int or not 0 < isolated < context:
+        raise ValueError("isolated_output_limit")
     prices = core.strict_prices(row["pricing"])
     return {
         "id": model,
@@ -140,11 +143,17 @@ def _catalog_row(row, as_of, core):
         "chat_compatible": True,
         "context_length": context,
         "max_output_tokens": output,
+        **({"isolated_output_limit": min(isolated, 768)} if isolated != output else {}),
         "input_price_per_million": str(prices.input_per_million),
         "output_price_per_million": str(prices.output_per_million),
         "request_price": str(prices.request),
         "pricing_as_of": as_of,
         "provider_endpoint": provider,
+        **(
+            {"provider_name": row["provider_name"]}
+            if isinstance(row.get("provider_name"), str)
+            else {}
+        ),
         **({"zdr_required": True} if zdr_required else {}),
         "pricing": row["pricing"],
     }
@@ -204,6 +213,11 @@ def config_hash(model: str) -> str:
     selected = next((row for row in rows if row["id"] == model), None)
     if selected is None:
         raise HTTPException(409, "openrouter_model_unavailable")
+    return route_hash(selected)
+
+
+def route_hash(selected: dict[str, Any]) -> str:
+    model = selected["id"]
     policy = {k: str(v) for k, v in limits().items()}
     value = {
         "model": model,
@@ -221,7 +235,7 @@ def is_enabled() -> bool:
     return enabled(SERVER, SETTINGS.OPENROUTER_ENABLED)
 
 
-def require_ready() -> tuple[str, list[dict[str, Any]]]:
+def require_access() -> None:
     if not is_enabled():
         raise HTTPException(503, "openrouter_disabled")
     if not cloud_allowed():
@@ -229,6 +243,10 @@ def require_ready() -> tuple[str, list[dict[str, Any]]]:
     if not credential():
         raise HTTPException(503, "openrouter_missing_credentials")
     limits()
+
+
+def require_ready() -> tuple[str, list[dict[str, Any]]]:
+    require_access()
     return configured_catalog()
 
 
@@ -363,3 +381,23 @@ def save_request_receipt(request_id: str, value: dict[str, Any]) -> None:
         os.replace(name, folder / (request_id + ".json"))
     finally:
         Path(name).unlink(missing_ok=True)
+
+
+def read_request_receipt(request_id: str) -> tuple[dict[str, Any], float] | None:
+    """Read an accounting receipt and the timestamp of the same committed file."""
+    if len(request_id) != 32 or any(c not in "0123456789abcdef" for c in request_id):
+        return None
+    path = _STATE / "requests" / (request_id + ".json")
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            return None
+        with path.open("rb") as stream:
+            meta = os.fstat(stream.fileno())
+            if meta.st_size > 65536:
+                return None
+            value = json.load(stream)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(value, dict) or value.get("request_id") != request_id:
+        return None
+    return value, meta.st_mtime

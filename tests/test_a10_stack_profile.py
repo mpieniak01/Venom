@@ -840,3 +840,27 @@ def test_stale_expected_owner_rejects_mismatched_identity_pid(
     assert pid_path.exists()
     assert "5678" in receipt.read_text()
     retire.assert_not_called()
+
+
+def test_wsl_oom_preflight(tmp_path, monkeypatch, capsys):
+    events = tmp_path / "memory.events"
+    monkeypatch.setenv("WSL_DISTRO_NAME", "test")
+    systemctl = Mock()
+    monkeypatch.setattr(stack.subprocess, "run", systemctl)
+    stack.check_wsl_memory(events)
+    events.write_text("oom 1\noom_kill 0\n")
+    stack.check_wsl_memory(events)
+    systemctl.assert_not_called()
+    events.write_text("oom_kill 1\n")
+    systemctl.return_value.stdout = "Result=oom-kill\nActiveState=deactivating\n"
+    with pytest.raises(ValueError, match="oom_kill=1.*blocked"):
+        stack.check_wsl_memory(events)
+    systemctl.return_value.stdout = "Result=success\nActiveState=active\n"
+    stack.check_wsl_memory(events)
+    assert "Warning" in capsys.readouterr().err
+    systemctl.side_effect = OSError("unavailable")
+    with pytest.raises(ValueError, match="cannot verify"):
+        stack.check_wsl_memory(events)
+    events.write_text("malformed")
+    with pytest.raises(ValueError, match="Cannot read"):
+        stack.check_wsl_memory(events)

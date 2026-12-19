@@ -62,10 +62,10 @@ test-artifacts-cleanup:
 	fi
 
 test-unit:
-	pytest -k "not performance and not smoke" -m "not (manual_llm or live_model or unsafe_direct_runtime)"
+	bash scripts/dev/wsl_memory_scope.sh test pytest -k "not performance and not smoke" -m "not (manual_llm or live_model or unsafe_direct_runtime)"
 
 test-smoke:
-	pytest -m smoke
+	bash scripts/dev/wsl_memory_scope.sh test pytest -m smoke
 
 test-preprod-readonly-smoke:
 	$(PREPROD_ENV_READONLY) \
@@ -288,19 +288,19 @@ test-duration-audit:
 	@echo "Manual exclusion list: config/pytest-groups/manual-long-running.txt"
 
 test-web-unit:
-	$(NPM) --prefix $(WEB_DIR) run test:unit
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:unit
 
 test-web-voice-runtime-contracts:
-	$(NPM) --prefix $(WEB_DIR) run test:unit:voice-runtime-contracts
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:unit:voice-runtime-contracts
 
 test-web-e2e:
-	$(NPM) --prefix $(WEB_DIR) run test:e2e
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:e2e
 
 test-web-turbo-smoke:
-	$(NPM) --prefix $(WEB_DIR) run test:dev:turbo:smoke
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:dev:turbo:smoke
 
 test-web-turbo-smoke-clean:
-	$(NPM) --prefix $(WEB_DIR) run test:dev:turbo:smoke:clean
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:dev:turbo:smoke:clean
 
 test-all:
 	@overall_start=$$(date +%s); \
@@ -481,7 +481,7 @@ pr-fast-local:
 sonar-reports-backend-new-code: test-fast-coverage
 
 sonar-reports-frontend:
-	$(NPM) --prefix $(WEB_DIR) run test:unit:coverage
+	bash scripts/dev/wsl_memory_scope.sh test $(NPM) --prefix $(WEB_DIR) run test:unit:coverage
 
 sonar-reports: sonar-reports-backend sonar-reports-frontend
 

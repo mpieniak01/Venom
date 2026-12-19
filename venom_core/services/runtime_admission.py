@@ -33,7 +33,10 @@ from uuid import uuid4
 
 from venom_core.config import SETTINGS
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
-from venom_core.services.runtime_queue import RuntimeAdmissionError, RuntimeQueue
+from venom_core.services.runtime_queue import (
+    RuntimeAdmissionError as RuntimeAdmissionError,
+)
+from venom_core.services.runtime_queue import RuntimeQueue
 
 RUNTIME_ADMISSION_API_VERSION = 1
 ACADEMY_TRAINING_OWNER = "academy-experiment"

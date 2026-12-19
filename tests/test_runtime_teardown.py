@@ -427,9 +427,10 @@ def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
     from threading import Event
     from time import monotonic
 
-    release, finished = Event(), Event()
+    entered, release, finished = Event(), Event(), Event()
 
     def stalled(url, timeout):
+        entered.set()
         release.wait()
         finished.set()
         return nullcontext(SimpleNamespace(status=200))
@@ -438,9 +439,10 @@ def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
     with ThreadPoolExecutor(max_workers=1) as executor:
         try:
             probe = executor.submit(
-                lambda: sp._api_ready_before("http://localhost", monotonic() + 0.1)
+                lambda: sp._api_ready_before("http://localhost", monotonic() + 2)
             )
-            assert not probe.result(timeout=3)
+            assert entered.wait(4)
+            assert not probe.result(timeout=5)
             assert not finished.is_set()
         finally:
             release.set()

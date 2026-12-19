@@ -377,19 +377,38 @@ async def _check_response(
         with suppress(httpx.HTTPError, TimeoutError):
             async with asyncio.timeout_at(min(now + 2.0, deadline - 0.05)):
                 state["http_error"] = await _http_diagnostic(response)
-    if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
-        response.status_code == 429
-        and _provider_retry_delay(state.get("http_error")) is not None
+    raise _http_failure(state["http_error"])
+
+
+def _http_failure(info: dict[str, Any]) -> HTTPException:
+    status = info["http_status"]
+    if status in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
+        status == 429 and _provider_retry_delay(info) is not None
     ):
-        raise _UpstreamRejection(response.status_code)
-    raise HTTPException(502, "openrouter_http_" + str(response.status_code))
+        return _UpstreamRejection(status)
+    return HTTPException(502, f"openrouter_http_{status}")
+
+
+_UPSTREAM_SECONDS = 90.0
+
+
+@asynccontextmanager
+async def _upstream_timeout(deadline: float, state: dict[str, Any]):
+    try:
+        async with asyncio.timeout_at(deadline):
+            yield
+    except TimeoutError as exc:
+        # Cleanup can exceed the deadline after a definitive HTTP response.
+        if "http_error" in state:
+            raise _http_failure(state["http_error"]) from exc
+        raise
 
 
 async def _upstream(turn, state):
-    deadline = asyncio.get_running_loop().time() + 90
+    deadline = asyncio.get_running_loop().time() + _UPSTREAM_SECONDS
     decoder = turn["core"].SSEDecoder()
     async with (
-        asyncio.timeout_at(deadline),
+        _upstream_timeout(deadline, state),
         client_factory(
             timeout=httpx.Timeout(90.0, connect=10.0), follow_redirects=False
         ) as client,

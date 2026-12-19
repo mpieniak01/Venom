@@ -851,6 +851,39 @@ async def test_http_headers_survive_caller_cancellation_and_short_deadline(monke
         await chat._check_response(response, {}, now)
 
 
+@pytest.mark.asyncio
+async def test_rate_limit_survives_deadline_during_client_close(
+    configured, monkeypatch
+):
+    core, _, _ = configured
+    state = {}
+    turn = {"core": core, "credential": "test", "payload": {}}
+
+    class SlowClose(httpx.AsyncClient):
+        async def __aexit__(self, *args):
+            await super().__aexit__(*args)
+            await asyncio.sleep(5)
+
+    def rejected(request):
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "9"},
+            json={"error": {"message": "temporarily rate-limited"}},
+        )
+
+    monkeypatch.setattr(
+        chat,
+        "client_factory",
+        lambda **kw: SlowClose(transport=httpx.MockTransport(rejected)),
+    )
+    monkeypatch.setattr(chat, "_UPSTREAM_SECONDS", 0.3)
+    upstream = chat._upstream(turn, state)
+    with pytest.raises(chat._UpstreamRejection) as exc:
+        await anext(upstream)
+    assert exc.value.detail == "openrouter_http_429"
+    assert state["http_error"]["category"] == "provider_rate_limit"
+
+
 def test_http_diagnostic_excludes_raw_provider_data():
     response = httpx.Response(
         429,

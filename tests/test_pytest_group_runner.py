@@ -169,6 +169,7 @@ def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
     wrapper = RUNNER.parent / "dev/wsl_memory_scope.sh"
     for name, body in (
         ("systemd-run", 'printf "%s\\n" "$@"'),
+        ("systemctl", 'exit "${NO_MANAGER:-0}"'),
         ("grep", 'exit "$INSIDE_TEST"'),
     ):
         binary = tmp_path / name
@@ -186,5 +187,9 @@ def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
     assert "MemorySwapMax=0" in flags
     assert "OOMPolicy=kill" in flags
     assert flags[-4:] == ["--", "printf", "%s", "a b"]
-    for state in (dict(INSIDE_TEST="0"), dict(WSL_DISTRO_NAME="")):
+    for state in (
+        dict(INSIDE_TEST="0"),
+        dict(WSL_DISTRO_NAME=""),
+        dict(INSIDE_TEST="1", NO_MANAGER="1"),
+    ):
         assert subprocess.check_output(command, env=env | state, text=True) == "a b"

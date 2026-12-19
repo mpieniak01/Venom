@@ -21,6 +21,7 @@ from venom_core.api.routes import (
     llm_simple,
     memory,
     models_dependencies,
+    openrouter,
     studio_operation_simulation,
     system_config,
     system_deps,
@@ -90,6 +91,21 @@ def studio_routes() -> list[APIRoute]:
 def include_studio_routes(app: FastAPI) -> None:
     selected = APIRouter()
     selected.routes.extend(studio_routes())
+    # Newer FastAPI retains nested routers instead of copying their routes.
+    # Mirror system_llm's include context only when not already flattened.
+    if not any(
+        getattr(r, "path", "").startswith("/api/v1/openrouter/")
+        for r in selected.routes
+    ):
+        nested = APIRouter()
+        for route in openrouter.router.routes:
+            if isinstance(route, APIRoute) and route.methods <= STUDIO_ROUTES.get(
+                system_llm.router.prefix + route.path, frozenset()
+            ):
+                nested.routes.append(route)
+        selected.include_router(
+            nested, prefix=system_llm.router.prefix, tags=system_llm.router.tags
+        )
     app.include_router(selected)
 
 

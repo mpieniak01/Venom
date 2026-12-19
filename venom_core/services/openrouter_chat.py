@@ -284,6 +284,12 @@ def _handle_packet(item, turn, state):
     return None
 
 
+class _PreflightRejection(HTTPException, RuntimeOperationRejection):
+    def __init__(self, status: int, detail: str) -> None:
+        HTTPException.__init__(self, status, detail)
+        RuntimeOperationRejection.__init__(self)
+
+
 class _UpstreamRejection(HTTPException, RuntimeOperationRejection):
     """Bind a pre-stream HTTP rejection to this host operation only."""
 
@@ -379,7 +385,7 @@ async def _upstream(turn, state):
         if response.status_code != 200:
             try:
                 state["http_error"] = await _http_diagnostic(response)
-            except httpx.HTTPError:
+            except (httpx.HTTPError, TimeoutError):
                 state["http_error"] = {"http_status": response.status_code}
         if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
             response.status_code == 429
@@ -500,10 +506,16 @@ async def _execute(request, turn, state):
             ),
         ):
             if turn.get("isolated"):
-                _check_isolated(turn)
+                try:
+                    _check_isolated(turn)
+                    _reserve(turn)
+                except HTTPException as exc:
+                    if exc.detail == "openrouter_reservation_unknown":
+                        raise
+                    raise _PreflightRejection(exc.status_code, exc.detail) from exc
             else:
                 runtime.assert_identity(request)
-            _reserve(turn)
+                _reserve(turn)
             reserved = True
             yield event("cost", cost(turn, None, "pending"))
             yield event(

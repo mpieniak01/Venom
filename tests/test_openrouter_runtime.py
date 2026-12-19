@@ -667,7 +667,18 @@ def _dispatch(args, quote):
 
 
 @pytest.mark.parametrize("change", ["user", "policy", "budget", "limit", "model"])
-def test_isolated_rejects_before_dispatch(configured, monkeypatch, change):
+def test_isolated_rejects_before_dispatch(configured, monkeypatch, change, tmp_path):
+    from venom_core.services.runtime_admission import RuntimeAdmission
+
+    _, ledger, _ = configured
+    admission = RuntimeAdmission(tmp_path / "admission.sqlite3", enabled=True)
+
+    @asynccontextmanager
+    async def guard(**kwargs):
+        with admission.operation(kind=kwargs["request_kind"]):
+            yield
+
+    monkeypatch.setattr(chat, "runtime_request_guard", guard)
     _, ledger, _ = configured
     args = _isolated_args()
     quote = chat.quote_isolated(**args)
@@ -683,6 +694,7 @@ def test_isolated_rejects_before_dispatch(configured, monkeypatch, change):
     with pytest.raises(chat.IsolatedNotSent):
         _dispatch(args, quote)
     chat.client_factory.assert_not_called()
+    assert admission.snapshot()["status"] == "available"
 
 
 @pytest.mark.parametrize(
@@ -787,6 +799,11 @@ def test_upstream_rejection_evidence(configured, monkeypatch, status, rejected):
     monkeypatch.setattr(
         chat, "client_factory", lambda **kw: httpx.AsyncClient(transport=transport)
     )
+
+    async def timeout(response):
+        raise TimeoutError
+
+    monkeypatch.setattr(chat, "_http_diagnostic", timeout)
 
     async def check():
         turn = {"core": core, "credential": "test", "payload": {}}

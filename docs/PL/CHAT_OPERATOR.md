@@ -618,3 +618,5 @@ Użyj `Rachunek:` dla nazwanych pozycji z ilościami i cenami za sztukę w złot
 ### Dowody dostawy w Studio
 
 Przy aktualizacji dotyczącej wskazanych adresatów Studio może użyć dwóch poprzednich tur użytkownika, aby połączyć wysyłkę z późniejszymi potwierdzeniami. Wysłanie, odbiór i odczyt to oddzielne fakty. Nowe pytanie o harmonogram lub zadanie nie dziedziczy stanu dostawy.
+
+Izolowane wywołania przez temporary_routes zachowują globalny wybór modelu. Potwierdzone odrzucenie przez dostawcę (HTTP 429 z rozpoznanym komunikatem i czasem ponowienia) zwalnia dostęp do runtime, ale rezerwacja budżetu pozostaje do rozliczenia. Niejednoznaczna odpowiedź może skutkować kwarantanną runtime.

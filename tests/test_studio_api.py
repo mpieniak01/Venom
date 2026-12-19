@@ -16,9 +16,8 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, routing
 from fastapi.responses import StreamingResponse
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from venom_core.api import dependencies as deps
@@ -54,6 +53,7 @@ def test_subset_keeps_full_route_identity_openapi_schemas_and_security(monkeypat
             )
     for name, schema in actual["components"]["schemas"].items():
         assert schema == expected["components"]["schemas"][name]
+    contexts = getattr(routing, "iter_route_contexts", iter)
     source_routes = [
         route for module in ROUTE_MODULES for route in module.router.routes
     ]
@@ -61,19 +61,15 @@ def test_subset_keeps_full_route_identity_openapi_schemas_and_security(monkeypat
         assert any(route is original for original in source_routes)
         mounted = next(
             r
-            for r in studio.routes
-            if isinstance(r, APIRoute)
-            and r.path == route.path
-            and r.methods == route.methods
+            for r in contexts(studio.routes)
+            if r.path == route.path and r.methods == route.methods
         )
         assert mounted.endpoint is route.endpoint
         assert mounted.dependency_overrides_provider is studio
         original = next(
             r
-            for r in reference.routes
-            if isinstance(r, APIRoute)
-            and r.path == route.path
-            and r.methods == route.methods
+            for r in contexts(reference.routes)
+            if r.path == route.path and r.methods == route.methods
         )
         assert route.endpoint is original.endpoint
         assert route.dependencies == original.dependencies

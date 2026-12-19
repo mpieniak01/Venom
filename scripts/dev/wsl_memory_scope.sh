@@ -15,6 +15,10 @@ if [[ -z "${WSL_DISTRO_NAME:-}" ]] ||
    grep -Eq '/venom-(pr-fast|test)-[0-9]+\.scope(/|$)' /proc/self/cgroup; then
   exec "$@"
 fi
+if ! command -v systemd-run >/dev/null || ! systemctl --user show-environment >/dev/null 2>&1; then
+  echo "[memory] WARNING: user systemd unavailable, running without a memory scope" >&2
+  exec "$@"
+fi
 unit="venom-$role-$$.scope"
 echo "[memory] $unit: RAM=$limit swap=0" >&2
 exec systemd-run --user --scope --quiet --collect --unit="$unit" \

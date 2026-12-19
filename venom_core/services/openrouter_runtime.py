@@ -143,7 +143,7 @@ def _catalog_row(row, as_of, core):
         "chat_compatible": True,
         "context_length": context,
         "max_output_tokens": output,
-        **({"isolated_output_limit": min(isolated, 768)} if isolated > output else {}),
+        **({"isolated_output_limit": min(isolated, 768)} if isolated != output else {}),
         "input_price_per_million": str(prices.input_per_million),
         "output_price_per_million": str(prices.output_per_million),
         "request_price": str(prices.request),

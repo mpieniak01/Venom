@@ -616,3 +616,5 @@ Use `Rachunek:` for named items with quantities and unit prices in PLN. Unprefix
 ### Delivery evidence in Studio
 
 For an update about named recipients, Studio can use the two preceding user turns to link the original dispatch and later confirmations. Sending, receipt and reading remain separate facts. A new question about a schedule or task does not inherit the delivery status.
+
+Isolated requests via temporary_routes keep the global selection unchanged. A confirmed provider rate limit (HTTP 429 with a recognized refusal and retry delay) releases runtime admission but retains the budget reservation for reconciliation. An ambiguous response may quarantine the runtime.

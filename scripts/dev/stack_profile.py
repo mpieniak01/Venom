@@ -984,7 +984,7 @@ def check_wsl_memory(
         raise ValueError(
             diagnostic
             + ". Stack startup blocked. Check journalctl -k -g 'Out of memory' "
-            "and follow docs_dev/_maintenance/WSL_I_VENOM.md before restarting WSL."
+            "and inspect systemctl --user status. Save work and stop services before restarting WSL."
         )
     print(f"Warning: {diagnostic}", file=sys.stderr)
 

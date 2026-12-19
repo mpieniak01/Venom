@@ -815,6 +815,15 @@ def test_upstream_rejection_evidence(configured, monkeypatch, status, rejected):
     asyncio.run(check())
 
 
+def test_lower_isolated_limit_keeps_direct_budget(configured):
+    core, _, catalog = configured
+    data = json.loads(catalog.read_text())
+    row = dict(data["models"][0], isolated_output_limit=128)
+    validated = rt._catalog_row(row, data["pricing_as_of"], core)
+    assert validated["isolated_output_limit"] == 128
+    assert validated["max_output_tokens"] == 1024
+
+
 def test_http_diagnostic_excludes_raw_provider_data():
     response = httpx.Response(
         429,

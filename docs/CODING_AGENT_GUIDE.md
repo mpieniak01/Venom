@@ -23,11 +23,9 @@ The explicit executable works across separate shell calls. A worktree may link `
 
 ### WSL memory isolation
 
-On WSL with systemd the stack runs the API and Web in separate scopes with 5 GiB and 4 GiB RAM limits respectively and no swap. For direct test commands use
-`bash scripts/dev/wsl_memory_scope.sh test .venv/bin/python -m pytest -q tests/test_a10_stack_profile.py`
-or replace the Python command with the desired test runner. Each independent test scope gets 4 GiB. Keep parallel runs within the available memory budget.
+On WSL with systemd the stack runs the API and Web in separate scopes with 5 GiB and 4 GiB RAM limits respectively and no swap. Use `make test-unit` for Python or `make test-web-unit` for the frontend. Each independent test scope gets 4 GiB. Keep parallel runs within the available memory budget.
 
-If startup reports an OOM in `init.scope`, inspect `systemctl status init.scope`, `cat /sys/fs/cgroup/init.scope/memory.events` and `journalctl -k -g 'Out of memory'`. A stopping scope can kill newly started processes. Verify all running distributions and services before considering a WSL restart. For React tests compare primitive values or use boolean assertions so failure messages do not format entire DOM trees.
+If startup reports an OOM in `init.scope`, inspect `systemctl status init.scope`, `cat /sys/fs/cgroup/init.scope/memory.events` and `journalctl -k -g 'Out of memory'`. A stopping scope can kill newly started processes. Before restarting WSL, save work in every distribution and check `wsl.exe --list --running` in PowerShell. In the Venom distribution, as the stack owner, run `venom-full status`, `venom-full stack-plan` and `venom-full stack-stop-check STOP_SCOPE=all`. Resolve any ownership or profile mismatch first. After successful checks run `venom-full stop`, stop other workloads and close WSL clients. PowerShell's `wsl.exe --shutdown` stops all distributions including Docker Desktop's backend. Restore the previously active services and profile, then verify stack status and API health. For React tests compare primitive values or use boolean assertions so failure messages do not format entire DOM trees.
 
 ## Validation Workflow
 

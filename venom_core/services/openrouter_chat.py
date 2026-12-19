@@ -384,7 +384,8 @@ async def _upstream(turn, state):
     ):
         if response.status_code != 200:
             try:
-                state["http_error"] = await _http_diagnostic(response)
+                async with asyncio.timeout(2.0):
+                    state["http_error"] = await _http_diagnostic(response)
             except (httpx.HTTPError, TimeoutError):
                 state["http_error"] = {"http_status": response.status_code}
         if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (

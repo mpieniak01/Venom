@@ -421,6 +421,37 @@ def test_success_or_legacy_start_never_retires_preexisting_engines(
         rollback.run_start_stack(tmp_path, {}, None)
 
 
+def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
+    from contextlib import nullcontext
+    from threading import Event
+    from time import monotonic
+
+    release, finished = Event(), Event()
+
+    def stalled(url, timeout):
+        release.wait(3)
+        finished.set()
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", stalled)
+    try:
+        assert not sp._api_ready_before("http://localhost", monotonic() + 0.1)
+        assert not finished.is_set()
+    finally:
+        release.set()
+    assert finished.wait(2)
+    assert not sp._api_ready_before("http://localhost", monotonic() - 1)
+
+
+def test_api_readiness_propagates_unexpected_failure(monkeypatch):
+    def invalid(url, timeout):
+        raise ValueError("invalid URL")
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", invalid)
+    with pytest.raises(ValueError, match="invalid URL"):
+        sp._api_ready_before("bad", sp.time.monotonic() + 2)
+
+
 @pytest.mark.parametrize("ready_after", [18, 90, 59.5])
 def test_component_cold_start_uses_elapsed_time(tmp_path, monkeypatch, ready_after):
     from contextlib import nullcontext

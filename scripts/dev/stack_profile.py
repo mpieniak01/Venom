@@ -16,9 +16,11 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Thread
 from typing import TYPE_CHECKING, Iterator, Mapping
 from urllib.parse import urlsplit
 
@@ -781,6 +783,36 @@ def spawn_api(root: Path, values: dict[str, str]) -> dict[str, int | str]:
     return receipt
 
 
+def _api_ready_before(url: str, deadline: float) -> bool:
+    """Bound the whole HTTP exchange even when headers arrive byte by byte."""
+    result: Future[bool] = Future()
+
+    def probe() -> None:
+        try:
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                result.set_result(False)
+                return
+            with urllib.request.urlopen(url, timeout=min(1, budget)) as response:
+                ready = response.status == 200
+        except OSError:
+            ready = False
+        except Exception as error:
+            result.set_exception(error)
+            return
+        result.set_result(ready)
+
+    # A late probe can only complete its own future, never commit startup.
+    Thread(target=probe, daemon=True).start()
+    try:
+        return (
+            result.result(timeout=max(0, deadline - time.monotonic()))
+            and time.monotonic() < deadline
+        )
+    except TimeoutError:
+        return False
+
+
 def component(root: Path, values: dict[str, str], name: str) -> None:
     web = {
         "web-build": ["build"],
@@ -825,18 +857,9 @@ def component(root: Path, values: dict[str, str], name: str) -> None:
                     raise ValueError("API process exited before readiness")
                 if pid != receipt["pid"] or process_stamp(pid)[0] != receipt["stamp"]:
                     raise ValueError("Original API startup owner changed")
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                try:
-                    with urllib.request.urlopen(
-                        url, timeout=min(1, remaining)
-                    ) as response:
-                        if response.status == 200 and time.monotonic() < deadline:
-                            print("API ready")
-                            return
-                except (OSError, urllib.error.URLError):
-                    pass
+                if _api_ready_before(url, deadline):
+                    print("API ready")
+                    return
                 time.sleep(max(0, min(0.2, deadline - time.monotonic())))
             raise ValueError("API readiness timeout")
         except BaseException:

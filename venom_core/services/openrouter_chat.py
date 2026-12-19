@@ -322,7 +322,7 @@ async def _http_diagnostic(response: httpx.Response) -> dict[str, Any]:
     """Retain only safe categories, never upstream bodies or user content."""
     info: dict[str, Any] = {"http_status": response.status_code}
     delay = response.headers.get("retry-after", "")
-    if re.fullmatch(r"[0-9]{1,7}", delay):
+    if re.fullmatch(r"(?a)\d{1,7}", delay):
         info["retry_after_seconds"] = int(delay)
     body = bytearray()
     async for chunk in response.aiter_bytes():
@@ -365,6 +365,22 @@ def _provider_retry_delay(error: object) -> int | None:
     return None
 
 
+async def _check_response(response: httpx.Response, state: dict[str, Any]) -> None:
+    if response.status_code != 200:
+        try:
+            async with asyncio.timeout(2.0):
+                state["http_error"] = await _http_diagnostic(response)
+        except (httpx.HTTPError, TimeoutError):
+            state["http_error"] = {"http_status": response.status_code}
+    if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
+        response.status_code == 429
+        and _provider_retry_delay(state.get("http_error")) is not None
+    ):
+        raise _UpstreamRejection(response.status_code)
+    if response.status_code != 200:
+        raise HTTPException(502, "openrouter_http_" + str(response.status_code))
+
+
 async def _upstream(turn, state):
     decoder = turn["core"].SSEDecoder()
     async with (
@@ -382,19 +398,7 @@ async def _upstream(turn, state):
             json=turn["payload"],
         ) as response,
     ):
-        if response.status_code != 200:
-            try:
-                async with asyncio.timeout(2.0):
-                    state["http_error"] = await _http_diagnostic(response)
-            except (httpx.HTTPError, TimeoutError):
-                state["http_error"] = {"http_status": response.status_code}
-        if response.status_code in REJECTED_BEFORE_WORK_HTTP_STATUSES or (
-            response.status_code == 429
-            and _provider_retry_delay(state.get("http_error")) is not None
-        ):
-            raise _UpstreamRejection(response.status_code)
-        if response.status_code != 200:
-            raise HTTPException(502, "openrouter_http_" + str(response.status_code))
+        await _check_response(response, state)
         async for data in response.aiter_bytes():
             for item in decoder.feed(data):
                 output = _handle_packet(item, turn, state)
@@ -748,13 +752,12 @@ async def execute_isolated(
         state = _state(turn)
         started = time.monotonic()
         async with aclosing(_execute(None, turn, state)) as events:
+            # Drain the stream to settle the reservation before returning the receipt.
             async for _ in events:
-                pass
+                continue
     except HTTPException as exc:
-        if (
-            not turn.get("reservation_created")
-            and exc.detail != "openrouter_reservation_unknown"
-        ):
+        reserved = turn.get("reservation_created")
+        if not reserved and exc.detail != "openrouter_reservation_unknown":
             raise IsolatedNotSent(exc.status_code, exc.detail) from exc
         raise
     except (httpx.HTTPError, TimeoutError) as exc:

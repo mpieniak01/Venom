@@ -388,4 +388,5 @@ def test_isolated_first_use_and_duplicate_blocked(installed, monkeypatch, tmp_pa
     rows = installed.BudgetLedger(rt._STATE / "budget.sqlite").snapshot()[
         "reservations"
     ]
-    assert len(rows) == 1 and rows[0]["status"] == "settled"
+    assert len(rows) == 1
+    assert rows[0]["status"] == "settled"

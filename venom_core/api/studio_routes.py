@@ -103,9 +103,9 @@ def include_studio_routes(app: FastAPI) -> None:
                 system_llm.router.prefix + route.path, frozenset()
             ):
                 nested.routes.append(route)
-        selected.include_router(
-            nested, prefix=system_llm.router.prefix, tags=system_llm.router.tags
-        )
+        system = APIRouter(prefix=system_llm.router.prefix, tags=system_llm.router.tags)
+        system.include_router(nested)
+        selected.include_router(system)
     app.include_router(selected)
 
 

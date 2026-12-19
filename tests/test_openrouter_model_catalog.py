@@ -592,6 +592,7 @@ def test_discount_is_not_a_surcharge_or_a_second_price_cut(state, discount):
 def test_malformed_discount_rejects_route(state, discount):
     data = endpoint()
     data["endpoints"][0]["pricing"]["discount"] = discount
+    model = row()
     with pytest.raises(HTTPException) as error:
-        catalog._select_endpoint(data, "vendor/a", row())
+        catalog._select_endpoint(data, "vendor/a", model)
     assert error.value.detail == "openrouter_model_endpoint_unavailable"

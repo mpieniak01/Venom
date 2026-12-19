@@ -474,11 +474,11 @@ def test_release_gate_rejects_different_artifact_and_peer(tmp_path):
 
     from scripts.qualify_openrouter_local import verify_artifact
 
-    wheel = tmp_path / "agent_execution_core-0.2.0-py3-none-any.whl"
+    wheel = tmp_path / "agent_execution_core-0.2.1-py3-none-any.whl"
     wheel.write_bytes(b"fixture")
     receipt = {
         "package": "agent-execution-core",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "wheel": wheel.name,
         "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
         "source_commit": "a" * 40,
@@ -649,3 +649,264 @@ def test_document_reference_is_included_in_quote_payload_and_conservative_cost(
         after["input_bound"],
         after["payload"]["max_tokens"],
     )
+
+
+def _isolated_args():
+    return dict(model="vendor/test", user="  raw W1\n", max_tokens=192, temperature=0.0)
+
+
+def _dispatch(args, quote):
+    return asyncio.run(
+        chat.execute_isolated(
+            **args,
+            request_id="f" * 32,
+            campaign_id="campaign",
+            quote_hash=quote["quote_hash"],
+        )
+    )
+
+
+@pytest.mark.parametrize("change", ["user", "policy", "budget", "limit", "model"])
+def test_isolated_rejects_before_dispatch(configured, monkeypatch, change):
+    _, ledger, _ = configured
+    args = _isolated_args()
+    quote = chat.quote_isolated(**args)
+    if change == "policy":
+        monkeypatch.setattr(SETTINGS, "AI_MODE", "LOCAL")
+    elif change == "budget":
+        ledger.reserve.side_effect = ValueError("budget_exceeded")
+    elif change == "limit":
+        args["max_tokens"] = 1025
+    else:
+        args[change] = "changed"
+    monkeypatch.setattr(chat, "client_factory", Mock(side_effect=AssertionError))
+    with pytest.raises(chat.IsolatedNotSent):
+        _dispatch(args, quote)
+    chat.client_factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure", ["provider", "model", "missing", "cancel", "cost", "network", None]
+)
+def test_isolated_preserves_payload_and_receipts(configured, monkeypatch, failure):
+    core, ledger, _ = configured
+    rt.clear_selection()
+    monkeypatch.setattr(SETTINGS, "SIMPLE_MODE_SYSTEM_PROMPT", "never in isolated call")
+    args = _isolated_args()
+    quote = chat.quote_isolated(**args)
+    calls = []
+
+    def endpoint(request):
+        calls.append(json.loads(request.content))
+        if failure == "network":
+            raise httpx.ReadTimeout("mock")
+        if failure == "cancel":
+            raise asyncio.CancelledError
+        return httpx.Response(200, content=b"test")
+
+    monkeypatch.setattr(
+        chat,
+        "client_factory",
+        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(endpoint), **kw),
+    )
+    metadata = {"type": "metadata", "model": "vendor/test", "provider": "Test-Provider"}
+    if failure in ("model", "provider"):
+        metadata[failure] = "other"
+    if failure == "missing":
+        metadata.pop("provider")
+    usage = {
+        "completion_tokens": 3,
+        "completion_tokens_details": {"reasoning_tokens": 2, "ignore": "private"},
+    }
+    if failure != "cost":
+        usage["cost"] = "0.0001"
+    decoder = core.SSEDecoder.return_value
+    decoder.feed.return_value = [
+        metadata,
+        {"type": "text", "text": "ok"},
+        {"type": "usage", "usage": usage},
+        {"type": "done"},
+    ]
+    decoder.finish.return_value = []
+    if failure:
+        error = {
+            "cancel": asyncio.CancelledError,
+            "cost": HTTPException,
+            "network": HTTPException,
+        }.get(failure, ValueError)
+        with pytest.raises(error) as exc:
+            _dispatch(args, quote)
+        assert not getattr(exc.value, "openrouter_not_sent", False)
+    else:
+        result = _dispatch(args, quote)
+        assert result["text"] == "ok"
+        assert result["provider"] == quote["provider"]
+        assert result["usage"]["completion_tokens_details"] == {"reasoning_tokens": 2}
+        assert result["cost_usd"] == "0.0001"
+    ledger.reserve.assert_called_once()
+    ledger.settle.assert_called_once_with(
+        "f" * 32, None if failure else Decimal("0.0001")
+    )
+    assert rt.selection() is None
+    assert len(calls) == 1
+    assert calls[0]["messages"] == [{"role": "user", "content": args["user"]}]
+    assert not calls[0]["provider"]["allow_fallbacks"]
+    receipt = (rt._STATE / "requests" / ("f" * 32 + ".json")).read_text()
+    assert "raw W1" not in receipt
+    assert json.loads(receipt)["state"] == ("pending" if failure else "settled")
+
+
+def test_isolated_google_route_alias():
+    turn = {
+        "isolated": True,
+        "model": "google/gemma-4-31b-it:free",
+        "payload": {"provider": {"order": ["google-ai-studio"]}},
+    }
+    state = chat._state(turn)
+    chat._apply_metadata({"provider": "Google AI Studio"}, turn, state)
+    assert state["metadata"]["confirmed_provider"] == "Google AI Studio"
+    with pytest.raises(ValueError, match="provider_mismatch"):
+        chat._apply_metadata({"provider": "Google Vertex"}, turn, state)
+    turn["payload"]["provider"]["order"] = ["amazon-bedrock/us-east-2"]
+    chat._apply_metadata({"provider": "Amazon Bedrock"}, turn, state)
+    with pytest.raises(ValueError, match="provider_mismatch"):
+        chat._apply_metadata({"provider": "DeepInfra"}, turn, state)
+    turn["payload"]["provider"]["order"] = ["deepinfra/fp8/flex"]
+    chat._apply_metadata({"provider": "DeepInfra"}, turn, state)
+    turn["payload"]["provider"]["order"] = ["deepinfra/fp8"]
+    chat._apply_metadata({"provider": "DeepInfra"}, turn, state)
+    with pytest.raises(ValueError, match="provider_mismatch"):
+        chat._apply_metadata({"provider": "DeepInfraOther"}, turn, state)
+
+
+@pytest.mark.parametrize("status, rejected", [(404, True), (429, False), (503, False)])
+def test_upstream_rejection_evidence(configured, monkeypatch, status, rejected):
+    core, _, _ = configured
+    core.SSEDecoder = lambda: Decoder("error")
+    transport = httpx.MockTransport(lambda req: httpx.Response(status))
+    monkeypatch.setattr(
+        chat, "client_factory", lambda **kw: httpx.AsyncClient(transport=transport)
+    )
+
+    async def check():
+        turn = {"core": core, "credential": "test", "payload": {}}
+        with pytest.raises(HTTPException) as exc:
+            await anext(chat._upstream(turn, {}))
+        assert exc.value.detail == f"openrouter_http_{status}"
+        assert isinstance(exc.value, chat.RuntimeOperationRejection) is rejected
+
+    asyncio.run(check())
+
+
+def test_http_diagnostic_excludes_raw_provider_data():
+    response = httpx.Response(
+        429,
+        headers={"Retry-After": "45"},
+        json={"error": {"message": "secret temporarily rate-limited"}},
+    )
+    assert asyncio.run(chat._http_diagnostic(response)) == {
+        "http_status": 429,
+        "category": "provider_rate_limit",
+        "retry_after_seconds": 45,
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "no_delay",
+        "unknown",
+        "generation",
+        "proxy",
+        "html",
+        "code",
+        "different_status",
+        None,
+    ],
+)
+def test_provider_rate_limit_preserves_accounting_and_admission(
+    configured, monkeypatch, tmp_path, failure
+):
+    from venom_core.services.runtime_admission import RuntimeAdmission
+
+    _, ledger, _ = configured
+    admission = RuntimeAdmission(tmp_path / "admission.sqlite3", enabled=True)
+
+    @asynccontextmanager
+    async def guard(**kwargs):
+        with admission.operation(kind=kwargs["request_kind"]):
+            yield
+
+    monkeypatch.setattr(chat, "runtime_request_guard", guard)
+    args = _isolated_args()
+    quote = chat.quote_isolated(**args)
+    message = "temporarily rate-limited"
+    packet = {"error": {"message": "unknown" if failure == "unknown" else message}}
+    if failure == "generation":
+        packet["id"] = "gen-1"
+    if failure == "proxy":
+        packet = {"body": message}
+    if failure == "code":
+        packet["error"]["code"] = 503
+    if not failure:
+        packet = {
+            "error": {
+                "code": 429,
+                "message": "Provider returned error",
+                "metadata": {"raw": message},
+            }
+        }
+    body = message if failure == "html" else json.dumps(packet)
+    headers = {} if failure == "no_delay" else {"Retry-After": "9"}
+    status = 503 if failure == "different_status" else 429
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(status, content=body, headers=headers)
+    )
+    monkeypatch.setattr(
+        chat, "client_factory", lambda **kw: httpx.AsyncClient(transport=transport)
+    )
+    with pytest.raises(HTTPException) as exc:
+        _dispatch(args, quote)
+    assert exc.value.detail == f"openrouter_http_{status}"
+    assert not getattr(exc.value, "openrouter_not_sent", False)
+    assert admission.snapshot()["status"] == ("quarantined" if failure else "available")
+    rid = "f" * 32
+    ledger.reserve.assert_called_once()
+    ledger.settle.assert_called_once_with(rid, None)
+    verify = dict(request_id=rid, model=args["model"], quote_hash=quote["quote_hash"])
+    assert chat.verify_isolated_rate_limit(**verify) is None
+    path = rt._STATE / "requests" / (rid + ".json")
+    os.utime(path, (1, 1))
+    value = chat.verify_isolated_rate_limit(**verify)
+    assert value == (None if failure else quote["estimated_usd"])
+    assert json.loads(path.read_text())["state"] == "pending"
+    if failure:
+        return
+    for field in verify:
+        assert chat.verify_isolated_rate_limit(**{**verify, field: "other"}) is None
+    original = json.loads(path.read_text())
+    for change in (
+        {"generation_id": "id"},
+        {"confirmed_provider": "vendor"},
+        {"reported_usd": "0"},
+        {"state": "settled"},
+        {"reserved_usd": "0"},
+        {"reserved_usd": "nan", "estimated_usd": "nan"},
+        {"reserved_usd": "oops", "estimated_usd": "oops"},
+    ):
+        rt.save_request_receipt(rid, {**original, **change})
+        os.utime(path, (1, 1))
+        assert chat.verify_isolated_rate_limit(**verify) is None
+
+
+def test_receipt_lookup_rejects_bad_data(configured):
+    rid = "e" * 32
+    path = rt._STATE / "requests" / (rid + ".json")
+    assert rt.read_request_receipt(rid) is None
+    path.parent.mkdir(exist_ok=True)
+    for payload in ("not json", "[]", "{}", "x" * 65537):
+        path.write_text(payload)
+        assert rt.read_request_receipt(rid) is None
+    link = path.with_name("b" * 32 + ".json")
+    link.symlink_to(path)
+    assert rt.read_request_receipt("b" * 32) is None

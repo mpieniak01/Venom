@@ -16,6 +16,8 @@ def fake_checkout(tmp_path: Path) -> Path:
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(RUNNER, scripts / RUNNER.name)
+    (scripts / "dev").mkdir()
+    shutil.copy(RUNNER.parent / "dev/wsl_memory_scope.sh", scripts / "dev")
     venv_bin = tmp_path / ".venv/bin"
     venv_bin.mkdir(parents=True)
     (venv_bin / "activate").write_text("# fake venv\n", encoding="utf-8")
@@ -160,3 +162,29 @@ def test_all_skipped_group_fails_the_gate(fake_checkout: Path):
     report = json.loads(report_path.read_text())
     assert report["groups"][0]["status"] == "ALL_SKIPPED"
     assert report["exit_code"] == 1
+
+
+@pytest.mark.parametrize("role,limit", [("api", "5G"), ("web", "4G"), ("test", "4G")])
+def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
+    wrapper = RUNNER.parent / "dev/wsl_memory_scope.sh"
+    for name, body in (
+        ("systemd-run", 'printf "%s\\n" "$@"'),
+        ("grep", 'exit "$INSIDE_TEST"'),
+    ):
+        binary = tmp_path / name
+        binary.write_text(f"#!/bin/bash\n{body}\n")
+        binary.chmod(0o755)
+    env = dict(
+        os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", WSL_DISTRO_NAME="WSL"
+    )
+    command = ["bash", str(wrapper), role, "printf", "%s", "a b"]
+    flags = subprocess.check_output(
+        command, env=dict(env, INSIDE_TEST="1"), text=True
+    ).splitlines()
+    assert "--scope" in flags
+    assert f"MemoryMax={limit}" in flags
+    assert "MemorySwapMax=0" in flags
+    assert "OOMPolicy=kill" in flags
+    assert flags[-4:] == ["--", "printf", "%s", "a b"]
+    for state in (dict(INSIDE_TEST="0"), dict(WSL_DISTRO_NAME="")):
+        assert subprocess.check_output(command, env=env | state, text=True) == "a b"

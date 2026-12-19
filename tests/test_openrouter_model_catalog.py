@@ -206,7 +206,7 @@ async def test_missing_model_and_unknown_tariff_are_not_connectable(state):
         await catalog.connect("vendor/absent")
     assert failure.value.status_code == 404
     data = endpoint()
-    del data["endpoints"][0]["pricing"]["request"]
+    del data["endpoints"][0]["pricing"]["completion"]
     state.side_effect = lambda path, params=None: [row()] if path == "/models" else data
     with pytest.raises(HTTPException) as failure:
         await catalog.connect("vendor/a")
@@ -543,3 +543,55 @@ async def test_free_search_route_combines_category_and_profile_with_upstream_pri
         assert (
             await client.get("/api/v1/openrouter/models/search?free_only=invalid")
         ).status_code == 422
+
+
+def test_free_isolated_cap_preserves_chat_default(state):
+    data = endpoint()
+    option = data["endpoints"][0]
+    option["pricing"] = {"prompt": "0", "completion": "0", "request": "0"}
+    for size, limit in ((1024, 768), (300, 300), (128, 128)):
+        option["max_completion_tokens"] = size
+        item = catalog._select_endpoint(data, "vendor/a:free", row("vendor/a:free"))
+        validated = catalog._validate(item)
+        assert validated["max_output_tokens"] == min(size, 256)
+        assert (
+            validated.get("isolated_output_limit", validated["max_output_tokens"])
+            == limit
+        )
+
+
+@pytest.mark.asyncio
+async def test_fixed_paid_route_omitted_fee_and_explicit_null(state):
+    data = endpoint()
+    option = data["endpoints"][0]
+    option.update(tag="deepinfra/fp8", max_completion_tokens=1024)
+    del option["pricing"]["request"]
+    state.side_effect = lambda path, params=None: [row()] if path == "/models" else data
+    with pytest.raises(HTTPException):
+        await catalog.connect("vendor/a", route="other")
+    await catalog.connect("vendor/a", route="deepinfra/fp8")
+    item = catalog.raw_connected()[0]
+    assert item["pricing"]["request"] == "0"
+    assert catalog._validate(item)["isolated_output_limit"] == 768
+    option["pricing"]["request"] = None
+    with pytest.raises(HTTPException):
+        await catalog.connect("vendor/a", route="deepinfra/fp8")
+
+
+@pytest.mark.parametrize("discount", [0, 0.5, "0.25", 1])
+def test_discount_is_not_a_surcharge_or_a_second_price_cut(state, discount):
+    data = endpoint()
+    pricing = data["endpoints"][0]["pricing"]
+    pricing["discount"] = discount
+    selected = catalog._select_endpoint(data, "vendor/a", row())
+    assert selected["pricing"] == row()["pricing"]
+    assert pricing["discount"] == discount
+
+
+@pytest.mark.parametrize("discount", [None, -1, 5, "NaN", "invalid"])
+def test_malformed_discount_rejects_route(state, discount):
+    data = endpoint()
+    data["endpoints"][0]["pricing"]["discount"] = discount
+    with pytest.raises(HTTPException) as error:
+        catalog._select_endpoint(data, "vendor/a", row())
+    assert error.value.detail == "openrouter_model_endpoint_unavailable"

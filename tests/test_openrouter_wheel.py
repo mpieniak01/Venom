@@ -344,3 +344,48 @@ def test_test_zero_done_closes_without_waiting_for_network_eof(installed):
     result = asyncio.run(smoke.generate(installed, "fixture", candidate, factory))
     assert result["answered"] is True
     assert result["marker_matched"] is True
+
+
+def test_isolated_first_use_and_duplicate_blocked(installed, monkeypatch, tmp_path):
+    monkeypatch.setattr(rt, "_STATE", tmp_path / "no-prior-runtime")
+    calls = []
+
+    def endpoint(request):
+        calls.append(json.loads(request.content))
+        packet = {
+            "model": "vendor/test",
+            "provider": "test-provider",
+            "choices": [{"delta": {"content": "ok"}, "finish_reason": "length"}],
+            "usage": {
+                "prompt_tokens": 12,
+                "completion_tokens": 1,
+                "total_tokens": 13,
+                "cost": "0.00001",
+            },
+        }
+        return httpx.Response(
+            200,
+            content=("data: " + json.dumps(packet) + "\n\ndata: [DONE]\n\n").encode(),
+        )
+
+    monkeypatch.setattr(
+        chat,
+        "client_factory",
+        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(endpoint), **kw),
+    )
+    args = boundary._isolated_args()
+    quote = chat.quote_isolated(**args)
+    assert not rt._STATE.exists()
+    result = boundary._dispatch(args, quote)
+    assert rt.selection() is None
+    assert result["text"] == "ok"
+    assert result["finish_reason"] == "length"
+    with pytest.raises(HTTPException) as exc:
+        boundary._dispatch(args, quote)
+    assert exc.value.detail == "openrouter_reservation_unknown"
+    assert not getattr(exc.value, "openrouter_not_sent", False)
+    assert len(calls) == 1
+    rows = installed.BudgetLedger(rt._STATE / "budget.sqlite").snapshot()[
+        "reservations"
+    ]
+    assert len(rows) == 1 and rows[0]["status"] == "settled"

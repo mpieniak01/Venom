@@ -102,7 +102,7 @@ for group in "${groups[@]}"; do
   echo "▶ Pytest: $group; files=${#test_files[@]}; workers=$workers"
   start="$(date +%s)"
   set +e
-  timeout --signal=TERM --kill-after=10 "$group_timeout" \
+  bash scripts/dev/wsl_memory_scope.sh test timeout --signal=TERM --kill-after=10 "$group_timeout" \
     .venv/bin/pytest -n "$workers" -m "$(group_marker "$group")" \
     --timeout="$case_timeout" --timeout-method=thread \
     --junitxml="$report_dir/$group.xml" "${test_files[@]}"

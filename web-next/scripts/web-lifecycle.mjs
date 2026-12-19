@@ -92,10 +92,15 @@ export function verifyArtifact(config, env = process.env) {
   if (!server || !existsSync(path.join(config.dist, 'BUILD_ID'))) throw new Error('Missing standalone build; run make web-build');
   if (stamp.fingerprint !== artifactFingerprint(config, env)) throw new Error('Stale or incompatible build; run make web-build for this environment');
 }
+function npmCommand(config, args, env) {
+  if (!env.WSL_DISTRO_NAME) return [config.npm, args];
+  const wrapper = fileURLToPath(new URL('../../scripts/dev/wsl_memory_scope.sh', import.meta.url));
+  return ['bash', [wrapper, 'web', config.npm, ...args]];
+}
 export function buildArtifact(config, env = process.env) {
   if (existsSync(config.pidFile) && alive(Number(readFileSync(config.pidFile, 'utf8').trim()))) throw new Error('Stop the owning UI before rebuilding its artifact');
   remove(stampPath(config));
-  const result = spawnSync(config.npm, ['run', 'build'], { cwd: config.root, env, stdio: 'inherit' });
+  const result = spawnSync(...npmCommand(config, ['run', 'build'], env), { cwd: config.root, env, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`UI build failed (${result.status})`);
   const server = [path.join(config.dist, 'standalone', 'server.js'), path.join(config.dist, 'standalone', path.basename(config.root), 'server.js')].some(existsSync);
@@ -174,7 +179,7 @@ export async function startUI(config, mode, env = process.env) {
   const token = randomUUID();
   const command = { start: 'start', turbo: 'dev:turbo', 'turbo-debug': 'dev:turbo:debug', webpack: 'dev' }[mode];
   if (!command) { closeSync(fd); throw new Error('Unknown UI mode'); }
-  const child = spawn(config.npm, ['run', command, '--', '--hostname', config.host, '--port', String(config.port)], {
+  const child = spawn(...npmCommand(config, ['run', command, '--', '--hostname', config.host, '--port', String(config.port)], env), {
     cwd: config.root, env: { ...env, VENOM_UI_START_TOKEN: token }, detached: true, stdio: ['ignore', fd, fd],
   });
   closeSync(fd);

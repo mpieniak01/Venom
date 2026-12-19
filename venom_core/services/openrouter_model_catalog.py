@@ -357,12 +357,15 @@ def _endpoint_candidate(endpoint, model_id, model, core):
     if not {"max_tokens", "temperature"} <= set(_parameters(endpoint)):
         return None
     tariff = dict(endpoint["pricing"])
-    if (
-        model_id.endswith(FREE_VARIANT_SUFFIX)
-        and _zero_price(tariff.get("prompt"))
-        and _zero_price(tariff.get("completion"))
-    ):
-        tariff.setdefault("request", "0")
+    # The advertised token rates already determine the ceiling. Never apply
+    # a promotional discount twice or pass it to the core as a surcharge.
+    if "discount" in tariff:
+        discount = Decimal(str(tariff.pop("discount")))
+        if not discount.is_finite() or not 0 <= discount <= 1:
+            return None
+    # OpenRouter provider-selection#max-price treats an omitted request
+    # fee as zero. The outgoing provider.max_price.request enforces it.
+    tariff.setdefault("request", "0")
     prices = core.strict_prices(tariff)
     provider = endpoint.get("tag") or endpoint.get("provider_name")
     limits = _endpoint_limits(endpoint, model)
@@ -380,6 +383,12 @@ def _endpoint_candidate(endpoint, model_id, model, core):
         "pricing": tariff,
         "pricing_as_of": datetime.now(timezone.utc).isoformat(),
     }
+    display = endpoint.get("provider_name")
+    if isinstance(display, str) and display.strip():
+        row["provider_name"] = display
+    advertised = endpoint.get("max_completion_tokens")
+    if type(advertised) is int:
+        row["isolated_output_limit"] = min(advertised, 768, context - 1)
     return prices.estimate(1024, output), provider, row
 
 
@@ -401,19 +410,49 @@ def _select_endpoint(data, model_id, model):
     return min(options, key=lambda x: (x[0], x[1]))[2]
 
 
-async def connect(model_id: str):
-    """Connect a catalog model while preserving its explicitly selected ZDR policy on metadata refresh."""
-    _allowed()
-    if not fixed_model(model_id):
-        raise HTTPException(400, "openrouter_model_identity_invalid")
-    _, models = await _models(fresh=True)
+async def _resolve_endpoint(model_id, models, route=None):
     model = next((x for x in models if x.get("id") == model_id), None)
     if model is None:
         raise HTTPException(404, "openrouter_model_not_found")
     if not _textual(model):
         raise HTTPException(400, "openrouter_text_chat_only")
     data = await _get("/models/" + quote(model_id, safe="/:") + "/endpoints")
-    row = _select_endpoint(data, model_id, model)
+    if route is not None:
+        data = {
+            "endpoints": [
+                item
+                for item in data.get("endpoints", [])
+                if isinstance(item, dict) and item.get("tag") == route
+            ]
+        }
+    return _select_endpoint(data, model_id, model)
+
+
+async def isolated_routes(models: list[str]) -> dict[str, dict[str, Any]]:
+    """Resolve operator-selected routes in memory, without changing chat or registry."""
+    _allowed()
+    if not 1 <= len(models) <= 2 or not all(map(fixed_model, models)):
+        raise HTTPException(400, "openrouter_model_identity_invalid")
+    _, catalog = await _models(fresh=True)
+    saved = raw_connected()
+    if saved is None:
+        saved = _legacy()
+    routes = {}
+    for model in models:
+        previous = next((r for r in saved if r["id"] == model), {})
+        row = await _resolve_endpoint(model, catalog)
+        row["zdr_required"] = previous.get("zdr_required", False)
+        routes[model] = _validate(row)
+    return routes
+
+
+async def connect(model_id: str, *, route: str | None = None):
+    """Connect a catalog model while preserving its explicitly selected ZDR policy on metadata refresh."""
+    _allowed()
+    if not fixed_model(model_id):
+        raise HTTPException(400, "openrouter_model_identity_invalid")
+    _, models = await _models(fresh=True)
+    row = await _resolve_endpoint(model_id, models, route)
     with _WRITE_LOCK:
         rows = raw_connected()
         if rows is None:

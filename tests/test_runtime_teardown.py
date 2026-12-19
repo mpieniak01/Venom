@@ -422,6 +422,7 @@ def test_success_or_legacy_start_never_retires_preexisting_engines(
 
 
 def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
     from contextlib import nullcontext
     from threading import Event
     from time import monotonic
@@ -429,16 +430,20 @@ def test_api_readiness_deadline_does_not_wait_for_stalled_headers(monkeypatch):
     release, finished = Event(), Event()
 
     def stalled(url, timeout):
-        release.wait(3)
+        release.wait()
         finished.set()
         return nullcontext(SimpleNamespace(status=200))
 
     monkeypatch.setattr(sp.urllib.request, "urlopen", stalled)
-    try:
-        assert not sp._api_ready_before("http://localhost", monotonic() + 0.1)
-        assert not finished.is_set()
-    finally:
-        release.set()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        try:
+            probe = executor.submit(
+                lambda: sp._api_ready_before("http://localhost", monotonic() + 0.1)
+            )
+            assert not probe.result(timeout=3)
+            assert not finished.is_set()
+        finally:
+            release.set()
     assert finished.wait(2)
     assert not sp._api_ready_before("http://localhost", monotonic() - 1)
 

@@ -331,7 +331,7 @@ Artefakty:
 
 - `test-results/sonar/python-coverage.xml`
 - `test-results/sonar/python-junit.xml`
-- `web-next/coverage/lcov.info` (`npm --prefix web-next run test:unit:coverage`)
+- `web-next/coverage/lcov.info` (`make sonar-reports-frontend`)
 
 Scenariusze performance/latency:
 

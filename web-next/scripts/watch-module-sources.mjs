@@ -8,6 +8,8 @@ export function watchModuleSources(webRoot) {
   const mirrors = path.join(webRoot, "optional-modules");
   if (!existsSync(mirrors)) return [];
   const watchers = [];
+  // The registry spans all modules. Retry a failed generation on the next edit.
+  let registryPending = false;
   for (const entry of readdirSync(mirrors, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const source = path.resolve(webRoot, "../modules", entry.name, "web-next");
@@ -22,8 +24,10 @@ export function watchModuleSources(webRoot) {
           const mirrored = path.join(target, file);
           const hadPage = page && existsSync(mirrored);
           syncFile(source, target, file);
-          if (page && hadPage !== existsSync(mirrored)) {
+          if (page && hadPage !== existsSync(mirrored)) registryPending = true;
+          if (registryPending) {
             execFileSync(process.execPath, [path.join(webRoot, "scripts/generate-optional-modules.mjs")]);
+            registryPending = false;
           }
         } catch (error) { report(error); }
       });

@@ -49,8 +49,14 @@ test("loaders require a prepared page and dev edits update the mirror", async (t
   for (let i = 0; i < 100 && existsSync(mirrored); i++) await delay(20);
   assert.equal(existsSync(mirrored), false);
   assert.doesNotMatch(loaders(), /sample\/page/);
+  writeFileSync(generator, "process.exit(1);");
   writeFileSync(page, "restored");
   for (let i = 0; i < 100 && !existsSync(mirrored); i++) await delay(20);
+  assert.ok(existsSync(mirrored));
+  assert.doesNotMatch(loaders(), /sample\/page/);
+  copyFileSync(join(process.cwd(), "scripts", script), generator);
+  writeFileSync(join(source, "web-next", "other.ts"), "retry");
+  for (let i = 0; i < 100 && !loaders().includes("sample/page"); i++) await delay(20);
   assert.match(loaders(), /sample\/page/);
 
   renameSync(old, join(root, "moved"));

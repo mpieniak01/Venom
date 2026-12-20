@@ -197,14 +197,12 @@ export function getOptionalModuleManifests(): OptionalModuleManifest[] {
   return OPTIONAL_MODULES.slice();
 }
 
+export function isOptionalModuleEnabled(item: OptionalModuleManifest): boolean {
+  return !item.featureFlagEnv || isFlagEnabled(OPTIONAL_MODULE_FLAG_GETTERS[item.moduleId]?.() ?? "");
+}
+
 export function getEnabledOptionalModuleNavItems(): OptionalModuleNavItem[] {
-  return OPTIONAL_MODULES.filter((moduleItem) => {
-    if (!moduleItem.featureFlagEnv) {
-      return true;
-    }
-    const raw = OPTIONAL_MODULE_FLAG_GETTERS[moduleItem.moduleId]?.() ?? "";
-    return isFlagEnabled(raw);
-  }).map((moduleItem) => ({
+  return OPTIONAL_MODULES.filter(isOptionalModuleEnabled).map((moduleItem) => ({
     href: moduleItem.routePath,
     label: moduleItem.navLabel,
     labels: moduleItem.navLabels,

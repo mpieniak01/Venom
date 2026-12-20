@@ -20,11 +20,11 @@ export function watchModuleSources(webRoot) {
       const watcher = watch(source, { recursive: true, persistent: false }, (_, file) => {
         if (!file || file.split(path.sep).some((part) => !part || part.startsWith("."))) return;
         try {
-          const page = /^page\.[jt]sx?$/.test(file);
+          const registered = /^page\.[jt]sx?$/.test(file) || file === "telemetry-route.mjs" || file === "supervision-route.mjs";
           const mirrored = path.join(target, file);
-          const hadPage = page && existsSync(mirrored);
+          const existed = registered && existsSync(mirrored);
           syncFile(source, target, file);
-          if (page && hadPage !== existsSync(mirrored)) registryPending = true;
+          if (registered && existed !== existsSync(mirrored)) registryPending = true;
           if (registryPending) {
             execFileSync(process.execPath, [path.join(webRoot, "scripts/generate-optional-modules.mjs")]);
             registryPending = false;

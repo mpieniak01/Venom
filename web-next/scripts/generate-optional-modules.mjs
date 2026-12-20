@@ -197,14 +197,12 @@ export function getOptionalModuleManifests(): OptionalModuleManifest[] {
   return OPTIONAL_MODULES.slice();
 }
 
+export function isOptionalModuleEnabled(item: OptionalModuleManifest): boolean {
+  return !item.featureFlagEnv || isFlagEnabled(OPTIONAL_MODULE_FLAG_GETTERS[item.moduleId]?.() ?? "");
+}
+
 export function getEnabledOptionalModuleNavItems(): OptionalModuleNavItem[] {
-  return OPTIONAL_MODULES.filter((moduleItem) => {
-    if (!moduleItem.featureFlagEnv) {
-      return true;
-    }
-    const raw = OPTIONAL_MODULE_FLAG_GETTERS[moduleItem.moduleId]?.() ?? "";
-    return isFlagEnabled(raw);
-  }).map((moduleItem) => ({
+  return OPTIONAL_MODULES.filter(isOptionalModuleEnabled).map((moduleItem) => ({
     href: moduleItem.routePath,
     label: moduleItem.navLabel,
     labels: moduleItem.navLabels,
@@ -226,6 +224,15 @@ export function resolveOptionalModuleBySlug(slug: string): OptionalModuleManifes
 }
 
 function renderComponentLoadersFile(entries) {
+  const routeLines = (filename) => entries
+    .filter((entry) => entry.existingPagePath &&
+      existsSync(path.join(path.dirname(entry.existingPagePath), filename)) &&
+      existsSync(path.join(webRoot, "optional-modules", entry.moduleDirName, filename)))
+    .map((entry) => {
+      const importPath = `@/optional-modules/${entry.moduleDirName}/${filename}`;
+      return `  "${entry.moduleId}": async () => (await import("${importPath}")).POST,`;
+    })
+    .join("\n");
   const loaderLines = entries
     .filter((entry) => entry.existingPagePath)
     .map((entry) => {
@@ -242,6 +249,14 @@ export type OptionalModuleComponentLoader = () => Promise<ComponentType | null>;
 
 export const OPTIONAL_MODULE_COMPONENT_LOADERS: Record<string, OptionalModuleComponentLoader> = {
 ${loaderLines}
+};
+
+type ModulePostHandler = (request: Request) => Promise<Response>;
+export const OPTIONAL_MODULE_TELEMETRY_LOADERS: Record<string, () => Promise<ModulePostHandler>> = {
+${routeLines("telemetry-route.mjs")}
+};
+export const OPTIONAL_MODULE_SUPERVISION_LOADERS: Record<string, () => Promise<ModulePostHandler>> = {
+${routeLines("supervision-route.mjs")}
 };
 `;
 }

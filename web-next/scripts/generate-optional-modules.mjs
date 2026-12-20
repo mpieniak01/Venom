@@ -99,7 +99,12 @@ function buildEntries() {
       path.join(manifestDir, "web-next", "page.jsx"),
       path.join(manifestDir, "web-next", "page.js"),
     ];
-    const existingPagePath = pageCandidates.find((candidate) => existsSync(candidate)) ?? null;
+    // Only emit imports that Turbopack can resolve inside the web root.
+    // The registry can be regenerated independently of npm prepare (lint, tests).
+    const existingPagePath = pageCandidates.find((candidate) =>
+      existsSync(candidate) &&
+      existsSync(path.join(webRoot, "optional-modules", moduleDirName, path.basename(candidate))),
+    ) ?? null;
 
     entries.push({
       schemaVersion: loaded.schemaVersion,

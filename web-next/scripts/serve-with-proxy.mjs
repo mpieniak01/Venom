@@ -64,6 +64,10 @@ server.on("connection", (socket) => {
   socket.once("close", () => sockets.delete(socket));
 });
 server.on("upgrade", upgradeHandler);
+if (mode === "dev") {
+  const { watchModuleSources } = await import("./watch-module-sources.mjs");
+  watchModuleSources(process.cwd());
+}
 const childArgs = mode === "start"
   ? [path.join(sharedScripts, "start-server.mjs")]
   : ["node_modules/next/dist/bin/next", "dev", args.includes("--turbo") ? "--turbo" : "--webpack", "--hostname", "127.0.0.1", "--port", String(innerPort)];

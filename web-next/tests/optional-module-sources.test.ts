@@ -42,6 +42,17 @@ test("loaders require a prepared page and dev edits update the mirror", async (t
   symlinkSync(join(source, "module.json"), join(copy, "link"));
   const watchers = watchModuleSources(web);
   t.after(() => watchers.forEach((watcher) => watcher.close()));
+  for (const route of ["telemetry", "supervision"]) {
+    const handler = join(source, "web-next", `${route}-route.mjs`);
+    const imported = () => loaders().includes(`sample/${route}-route.mjs`);
+    assert.equal(imported(), false);
+    writeFileSync(handler, "export async function POST() {}");
+    for (let i = 0; i < 100 && !imported(); i++) await delay(20);
+    assert.equal(imported(), true);
+    unlinkSync(handler);
+    for (let i = 0; i < 100 && imported(); i++) await delay(20);
+    assert.equal(imported(), false);
+  }
   writeFileSync(page, "updated");
   for (let i = 0; i < 100 && readFileSync(mirrored, "utf8") !== "updated"; i++) await delay(20);
   assert.equal(readFileSync(mirrored, "utf8"), "updated");

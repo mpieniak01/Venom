@@ -226,6 +226,15 @@ export function resolveOptionalModuleBySlug(slug: string): OptionalModuleManifes
 }
 
 function renderComponentLoadersFile(entries) {
+  const routeLines = (filename) => entries
+    .filter((entry) => entry.existingPagePath &&
+      existsSync(path.join(path.dirname(entry.existingPagePath), filename)) &&
+      existsSync(path.join(webRoot, "optional-modules", entry.moduleDirName, filename)))
+    .map((entry) => {
+      const importPath = `@/optional-modules/${entry.moduleDirName}/${filename}`;
+      return `  "${entry.moduleId}": async () => (await import("${importPath}")).POST,`;
+    })
+    .join("\n");
   const loaderLines = entries
     .filter((entry) => entry.existingPagePath)
     .map((entry) => {
@@ -242,6 +251,14 @@ export type OptionalModuleComponentLoader = () => Promise<ComponentType | null>;
 
 export const OPTIONAL_MODULE_COMPONENT_LOADERS: Record<string, OptionalModuleComponentLoader> = {
 ${loaderLines}
+};
+
+type ModulePostHandler = (request: Request) => Promise<Response>;
+export const OPTIONAL_MODULE_TELEMETRY_LOADERS: Record<string, () => Promise<ModulePostHandler>> = {
+${routeLines("telemetry-route.mjs")}
+};
+export const OPTIONAL_MODULE_SUPERVISION_LOADERS: Record<string, () => Promise<ModulePostHandler>> = {
+${routeLines("supervision-route.mjs")}
 };
 `;
 }

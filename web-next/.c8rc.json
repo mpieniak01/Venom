@@ -1,0 +1,10 @@
+{
+  "all": true,
+  "include": [
+    "{app,components,hooks,lib}/**/*.{js,jsx,ts,tsx,mjs}",
+    "scripts/{generate-optional-modules,serve-with-proxy,transport-config,transport-proxy,watch-module-sources}.mjs"
+  ],
+  "exclude": ["**/*.d.ts", "lib/generated/**"],
+  "reporter": ["lcovonly", "text-summary"],
+  "reporterOptions": { "lcovonly": { "projectRoot": ".." } }
+}

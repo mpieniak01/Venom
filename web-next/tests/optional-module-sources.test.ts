@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,13 +25,21 @@ test("loaders require a prepared page and dev edits update the mirror", async (t
     module_id: "sample", frontend: { nav_path: "/sample" },
   }));
   function loaders() {
-    execFileSync(process.execPath, [generator]);
     return readFileSync(join(web, "lib/generated/optional-module-components.generated.server.ts"), "utf8");
   }
   writeFileSync(page, "initial");
+  execFileSync(process.execPath, [generator]);
   assert.doesNotMatch(loaders(), /sample\/page/);
   copyFileSync(page, mirrored);
+  execFileSync(process.execPath, [generator]);
   assert.match(loaders(), /sample\/page/);
+  const old = join(source, "web-next", "old");
+  const copy = join(target, "old");
+  mkdirSync(old);
+  mkdirSync(copy);
+  writeFileSync(join(old, "child.ts"), "example");
+  copyFileSync(join(old, "child.ts"), join(copy, "child.ts"));
+  symlinkSync(join(source, "module.json"), join(copy, "link"));
   const watchers = watchModuleSources(web);
   t.after(() => watchers.forEach((watcher) => watcher.close()));
   writeFileSync(page, "updated");
@@ -40,4 +48,13 @@ test("loaders require a prepared page and dev edits update the mirror", async (t
   unlinkSync(page);
   for (let i = 0; i < 100 && existsSync(mirrored); i++) await delay(20);
   assert.equal(existsSync(mirrored), false);
+  assert.doesNotMatch(loaders(), /sample\/page/);
+  writeFileSync(page, "restored");
+  for (let i = 0; i < 100 && !existsSync(mirrored); i++) await delay(20);
+  assert.match(loaders(), /sample\/page/);
+
+  renameSync(old, join(root, "moved"));
+  for (let i = 0; i < 100 && existsSync(copy); i++) await delay(20);
+  assert.equal(existsSync(copy), false);
+  assert.ok(existsSync(join(source, "module.json")));
 });

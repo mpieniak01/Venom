@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync, watch } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import path from "node:path";
 
 // Next watches only web-next. Update existing generated mirrors in place so
@@ -17,7 +18,13 @@ export function watchModuleSources(webRoot) {
       const watcher = watch(source, { recursive: true, persistent: false }, (_, file) => {
         if (!file || file.split(path.sep).some((part) => !part || part.startsWith("."))) return;
         try {
+          const page = /^page\.[jt]sx?$/.test(file);
+          const mirrored = path.join(target, file);
+          const hadPage = page && existsSync(mirrored);
           syncFile(source, target, file);
+          if (page && hadPage !== existsSync(mirrored)) {
+            execFileSync(process.execPath, [path.join(webRoot, "scripts/generate-optional-modules.mjs")]);
+          }
         } catch (error) { report(error); }
       });
       watcher.on("error", report);
@@ -28,6 +35,7 @@ export function watchModuleSources(webRoot) {
 }
 
 function syncFile(source, target, file) {
+  if (!lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) return;
   for (const part of file.split(path.sep)) {
     source = path.join(source, part);
     target = path.join(target, part);
@@ -38,7 +46,7 @@ function syncFile(source, target, file) {
   if (stat?.isFile()) {
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(source, target);
-  } else if (!stat && lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
-    unlinkSync(target);
+  } else if (!stat) {
+    rmSync(target, { recursive: true, force: true });
   }
 }

@@ -133,12 +133,15 @@ def test_browser_profiles_continue_after_smoke_failure():
     begin = script.index("result=0")
     end = script.index("output_dir=", begin)
     calls = script[begin:end] + 'exit "$result"'
-    stub = 'run_profile() { echo "$1"; [ "$1" != smoke ]; }\n'
+    stub = 'run_profile() { echo "$@"; [ "$1" != smoke ]; }\n'
     result = subprocess.run(
         ["bash", "-e", "-c", stub + calls], capture_output=True, text=True, timeout=10
     )
     assert result.returncode == 1
-    assert result.stdout.splitlines() == ["smoke", "functional"]
+    assert result.stdout.splitlines() == [
+        "smoke test:e2e:smoke",
+        "functional test:e2e:functional --workers=1",
+    ]
 
 
 def test_browser_reports_survive_next_playwright_cleanup(tmp_path: Path):

@@ -191,7 +191,8 @@ jobs:
             }
             result=0
             run_profile smoke test:e2e:smoke || result=1
-            run_profile functional test:e2e:functional --workers=2 || result=1
+            # Keep chat timing measurements isolated from other browser tests, as in local functional runs.
+            run_profile functional test:e2e:functional --workers=1 || result=1
             output_dir="$workspace/web-next/test-results/simulated-regression"
             install -d -o "$runner_user" -g "$(id -gn "$runner_user")" "$output_dir"
             for profile in smoke functional; do

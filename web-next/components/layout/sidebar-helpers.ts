@@ -71,7 +71,7 @@ export function getNavigationItems(language: LanguageCode = "pl"): NavItem[] {
 const sidebarGroups = [
     { id: "models", icon: Layers, routes: ["/models", "/academy", "/benchmark", "/cooperation-lab"] },
     { id: "analysis", icon: Radar, routes: ["/inspector", "/inspector/model-introspection", "/brain"] },
-    { id: "automation", icon: Workflow, routes: ["/workflow-control", "/rider", "/smart-life"] },
+    { id: "automation", icon: Workflow, routes: ["/smart-life", "/rider"] },
 ] as const;
 
 export function getSidebarNavigation(language: LanguageCode) {
@@ -82,12 +82,14 @@ export function getSidebarNavigation(language: LanguageCode) {
     const primary = select(primaryRoutes);
     if (process.env.NEXT_PUBLIC_FEATURE_CHAT2 === "true") primary.unshift(chatItem);
     const settings = byRoute.get("/config");
-    const assigned = new Set([...primaryRoutes, "/config", ...sidebarGroups.flatMap(group => [...group.routes])]);
+    const assigned = new Set([...primaryRoutes, "/config", "/workflow-control", ...sidebarGroups.flatMap(group => [...group.routes])]);
     const remaining = items.filter(item => !assigned.has(item.href));
     const groups = sidebarGroups.map(({ id, icon, routes }) => ({
         id,
         icon,
-        items: [...select(routes), ...(id === "automation" ? remaining : [])],
+        items: id === "automation"
+            ? [...select(routes), ...remaining, ...select(["/workflow-control"])]
+            : select(routes),
     }));
     return { primary, groups, settings };
 }

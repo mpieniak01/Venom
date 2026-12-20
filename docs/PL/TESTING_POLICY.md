@@ -331,7 +331,7 @@ Artefakty:
 
 - `test-results/sonar/python-coverage.xml`
 - `test-results/sonar/python-junit.xml`
-- `web-next/coverage/lcov.info` (artefakt opcjonalny/lokalny; tymczasowo nieużywany w bramce coverage Sonara)
+- `web-next/coverage/lcov.info` (`npm --prefix web-next run test:unit:coverage`)
 
 Scenariusze performance/latency:
 
@@ -355,7 +355,7 @@ Wymagane bramki na PR:
 - OpenAPI Contract (export + TS codegen)
 - Quick validator (syntax + CI-lite deps)
 - SonarCloud Scan (bugi, podatności, utrzymywalność, duplikacje)
-- Wyjątek tymczasowy: frontend `web-next/**` jest wyłączony z bramki Sonar coverage do czasu stabilizacji UI.
+- Sonar importuje LCOV z testów jednostkowych i komponentowych rdzenia. Zakres określa `web-next/.c8rc.json`. Moduły opcjonalne są poza pomiarem.
 
 ## Kryteria jakości i typowe obszary wpadek
 

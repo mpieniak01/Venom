@@ -310,7 +310,7 @@ Artifacts:
 
 - `test-results/sonar/python-coverage.xml`
 - `test-results/sonar/python-junit.xml`
-- `web-next/coverage/lcov.info` (optional/local artifact; temporarily not used by Sonar coverage gate)
+- `web-next/coverage/lcov.info` (`npm --prefix web-next run test:unit:coverage`)
 
 Performance/latency scenarios:
 
@@ -334,7 +334,7 @@ Required PR gates:
 - OpenAPI Contract (export + TS codegen)
 - Quick validator (syntax + CI-lite deps)
 - SonarCloud Scan (bugs, vulnerabilities, maintainability, duplication)
-- Temporary exception: frontend `web-next/**` is excluded from Sonar coverage gate until UI stabilizes.
+- Sonar imports LCOV from core unit and component tests. See `web-next/.c8rc.json` for the scope. Optional modules are outside this measurement.
 
 ## Quality Criteria and Typical Failure Areas
 

@@ -323,9 +323,16 @@ jobs:
         timeout-minutes: 5
         run: npm --prefix web-next run lint
 
-      - name: Unit Tests
-        timeout-minutes: 5
-        run: npm --prefix web-next run test:unit:ci-lite
+      - name: Unit and component tests with frontend coverage
+        timeout-minutes: 7
+        run: npm --prefix web-next run test:unit:coverage
+
+      - name: Upload frontend Sonar report
+        uses: actions/upload-artifact@v6
+        with:
+          name: sonar-frontend-${{ github.sha }}
+          path: web-next/coverage/lcov.info
+          if-no-files-found: error
 
       - name: Validate standalone Studio with shared dependencies
         run: |
@@ -422,6 +429,24 @@ jobs:
         with:
           name: sonar-backend-reports
           path: test-results/sonar
+
+      - name: Download frontend Sonar report
+        uses: actions/download-artifact@v7
+        with:
+          name: sonar-frontend-${{ github.sha }}
+          path: web-next/coverage
+
+      - name: Verify frontend coverage paths and executed lines
+        run: |
+          report=web-next/coverage/lcov.info
+          grep -Eq '^DA:[0-9]+,[1-9]' "$report"
+          grep -q '^SF:web-next/' "$report"
+          sed -n 's/^SF://p' "$report" | while IFS= read -r source; do
+            if [[ "$source" != web-next/* || "$source" == *../* || ! -f "$source" ]]; then
+              echo "::error::Invalid LCOV path $source"
+              exit 1
+            fi
+          done
 
       - name: Verify Sonar reports match checkout
         run: |

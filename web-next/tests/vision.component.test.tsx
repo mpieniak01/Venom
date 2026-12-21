@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import React from "react";
+import { cleanup, render, fireEvent, waitFor } from "@testing-library/react";
+import {
+  VisionOverlay,
+  drawVisionResult,
+  startVisionStream,
+  type VisionResult,
+} from "../lib/optional-modules/vision";
+
+const object = {
+  label: "person",
+  score: 0.91,
+  track_id: 4,
+  motion: "moving",
+  bbox: [5, 5, 50, 45],
+  center_offset: [0, 0],
+  distance_m: null,
+};
+function fixture(
+  t: import("node:test").TestContext,
+  mismatch = false,
+  quality?: unknown,
+) {
+  const frames: VisionResult[] = [];
+  t.mock.method(
+    window.HTMLCanvasElement.prototype,
+    "toDataURL",
+    () => "data:image/jpeg;base64,ZmFrZQ==",
+  );
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "/api/vision/v1/live");
+    const result = {
+      ...JSON.parse(String(init.body)),
+      origin: "upload",
+      profile: "hog",
+      quality,
+      width: 300,
+      height: 150,
+      objects: mismatch ? [{}] : [object],
+    };
+    frames.push(result);
+    return Response.json(result);
+  });
+  t.after(() => cleanup());
+  return frames;
+}
+
+test("Vision is opt-in and drops frozen frames, then clears on stop", async (t) => {
+  const frames = fixture(t);
+  const input = document.createElement("canvas");
+  const values: (VisionResult | null)[] = [];
+  const ui = render(
+    <VisionOverlay
+      source="usb"
+      active
+      getFrame={() => input}
+      onResult={(value) => values.push(value)}
+    />,
+  );
+  const toggle = ui.getByRole("button");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(frames.length, 0);
+  fireEvent.click(toggle);
+  await waitFor(() => assert.equal(values[0]?.objects[0].label, "person"));
+  await waitFor(() => assert.equal(values.at(-1), null), { timeout: 2500 });
+  assert.equal(frames.length, 1);
+  fireEvent.click(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  ui.rerender(
+    <VisionOverlay source="usb" active={false} getFrame={() => input} />,
+  );
+  assert.equal(ui.queryByRole("button"), null);
+});
+
+test("Malformed result is rejected before use in XR or PTZ", async (t) => {
+  fixture(t, true);
+  const values: (VisionResult | null)[] = [];
+  const close = startVisionStream({
+    source: "quest",
+    getFrame: () => document.createElement("canvas"),
+    onResult: (r) => values.push(r),
+  });
+  t.after(close);
+  await waitFor(() => assert.deepEqual(values, [null]));
+});
+
+for (const median of [33, 256]) {
+  test(`Vision validates exposure metadata with median ${median}`, async (t) => {
+    const quality = { state: "low_light", enhanced: true, luma_median: median };
+    fixture(t, false, quality);
+    const values: (VisionResult | null)[] = [];
+    t.after(startVisionStream({
+      source: "rider",
+      getFrame: () => document.createElement("canvas"),
+      onResult: (r) => values.push(r),
+    }));
+    await waitFor(() => assert.equal(values.length, 1));
+    if (median === 33) assert.deepEqual(values[0]?.quality, quality);
+    else assert.equal(values[0], null);
+  });
+}
+
+test("XR scales boxes, restores context, ignores invalid and stale results", () => {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  let rectangle: number[] = [];
+  ctx.strokeRect = (...args) => {
+    rectangle = args;
+  };
+  const frame = {
+    objects: [object],
+    width: 100,
+    height: 100,
+    captured_ms: performance.now(),
+  } as unknown as VisionResult;
+  drawVisionResult(ctx, frame, 5, 10, 200, 300);
+  assert.deepEqual(rectangle, [15, 25, 90, 120]);
+  rectangle = [];
+  drawVisionResult(
+    ctx,
+    { ...frame, captured_ms: performance.now() - 1300 },
+    0,
+    0,
+    200,
+    300,
+  );
+  drawVisionResult(ctx, { ...frame, objects: [{} as never] }, 0, 0, 200, 300);
+  assert.deepEqual(rectangle, []);
+});
+
+
+test("Rider preview switches owner before applying Venom profile", async (t) => {
+  const { applyVisionMode } = await import("../lib/optional-modules/vision-mode");
+  const profile = {analysis_location:"venom",local_engine:"canny",remote_transport:"mjpeg"};
+  const p = { contract_id:"rider.camera_pipeline",contract_version:1,revision:7,state:"active",profile,
+    capabilities:{analysis_locations:["local","venom"],local_engines:["ssd","canny"]} };
+  const pi = {p,headers:{"X-Rider-Session":"s","X-Rider-Device-Session":"s","Content-Type":"application/json"}};
+  const calls:string[]=[];
+  let conflict=false;
+  t.mock.method(globalThis,"fetch",async (url:string, init:RequestInit)=>{
+    calls.push(init.method+" "+url);
+    if(conflict)return new Response("",{status:409});
+    const body=JSON.parse(String(init.body));
+    if(init.method==="PUT"){
+      assert.deepEqual(body,{source:"rider",profile:"hog"});
+      return Response.json({});
+    }
+    assert.equal(body.expected_revision,p.revision);
+    assert.equal(body.profile.remote_transport,"mjpeg");
+    return Response.json({
+      ...p, revision:p.revision+1, profile:body.profile,
+      state:"stopped", active_profile:null,
+    });
+  });
+  const post="POST /api/v1/rider/camera/pipeline";
+  await applyVisionMode("rider","pi-ssd",pi);
+  assert.deepEqual(calls,[post]);
+  p.revision++;
+  profile.analysis_location="local";
+  profile.local_engine="ssd";
+  await applyVisionMode("rider","hog",pi);
+  assert.deepEqual(calls,[post,post,"PUT /api/vision/v1/live-profile"]);
+  conflict=true;
+  await assert.rejects(applyVisionMode("rider","hog",pi));
+  await assert.rejects(applyVisionMode("rider","pi-unsupported",pi));
+  assert.equal(calls.length,4);
+});
+
+test("Vision mode loads Pi capabilities, selects local analysis, then switches to Venom", async (t) => {
+  const { VisionMode } = await import("../lib/optional-modules/vision-mode");
+  const config = { device_guard_version: 1, session: "session", device_id: "rider-test" };
+  let pipeline = {
+    contract_id: "rider.camera_pipeline",
+    contract_version: 1,
+    revision: 1,
+    state: "active",
+    profile: { analysis_location: "venom", local_engine: "ssd", remote_transport: "mjpeg" },
+    active_profile: { analysis_location: "venom", local_engine: "ssd", remote_transport: "mjpeg" },
+    capabilities: { analysis_locations: ["local", "venom"], local_engines: ["ssd", "canny"] },
+  };
+  const catalog = {
+    live_profiles: { default: "raw", rider: "inherit" },
+    models: [
+      { id: "hog", name: "HOG", available: true, features: ["objects"] },
+      { id: "demo", name: "Demo", available: true, features: ["objects"] },
+      { id: "disabled", name: "Disabled", available: false, features: ["objects"] },
+      { id: "depth", name: "Depth", available: true, features: ["depth"] },
+    ],
+  };
+  const changes: boolean[] = [];
+  let offline = false;
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/config")) return Response.json(offline ? {} : config);
+    if (url.endsWith("/camera/pipeline")) {
+      assert.equal((init?.headers as Record<string, string>)["X-Rider-Session"], config.session);
+      if (init?.method === "POST") {
+        const { expected_revision, profile } = JSON.parse(String(init.body));
+        assert.equal(expected_revision, pipeline.revision);
+        pipeline = { ...pipeline, profile, active_profile: profile, revision: pipeline.revision + 1 };
+      }
+      return Response.json(pipeline);
+    }
+    if (url.endsWith("/live-profile")) {
+      catalog.live_profiles.rider = JSON.parse(String(init?.body)).profile;
+      return Response.json({});
+    }
+    assert.ok(url.endsWith("/status"));
+    return Response.json(catalog);
+  });
+  t.after(cleanup);
+  const ui = render(<VisionMode source="rider" language="en-US" owner="local"
+    onChange={(local) => changes.push(local)} />);
+  const details = ui.container.querySelector("details")!;
+  assert.match(details.textContent!, /Rider-Pi/);
+  fireEvent.click(details.querySelector("summary")!);
+  const select = await ui.findByRole("combobox") as HTMLSelectElement;
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.equal(select.value, "inherit");
+  assert.ok(ui.getByRole("option", {name: "Default · Raw · no analysis"}));
+  assert.equal(ui.queryByRole("option", {name: "Venom · Demo"}), null);
+  fireEvent.change(select, { target: { value: "pi-canny" } });
+  await waitFor(() => assert.equal(select.value, "pi-canny"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [true]);
+  fireEvent.change(select, { target: { value: "hog" } });
+  await waitFor(() => assert.equal(select.value, "hog"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [true, false]);
+  offline = true;
+  fireEvent.click(ui.getByRole("button", { name: "Refresh" }));
+  await ui.findByRole("alert");
+  assert.match(details.textContent!, /Pi status unknown/);
+  assert.equal(ui.queryByRole("combobox"), null);
+});
+
+test("Vision mode configures non-Pi sources directly and translates source defaults", async (t) => {
+  const { VisionMode } = await import("../lib/optional-modules/vision-mode");
+  let profile = "inherit";
+  const changes: boolean[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/live-profile")) {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.source, "quest");
+      profile = body.profile;
+      return Response.json({});
+    }
+    assert.ok(url.endsWith("/status"));
+    return Response.json({ live_profiles: { default: "provider", quest: profile }, models: [] });
+  });
+  t.after(cleanup);
+  const ui = render(<VisionMode source="quest" language="de-DE" onChange={(value) => changes.push(value)} />);
+  fireEvent.click(ui.container.querySelector("summary")!);
+  const select = await ui.findByRole("combobox") as HTMLSelectElement;
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.ok(ui.getByRole("option", {name: "Standard · Laut Quelle"}));
+  fireEvent.change(select, { target: { value: "raw" } });
+  await waitFor(() => assert.equal(select.value, "raw"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [false]);
+});
+
+test("Pi rechecks unchanged configuration and rejects an unconfirmed revision or active owner", async (t) => {
+  const { applyVisionMode } = await import("../lib/optional-modules/vision-mode");
+  const profile = {analysis_location: "local", local_engine: "ssd", remote_transport: "mjpeg"};
+  const pipeline = {
+    contract_id: "rider.camera_pipeline", contract_version: 1, revision: 5,
+    state: "active", profile, active_profile: profile,
+    capabilities: {analysis_locations: ["local", "venom"], local_engines: ["ssd"]},
+  };
+  let next = pipeline;
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    assert.equal(url, "/api/v1/rider/camera/pipeline");
+    assert.equal(init?.method, undefined);
+    return Response.json(next);
+  });
+  const pi = {p: pipeline, headers: {"X-Rider-Session":"s","X-Rider-Device-Session":"s","Content-Type":"application/json"}};
+  await applyVisionMode("rider", "pi-ssd", pi);
+  next = {...pipeline, revision: 4};
+  await assert.rejects(applyVisionMode("rider", "pi-ssd", pi), /unconfirmed/);
+  next = {...pipeline, active_profile: {...profile, analysis_location: "venom"}};
+  await assert.rejects(applyVisionMode("rider", "pi-ssd", pi), /unconfirmed/);
+  await assert.rejects(applyVisionMode("rider", "pi-ssd"), /unconfirmed/);
+});

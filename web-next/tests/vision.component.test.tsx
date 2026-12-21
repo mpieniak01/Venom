@@ -129,3 +129,36 @@ test("XR scales boxes, restores context, ignores invalid and stale results", () 
   drawVisionResult(ctx, { ...frame, objects: [{} as never] }, 0, 0, 200, 300);
   assert.deepEqual(rectangle, []);
 });
+
+
+test("Rider preview switches owner before applying Venom profile", async (t) => {
+  const { applyVisionMode } = await import("../lib/optional-modules/vision-mode");
+  const profile = {analysis_location:"venom",local_engine:"canny",remote_transport:"mjpeg"};
+  const p = { contract_id:"rider.camera_pipeline",contract_version:1,revision:7,state:"active",profile,
+    capabilities:{analysis_locations:["local","venom"],local_engines:["ssd","canny"]} };
+  const pi = {p,headers:{"X-Rider-Session":"s","X-Rider-Device-Session":"s","Content-Type":"application/json"}};
+  const calls:string[]=[];
+  let conflict=false;
+  t.mock.method(globalThis,"fetch",async (url:string, init:RequestInit)=>{
+    calls.push(init.method+" "+url);
+    if(conflict)return new Response("",{status:409});
+    const body=JSON.parse(String(init.body));
+    if(init.method==="PUT"){
+      assert.deepEqual(body,{source:"rider",profile:"hog"});
+      return Response.json({});
+    }
+    assert.equal(body.expected_revision,7);
+    assert.equal(body.profile.remote_transport,"mjpeg");
+    return Response.json({...p,profile:body.profile,active_profile:body.profile});
+  });
+  const post="POST /api/v1/rider/camera/pipeline";
+  await applyVisionMode("rider","pi-ssd",pi);
+  assert.deepEqual(calls,[post]);
+  profile.analysis_location="local";
+  await applyVisionMode("rider","hog",pi);
+  assert.deepEqual(calls,[post,post,"PUT /api/vision/v1/live-profile"]);
+  conflict=true;
+  await assert.rejects(applyVisionMode("rider","hog",pi));
+  await assert.rejects(applyVisionMode("rider","pi-unsupported",pi));
+  assert.equal(calls.length,4);
+});

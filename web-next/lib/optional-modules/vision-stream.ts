@@ -28,6 +28,7 @@ export type VisionResult = {
   sequence: number;
   captured_ms: number;
   profile: string;
+  analysis_location?: string;
   origin: "upload";
   width: number;
   height: number;
@@ -166,8 +167,9 @@ export function startVisionStream({
         data.sequence !== sequence ||
         data.captured_ms !== captured_ms ||
         data.origin !== "upload" ||
-        !["segformer", "hog"].includes(data.profile) ||
+        !["segformer", "hog", "scene", "raw"].includes(data.profile) ||
         !validObjects(data.objects) ||
+        (data.profile === "raw" && data.objects.length !== 0) ||
         !validQuality(data.quality) ||
         !(data.width > 0 && data.height > 0)
       )

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { VisionMode } from "./vision-mode";
 import {
   drawVisionResult,
   startVisionStream,
@@ -45,15 +46,17 @@ export function useVisionStream({
 type OverlayProps = Config & {
   fit?: "cover" | "contain" | "fill";
   style?: CSSProperties;
+  initialEnabled?: boolean;
   onEnabledChange?: (enabled: boolean) => void;
 };
 function Overlay({
   fit = "contain",
   style,
+  initialEnabled = false,
   onEnabledChange,
   ...config
 }: Readonly<OverlayProps>) {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(initialEnabled);
   const [error, setError] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const result = useVisionStream({
@@ -93,7 +96,9 @@ function Overlay({
       ? "!"
       : error === "late"
         ? "⌛"
-        : (result?.objects.length ?? "…");
+        : result?.profile === "raw"
+          ? result.analysis_location === "local" ? "Pi" : "RGB"
+          : (result?.objects.length ?? "…");
   return (
     <div
       data-vision={config.source}
@@ -144,9 +149,18 @@ function Overlay({
       >
         Vision{enabled ? " · " + badge : ""}
       </button>
+      {config.source !== "rider" && (
+        <div style={{position:"absolute",left:8,top:8,maxWidth:"65%",pointerEvents:"auto"}}
+          onPointerDown={event=>event.stopPropagation()}>
+          <VisionMode source={config.source} onChange={()=>{
+            setEnabled(true);
+            onEnabledChange?.(true);
+          }}/>
+        </div>
+      )}
     </div>
   );
 }
 export function VisionOverlay(props: Readonly<OverlayProps>) {
-  return props.active ? <Overlay key={props.source} {...props} /> : null;
+  return props.active ? <Overlay key={props.source + (props.initialEnabled ? "-managed" : "")} {...props} /> : null;
 }

@@ -2,6 +2,12 @@
 
 Venom to aplikacja AI z backendem FastAPI, frontendami Next.js i niezależnymi modułami. To instrukcja dla agentów kodujących. Katalog agentów uruchamianych przez aplikację jest w [docs/SYSTEM_AGENTS_CATALOG.md](docs/SYSTEM_AGENTS_CATALOG.md) ([PL](docs/PL/SYSTEM_AGENTS_CATALOG.md)).
 
+## Polecenia operatora
+
+Operator ustala cel, zakres i moment zakończenia pracy. Agent realizuje zlecenie w ustalonym zakresie. Na polecenie przerwania natychmiast zatrzymuje pracę i odpowiada operatorowi. Nie wznawia jej bez nowego polecenia.
+
+Przed zadaniem pytania sprawdź wcześniejsze odpowiedzi operatora. Nie żądaj ponownego potwierdzenia tych samych czynności przy niezmienionych warunkach. Pytaj tylko o brakujące informacje lub zmianę zakresu. Jeśli wykonanie jest zablokowane, od razu wskaż konkretną przyczynę, co wykonano i czego nie uruchomiono. Nie przedstawiaj odmowy narzędzia jako braku zgody operatora.
+
 ## Academy i polski czat
 
 Dla zadań Academy zacznij od [instrukcji modułu](modules/venom-module-academy/AGENTS.md), jeśli moduł jest zainstalowany. To osobne repozytorium. Ustal jego stan niezależnie od hosta. Nazwa wtyczki Venom/Rider nie rozszerza zakresu na robota. Testy Academy korzystają wyłącznie z zaślepek.

@@ -147,14 +147,19 @@ test("Rider preview switches owner before applying Venom profile", async (t) => 
       assert.deepEqual(body,{source:"rider",profile:"hog"});
       return Response.json({});
     }
-    assert.equal(body.expected_revision,7);
+    assert.equal(body.expected_revision,p.revision);
     assert.equal(body.profile.remote_transport,"mjpeg");
-    return Response.json({...p,profile:body.profile,active_profile:body.profile});
+    return Response.json({
+      ...p, revision:p.revision+1, profile:body.profile,
+      state:"stopped", active_profile:null,
+    });
   });
   const post="POST /api/v1/rider/camera/pipeline";
   await applyVisionMode("rider","pi-ssd",pi);
   assert.deepEqual(calls,[post]);
+  p.revision++;
   profile.analysis_location="local";
+  profile.local_engine="ssd";
   await applyVisionMode("rider","hog",pi);
   assert.deepEqual(calls,[post,post,"PUT /api/vision/v1/live-profile"]);
   conflict=true;

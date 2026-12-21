@@ -79,6 +79,12 @@ function validObjects(objects: VisionObject[]) {
   );
 }
 
+function frameSize(node: NonNullable<ReturnType<VisionInput["getFrame"]>>) {
+  if ("videoWidth" in node) return { width: node.videoWidth, height: node.videoHeight };
+  if ("naturalWidth" in node) return { width: node.naturalWidth, height: node.naturalHeight };
+  return { width: node.width, height: node.height };
+}
+
 function sample(
   canvas: HTMLCanvasElement,
   node: ReturnType<VisionInput["getFrame"]>,
@@ -89,18 +95,7 @@ function sample(
     (node.readyState < 2 || node.paused || node.ended)
   )
     return null;
-  const w =
-    "videoWidth" in node
-      ? node.videoWidth
-      : "naturalWidth" in node
-        ? node.naturalWidth
-        : node.width;
-  const h =
-    "videoHeight" in node
-      ? node.videoHeight
-      : "naturalHeight" in node
-        ? node.naturalHeight
-        : node.height;
+  const { width: w, height: h } = frameSize(node);
   const scale = Math.min(1, 640 / Math.max(w, h));
   if (Math.min(w, h) * scale < 64) return null;
   canvas.width = Math.round(w * scale);

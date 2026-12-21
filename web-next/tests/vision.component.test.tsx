@@ -167,3 +167,119 @@ test("Rider preview switches owner before applying Venom profile", async (t) => 
   await assert.rejects(applyVisionMode("rider","pi-unsupported",pi));
   assert.equal(calls.length,4);
 });
+
+test("Vision mode loads Pi capabilities, selects local analysis, then switches to Venom", async (t) => {
+  const { VisionMode } = await import("../lib/optional-modules/vision-mode");
+  const config = { device_guard_version: 1, session: "session", device_id: "rider-test" };
+  let pipeline = {
+    contract_id: "rider.camera_pipeline",
+    contract_version: 1,
+    revision: 1,
+    state: "active",
+    profile: { analysis_location: "venom", local_engine: "ssd", remote_transport: "mjpeg" },
+    active_profile: { analysis_location: "venom", local_engine: "ssd", remote_transport: "mjpeg" },
+    capabilities: { analysis_locations: ["local", "venom"], local_engines: ["ssd", "canny"] },
+  };
+  const catalog = {
+    live_profiles: { default: "raw", rider: "inherit" },
+    models: [
+      { id: "hog", name: "HOG", available: true, features: ["objects"] },
+      { id: "demo", name: "Demo", available: true, features: ["objects"] },
+      { id: "disabled", name: "Disabled", available: false, features: ["objects"] },
+      { id: "depth", name: "Depth", available: true, features: ["depth"] },
+    ],
+  };
+  const changes: boolean[] = [];
+  let offline = false;
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/config")) return Response.json(offline ? {} : config);
+    if (url.endsWith("/camera/pipeline")) {
+      assert.equal((init?.headers as Record<string, string>)["X-Rider-Session"], config.session);
+      if (init?.method === "POST") {
+        const { expected_revision, profile } = JSON.parse(String(init.body));
+        assert.equal(expected_revision, pipeline.revision);
+        pipeline = { ...pipeline, profile, active_profile: profile, revision: pipeline.revision + 1 };
+      }
+      return Response.json(pipeline);
+    }
+    if (url.endsWith("/live-profile")) {
+      catalog.live_profiles.rider = JSON.parse(String(init?.body)).profile;
+      return Response.json({});
+    }
+    assert.ok(url.endsWith("/status"));
+    return Response.json(catalog);
+  });
+  t.after(cleanup);
+  const ui = render(<VisionMode source="rider" language="en-US" owner="local"
+    onChange={(local) => changes.push(local)} />);
+  const details = ui.container.querySelector("details")!;
+  assert.match(details.textContent!, /Rider-Pi/);
+  fireEvent.click(details.querySelector("summary")!);
+  const select = await ui.findByRole("combobox") as HTMLSelectElement;
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.equal(select.value, "inherit");
+  assert.ok(ui.getByRole("option", {name: "Default · Raw · no analysis"}));
+  assert.equal(ui.queryByRole("option", {name: "Venom · Demo"}), null);
+  fireEvent.change(select, { target: { value: "pi-canny" } });
+  await waitFor(() => assert.equal(select.value, "pi-canny"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [true]);
+  fireEvent.change(select, { target: { value: "hog" } });
+  await waitFor(() => assert.equal(select.value, "hog"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [true, false]);
+  offline = true;
+  fireEvent.click(ui.getByRole("button", { name: "Refresh" }));
+  await ui.findByRole("alert");
+  assert.match(details.textContent!, /Pi status unknown/);
+  assert.equal(ui.queryByRole("combobox"), null);
+});
+
+test("Vision mode configures non-Pi sources directly and translates source defaults", async (t) => {
+  const { VisionMode } = await import("../lib/optional-modules/vision-mode");
+  let profile = "inherit";
+  const changes: boolean[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/live-profile")) {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.source, "quest");
+      profile = body.profile;
+      return Response.json({});
+    }
+    assert.ok(url.endsWith("/status"));
+    return Response.json({ live_profiles: { default: "provider", quest: profile }, models: [] });
+  });
+  t.after(cleanup);
+  const ui = render(<VisionMode source="quest" language="de-DE" onChange={(value) => changes.push(value)} />);
+  fireEvent.click(ui.container.querySelector("summary")!);
+  const select = await ui.findByRole("combobox") as HTMLSelectElement;
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.ok(ui.getByRole("option", {name: "Standard · Laut Quelle"}));
+  fireEvent.change(select, { target: { value: "raw" } });
+  await waitFor(() => assert.equal(select.value, "raw"));
+  await waitFor(() => assert.equal(select.disabled, false));
+  assert.deepEqual(changes, [false]);
+});
+
+test("Pi rechecks unchanged configuration and rejects an unconfirmed revision or active owner", async (t) => {
+  const { applyVisionMode } = await import("../lib/optional-modules/vision-mode");
+  const profile = {analysis_location: "local", local_engine: "ssd", remote_transport: "mjpeg"};
+  const pipeline = {
+    contract_id: "rider.camera_pipeline", contract_version: 1, revision: 5,
+    state: "active", profile, active_profile: profile,
+    capabilities: {analysis_locations: ["local", "venom"], local_engines: ["ssd"]},
+  };
+  let next = pipeline;
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    assert.equal(url, "/api/v1/rider/camera/pipeline");
+    assert.equal(init?.method, undefined);
+    return Response.json(next);
+  });
+  const pi = {p: pipeline, headers: {"X-Rider-Session":"s","X-Rider-Device-Session":"s","Content-Type":"application/json"}};
+  await applyVisionMode("rider", "pi-ssd", pi);
+  next = {...pipeline, revision: 4};
+  await assert.rejects(applyVisionMode("rider", "pi-ssd", pi), /unconfirmed/);
+  next = {...pipeline, active_profile: {...profile, analysis_location: "venom"}};
+  await assert.rejects(applyVisionMode("rider", "pi-ssd", pi), /unconfirmed/);
+  await assert.rejects(applyVisionMode("rider", "pi-ssd"), /unconfirmed/);
+});

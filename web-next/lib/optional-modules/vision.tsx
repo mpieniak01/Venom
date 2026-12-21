@@ -51,6 +51,13 @@ type OverlayProps = Config & {
   initialEnabled?: boolean;
   onEnabledChange?: (enabled: boolean) => void;
 };
+function visionBadge(error: string | null, result: VisionResult | null) {
+  if (error === "unavailable") return "!";
+  if (error === "late") return "⌛";
+  if (result?.profile === "raw") return result.analysis_location === "local" ? "Pi" : "RGB";
+  return result?.objects.length ?? "…";
+}
+
 function Overlay({
   fit = "contain",
   style,
@@ -95,14 +102,7 @@ function Overlay({
     observer.observe(node);
     return () => observer.disconnect();
   }, [fit, result]);
-  const badge =
-    error === "unavailable"
-      ? "!"
-      : error === "late"
-        ? "⌛"
-        : result?.profile === "raw"
-          ? result.analysis_location === "local" ? "Pi" : "RGB"
-          : (result?.objects.length ?? "…");
+  const badge = visionBadge(error, result);
   return (
     <div
       data-vision={config.source}
@@ -115,7 +115,7 @@ function Overlay({
       }}
     >
       <canvas
-        aria-hidden="true"
+        role="presentation"
         ref={canvas}
         style={{
           position: "absolute",

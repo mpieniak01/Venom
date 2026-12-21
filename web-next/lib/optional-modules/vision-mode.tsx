@@ -63,7 +63,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
     signal: AbortSignal.timeout(10000),
     ...init,
   });
-  if (!res.ok) throw Error("vision_configuration");
+  if (!res.ok) throw new Error("vision_configuration");
   return res.json();
 }
 async function readPi() {
@@ -74,7 +74,7 @@ async function readPi() {
   }>(rider + "config");
   if (c.device_guard_version !== 1 || typeof c.session !== "string" || !c.session.trim() ||
       typeof c.device_id !== "string" || !c.device_id.trim())
-    throw Error("rider_not_selected");
+    throw new Error("rider_not_selected");
   const headers = {
     "X-Rider-Session": c.session,
     "X-Rider-Device-Session": c.session,
@@ -90,58 +90,78 @@ async function readPi() {
     !Array.isArray(p.capabilities?.local_engines) ||
     !Array.isArray(p.capabilities?.analysis_locations)
   )
-    throw Error("unsupported");
+    throw new Error("unsupported");
   return { headers, p };
 }
 type Pi = Awaited<ReturnType<typeof readPi>>;
+function confirmPiProfile(
+  next: Pipeline,
+  previous: Pipeline,
+  matches: (profile: Profile) => boolean,
+) {
+  const validRevision = matches(previous.profile)
+    ? next.revision === previous.revision
+    : next.revision > previous.revision;
+  const validActive = next.active_profile
+    ? matches(next.active_profile)
+    : next.state === "stopped";
+  if (
+    next.contract_id !== "rider.camera_pipeline" ||
+    next.contract_version !== 1 ||
+    !Number.isSafeInteger(next.revision) ||
+    !validRevision ||
+    !next.profile ||
+    !matches(next.profile) ||
+    !validActive ||
+    next.state === "failed"
+  )
+    throw new Error("unconfirmed");
+}
+
+async function configurePi(value: string, pi: Pi | undefined) {
+  if (!pi) throw new Error("unconfirmed");
+  const { headers, p } = pi;
+  const local = value.startsWith("pi-");
+  const analysis_location = local ? "local" : "venom",
+    local_engine = local ? value.slice(3) : p.profile.local_engine;
+  if (
+    !p.capabilities.analysis_locations.includes(analysis_location) ||
+    (local && !p.capabilities.local_engines.includes(local_engine))
+  )
+    throw new Error("unsupported");
+  const matches = (a: Profile) =>
+    a.analysis_location === analysis_location &&
+    (!local || a.local_engine === local_engine);
+  const next = matches(p.profile)
+    ? await json<Pipeline>(rider + "camera/pipeline", { headers })
+    : await json<Pipeline>(rider + "camera/pipeline", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "configure",
+          contract_version: 1,
+          expected_revision: p.revision,
+          request_id: Array.from(
+            crypto.getRandomValues(new Uint32Array(4)),
+          ).join("-"),
+          profile: {
+            analysis_location,
+            local_engine,
+            remote_transport: p.profile.remote_transport,
+          },
+        }),
+      });
+  confirmPiProfile(next, p, matches);
+}
+
 export async function applyVisionMode(
   source: VisionSource,
   value: string,
   pi?: Pi,
 ) {
-  const local = value.startsWith("pi-");
   if (source === "rider") {
-    if (!pi) throw Error("unconfirmed");
-    const { headers, p } = pi;
-    const analysis_location = local ? "local" : "venom",
-      local_engine = local ? value.slice(3) : p.profile.local_engine;
-    if (
-      !p.capabilities.analysis_locations.includes(analysis_location) ||
-      (local && !p.capabilities.local_engines.includes(local_engine))
-    )
-      throw Error("unsupported");
-    const matches = (a: Profile) =>
-      a.analysis_location === analysis_location &&
-      (!local || a.local_engine === local_engine);
-    const next = matches(p.profile)
-      ? await json<Pipeline>(rider + "camera/pipeline", { headers })
-      : await json<Pipeline>(rider + "camera/pipeline", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            action: "configure",
-            contract_version: 1,
-            expected_revision: p.revision,
-            request_id: Array.from(
-              crypto.getRandomValues(new Uint32Array(4)),
-            ).join("-"),
-            profile: {
-              analysis_location,
-              local_engine,
-              remote_transport: p.profile.remote_transport,
-            },
-          }),
-        });
-    if (
-      next.contract_id !== "rider.camera_pipeline" || next.contract_version !== 1 ||
-      !Number.isSafeInteger(next.revision) ||
-      (matches(p.profile) ? next.revision !== p.revision : next.revision <= p.revision) ||
-      !next.profile || !matches(next.profile) ||
-      (next.active_profile ? !matches(next.active_profile) : next.state !== "stopped") ||
-      next.state === "failed"
-    )
-      throw Error("unconfirmed");
-    if (local) return;
+    await configurePi(value, pi);
+    if (value.startsWith("pi-")) return;
   }
   await json(base + "live-profile", {
     method: "PUT",
@@ -149,6 +169,31 @@ export async function applyVisionMode(
     body: JSON.stringify({ source, profile: value }),
   });
 }
+
+function languageLabels(language: string) {
+  if (language.startsWith("en")) return labels.en;
+  if (language.startsWith("de")) return labels.de;
+  return labels.pl;
+}
+
+function sourceLabel(source: VisionSource, location: string | undefined, unknown: string) {
+  if (source !== "rider") return source;
+  if (location === "local") return "Rider-Pi";
+  if (location === "venom") return "Rider-Pi → Venom";
+  return "Rider-Pi · " + unknown;
+}
+
+function defaultProfileLabel(profile: string | undefined, t: string[]) {
+  if (profile === "raw") return t[2];
+  if (profile === "provider") return t[3];
+  return profile;
+}
+
+function currentLocation(error: boolean, open: boolean, profile?: Profile, owner?: string) {
+  if (error) return undefined;
+  return open ? profile?.analysis_location ?? owner : owner ?? profile?.analysis_location;
+}
+
 export function VisionMode({
   source,
   language,
@@ -163,8 +208,7 @@ export function VisionMode({
   const lang =
     language ||
     (typeof document === "undefined" ? "pl" : document.documentElement.lang);
-  const t =
-    labels[lang.startsWith("en") ? "en" : lang.startsWith("de") ? "de" : "pl"];
+  const t = languageLabels(lang);
   const [catalog, setCatalog] = useState<Catalog>(),
     [pi, setPi] = useState<Pi>();
   const [busy, setBusy] = useState(false),
@@ -198,7 +242,7 @@ export function VisionMode({
     }
   }
   const p = pi?.p,
-    location = error ? undefined : open ? p?.profile.analysis_location ?? owner : owner ?? p?.profile.analysis_location;
+    location = currentLocation(error, open, p?.profile, owner);
   const selected =
     p?.profile.analysis_location === "local"
       ? "pi-" + p.profile.local_engine
@@ -227,13 +271,7 @@ export function VisionMode({
     >
       <summary style={{ cursor: "pointer" }}>
         {t[0]} ·{" "}
-        {isPi
-          ? location === "local"
-            ? "Rider-Pi"
-            : location === "venom"
-              ? "Rider-Pi → Venom"
-              : "Rider-Pi · " + t[6]
-          : source}
+        {sourceLabel(source, location, t[6])}
       </summary>
       {open && (
         <>
@@ -265,11 +303,7 @@ export function VisionMode({
                 <optgroup label="Venom">
                   <option value="inherit">
                     {t[1]} ·{" "}
-                    {fallback === "raw"
-                      ? t[2]
-                      : fallback === "provider"
-                        ? t[3]
-                        : fallback}
+                    {defaultProfileLabel(fallback, t)}
                   </option>
                   <option value="raw">{t[2]}</option>
                   <option value="provider">Venom · {t[3]}</option>

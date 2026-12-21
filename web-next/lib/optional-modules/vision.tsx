@@ -1,0 +1,152 @@
+"use client";
+
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  drawVisionResult,
+  startVisionStream,
+  type VisionInput,
+  type VisionResult,
+} from "./vision-stream";
+
+export * from "./vision-stream";
+
+type Config = Omit<VisionInput, "onResult"> & {
+  active: boolean;
+  onResult?: VisionInput["onResult"];
+};
+
+export function useVisionStream({
+  source,
+  active,
+  getFrame,
+  onResult,
+  onError,
+}: Config) {
+  const callbacks = useRef({ getFrame, onResult, onError });
+  const [result, setResult] = useState<VisionResult | null>(null);
+  useEffect(() => {
+    callbacks.current = { getFrame, onResult, onError };
+  });
+  useEffect(() => {
+    if (!active) return;
+    return startVisionStream({
+      source,
+      getFrame: () => callbacks.current.getFrame(),
+      onResult: (value) => {
+        setResult(value);
+        callbacks.current.onResult?.(value);
+      },
+      onError: (code) => callbacks.current.onError?.(code),
+    });
+  }, [active, source]);
+  return active && result?.source_id === source ? result : null;
+}
+
+type OverlayProps = Config & {
+  fit?: "cover" | "contain" | "fill";
+  style?: CSSProperties;
+  onEnabledChange?: (enabled: boolean) => void;
+};
+function Overlay({
+  fit = "contain",
+  style,
+  onEnabledChange,
+  ...config
+}: Readonly<OverlayProps>) {
+  const [enabled, setEnabled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const result = useVisionStream({
+    ...config,
+    active: enabled,
+    onError: (code) => {
+      setError(code);
+      config.onError?.(code);
+    },
+  });
+  useEffect(() => {
+    const node = canvas.current;
+    const ctx = node?.getContext("2d");
+    if (!node || !ctx) return;
+    const render = () => {
+      const width = node.clientWidth,
+        height = node.clientHeight;
+      node.width = width;
+      node.height = height;
+      if (!result || !width || !height) return;
+      const scale = (fit === "cover" ? Math.max : Math.min)(
+        width / result.width,
+        height / result.height,
+      );
+      const w = fit === "fill" ? width : result.width * scale;
+      const h = fit === "fill" ? height : result.height * scale;
+      drawVisionResult(ctx, result, (width - w) / 2, (height - h) / 2, w, h);
+    };
+    render();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(render);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fit, result]);
+  const badge =
+    error === "unavailable"
+      ? "!"
+      : error === "late"
+        ? "⌛"
+        : (result?.objects.length ?? "…");
+  return (
+    <div
+      data-vision={config.source}
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        overflow: "hidden",
+        zIndex: 3,
+      }}
+    >
+      <canvas
+        aria-hidden="true"
+        ref={canvas}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          ...style,
+        }}
+      />
+      <button
+        type="button"
+        aria-label="Venom Vision"
+        aria-pressed={enabled}
+        title={enabled && error ? "Vision · " + error : "Venom Vision"}
+        style={{
+          position: "absolute",
+          right: 8,
+          top: 8,
+          pointerEvents: "auto",
+          padding: "6px 10px",
+          borderRadius: 9,
+          border: "1px solid currentColor",
+          background: "#041522e8",
+          color: enabled ? "#62f6da" : "white",
+          fontSize: 13,
+          cursor: "pointer",
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          setError(null);
+          setEnabled(!enabled);
+          onEnabledChange?.(!enabled);
+        }}
+      >
+        Vision{enabled ? " · " + badge : ""}
+      </button>
+    </div>
+  );
+}
+export function VisionOverlay(props: Readonly<OverlayProps>) {
+  return props.active ? <Overlay key={props.source} {...props} /> : null;
+}

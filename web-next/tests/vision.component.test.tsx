@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import React from "react";
+import { cleanup, render, fireEvent, waitFor } from "@testing-library/react";
+import {
+  VisionOverlay,
+  drawVisionResult,
+  startVisionStream,
+  type VisionResult,
+} from "../lib/optional-modules/vision";
+
+const object = {
+  label: "person",
+  score: 0.91,
+  track_id: 4,
+  motion: "moving",
+  bbox: [5, 5, 50, 45],
+  center_offset: [0, 0],
+  distance_m: null,
+};
+function fixture(
+  t: import("node:test").TestContext,
+  mismatch = false,
+  quality?: unknown,
+) {
+  const frames: VisionResult[] = [];
+  t.mock.method(
+    window.HTMLCanvasElement.prototype,
+    "toDataURL",
+    () => "data:image/jpeg;base64,ZmFrZQ==",
+  );
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "/api/vision/v1/live");
+    const result = {
+      ...JSON.parse(String(init.body)),
+      origin: "upload",
+      profile: "hog",
+      quality,
+      width: 300,
+      height: 150,
+      objects: mismatch ? [{}] : [object],
+    };
+    frames.push(result);
+    return Response.json(result);
+  });
+  t.after(() => cleanup());
+  return frames;
+}
+
+test("Vision is opt-in and drops frozen frames, then clears on stop", async (t) => {
+  const frames = fixture(t);
+  const input = document.createElement("canvas");
+  const values: (VisionResult | null)[] = [];
+  const ui = render(
+    <VisionOverlay
+      source="usb"
+      active
+      getFrame={() => input}
+      onResult={(value) => values.push(value)}
+    />,
+  );
+  const toggle = ui.getByRole("button");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(frames.length, 0);
+  fireEvent.click(toggle);
+  await waitFor(() => assert.equal(values[0]?.objects[0].label, "person"));
+  await waitFor(() => assert.equal(values.at(-1), null), { timeout: 2500 });
+  assert.equal(frames.length, 1);
+  fireEvent.click(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  ui.rerender(
+    <VisionOverlay source="usb" active={false} getFrame={() => input} />,
+  );
+  assert.equal(ui.queryByRole("button"), null);
+});
+
+test("Malformed result is rejected before use in XR or PTZ", async (t) => {
+  fixture(t, true);
+  const values: (VisionResult | null)[] = [];
+  const close = startVisionStream({
+    source: "quest",
+    getFrame: () => document.createElement("canvas"),
+    onResult: (r) => values.push(r),
+  });
+  t.after(close);
+  await waitFor(() => assert.deepEqual(values, [null]));
+});
+
+for (const median of [33, 256]) {
+  test(`Vision validates exposure metadata with median ${median}`, async (t) => {
+    const quality = { state: "low_light", enhanced: true, luma_median: median };
+    fixture(t, false, quality);
+    const values: (VisionResult | null)[] = [];
+    t.after(startVisionStream({
+      source: "rider",
+      getFrame: () => document.createElement("canvas"),
+      onResult: (r) => values.push(r),
+    }));
+    await waitFor(() => assert.equal(values.length, 1));
+    if (median === 33) assert.deepEqual(values[0]?.quality, quality);
+    else assert.equal(values[0], null);
+  });
+}
+
+test("XR scales boxes, restores context, ignores invalid and stale results", () => {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  let rectangle: number[] = [];
+  ctx.strokeRect = (...args) => {
+    rectangle = args;
+  };
+  const frame = {
+    objects: [object],
+    width: 100,
+    height: 100,
+    captured_ms: performance.now(),
+  } as unknown as VisionResult;
+  drawVisionResult(ctx, frame, 5, 10, 200, 300);
+  assert.deepEqual(rectangle, [15, 25, 90, 120]);
+  rectangle = [];
+  drawVisionResult(
+    ctx,
+    { ...frame, captured_ms: performance.now() - 1300 },
+    0,
+    0,
+    200,
+    300,
+  );
+  drawVisionResult(ctx, { ...frame, objects: [{} as never] }, 0, 0, 200, 300);
+  assert.deepEqual(rectangle, []);
+});

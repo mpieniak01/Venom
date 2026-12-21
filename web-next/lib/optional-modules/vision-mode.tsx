@@ -22,7 +22,7 @@ type Pipeline = {
   revision: number;
   state: string;
   profile: Profile;
-  active_profile?: Profile;
+  active_profile?: Profile | null;
   capabilities: { analysis_locations: string[]; local_engines: string[] };
 };
 const base = "/api/vision/v1/",
@@ -72,7 +72,8 @@ async function readPi() {
     session: string;
     device_id: string;
   }>(rider + "config");
-  if (c.device_guard_version !== 1 || !c.session || c.device_id !== "rider-pi")
+  if (c.device_guard_version !== 1 || typeof c.session !== "string" || !c.session.trim() ||
+      typeof c.device_id !== "string" || !c.device_id.trim())
     throw Error("rider_not_selected");
   const headers = {
     "X-Rider-Session": c.session,
@@ -132,9 +133,11 @@ export async function applyVisionMode(
           }),
         });
     if (
-      (matches(p.profile) && next.revision !== p.revision) ||
-      !matches(next.profile) ||
-      (next.active_profile && !matches(next.active_profile)) ||
+      next.contract_id !== "rider.camera_pipeline" || next.contract_version !== 1 ||
+      !Number.isSafeInteger(next.revision) ||
+      (matches(p.profile) ? next.revision !== p.revision : next.revision <= p.revision) ||
+      !next.profile || !matches(next.profile) ||
+      (next.active_profile ? !matches(next.active_profile) : next.state !== "stopped") ||
       next.state === "failed"
     )
       throw Error("unconfirmed");

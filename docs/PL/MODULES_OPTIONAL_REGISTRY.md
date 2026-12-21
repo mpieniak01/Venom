@@ -47,7 +47,7 @@ Uwaga:
 
 Core porównuje manifest modułu z:
 - `CORE_MODULE_API_VERSION` (domyślnie `1.0.0`)
-- `CORE_RUNTIME_VERSION` (domyślnie `1.11.0`; ABI modułów, niezależne od wersji aplikacji)
+- `CORE_RUNTIME_VERSION` (domyślnie `1.12.0`; ABI modułów, niezależne od wersji aplikacji)
 - `backend.data_policy` (wymagane):
   - `storage_mode=core_prefixed`
   - `mutation_guard=core_environment_policy`

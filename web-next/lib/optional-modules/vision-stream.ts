@@ -68,6 +68,8 @@ function validObjects(objects: VisionObject[]) {
         item.bbox.length === 4 &&
         item.bbox.every(Number.isFinite) &&
         typeof item.label === "string" &&
+        typeof item.motion === "string" &&
+        (item.distance_m === null || Number.isFinite(item.distance_m)) &&
         Number.isFinite(item.score) &&
         Number.isInteger(item.track_id) &&
         Array.isArray(item.center_offset) &&

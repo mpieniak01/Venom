@@ -13,12 +13,14 @@ export * from "./vision-stream";
 
 type Config = Omit<VisionInput, "onResult"> & {
   active: boolean;
+  generation?: number;
   onResult?: VisionInput["onResult"];
 };
 
 export function useVisionStream({
   source,
   active,
+  generation = 0,
   getFrame,
   onResult,
   onError,
@@ -39,7 +41,7 @@ export function useVisionStream({
       },
       onError: (code) => callbacks.current.onError?.(code),
     });
-  }, [active, source]);
+  }, [active, source, generation]);
   return active && result?.source_id === source ? result : null;
 }
 
@@ -57,11 +59,13 @@ function Overlay({
   ...config
 }: Readonly<OverlayProps>) {
   const [enabled, setEnabled] = useState(initialEnabled);
+  const [generation, setGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const result = useVisionStream({
     ...config,
     active: enabled,
+    generation: (config.generation ?? 0) + generation,
     onError: (code) => {
       setError(code);
       config.onError?.(code);
@@ -153,6 +157,7 @@ function Overlay({
         <div style={{position:"absolute",left:8,top:8,maxWidth:"65%",pointerEvents:"auto"}}
           onPointerDown={event=>event.stopPropagation()}>
           <VisionMode source={config.source} onChange={()=>{
+            setGeneration((value) => value + 1);
             setEnabled(true);
             onEnabledChange?.(true);
           }}/>

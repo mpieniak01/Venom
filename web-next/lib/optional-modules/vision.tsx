@@ -115,7 +115,6 @@ function Overlay({
       }}
     >
       <canvas
-        role="presentation"
         ref={canvas}
         style={{
           position: "absolute",

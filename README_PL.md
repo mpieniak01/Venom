@@ -41,7 +41,8 @@ W pracy agentowej Architect rozbija zadanie na kroki, Researcher zbiera informac
 Pełny Venom rozpoznaje zainstalowane rozszerzenia po manifestach. [Katalog modułów](docs/PL/MODULES_OPTIONAL_REGISTRY.md) zawiera ustawienia API i frontendu dla każdego z nich.
 
 - **Smart Life** (`/smart-life`) udostępnia urządzenia, sceny, historię i sterowanie telewizorem z Home Assistant. W Chat 2.0 wybierz **Pilot** (`/chat2/pilot`).
-- **Laboratorium współpracy** (`/cooperation-lab`) pozwala porównać dwie sesje jednego modelu w rozmowach i grach. **Akademia** (`/academy`) służy do przygotowania danych i trenowania adapterów.
+- **[Laboratorium współpracy](https://github.com/mpieniak01/venom-module-cooperation-lab)** (`/cooperation-lab`) pozwala badać komunikację między sesjami modeli w rozmowach, grach i zadaniach o ustalonej strukturze. W [badaniu wymiany wiadomości](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/main/docs/R2A_AUDIT.md) na jednym lokalnym modelu 136 z 300 odpowiedzi odbiorcy miało poprawny schemat, ale błędną trasę lub sumę. Badanie objęło 20 przypadków w pięciu formatach, po trzy powtórzenia.
+- **Akademia** (`/academy`) służy do przygotowania danych i trenowania adapterów.
 - **Brand Studio** (`/brand-studio`) pomaga ocenić tematy i przygotować wpisy do ręcznej publikacji.
 - **Loona** (`/loona`) i **Rider-Pi** (`/rider`) udostępniają panele sterowania robotami.
 

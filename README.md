@@ -37,7 +37,8 @@ In agent workflows, Architect breaks down the task, Researcher gathers informati
 Full discovers installed extensions through their manifests. See the [module directory and setup](docs/MODULES_OPTIONAL_REGISTRY.md) for individual API and frontend settings.
 
 - **Smart Life** (`/smart-life`) connects Home Assistant devices, scenes, history and TV controls to Venom. Open **Remote** in Chat 2.0 at `/chat2/pilot`.
-- **Cooperation Lab** (`/cooperation-lab`) compares two sessions of one model in conversations and games. **Academy** (`/academy`) prepares datasets and trains adapters.
+- **[Cooperation Lab](https://github.com/mpieniak01/venom-module-cooperation-lab)** (`/cooperation-lab`) studies how model sessions communicate in conversations, games and structured tasks. In a [message-passing study](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/main/docs/R2A_AUDIT.md) with one local model, 136 of 300 receiver responses followed the schema but gave an incorrect route or sum. The study covered 20 cases in five formats with three repetitions each.
+- **Academy** (`/academy`) prepares datasets and trains adapters.
 - **Brand Studio** (`/brand-studio`) helps rank topics and draft posts for manual publication.
 - **Loona** (`/loona`) and **Rider-Pi** (`/rider`) provide controls for the corresponding robots.
 

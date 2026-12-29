@@ -5,7 +5,7 @@
 [![SonarCloud Quality](https://sonarcloud.io/api/project_badges/measure?project=mpieniak01_Venom&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=mpieniak01_Venom)
 [![Known Vulnerabilities](https://snyk.io/test/github/mpieniak01/Venom/badge.svg)](https://snyk.io/test/github/mpieniak01/Venom)
 
-[Wersja polska](README_PL.md) · [Published releases](https://github.com/mpieniak01/Venom/releases)
+[Wersja polska](README_PL.md) · [Official project website](https://venom.org.pl/) · [Published releases](https://github.com/mpieniak01/Venom/releases)
 
 **Venom** is an open-source AI platform for technical work, automation, and model experiments, designed for a single operator. It brings together text and voice conversations, document and image analysis, memory, and agents that use tools. Start with a question about a document, inspect a repository, trace how a task ran, and keep useful results for later work.
 

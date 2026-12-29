@@ -105,7 +105,7 @@ export function CommandPalette({ open, openerRef, onOpenChange, onOpenQuickActio
         <Dialog.Overlay className="ui-overlay fixed inset-0 z-40 bg-theme-overlay-strong backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in data-[state=closed]:fade-out" />
         <Dialog.Content
           onOpenAutoFocus={() => {
-            // The lazy import can finish after the invoking control has blurred.
+            // Restore the control that opened the palette, even if it has since blurred.
             returnFocusRef.current = openerRef?.current ??
               (document.activeElement instanceof HTMLElement ? document.activeElement : null);
           }}

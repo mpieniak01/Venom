@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { ConversationAvatarControlSlot } from "@/components/avatar/conversation-avatar-controls";
 import { Button } from "@/components/ui/button";
 import { UiStylePicker } from "@/components/ui/ui-style-picker";
+import { CommandPalette } from "./command-palette";
 import { MobileNav } from "./mobile-nav";
 import { StatusPills, type StatusPillsInitialData } from "./status-pills";
 import { LanguageSwitcher } from "./language-switcher";
@@ -17,7 +18,6 @@ import { useTranslation } from "@/lib/i18n";
 const CommandCenter = dynamic(() => import("./command-center").then((module) => module.CommandCenter));
 const AlertCenter = dynamic(() => import("./alert-center").then((module) => module.AlertCenter));
 const QuickActions = dynamic(() => import("./quick-actions").then((module) => module.QuickActions));
-const CommandPalette = dynamic(() => import("./command-palette").then((module) => module.CommandPalette));
 const NotificationDrawer = dynamic(() => import("./notification-drawer").then((module) => module.NotificationDrawer));
 const ServiceStatusDrawer = dynamic(() => import("./service-status-drawer").then((module) => module.ServiceStatusDrawer));
 

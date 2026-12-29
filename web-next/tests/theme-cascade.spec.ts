@@ -183,6 +183,7 @@ for (const theme of ["venom-dark", "venom-light"]) {
     const commands = bar.getByTestId("topbar-command");
     await commands.click();
     const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "0px");
     const search = dialog.getByRole("textbox");
     await expect(search).toBeFocused();
@@ -199,8 +200,10 @@ for (const theme of ["venom-dark", "venom-light"]) {
 
     await trigger.focus();
     await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible();
     await expect(search).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
   });
 

@@ -53,6 +53,7 @@ export function useVisionStream({
 }
 
 type OverlayProps = Config & {
+  language?: string;
   fit?: "cover" | "contain" | "fill";
   style?: CSSProperties;
   initialEnabled?: boolean;
@@ -67,6 +68,7 @@ function visionBadge(error: string | null, result: VisionResult | null) {
 
 function Overlay({
   fit = "contain",
+  language,
   style,
   initialEnabled = false,
   onEnabledChange,
@@ -101,14 +103,14 @@ function Overlay({
       );
       const w = fit === "fill" ? width : result.width * scale;
       const h = fit === "fill" ? height : result.height * scale;
-      drawVisionResult(ctx, result, (width - w) / 2, (height - h) / 2, w, h);
+      drawVisionResult(ctx, result, (width - w) / 2, (height - h) / 2, w, h, language);
     };
     render();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(render);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [fit, result]);
+  }, [fit, result, language]);
   const badge = visionBadge(error, result);
   const catalogObjects = new Map(
     (result?.objects ?? []).flatMap((object) => {

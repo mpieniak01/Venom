@@ -16,6 +16,7 @@ export type VisionObject = {
   motion: string;
   distance_m: number | null;
   category_id?: string | null;
+  category_labels?: Partial<Record<"pl" | "en" | "de", string>>;
   catalog_object_id?: string | null;
   object_display_name?: string | null;
   association_status?: "proposed" | "confirmed" | "rejected" | "unknown" | "conflict" | "revoked" | null;
@@ -34,9 +35,53 @@ export function confirmedCatalogObject(object: VisionObject) {
   return { id, name, revision };
 }
 
-export function visionObjectName(object: VisionObject): string {
-  return confirmedCatalogObject(object)?.name ?? object.label;
+export function visionObjectName(object: VisionObject, language?: string): string {
+  const locale = (language ?? (typeof document !== "undefined" ? document.documentElement.lang : "en")).slice(0, 2).toLowerCase();
+  const labels = object.category_labels;
+  const localized = locale === "pl" || locale === "de" ? labels?.[locale] : labels?.en;
+  return confirmedCatalogObject(object)?.name ??
+    (typeof localized === "string" && localized.trim() ? localized : object.label);
 }
+export type VisionTaxonomy = {
+  categories: { category_id: string; labels: Partial<Record<string, string>> }[];
+  mappings: { provider: string; profile: string; raw_label: string; category_id: string }[];
+  model_classes: Record<string, { class_id: number; raw_label: string; category_id: string }[]>;
+};
+
+let taxonomyRequest: Promise<VisionTaxonomy> | undefined;
+export function getVisionTaxonomy(): Promise<VisionTaxonomy> {
+  taxonomyRequest ??= fetch("/api/vision/v1/taxonomy", { cache: "no-store" })
+    .then(response => {
+      if (!response.ok) throw new Error("vision_taxonomy_unavailable");
+      return response.json().then((value: VisionTaxonomy) => {
+        if (!value || !Array.isArray(value.categories) || !Array.isArray(value.mappings) ||
+            !value.model_classes || typeof value.model_classes !== "object" ||
+            !Object.values(value.model_classes).every(Array.isArray)) {
+          throw new Error("vision_taxonomy_invalid");
+        }
+        return value;
+      });
+    }).catch(error => {
+      taxonomyRequest = undefined;
+      throw error;
+    });
+  return taxonomyRequest;
+}
+
+function categoryName(taxonomy: VisionTaxonomy, categoryId: string, language: string) {
+  return taxonomy.categories.find(category => category.category_id === categoryId)?.labels?.[language.slice(0, 2).toLowerCase()];
+}
+
+export function visionSemanticName(taxonomy: VisionTaxonomy, provider: string, profile: string, rawLabel: string, language: string) {
+  const match = taxonomy.mappings.find(item => item.provider === provider && item.profile === profile && item.raw_label === rawLabel);
+  return match ? categoryName(taxonomy, match.category_id, language) ?? rawLabel : rawLabel;
+}
+
+export function visionModelClassName(taxonomy: VisionTaxonomy, model: string, classId: number, language: string) {
+  const match = taxonomy.model_classes[model]?.find(item => item.class_id === classId);
+  return match ? categoryName(taxonomy, match.category_id, language) ?? match.raw_label : undefined;
+}
+
 export type VisionQuality = {
   state: "ok" | "low_light" | "too_dark" | "overexposed" | "low_contrast";
   luma_median: number;
@@ -294,6 +339,7 @@ export function drawVisionResult(
   y: number,
   width: number,
   height: number,
+  language?: string,
 ) {
   if (
     !result ||
@@ -322,7 +368,7 @@ export function drawVisionResult(
         ((right - left) * width) / result.width,
         ((bottom - top) * height) / result.height,
       );
-      const text = visionObjectName(object);
+      const text = visionObjectName(object, language);
       const caption = confirmedCatalogObject(object)
         ? text : text + " " + Math.round(score * 100) + "%";
       const tw = context.measureText(caption).width + 8;

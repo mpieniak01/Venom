@@ -380,7 +380,7 @@ test("Shared taxonomy retries invalid responses and resolves model classes and a
     return Response.json(invalid[requests - 2] ?? taxonomy);
   });
   await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_unavailable/);
-  for (const _ of invalid) await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_invalid/);
+  for (let index = 0; index < invalid.length; index++) await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_invalid/);
   const loaded = await getVisionTaxonomy();
   assert.equal(await getVisionTaxonomy(), loaded);
   assert.equal(requests, invalid.length + 2);

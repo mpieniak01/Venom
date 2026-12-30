@@ -8,6 +8,9 @@ import {
   drawVisionResult,
   startVisionStream,
   visionObjectName,
+  getVisionTaxonomy,
+  visionSemanticName,
+  visionModelClassName,
   type VisionResult,
 } from "../lib/optional-modules/vision";
 
@@ -156,6 +159,15 @@ test("Catalog names require a valid confirmed association and follow subsequent 
     assert.equal(confirmedCatalogObject({ ...namedObject, ...patch }), null);
     assert.equal(visionObjectName({ ...namedObject, ...patch }), object.label);
   }
+});
+
+test("Semantic names are presentation-only and keep confirmed catalog names", () => {
+  const localized = {...object, category_id: "chair", category_labels: { pl: "Krzesło", en: "Chair", de: "Stuhl" }};
+  assert.equal(visionObjectName(localized, "pl-PL"), "Krzesło");
+  assert.equal(visionObjectName(localized, "de"), "Stuhl");
+  assert.equal(visionObjectName(localized, "en"), "Chair");
+  assert.equal(localized.label, object.label);
+  assert.equal(visionObjectName({...namedObject, category_labels: localized.category_labels}, "de"), namedObject.object_display_name);
 });
 
 test("Current catalog association opens the same Vision object and disappears on expiry", async (t) => {
@@ -343,4 +355,40 @@ test("Pi rechecks unchanged configuration and rejects an unconfirmed revision or
   next = {...pipeline, active_profile: {...profile, analysis_location: "venom"}};
   await assert.rejects(applyVisionMode("rider", "pi-ssd", pi), /unconfirmed/);
   await assert.rejects(applyVisionMode("rider", "pi-ssd"), /unconfirmed/);
+});
+
+test("Shared taxonomy retries invalid responses and resolves model classes and aliases", async (t) => {
+  const taxonomy = {
+    categories: [{ category_id: "chair", labels: { pl: "Krzesło", en: "Chair" } }],
+    mappings: [{ provider: "test", profile: "objects", raw_label: "seat", category_id: "chair" }],
+    model_classes: { example: [{ class_id: 0, raw_label: "seat", category_id: "chair" }] },
+  };
+  const invalid = [
+    {},
+    { ...taxonomy, categories: [null] },
+    { ...taxonomy, categories: [{ category_id: "chair", labels: { pl: 42 } }] },
+    { ...taxonomy, mappings: [null] },
+    { ...taxonomy, mappings: [{ ...taxonomy.mappings[0], raw_label: 42 }] },
+    { ...taxonomy, model_classes: [] },
+    { ...taxonomy, model_classes: { example: [null] } },
+    { ...taxonomy, model_classes: { example: [{ ...taxonomy.model_classes.example[0], class_id: -1 }] } },
+  ];
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    if (requests === 1) return new Response(null, { status: 503 });
+    return Response.json(invalid[requests - 2] ?? taxonomy);
+  });
+  await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_unavailable/);
+  for (let index = 0; index < invalid.length; index++) await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_invalid/);
+  const loaded = await getVisionTaxonomy();
+  assert.equal(await getVisionTaxonomy(), loaded);
+  assert.equal(requests, invalid.length + 2);
+  assert.equal(visionSemanticName(loaded, "test", "objects", "seat", "pl-PL"), "Krzesło");
+  assert.equal(visionSemanticName(loaded, "other", "objects", "seat", "pl"), "seat");
+  assert.equal(visionSemanticName(loaded, "test", "objects", "seat", "fr"), "seat");
+  assert.equal(visionModelClassName(loaded, "example", 0, "en"), "Chair");
+  assert.equal(visionModelClassName(loaded, "example", 0, "fr"), "seat");
+  assert.equal(visionModelClassName(loaded, "unknown", 0, "pl"), undefined);
+  assert.equal(visionModelClassName(loaded, "__proto__", 0, "pl"), undefined);
 });

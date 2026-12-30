@@ -15,7 +15,28 @@ export type VisionObject = {
   center_offset: [number, number];
   motion: string;
   distance_m: number | null;
+  category_id?: string | null;
+  catalog_object_id?: string | null;
+  object_display_name?: string | null;
+  association_status?: "proposed" | "confirmed" | "rejected" | "unknown" | "conflict" | "revoked" | null;
+  catalog_revision?: number | null;
 };
+
+/** A detector label alone never establishes the identity of a physical object. */
+export function confirmedCatalogObject(object: VisionObject) {
+  const { catalog_object_id: id, object_display_name: name, catalog_revision: revision } = object;
+  if (
+    object.association_status !== "confirmed" ||
+    typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+    typeof name !== "string" || !name.trim() || name.length > 200 ||
+    typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1
+  ) return null;
+  return { id, name, revision };
+}
+
+export function visionObjectName(object: VisionObject): string {
+  return confirmedCatalogObject(object)?.name ?? object.label;
+}
 export type VisionQuality = {
   state: "ok" | "low_light" | "too_dark" | "overexposed" | "low_contrast";
   luma_median: number;
@@ -33,9 +54,30 @@ export type VisionResult = {
   width: number;
   height: number;
   objects: VisionObject[];
+  observation_capability?: 1;
+  frame_ref?: {
+    source_id: string;
+    session_id: string;
+    sequence: number;
+    device_id?: string | null;
+    epoch: string;
+    sha256: string;
+  };
+};
+/** Original provider frame reference, distinct from the browser-uploaded JPEG. */
+export type VisionSourceFrame = {
+  camera_session: string;
+  sequence: number;
+  transport_epoch: number;
+  pipeline_revision: number;
+  frame_id: string;
+  sha256: string;
 };
 export type VisionInput = {
   source: VisionSource;
+  deviceId?: string;
+  transportEpoch?: string;
+  getSourceFrame?: () => VisionSourceFrame | undefined;
   getFrame: () =>
     | HTMLVideoElement
     | HTMLCanvasElement
@@ -113,8 +155,18 @@ function openRelay() {
   }
 }
 
+async function privateSourceId(source: string, value: string | undefined) {
+  if (!value || !globalThis.crypto?.subtle) return undefined;
+  const bytes = new TextEncoder().encode(`${source}\0${value}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function startVisionStream({
   source,
+  deviceId,
+  transportEpoch,
+  getSourceFrame,
   getFrame,
   onResult,
   onError,
@@ -131,13 +183,23 @@ export function startVisionStream({
   let next: ReturnType<typeof setTimeout>;
   let expire: ReturnType<typeof setTimeout>;
   let controller: AbortController | undefined;
+  let metadataSupported = false;
+  let identity: Promise<(string | undefined)[]> | undefined;
   function clear(reason: string) {
     clearTimeout(expire);
     onResult(null);
     onError?.(reason);
     relay?.postMessage({ session_id, ended: true });
   }
-  async function send(rgb: string, captured_ms: number) {
+  async function send(rgb: string, captured_ms: number, sourceFrame?: VisionSourceFrame) {
+    if (metadataSupported && !identity) {
+      identity = Promise.all([
+        privateSourceId(source, deviceId),
+        privateSourceId(source, transportEpoch),
+      ]).catch(() => []);
+    }
+    const [device_id, transport_epoch] = metadataSupported ? await identity ?? [] : [];
+    if (stopped) return null;
     controller = new AbortController();
     const timeout = setTimeout(() => controller?.abort(), 12000);
     try {
@@ -151,11 +213,15 @@ export function startVisionStream({
           profile: "auto",
           sequence: ++sequence,
           rgb,
+          device_id,
+          transport_epoch,
+          source_frame: metadataSupported ? sourceFrame : undefined,
         }),
         signal: controller.signal,
         cache: "no-store",
         redirect: "error",
       });
+      if (response.status === 422) metadataSupported = false;
       if (!response.ok) throw new Error("vision");
       const data: VisionResult = await response.json();
       if (
@@ -171,6 +237,7 @@ export function startVisionStream({
         !(data.width > 0 && data.height > 0)
       )
         throw new Error("mismatch");
+      metadataSupported = data.observation_capability === 1;
       return data;
     } finally {
       clearTimeout(timeout);
@@ -188,8 +255,8 @@ export function startVisionStream({
       }
       // A stalled MJPEG tag or frozen texture must never drive repeated PTZ steps.
       if (previous === rgb) return;
-      const result = await send(rgb, captured);
-      if (stopped) return;
+      const result = await send(rgb, captured, getSourceFrame?.());
+      if (stopped || !result) return;
       const remaining = VISION_TTL_MS - (performance.now() - captured);
       if (remaining <= 0) {
         clear("late");
@@ -243,13 +310,8 @@ export function drawVisionResult(
     context.font = "600 " + size + "px sans-serif";
     context.lineWidth = Math.max(2, width / 500);
     context.textBaseline = "top";
-    for (const {
-      bbox: [left, top, right, bottom],
-      motion,
-      label,
-      score,
-      track_id,
-    } of result.objects) {
+    for (const object of result.objects) {
+      const { bbox: [left, top, right, bottom], motion, score } = object;
       const px = x + (left * width) / result.width,
         py = y + (top * height) / result.height;
       const color = motion === "moving" ? "#ffd078" : "#62f6da";
@@ -260,15 +322,16 @@ export function drawVisionResult(
         ((right - left) * width) / result.width,
         ((bottom - top) * height) / result.height,
       );
-      const text =
-        "#" + track_id + " " + label + " " + Math.round(score * 100) + "%";
-      const tw = context.measureText(text).width + 8;
+      const text = visionObjectName(object);
+      const caption = confirmedCatalogObject(object)
+        ? text : text + " " + Math.round(score * 100) + "%";
+      const tw = context.measureText(caption).width + 8;
       const tx = Math.max(x, Math.min(px, x + width - tw)),
         ty = py - y < size + 6 ? py : py - size - 6;
       context.fillStyle = "#061720e6";
       context.fillRect(tx, ty, tw, size + 6);
       context.fillStyle = color;
-      context.fillText(text, tx + 4, ty + 3);
+      context.fillText(caption, tx + 4, ty + 3);
     }
   } finally {
     context.restore();

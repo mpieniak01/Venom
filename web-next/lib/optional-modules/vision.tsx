@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VisionMode } from "./vision-mode";
 import {
   drawVisionResult,
+  confirmedCatalogObject,
   startVisionStream,
   type VisionInput,
   type VisionResult,
@@ -19,29 +20,35 @@ type Config = Omit<VisionInput, "onResult"> & {
 
 export function useVisionStream({
   source,
+  deviceId,
+  transportEpoch,
+  getSourceFrame,
   active,
   generation = 0,
   getFrame,
   onResult,
   onError,
 }: Config) {
-  const callbacks = useRef({ getFrame, onResult, onError });
+  const callbacks = useRef({ getFrame, getSourceFrame, onResult, onError });
   const [result, setResult] = useState<VisionResult | null>(null);
   useEffect(() => {
-    callbacks.current = { getFrame, onResult, onError };
+    callbacks.current = { getFrame, getSourceFrame, onResult, onError };
   });
   useEffect(() => {
     if (!active) return;
     return startVisionStream({
       source,
+      deviceId,
+      transportEpoch,
       getFrame: () => callbacks.current.getFrame(),
+      getSourceFrame: () => callbacks.current.getSourceFrame?.(),
       onResult: (value) => {
         setResult(value);
         callbacks.current.onResult?.(value);
       },
       onError: (code) => callbacks.current.onError?.(code),
     });
-  }, [active, source, generation]);
+  }, [active, source, generation, deviceId, transportEpoch]);
   return active && result?.source_id === source ? result : null;
 }
 
@@ -103,6 +110,12 @@ function Overlay({
     return () => observer.disconnect();
   }, [fit, result]);
   const badge = visionBadge(error, result);
+  const catalogObjects = new Map(
+    (result?.objects ?? []).flatMap((object) => {
+      const confirmed = confirmedCatalogObject(object);
+      return confirmed ? [[confirmed.id, confirmed.name] as const] : [];
+    }),
+  );
   return (
     <div
       data-vision={config.source}
@@ -160,6 +173,18 @@ function Overlay({
             setEnabled(true);
             onEnabledChange?.(true);
           }}/>
+        </div>
+      )}
+      {catalogObjects.size > 0 && (
+        <div style={{ position: "absolute", right: 8, bottom: 8, maxWidth: "65%", display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {Array.from(catalogObjects, ([id, name]) => (
+            <a key={id} href={`/vision?object=${encodeURIComponent(id)}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+              style={{ pointerEvents: "auto", background: "#041522e8", color: "#62f6da", borderRadius: 6, padding: "4px 8px", overflowWrap: "anywhere" }}>
+              {name}
+            </a>
+          ))}
         </div>
       )}
     </div>

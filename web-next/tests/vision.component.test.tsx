@@ -4,12 +4,14 @@ import React from "react";
 import { cleanup, render, fireEvent, waitFor } from "@testing-library/react";
 import {
   VisionOverlay,
+  confirmedCatalogObject,
   drawVisionResult,
   startVisionStream,
+  visionObjectName,
   type VisionResult,
 } from "../lib/optional-modules/vision";
 
-const object = {
+const object: VisionResult["objects"][number] = {
   label: "person",
   score: 0.91,
   track_id: 4,
@@ -22,6 +24,7 @@ function fixture(
   t: import("node:test").TestContext,
   mismatch = false,
   quality?: unknown,
+  detection = object,
 ) {
   const frames: VisionResult[] = [];
   t.mock.method(
@@ -38,7 +41,7 @@ function fixture(
       quality,
       width: 300,
       height: 150,
-      objects: mismatch ? [{}] : [object],
+      objects: mismatch ? [{}] : [detection],
     };
     frames.push(result);
     return Response.json(result);
@@ -128,6 +131,64 @@ test("XR scales boxes, restores context, ignores invalid and stale results", () 
   );
   drawVisionResult(ctx, { ...frame, objects: [{} as never] }, 0, 0, 200, 300);
   assert.deepEqual(rectangle, []);
+});
+
+const namedObject = {
+  ...object,
+  category_id: "furniture.chair",
+  catalog_object_id: "0e17bf11-9204-4d3e-80db-5f07e975d693",
+  object_display_name: "Krzesło przy biurku",
+  association_status: "confirmed" as const,
+  catalog_revision: 3,
+};
+
+test("Catalog names require a valid confirmed association and follow subsequent revisions", () => {
+  assert.equal(visionObjectName(object), object.label);
+  assert.equal(visionObjectName(namedObject), namedObject.object_display_name);
+  assert.equal(visionObjectName({ ...namedObject, object_display_name: "Sessel", catalog_revision: 4 }), "Sessel");
+  for (const patch of [
+    { association_status: "unknown" as const },
+    { association_status: "proposed" as const },
+    { catalog_object_id: "../invalid" },
+    { catalog_revision: 0 },
+    { object_display_name: " " },
+  ]) {
+    assert.equal(confirmedCatalogObject({ ...namedObject, ...patch }), null);
+    assert.equal(visionObjectName({ ...namedObject, ...patch }), object.label);
+  }
+});
+
+test("Current catalog association opens the same Vision object and disappears on expiry", async (t) => {
+  fixture(t, false, undefined, namedObject);
+  const ui = render(<VisionOverlay source="usb" active initialEnabled getFrame={() => document.createElement("canvas")} />);
+  const link = await ui.findByRole("link", { name: namedObject.object_display_name });
+  assert.equal(link.getAttribute("href"), `/vision?object=${namedObject.catalog_object_id}`);
+  await waitFor(() => assert.equal(ui.queryByRole("link") === null, true), { timeout: 2500 });
+});
+
+test("Optional camera identity is sent only to a Vision producer advertising observation capability", async (t) => {
+  let captures = 0;
+  const requests: Record<string, unknown>[] = [];
+  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => `data:image/jpeg;base64,${++captures}`);
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const request = JSON.parse(String(init.body));
+    requests.push(request);
+    return Response.json({ ...request, origin: "upload", profile: "hog", width: 300, height: 150,
+      objects: [object], observation_capability: requests.length === 2 ? 1 : undefined });
+  });
+  const canvas = document.createElement("canvas");
+  const sourceFrame = { camera_session: "cam", sequence: 6, transport_epoch: 0,
+    pipeline_revision: 1, frame_id: "cam-6", sha256: "a".repeat(64) };
+  const stop = startVisionStream({ source: "rider", deviceId: "camera-origin-42", transportEpoch: "stream-2",
+    getFrame: () => canvas, getSourceFrame: () => sourceFrame, onResult: () => {} });
+  t.after(stop);
+  await waitFor(() => assert.equal(requests.length >= 3, true));
+  assert.equal(requests[0].device_id, undefined);
+  assert.equal(requests[1].device_id, undefined);
+  assert.equal(requests[1].source_frame, undefined);
+  assert.match(String(requests[2].device_id), /^[a-f0-9]{64}$/);
+  assert.match(String(requests[2].transport_epoch), /^[a-f0-9]{64}$/);
+  assert.deepEqual(requests[2].source_frame, sourceFrame);
 });
 
 

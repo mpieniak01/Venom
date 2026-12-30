@@ -363,21 +363,32 @@ test("Shared taxonomy retries invalid responses and resolves model classes and a
     mappings: [{ provider: "test", profile: "objects", raw_label: "seat", category_id: "chair" }],
     model_classes: { example: [{ class_id: 0, raw_label: "seat", category_id: "chair" }] },
   };
+  const invalid = [
+    {},
+    { ...taxonomy, categories: [null] },
+    { ...taxonomy, categories: [{ category_id: "chair", labels: { pl: 42 } }] },
+    { ...taxonomy, mappings: [null] },
+    { ...taxonomy, mappings: [{ ...taxonomy.mappings[0], raw_label: 42 }] },
+    { ...taxonomy, model_classes: [] },
+    { ...taxonomy, model_classes: { example: [null] } },
+    { ...taxonomy, model_classes: { example: [{ ...taxonomy.model_classes.example[0], class_id: -1 }] } },
+  ];
   let requests = 0;
   t.mock.method(globalThis, "fetch", async () => {
     requests++;
     if (requests === 1) return new Response(null, { status: 503 });
-    return Response.json(requests === 2 ? {} : taxonomy);
+    return Response.json(invalid[requests - 2] ?? taxonomy);
   });
   await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_unavailable/);
-  await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_invalid/);
+  for (const _ of invalid) await assert.rejects(getVisionTaxonomy(), /vision_taxonomy_invalid/);
   const loaded = await getVisionTaxonomy();
   assert.equal(await getVisionTaxonomy(), loaded);
-  assert.equal(requests, 3);
+  assert.equal(requests, invalid.length + 2);
   assert.equal(visionSemanticName(loaded, "test", "objects", "seat", "pl-PL"), "Krzesło");
   assert.equal(visionSemanticName(loaded, "other", "objects", "seat", "pl"), "seat");
   assert.equal(visionSemanticName(loaded, "test", "objects", "seat", "fr"), "seat");
   assert.equal(visionModelClassName(loaded, "example", 0, "en"), "Chair");
   assert.equal(visionModelClassName(loaded, "example", 0, "fr"), "seat");
   assert.equal(visionModelClassName(loaded, "unknown", 0, "pl"), undefined);
+  assert.equal(visionModelClassName(loaded, "__proto__", 0, "pl"), undefined);
 });

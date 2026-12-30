@@ -48,17 +48,39 @@ export type VisionTaxonomy = {
   model_classes: Record<string, { class_id: number; raw_label: string; category_id: string }[]>;
 };
 
+function taxonomyRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function taxonomyText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function validTaxonomy(value: unknown): value is VisionTaxonomy {
+  if (!taxonomyRecord(value) || !Array.isArray(value.categories) ||
+      !Array.isArray(value.mappings) || !taxonomyRecord(value.model_classes)) return false;
+  return value.categories.every(row =>
+    taxonomyRecord(row) && taxonomyText(row.category_id) &&
+    taxonomyRecord(row.labels) && Object.values(row.labels).every(taxonomyText)
+  ) && value.mappings.every(row =>
+    taxonomyRecord(row) && taxonomyText(row.provider) && taxonomyText(row.profile) &&
+    taxonomyText(row.raw_label) && taxonomyText(row.category_id)
+  ) && Object.values(value.model_classes).every(rows =>
+    Array.isArray(rows) && rows.every(row =>
+      taxonomyRecord(row) && typeof row.class_id === "number" &&
+      Number.isSafeInteger(row.class_id) && row.class_id >= 0 &&
+      taxonomyText(row.raw_label) && taxonomyText(row.category_id)
+    )
+  );
+}
+
 let taxonomyRequest: Promise<VisionTaxonomy> | undefined;
 export function getVisionTaxonomy(): Promise<VisionTaxonomy> {
   taxonomyRequest ??= fetch("/api/vision/v1/taxonomy", { cache: "no-store" })
     .then(response => {
       if (!response.ok) throw new Error("vision_taxonomy_unavailable");
-      return response.json().then((value: VisionTaxonomy) => {
-        if (!value || !Array.isArray(value.categories) || !Array.isArray(value.mappings) ||
-            !value.model_classes || typeof value.model_classes !== "object" ||
-            !Object.values(value.model_classes).every(Array.isArray)) {
-          throw new Error("vision_taxonomy_invalid");
-        }
+      return response.json().then((value: unknown) => {
+        if (!validTaxonomy(value)) throw new Error("vision_taxonomy_invalid");
         return value;
       });
     }).catch(error => {
@@ -69,7 +91,9 @@ export function getVisionTaxonomy(): Promise<VisionTaxonomy> {
 }
 
 function categoryName(taxonomy: VisionTaxonomy, categoryId: string, language: string) {
-  return taxonomy.categories.find(category => category.category_id === categoryId)?.labels?.[language.slice(0, 2).toLowerCase()];
+  const labels = taxonomy.categories.find(category => category.category_id === categoryId)?.labels;
+  const locale = language.slice(0, 2).toLowerCase();
+  return labels && Object.hasOwn(labels, locale) ? labels[locale] : undefined;
 }
 
 export function visionSemanticName(taxonomy: VisionTaxonomy, provider: string, profile: string, rawLabel: string, language: string) {
@@ -78,7 +102,8 @@ export function visionSemanticName(taxonomy: VisionTaxonomy, provider: string, p
 }
 
 export function visionModelClassName(taxonomy: VisionTaxonomy, model: string, classId: number, language: string) {
-  const match = taxonomy.model_classes[model]?.find(item => item.class_id === classId);
+  const classes = Object.hasOwn(taxonomy.model_classes, model) ? taxonomy.model_classes[model] : undefined;
+  const match = classes?.find(item => item.class_id === classId);
   return match ? categoryName(taxonomy, match.category_id, language) ?? match.raw_label : undefined;
 }
 

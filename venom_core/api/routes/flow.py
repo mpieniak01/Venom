@@ -1,13 +1,15 @@
 """Moduł: routes/flow - Endpointy API dla Flow Inspector (wizualizacja procesów decyzyjnych)."""
 
 import unicodedata
-from typing import Optional
+from typing import Optional, cast
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from venom_core.api.routes import system_deps
 from venom_core.api.schemas.flow import FlowStep, FlowTraceResponse
+from venom_core.api.transport_access import allows_operator_conversation
+from venom_core.core.task_visibility import is_private_trace
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -53,7 +55,7 @@ def _build_duration_seconds(trace) -> Optional[float]:
         503: {"description": "RequestTracer nie jest dostępny"},
     },
 )
-def get_flow_trace(task_id: UUID):
+def get_flow_trace(task_id: UUID, req: Request = cast(Request, None)):
     """
     Pobiera szczegółowy ślad przepływu zadania dla Flow Inspector.
 
@@ -79,6 +81,13 @@ def get_flow_trace(task_id: UUID):
         raise HTTPException(
             status_code=404, detail=f"Zadanie {task_id} nie istnieje w historii"
         )
+
+    state_manager = system_deps.get_state_manager()
+    task = state_manager.get_task(task_id) if state_manager is not None else None
+    if is_private_trace(trace, task) and not (
+        req and allows_operator_conversation(req)
+    ):
+        raise HTTPException(404, "Zadanie nie istnieje w historii")
 
     duration = _build_duration_seconds(trace)
     flow_steps = _build_flow_steps(trace)

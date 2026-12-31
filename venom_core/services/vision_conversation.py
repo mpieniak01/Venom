@@ -251,28 +251,7 @@ def _describe(row: _Record, language: str, *, when: bool = False) -> str:
     parts = [f"{name}."]
     if row.assigned_room and (not when or row.room_conflict):
         parts.append(_message(language, "assigned", room=_label(row.assigned_room)))
-    decision_at = row.confirmed_at if row.memory_version else row.last_seen_at
-    if row.status == "catalog_only" or not row.observation_id or decision_at is None:
-        parts.append(_message(language, "unobserved"))
-    else:
-        confirmed = datetime.fromtimestamp(decision_at / 1000, tz=timezone.utc)
-        place = f" ({_label(row.last_seen_room)})" if row.last_seen_room else ""
-        parts.append(
-            _message(
-                language,
-                "confirmed",
-                timestamp=f"{confirmed:%d.%m.%Y %H:%M} UTC",
-                place=place,
-            )
-        )
-        if row.memory_version:
-            parts.append(_message(language, "capture_unknown"))
-        if row.source_name:
-            parts.append(_message(language, "source", source=_label(row.source_name)))
-        if not row.memory_version and row.status == "recent" and row.current_room:
-            parts.append(_message(language, "current", room=_label(row.current_room)))
-        elif not when:
-            parts.append(_message(language, "unknown"))
+    parts.extend(_observation_details(row, language, when=when))
     if row.memory_version:
         if row.status == "conflict" or row.room_conflict:
             parts.append(_message(language, "conflict", name=name))
@@ -280,6 +259,32 @@ def _describe(row: _Record, language: str, *, when: bool = False) -> str:
             f"[{_message(language, 'details')}](/vision?object={quote(row.object_id, safe='')})"
         )
     return " ".join(parts)
+
+
+def _observation_details(row: _Record, language: str, *, when: bool) -> list[str]:
+    decision_at = row.confirmed_at if row.memory_version else row.last_seen_at
+    if row.status == "catalog_only" or not row.observation_id or decision_at is None:
+        return [_message(language, "unobserved")]
+
+    confirmed = datetime.fromtimestamp(decision_at / 1000, tz=timezone.utc)
+    place = f" ({_label(row.last_seen_room)})" if row.last_seen_room else ""
+    parts = [
+        _message(
+            language,
+            "confirmed",
+            timestamp=f"{confirmed:%d.%m.%Y %H:%M} UTC",
+            place=place,
+        )
+    ]
+    if row.memory_version:
+        parts.append(_message(language, "capture_unknown"))
+    if row.source_name:
+        parts.append(_message(language, "source", source=_label(row.source_name)))
+    if not row.memory_version and row.status == "recent" and row.current_room:
+        parts.append(_message(language, "current", room=_label(row.current_room)))
+    elif not when:
+        parts.append(_message(language, "unknown"))
+    return parts
 
 
 def _choices(rows: list[_Record], language: str) -> str:

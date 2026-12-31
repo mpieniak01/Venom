@@ -231,7 +231,7 @@ class StateManager:
             self._save_task = None
             logger.info("Zapisy stanu zakończone")
 
-    def create_task(self, content: str) -> VenomTask:
+    def create_task(self, content: str, *, operator_pending: bool = False) -> VenomTask:
         """
         Tworzy nowe zadanie.
 
@@ -241,7 +241,12 @@ class StateManager:
         Returns:
             Utworzone zadanie
         """
-        task = VenomTask(content=content)
+        task = VenomTask(
+            content=content,
+            context_history={"operator_visibility": "pending"}
+            if operator_pending
+            else {},
+        )
         self._tasks[task.id] = task
         self._prune_tasks_if_needed()
         logger.info(f"Utworzono zadanie {task.id} ze statusem {task.status}")

@@ -21,6 +21,21 @@ def public_history(rows: list[dict]) -> list[dict]:
     ]
 
 
+def _message_keys(rows: list[dict]) -> set[tuple[str, str]]:
+    return {(str(row.get("role")), str(row.get("content"))) for row in rows}
+
+
+def _turn_pairs(rows: list[dict]) -> set[tuple[tuple[str, str], tuple[str, str]]]:
+    return {
+        (("user", str(user.get("content"))), ("assistant", str(answer.get("content"))))
+        for user, answer in zip(rows, rows[1:])
+        if user.get("request_id")
+        and user.get("request_id") == answer.get("request_id")
+        and user.get("role") == "user"
+        and answer.get("role") == "assistant"
+    }
+
+
 def filter_request_history(
     request: SimpleChatRequest, store: SessionStore | None
 ) -> SimpleChatRequest:
@@ -28,29 +43,23 @@ def filter_request_history(
     if not store or not request.session_id or not request.history:
         return request
     rows = store.get_history(request.session_id)
-    private = {
-        (str(row.get("role")), str(row.get("content")))
-        for row in rows
-        if row.get("response_source") == PRIVATE_SOURCE
-    }
-    if not private:
+    public = public_history(rows)
+    if len(public) == len(rows):
         return request
-    private_ids = {
-        row.get("request_id")
-        for row in rows
-        if row.get("response_source") == PRIVATE_SOURCE and row.get("request_id")
-    }
-    private.update(
-        (str(row.get("role")), str(row.get("content")))
-        for row in rows
-        if row.get("request_id") in private_ids
-    )
+
+    private_pairs = _turn_pairs(rows) - _turn_pairs(public)
+    private_messages = _message_keys(rows) - _message_keys(public)
+    keys = [(turn.role, turn.content) for turn in request.history]
+    excluded = {index for index, key in enumerate(keys) if key in private_messages}
+    for index, pair in enumerate(zip(keys, keys[1:])):
+        if pair in private_pairs:
+            excluded.update((index, index + 1))
     return request.model_copy(
         update={
             "history": [
                 turn
-                for turn in request.history
-                if (turn.role, turn.content) not in private
+                for index, turn in enumerate(request.history)
+                if index not in excluded
             ]
         }
     )

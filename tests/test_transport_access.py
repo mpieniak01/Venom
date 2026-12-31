@@ -291,3 +291,29 @@ def test_originless_conversation_read_requires_verified_same_origin(
         assert client.get("/conversation-access", headers=headers).json() == {
             "allowed": False
         }
+
+
+@pytest.mark.parametrize(
+    "site,referer,expected",
+    [
+        ("", "http://venom.test:3300/chat", True),
+        ("", "http://evil.test:3300/chat", False),
+        ("cross-site", "http://venom.test:3300/chat", False),
+        ("", "http://[invalid", False),
+    ],
+)
+def test_insecure_lan_conversation_read_checks_referrer(app, site, referer, expected):
+    headers = {
+        **proxy_headers(),
+        "origin": "",
+        "sec-fetch-site": site,
+        "referer": referer,
+    }
+    with TestClient(app, client=("127.0.0.1", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": expected
+        }
+    with TestClient(app, client=("192.168.1.11", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }

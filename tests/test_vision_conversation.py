@@ -377,7 +377,9 @@ async def test_v2_decision_clock_conflict_and_safe_link(registry):
     assert "09.03.2024 16:00 UTC" in reply
     assert "Czas ujęcia nie jest potwierdzony" in reply
     assert "Teraz" not in reply
-    assert "sprzeczne" in reply and "Salon" in reply and "Gabinet" in reply
+    assert "sprzeczne" in reply
+    assert "Salon" in reply
+    assert "Gabinet" in reply
     assert "/vision?object=id%26name%3Dprivate%29" in reply
     assert "321" not in reply
 

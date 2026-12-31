@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from dataclasses import asdict
@@ -28,6 +29,7 @@ from venom_core.core.policy_gate import (
     PolicyEvaluationContext,
     policy_gate,
 )
+from venom_core.core.task_visibility import is_pending_operator_task
 from venom_core.core.tracer import TraceStatus
 from venom_core.memory.chat_retrieval import (
     is_conversation_fact_request,
@@ -111,6 +113,36 @@ def _normalize_upper(value: object | None) -> str:
     return str(value or "").strip().upper()
 
 
+def _operator_visibility_pending(
+    orch: "Orchestrator", task_id: UUID, request: TaskRequest
+) -> bool:
+    return request._conversation_operator_access and is_pending_operator_task(
+        orch.state_manager.get_task(task_id)
+    )
+
+
+async def _resolve_pending_visibility(
+    orch: "Orchestrator", task_id: UUID, request: TaskRequest, *, private: bool
+) -> None:
+    """Resolve an operator turn and persist its user question exactly once."""
+    if not _operator_visibility_pending(orch, task_id, request):
+        return
+    orch.state_manager.update_context(
+        task_id, {"operator_visibility": "private" if private else "public"}
+    )
+    if not private and orch.request_tracer:
+        orch.request_tracer.set_operator_only(task_id, False)
+    orch._append_session_history(
+        task_id, role="user", content=request.content, session_id=request.session_id
+    )
+    if not private:
+        await orch._broadcast_event(
+            event_type="TASK_CREATED",
+            message=f"Utworzono nowe zadanie: {request.content[:100]}...",
+            data={"task_id": str(task_id), "content": request.content},
+        )
+
+
 async def _handle_policy_block_global_pre_execution(
     orch: "Orchestrator",
     task_id: UUID,
@@ -192,6 +224,9 @@ async def _handle_policy_block_global_pre_execution(
         TaskStatus.FAILED,
         result=policy_result.message,
     )
+
+    # Pending provider turns remain private when execution is blocked.
+    await _resolve_pending_visibility(orch, task_id, request, private=True)
 
     # Add assistant session history entry with policy block details
     orch._append_session_history(
@@ -478,7 +513,11 @@ async def run_task(
         try:
             await prepare_conversation_turn(request.content, turn)
             await _run_task(orch, task_id, request, fast_path=fast_path)
+        except asyncio.CancelledError:
+            await _resolve_pending_visibility(orch, task_id, request, private=True)
+            raise
         except Exception as exc:
+            await _resolve_pending_visibility(orch, task_id, request, private=True)
             await orch.result_processor.process_error(
                 task_id, exc, request, request.content
             )
@@ -529,12 +568,13 @@ async def _run_task(
         _emit_classification_trace(orch, task_id, intent)
 
         await _broadcast_intent(orch, task_id, intent)
-        orch._append_session_history(
-            task_id,
-            role="user",
-            content=request.content,
-            session_id=request.session_id,
-        )
+        if not _operator_visibility_pending(orch, task_id, request):
+            orch._append_session_history(
+                task_id,
+                role="user",
+                content=request.content,
+                session_id=request.session_id,
+            )
 
         planned_provider = _resolve_planned_provider(orch, task_id, request)
         planned_tools: list[str] = []
@@ -579,7 +619,11 @@ async def _run_task(
             task_id, result, intent, context, request, tool_required
         )
 
+    except asyncio.CancelledError:
+        await _resolve_pending_visibility(orch, task_id, request, private=True)
+        raise
     except Exception as exc:
+        await _resolve_pending_visibility(orch, task_id, request, private=True)
         await orch.result_processor.process_error(task_id, exc, request, context)
 
 
@@ -611,14 +655,22 @@ async def _prepare_task_for_routing(
     if turn is not None:
         urgent_response = await urgent_conversation_turn(request.content, turn)
         if urgent_response is not None:
+            pending = _operator_visibility_pending(orch, task_id, request)
+            await _resolve_pending_visibility(orch, task_id, request, private=True)
             await _complete_local_conversation(
-                orch, task_id, request, urgent_response, operation="urgent"
+                orch,
+                task_id,
+                request,
+                urgent_response,
+                operation="urgent",
+                user_history_recorded=pending,
             )
             return False
 
     await orch.context_builder.preprocess_request(task_id, request)
 
     if orch._is_perf_test_prompt(request.content):
+        await _resolve_pending_visibility(orch, task_id, request, private=False)
         await orch._complete_perf_test_task(task_id)
         logger.info("Zadanie %s zakończone w trybie perf-test", task_id)
         return False
@@ -646,6 +698,7 @@ async def _complete_local_tool_route(
     else:
         return False
 
+    await _resolve_pending_visibility(orch, task_id, request, private=False)
     await _complete_local_conversation(
         orch,
         task_id,
@@ -1064,6 +1117,7 @@ async def _execute_with_stream_callback(
                         "operator_response": turn.operator_access,
                     },
                 )
+                await _resolve_pending_visibility(orch, task_id, request, private=True)
                 callback = orch.streaming_handler.create_stream_callback(task_id)
                 callback(response)
                 if orch.request_tracer:
@@ -1075,6 +1129,7 @@ async def _execute_with_stream_callback(
                         details="actor=chat",
                     )
                 return response
+            await _resolve_pending_visibility(orch, task_id, request, private=False)
             strategy = ExecutionStrategy(orch)
             result = await strategy.execute(
                 task_id, intent, context, request, note_lookup=note_lookup

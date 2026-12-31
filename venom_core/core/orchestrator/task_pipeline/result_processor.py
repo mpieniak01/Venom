@@ -40,33 +40,22 @@ class ResultProcessor:
             task is not None
             and task.context_history.get("response_source") == PRIVATE_SOURCE
         )
+        model_result = not single_model and not private
         # 1. Apply language translation if needed
-        if not single_model and not private:
+        if model_result:
             result = await self.orch._apply_preferred_language(task_id, request, result)
 
         # 2. Log agent usage
         agent = (
             None if single_model else self.orch.task_dispatcher.agent_map.get(intent)
         )
-        agent_name = agent.__class__.__name__ if agent else "UnknownAgent"
-
-        if private:
-            logger.info("Local provider completed task %s", task_id)
-        elif single_model:
-            await self._log_agent_action(task_id, "SelectedModel", intent, result)
-        elif agent is not None:
-            await self._log_agent_action(task_id, agent_name, intent, result)
-        else:
-            logger.error(
-                "Nie znaleziono agenta dla intencji '%s' podczas logowania zadania %s",
-                intent,
-                task_id,
-            )
+        await self._log_result_agent(
+            task_id, intent, result, agent, single_model, private
+        )
 
         # 3. Session Store Upsert (Facts)
         if (
-            not single_model
-            and not private
+            model_result
             and request.use_notes is None
             and intent != DIAGNOSTICS_INTENT
             and request.session_id
@@ -117,8 +106,7 @@ class ResultProcessor:
 
         # 7. Save Lessons (Knowledge)
         if (
-            not single_model
-            and not private
+            model_result
             and request.use_notes is None
             and self.orch._should_store_lesson(request, intent=intent, agent=agent)
         ):
@@ -138,8 +126,7 @@ class ResultProcessor:
 
         # 8. Learning Logs (RL)
         if (
-            not single_model
-            and not private
+            model_result
             and intent != DIAGNOSTICS_INTENT
             and self.orch.lessons_manager.should_log_learning(
                 request, intent=intent, tool_required=tool_required, agent=agent
@@ -166,6 +153,30 @@ class ResultProcessor:
         )
 
         logger.info("Zadanie %s zakończone sukcesem", task_id)
+
+    async def _log_result_agent(
+        self,
+        task_id: UUID,
+        intent: str,
+        result: Any,
+        agent: Any,
+        single_model: bool,
+        private: bool,
+    ) -> None:
+        if private:
+            logger.info("Local provider completed task %s", task_id)
+        elif single_model:
+            await self._log_agent_action(task_id, "SelectedModel", intent, result)
+        elif agent is not None:
+            await self._log_agent_action(
+                task_id, agent.__class__.__name__, intent, result
+            )
+        else:
+            logger.error(
+                "Nie znaleziono agenta dla intencji '%s' podczas logowania zadania %s",
+                intent,
+                task_id,
+            )
 
     async def process_error(
         self,

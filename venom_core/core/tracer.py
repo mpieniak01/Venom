@@ -55,6 +55,7 @@ class RequestTrace(BaseModel):
     request_id: UUID
     status: TraceStatus = TraceStatus.PENDING
     prompt: str = Field(description="Treść polecenia użytkownika (skrócona)")
+    operator_only: bool = False
     session_id: Optional[str] = Field(
         default=None,
         description="Identyfikator sesji czatu (jeśli dostępny)",
@@ -355,6 +356,8 @@ class RequestTracer:
         request_id: UUID,
         prompt: str,
         session_id: Optional[str] = None,
+        *,
+        operator_only: bool = False,
     ) -> RequestTrace:
         """
         Tworzy nowy ślad dla zadania.
@@ -374,6 +377,7 @@ class RequestTracer:
             request_id=request_id,
             prompt=prompt_truncated,
             session_id=session_id,
+            operator_only=operator_only,
             status=TraceStatus.PENDING,
         )
         with self._traces_lock:
@@ -576,8 +580,23 @@ class RequestTracer:
         with self._traces_lock:
             return self._traces.get(request_id)
 
+    def set_operator_only(self, request_id: UUID, operator_only: bool) -> None:
+        """Persist the resolved visibility of a previously pending trace."""
+        with self._traces_lock:
+            trace = self._traces.get(request_id)
+            if trace is None:
+                return
+            trace.operator_only = operator_only
+        self._save_traces()
+
     def get_all_traces(
-        self, limit: int = 50, offset: int = 0, status_filter: Optional[str] = None
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        status_filter: Optional[str] = None,
+        *,
+        public_only: bool = False,
+        excluded_request_ids: Optional[set[UUID]] = None,
     ) -> List[RequestTrace]:
         """
         Pobiera listę wszystkich śladów.
@@ -592,6 +611,14 @@ class RequestTracer:
         """
         with self._traces_lock:
             traces = list(self._traces.values())
+
+        if public_only:
+            excluded = excluded_request_ids or set()
+            traces = [
+                trace
+                for trace in traces
+                if not trace.operator_only and trace.request_id not in excluded
+            ]
 
         # Filtruj po statusie jeśli podano
         if status_filter:

@@ -3238,6 +3238,11 @@ async def test_private_provider_turn_remains_local_on_followup(tmp_path, monkeyp
     from venom_core.services.private_conversation import public_history
 
     assert public_history(store.get_history("operator")) == []
+    public_id = str(uuid4())
+    for role, content in (("user", request.content), ("assistant", "Public answer")):
+        store.append_message(
+            "operator", {"request_id": public_id, "role": role, "content": content}
+        )
     forwarded = AsyncMock(return_value=StreamingResponse(upstream()))
     monkeypatch.setattr(llm_simple, "stream_simple_chat_service", forwarded)
     followup = SimpleChatRequest(
@@ -3247,14 +3252,47 @@ async def test_private_provider_turn_remains_local_on_followup(tmp_path, monkeyp
             {"role": "user", "content": "Normalne pytanie"},
             {"role": "user", "content": request.content},
             {"role": "assistant", "content": answer},
+            {"role": "user", "content": request.content},
+            {"role": "assistant", "content": "Public answer"},
         ],
     )
     await llm_simple.stream_simple_chat(followup, session_store=store)
     assert [turn.content for turn in forwarded.call_args.args[0].history] == [
-        "Normalne pytanie"
+        "Normalne pytanie",
+        request.content,
+        "Public answer",
     ]
 
     client = TestClient(application(store))
     history = client.get("/api/v1/memory/session/operator")
     assert history.status_code == 200
     assert answer not in history.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["start", "done"])
+async def test_direct_voice_does_not_reuse_private_provider_turn(monkeypatch, kind):
+    from venom_core.api.schemas.llm_simple import HistoryMessage
+    from venom_core.services import direct_voice
+
+    prior = [
+        HistoryMessage(role="user", content="public question"),
+        HistoryMessage(role="assistant", content="public answer"),
+    ]
+
+    async def packets():
+        metadata = {"response_source": "conversation_provider"}
+        yield event("start", metadata if kind == "start" else {})
+        yield event("content", {"text": "private answer"})
+        yield event("done", metadata if kind == "done" else {})
+
+    monkeypatch.setattr(
+        direct_voice,
+        "stream_simple_chat",
+        AsyncMock(return_value=StreamingResponse(packets())),
+    )
+    answer, history = await direct_voice.complete_direct_turn(
+        "private question", prior, session_id="operator"
+    )
+    assert answer == "private answer"
+    assert history == prior

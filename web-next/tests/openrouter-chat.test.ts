@@ -276,3 +276,27 @@ test("SSE errors retain partial output and mark the reconciled remote request fa
   assert.equal(assistant?.content, "partial");
   assert.equal(JSON.stringify({ history, details }).includes("private upstream reason"), false);
 });
+
+test("a failed private conversation clears pending remote accounting and marks its own request failed", async () => {
+  let details: Record<string, import("../lib/types").HistoryRequestDetail> = {};
+  let completed = false;
+  await handleSimpleTaskSend({
+    clientId: "local", trimmed: "question", resolvedSession: "session", generationParams: null, selectedLlmModel: "vendor/model",
+    activeServerInfo: { active_server: "openrouter", runtime_id: "openrouter@vendor/model", config_hash: "fixed" },
+    onCompleted: () => { completed = true; }, t: key => key,
+    sendSimpleChatStream: async () => new Response(
+      'event: start\ndata: {"response_source":"conversation_provider"}\n\nevent: error\ndata: {"error":"room unavailable"}\n\n',
+      { headers: { "x-request-id": "private-request" } },
+    ),
+    setLocalSessionHistory: () => {},
+    setSimpleRequestDetails: update => { details = typeof update === "function" ? update(details) : update; },
+    linkOptimisticRequest: () => {}, updateSimpleStream: () => {}, recordUiTiming: () => {}, uiTimingsRef: { current: new Map() },
+    ingestMemoryEntry: async () => {}, setLastResponseDurationMs: () => {}, setResponseDurations: () => {}, dropOptimisticRequest: () => {}, clearSimpleStream: () => {}, setMessage: () => {}, setSending: () => {},
+  });
+  assert.equal(completed, false);
+  assert.equal(details["private-request"].status, "FAILED");
+  assert.equal(details["private-request"].llm_provider, "conversation_provider");
+  assert.equal(details["private-request"].llm_model, null);
+  assert.equal(details["private-request"].openrouter_cost, undefined);
+  assert.equal(details["private-request"].openrouter_metadata, undefined);
+});

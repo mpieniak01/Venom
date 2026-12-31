@@ -10,6 +10,7 @@ from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.contracts.chat import MAX_CHAT_HISTORY_CHARS, HistoryMessage
 from venom_core.services.chat_history import MAX_HISTORY_RESPONSE_CHARS, _parse_packet
 from venom_core.services.llm_simple_service import stream_simple_chat
+from venom_core.services.private_conversation import PRIVATE_SOURCE
 
 
 async def complete_direct_turn(
@@ -25,7 +26,9 @@ async def complete_direct_turn(
             session_id=session_id,
         )
     )
-    answer = await _collect_direct_answer(response.body_iterator)
+    answer, private = await _collect_direct_answer(response.body_iterator)
+    if private:
+        return answer, history
     if len(content) + len(answer) > MAX_CHAT_HISTORY_CHARS:
         return answer, []
     updated = [
@@ -61,15 +64,21 @@ async def _direct_events(
 
 async def _collect_direct_answer(
     chunks: AsyncIterable[str | bytes | memoryview],
-) -> str:
+) -> tuple[str, bool]:
     parts: list[str] = []
     size = 0
     completed = False
+    private = False
     iterator = aiter(chunks)
     try:
         async for kind, value in _direct_events(iterator):
             if kind == "error":
                 raise RuntimeError("direct_voice_generation_failed")
+            if (
+                kind in {"start", "done"}
+                and value.get("response_source") == PRIVATE_SOURCE
+            ):
+                private = True
             if kind == "done":
                 completed = True
             if kind != "content":
@@ -88,4 +97,4 @@ async def _collect_direct_answer(
     answer = "".join(parts)
     if not completed or not answer.strip():
         raise RuntimeError("direct_voice_incomplete_response")
-    return answer
+    return answer, private

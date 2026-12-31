@@ -7,6 +7,7 @@ from venom_core.config import SETTINGS
 from venom_core.core.knowledge_contract import KnowledgeKind
 from venom_core.core.knowledge_ttl import compute_expires_at, resolve_ttl_days
 from venom_core.core.models import ContextUsed, TaskRequest
+from venom_core.core.task_visibility import is_private_task
 from venom_core.infrastructure.traffic_control.http_client import (
     TrafficControlledHttpClient,
 )
@@ -183,7 +184,10 @@ class SessionHandler:
                 "request_id": str(task_id),
                 "timestamp": get_utc_now_iso(),
             }
-            private = task.context_history.get("response_source") == PRIVATE_SOURCE
+            private = (
+                is_private_task(task)
+                or task.context_history.get("response_source") == PRIVATE_SOURCE
+            )
             if private:
                 entry["response_source"] = PRIVATE_SOURCE
             if was_trimmed:

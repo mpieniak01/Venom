@@ -245,3 +245,58 @@ async def test_submit_feedback_up_hidden_prompt_save_error(monkeypatch):
     response = await feedback_routes.submit_feedback(payload)
     assert response.status == "ok"
     assert calls["count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_private_provider_feedback_does_not_enter_learning_or_public_logs(
+    tmp_path, monkeypatch
+):
+    from venom_core.core.models import VenomTask
+    from venom_core.core.tracer import RequestTracer
+
+    pending = VenomTask(
+        content="pending question",
+        context_history={"operator_visibility": "pending"},
+    )
+    legacy = VenomTask(
+        content="legacy private",
+        context_history={
+            "response_source": "conversation_provider",
+            "operator_response": True,
+        },
+    )
+    tracer = RequestTracer()
+    orphan = tracer.create_trace(uuid4(), "private trace", operator_only=True)
+    state = SimpleNamespace(get_task={pending.id: pending, legacy.id: legacy}.get)
+    orchestrator = SimpleNamespace(submit_task=AsyncMock())
+    path = tmp_path / "feedback.jsonl"
+    hidden = tmp_path / "hidden.jsonl"
+    monkeypatch.setattr(feedback_routes, "_state_manager", state)
+    monkeypatch.setattr(feedback_routes, "_request_tracer", tracer)
+    monkeypatch.setattr(feedback_routes, "_orchestrator", orchestrator)
+    monkeypatch.setattr(feedback_routes, "FEEDBACK_LOG_PATH", path)
+    monkeypatch.setattr(feedback_routes, "HIDDEN_PROMPT_LOG_PATH", hidden)
+
+    task_ids = (pending.id, legacy.id, orphan.request_id)
+    for task_id in task_ids:
+        for rating in ("up", "down"):
+            payload = feedback_routes.FeedbackRequest(
+                task_id=task_id, rating=rating, comment="review"
+            )
+            with pytest.raises(HTTPException) as exc:
+                await feedback_routes.submit_feedback(payload)
+            assert exc.value.status_code == 404
+
+    orchestrator.submit_task.assert_not_awaited()
+    assert not path.exists()
+    assert not hidden.exists()
+    public_id = uuid4()
+    path.write_text(
+        "\n".join(
+            json.dumps({"task_id": str(task_id), "rating": "up"})
+            for task_id in (public_id, *task_ids)
+        )
+    )
+    logs = await feedback_routes.get_feedback_logs(limit=1)
+    assert logs.count == 1
+    assert logs.items[0]["task_id"] == str(public_id)

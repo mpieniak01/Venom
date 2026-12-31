@@ -16,6 +16,7 @@ from venom_core.api.schemas.feedback import (
 )
 from venom_core.core import metrics as metrics_module
 from venom_core.core.models import TaskRequest
+from venom_core.core.task_visibility import is_private_trace
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
 
@@ -102,6 +103,9 @@ def _resolve_feedback_context(
     intent = None
     tool_required = None
     task = state_manager.get_task(task_id)
+    trace = _request_tracer.get_trace(task_id) if _request_tracer else None
+    if is_private_trace(trace, task):
+        raise HTTPException(status_code=404, detail=f"Zadanie {task_id} nie istnieje")
     if task:
         context = getattr(task, "context_history", {}) or {}
         intent_debug = context.get("intent_debug") or {}
@@ -112,13 +116,19 @@ def _resolve_feedback_context(
         tool_required = tool_requirement.get("required")
         return prompt, result, intent, tool_required
 
-    if not _request_tracer:
-        raise HTTPException(status_code=404, detail=f"Zadanie {task_id} nie istnieje")
-
-    trace = _request_tracer.get_trace(task_id)
     if not trace:
         raise HTTPException(status_code=404, detail=f"Zadanie {task_id} nie istnieje")
     return trace.prompt, _extract_result_from_trace(trace), intent, tool_required
+
+
+def _private_feedback_entry(entry: dict) -> bool:
+    try:
+        task_id = UUID(str(entry.get("task_id")))
+    except (ValueError, TypeError):
+        return False
+    task = _state_manager.get_task(task_id) if _state_manager else None
+    trace = _request_tracer.get_trace(task_id) if _request_tracer else None
+    return is_private_trace(trace, task)
 
 
 async def _save_jsonl_entry(path: Path, entry: dict, error_message: str) -> None:
@@ -250,7 +260,9 @@ async def get_feedback_logs(
             entry = _parse_feedback_line(line)
             if entry is None:
                 continue
-            if not _matches_feedback_rating(entry, rating):
+            if _private_feedback_entry(entry) or not _matches_feedback_rating(
+                entry, rating
+            ):
                 continue
             items.append(entry)
             if len(items) >= limit:

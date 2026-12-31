@@ -5,8 +5,6 @@ import { activeSidebarRoute, coreNavItems, getNavigationItems, getSidebarNavigat
 const featureFlags = [
   "NEXT_PUBLIC_FEATURE_ACADEMY",
   "NEXT_PUBLIC_FEATURE_CHAT2",
-  "NEXT_PUBLIC_FEATURE_SMART_HOME",
-  "NEXT_PUBLIC_FEATURE_VISION",
   "NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE",
 ] as const;
 const originalFlags = featureFlags.map((key) => [key, process.env[key]] as const);
@@ -62,15 +60,17 @@ describe("grouped sidebar", () => {
   });
 
   it("keeps optional devices between Smart Life and Workflow", () => {
-    process.env.NEXT_PUBLIC_FEATURE_SMART_HOME = "true";
-    process.env.NEXT_PUBLIC_FEATURE_VISION = "true";
     process.env.NEXT_PUBLIC_FEATURE_MODULE_EXAMPLE = "true";
-    const automation = getSidebarNavigation("pl").groups.find(group => group.id === "automation");
+    const items = [
+      ...getNavigationItems("pl").filter(item => !["/smart-life", "/vision"].includes(item.href)),
+      { href: "/vision", label: "Vision", icon: coreNavItems[0].icon },
+      { href: "/smart-life", label: "Smart Life", icon: coreNavItems[0].icon },
+    ];
+    const automation = getSidebarNavigation("pl", items).groups.find(group => group.id === "automation");
     const routes = automation?.items.map(item => item.href) ?? [];
     assert.equal(routes.at(-1), "/workflow-control");
     assert.ok(routes.includes("/module-example"));
-    if (routes.includes("/smart-life")) assert.equal(routes[0], "/smart-life");
-    if (routes.includes("/smart-life") && routes.includes("/vision")) assert.equal(routes[1], "/vision");
+    assert.deepEqual(routes.slice(0, 2), ["/smart-life", "/vision"]);
   });
 
   it("marks the most specific link current on nested routes", () => {

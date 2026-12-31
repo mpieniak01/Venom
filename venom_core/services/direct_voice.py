@@ -62,6 +62,10 @@ async def _direct_events(
                 yield event
 
 
+def _is_private_event(kind: str, value: dict[str, Any]) -> bool:
+    return kind in {"start", "done"} and value.get("response_source") == PRIVATE_SOURCE
+
+
 async def _collect_direct_answer(
     chunks: AsyncIterable[str | bytes | memoryview],
 ) -> tuple[str, bool]:
@@ -74,11 +78,7 @@ async def _collect_direct_answer(
         async for kind, value in _direct_events(iterator):
             if kind == "error":
                 raise RuntimeError("direct_voice_generation_failed")
-            if (
-                kind in {"start", "done"}
-                and value.get("response_source") == PRIVATE_SOURCE
-            ):
-                private = True
+            private |= _is_private_event(kind, value)
             if kind == "done":
                 completed = True
             if kind != "content":

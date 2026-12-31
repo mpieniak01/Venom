@@ -121,6 +121,15 @@ def _operator_visibility_pending(
     )
 
 
+def _record_routed_user_history(
+    orch: "Orchestrator", task_id: UUID, request: TaskRequest
+) -> None:
+    if not _operator_visibility_pending(orch, task_id, request):
+        orch._append_session_history(
+            task_id, role="user", content=request.content, session_id=request.session_id
+        )
+
+
 async def _resolve_pending_visibility(
     orch: "Orchestrator", task_id: UUID, request: TaskRequest, *, private: bool
 ) -> None:
@@ -568,13 +577,7 @@ async def _run_task(
         _emit_classification_trace(orch, task_id, intent)
 
         await _broadcast_intent(orch, task_id, intent)
-        if not _operator_visibility_pending(orch, task_id, request):
-            orch._append_session_history(
-                task_id,
-                role="user",
-                content=request.content,
-                session_id=request.session_id,
-            )
+        _record_routed_user_history(orch, task_id, request)
 
         planned_provider = _resolve_planned_provider(orch, task_id, request)
         planned_tools: list[str] = []

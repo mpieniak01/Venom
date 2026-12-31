@@ -416,6 +416,24 @@ async function readSimpleTaskStream(
     }
 }
 
+function simpleRequestRuntimeDetails(
+    params: SimpleTaskSendParams,
+    privateConversation: boolean,
+) {
+    const { selectedLlmModel, activeServerInfo } = params;
+    const runtime = privateConversation ? undefined : activeServerInfo;
+    const model = privateConversation ? undefined : selectedLlmModel || undefined;
+    return {
+        model,
+        llm_provider: privateConversation ? "conversation_provider" : runtime?.active_server ?? runtime?.runtime_id?.split("@")[0] ?? "local",
+        llm_model: model ?? null,
+        llm_model_name: model ?? null,
+        llm_endpoint: runtime?.active_endpoint ?? null,
+        llm_config_hash: runtime?.config_hash ?? null,
+        llm_runtime_id: runtime?.runtime_id ?? null,
+    };
+}
+
 export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
     const {
         clientId,
@@ -627,8 +645,6 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         updateSimpleStream(clientId, { text: buffer, status: "COMPLETED", done: true });
         const duration = Date.now() - startedAt;
         const timestamp = new Date().toISOString();
-        const simpleModelName = privateConversation ? undefined : selectedLlmModel || undefined;
-        const simpleEndpoint = privateConversation ? undefined : activeServerInfo?.active_endpoint ?? undefined;
         setLocalSessionHistory((prev) => {
             const next = [...prev];
             upsertHistoryEntry(next, simpleRequestId, "user", trimmed, timestamp, resolvedSession);
@@ -650,20 +666,13 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         });
         const timing = uiTimingsRef.current.get(simpleRequestId);
         const steps = buildSimpleRequestSteps(timing, timestamp);
-        const simpleProvider = privateConversation ? "conversation_provider" : activeServerInfo?.active_server ?? activeServerInfo?.runtime_id?.split("@")[0] ?? "local";
         setSimpleRequestDetails((prev) => ({
             ...prev,
             [simpleRequestId]: {
                 request_id: simpleRequestId,
                 prompt: trimmed,
                 status: "COMPLETED",
-                model: simpleModelName,
-                llm_provider: simpleProvider,
-                llm_model: simpleModelName ?? null,
-                llm_model_name: simpleModelName ?? null,
-                llm_endpoint: simpleEndpoint ?? null,
-                llm_config_hash: privateConversation ? null : activeServerInfo?.config_hash ?? null,
-                llm_runtime_id: privateConversation ? null : activeServerInfo?.runtime_id ?? null,
+                ...simpleRequestRuntimeDetails(params, privateConversation),
                 ...(nativeIdentity ? {model_identity: nativeIdentity} : {}),
                 ...(studioCalculator ? { studioCalculator } : {}),
                 ...(accounting ? {openrouter_cost: accounting, openrouter_metadata: provenance, ...(actualUsage ? {openrouter_usage: actualUsage} : {})} : {}),

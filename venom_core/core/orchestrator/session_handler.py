@@ -167,9 +167,6 @@ class SessionHandler:
                 return
             if not isinstance(getattr(task, "context_history", {}), dict):
                 task.context_history = {}
-            short_content = content
-            was_trimmed = False  # pełny tekst w historii (bez placeholdera)
-
             history: List[Dict[str, Any]] = (
                 task.context_history.get("session_history") or []
             )[:]
@@ -179,7 +176,7 @@ class SessionHandler:
 
             entry: Dict[str, object] = {
                 "role": role,
-                "content": short_content,
+                "content": content,
                 "session_id": session_id,
                 "request_id": str(task_id),
                 "timestamp": get_utc_now_iso(),
@@ -190,9 +187,6 @@ class SessionHandler:
             )
             if private:
                 entry["response_source"] = PRIVATE_SOURCE
-            if was_trimmed:
-                entry["original_length"] = len(content)
-
             # Add policy fields if present
             if policy_blocked:
                 entry["policy_blocked"] = policy_blocked

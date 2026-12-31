@@ -1,16 +1,42 @@
 """Moduł: queue_manager - Zarządzanie kolejką zadań."""
 
 import asyncio
+from collections.abc import Mapping
 from typing import Dict, Optional
 from uuid import UUID
 
 from venom_core.config import SETTINGS
 from venom_core.core.flows.base import BaseFlow, EventBroadcaster
-from venom_core.core.models import TaskStatus
+from venom_core.core.models import TaskStatus, VenomTask
 from venom_core.core.state_manager import StateManager
+from venom_core.core.tracer import RequestTrace, RequestTracer, TraceStatus
+from venom_core.services.task_visibility import is_private_trace
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def abort_block_reason(
+    task: VenomTask | None,
+    trace: RequestTrace | None,
+    handles: Mapping[UUID, asyncio.Task],
+) -> str | None:
+    """Shared by the execution read model and queue, rechecked before cancelling."""
+    if task is None:
+        return "missing_task"
+    if task.status not in {TaskStatus.PENDING, TaskStatus.PROCESSING}:
+        return "not_active"
+    if trace is not None and (
+        trace.request_id != task.id
+        or trace.status not in {TraceStatus.PENDING, TraceStatus.PROCESSING}
+    ):
+        return "conflict"
+    handle = handles.get(task.id)
+    if handle is None:
+        return "no_handle" if task.status == TaskStatus.PROCESSING else None
+    if handle.done() or handle.cancelling():
+        return "no_handle"
+    return None
 
 
 class QueueManager(BaseFlow):
@@ -20,6 +46,7 @@ class QueueManager(BaseFlow):
         self,
         state_manager: StateManager,
         event_broadcaster: Optional[EventBroadcaster] = None,
+        request_tracer: RequestTracer | None = None,
     ):
         """
         Inicjalizacja QueueManager.
@@ -30,6 +57,7 @@ class QueueManager(BaseFlow):
         """
         super().__init__(event_broadcaster)
         self.state_manager = state_manager
+        self.request_tracer = request_tracer
 
         # Stan kolejki
         self.is_paused: bool = False
@@ -125,75 +153,67 @@ class QueueManager(BaseFlow):
             "message": f"Usunięto {removed_count} oczekujących zadań. Aktywne zadania kontynuują pracę.",
         }
 
-    async def abort_task(self, task_id: UUID) -> dict:
-        """
-        Przerywa wykonywanie konkretnego zadania.
+    def _sync_termination(self, task_id: UUID, reason: str, retry: bool = True) -> None:
+        if self.request_tracer is None:
+            return
+        try:
+            self.request_tracer.record_termination(task_id, reason)
+        except Exception:
+            logger.exception("Queue and trace out of sync after abort of %s", task_id)
+            if retry:
+                asyncio.get_running_loop().call_soon(
+                    self._sync_termination, task_id, reason, False
+                )
 
-        Args:
-            task_id: ID zadania do przerwania
-
-        Returns:
-            Dict z wynikiem operacji
-        """
-        # Sprawdź czy zadanie istnieje
-        task = self.state_manager.get_task(task_id)
-        if task is None:
-            return {"success": False, "message": f"Zadanie {task_id} nie istnieje"}
-
-        # Sprawdź czy zadanie jest aktywne
-        if task.status not in {TaskStatus.PENDING, TaskStatus.PROCESSING}:
-            return {
-                "success": False,
-                "message": f"Zadanie {task_id} nie jest aktywne (status: {task.status})",
-            }
-
-        # Pobierz task handle
+    async def abort_task(self, task_id: UUID, *, session_id: str | None = None) -> dict:
+        """Commit exactly one terminal result before any asynchronous cleanup."""
+        inactive = {
+            "success": False,
+            "message": f"Zadanie {task_id} nie jest już aktywne",
+        }
         async with self._queue_lock:
-            # The task may have finished while Stop waited for this lock.
-            current = self.state_manager.get_task(task_id)
-            if current is None or current.status not in {
-                TaskStatus.PENDING,
-                TaskStatus.PROCESSING,
-            }:
-                return {
-                    "success": False,
-                    "message": f"Zadanie {task_id} nie jest już aktywne",
-                }
-            task = current
-            task_handle = self.active_tasks.get(task_id)
+            task = self.state_manager.get_task(task_id)
+            if task is None or task.id != task_id:
+                return {"success": False, "message": f"Zadanie {task_id} nie istnieje"}
 
-        if task_handle is None and task.status == TaskStatus.PROCESSING:
-            # Zadanie mogło się już zakończyć
-            return {
-                "success": False,
-                "message": f"Zadanie {task_id} nie jest już aktywne",
-            }
+            # Session Stop remains scoped to its owner and independent of tracing.
+            trace = (
+                self.request_tracer.get_trace(task_id) if self.request_tracer else None
+            )
+            if session_id is not None:
+                session = task.context_history.get("session")
+                if (
+                    not isinstance(session, dict)
+                    or session.get("session_id") != session_id
+                ):
+                    return inactive
+            if abort_block_reason(
+                task, trace if session_id is None else None, self.active_tasks
+            ):
+                return inactive
 
-        # Pending tasks may be waiting for capacity and have no active handle.
-        # Their FAILED status is checked by the existing execution wrappers.
-        # A running task keeps its runtime admission until its own cleanup ends.
-        if task_handle is not None:
-            task_handle.cancel()
-
-        # Oznacz jako FAILED
-        await self.state_manager.update_status(
-            task_id,
-            TaskStatus.FAILED,
-            result=task.result or "⛔ Zadanie przerwane przez użytkownika",
-        )
-        self.state_manager.add_log(task_id, "Zadanie przerwane przez operatora (ABORT)")
-
-        # Usuń z active tasks
-        async with self._queue_lock:
+            # No await between the active-state check, cancellation and commit.
+            # The running wrapper releases its runtime admission in its own cleanup.
+            handle = self.active_tasks.get(task_id)
+            if handle is not None and not handle.cancel():
+                return inactive
+            reason = "operator_abort" if session_id is None else "session_cancel"
+            task.termination_reason = reason
+            task.status = TaskStatus.FAILED
+            task.result = task.result or "⛔ Zadanie przerwane przez użytkownika"
             self.active_tasks.pop(task_id, None)
 
-        logger.warning(f"⛔ Zadanie {task_id} przerwane przez użytkownika")
+        self._sync_termination(task_id, reason)
+        # add_log schedules persistence of the complete task outside the queue lock.
+        self.state_manager.add_log(task_id, f"Zadanie przerwane ({reason})")
+        logger.warning("⛔ Zadanie %s przerwane przez użytkownika", task_id)
 
-        await self._broadcast_event(
-            event_type="TASK_ABORTED",
-            message=f"Zadanie {task_id} zostało przerwane",
-            data={"task_id": str(task_id)},
-        )
+        if not is_private_trace(trace, task):
+            await self._broadcast_event(
+                event_type="TASK_ABORTED",
+                message=f"Zadanie {task_id} zostało przerwane",
+                data={"task_id": str(task_id)},
+            )
 
         return {
             "success": True,

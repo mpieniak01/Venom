@@ -324,12 +324,12 @@ export function useHistory(limit = 50, intervalMs = 10000) {
   return snapshot;
 }
 
-export async function fetchHistoryDetail(requestId: string) {
-  return apiFetch<HistoryRequestDetail>(`/api/v1/history/requests/${requestId}`);
+export async function fetchHistoryDetail(requestId: string, signal?: AbortSignal) {
+  return apiFetch<HistoryRequestDetail>(`/api/v1/history/requests/${requestId}`, { signal });
 }
 
-export async function fetchFlowTrace(requestId: string) {
-  return apiFetch<FlowTrace>(`/api/v1/flow/${requestId}`);
+export async function fetchFlowTrace(requestId: string, signal?: AbortSignal) {
+  return apiFetch<FlowTrace>(`/api/v1/flow/${requestId}`, { signal });
 }
 
 export async function fetchTaskDetail(taskId: string, signal?: AbortSignal) {

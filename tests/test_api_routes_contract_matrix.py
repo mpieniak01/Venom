@@ -412,7 +412,7 @@ class TestWorkflowControl:
         app.dependency_overrides[get_control_plane_service] = lambda: mock_service
         app.dependency_overrides[get_control_plane_audit_trail] = lambda: mock_audit
 
-        return TestClient(app), mock_service, mock_audit
+        return TestClient(app, client=("127.0.0.1", 50000)), mock_service, mock_audit
 
     # --- plan ---
 
@@ -873,7 +873,12 @@ class TestQueue:
         from venom_core.api.routes import queue as mod
 
         mod.set_dependencies(orchestrator)
-        return _client(mod.router)
+        return TestClient(
+            _make_app(mod.router),
+            client=("127.0.0.1", 1),
+            base_url="http://localhost",
+            headers={"origin": "http://localhost"},
+        )
 
     def _client_no_orchestrator(self):
         from venom_core.api.routes import queue as mod

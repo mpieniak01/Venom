@@ -189,7 +189,9 @@ class Orchestrator:
         # Queue Manager (Dashboard v2.3) - delegacja zarządzania kolejką
         self.task_manager = TaskManager(
             queue_manager=QueueManager(
-                state_manager=state_manager, event_broadcaster=event_broadcaster
+                state_manager=state_manager,
+                event_broadcaster=event_broadcaster,
+                request_tracer=request_tracer,
             )
         )
 
@@ -287,7 +289,7 @@ class Orchestrator:
         """
         return await purge_queue_operation(self.task_manager)
 
-    async def abort_task(self, task_id: UUID) -> dict:
+    async def abort_task(self, task_id: UUID, *, session_id: str | None = None) -> dict:
         """
         Przerywa wykonywanie konkretnego zadania.
 
@@ -297,7 +299,9 @@ class Orchestrator:
         Returns:
             Dict z wynikiem operacji
         """
-        return await abort_task_operation(self.task_manager, task_id)
+        return await abort_task_operation(
+            self.task_manager, task_id, session_id=session_id
+        )
 
     async def emergency_stop(self) -> dict:
         """

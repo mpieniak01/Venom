@@ -40,8 +40,8 @@ class TaskManager:
     async def purge(self) -> dict:
         return await self._queue_manager.purge()
 
-    async def abort_task(self, task_id: UUID) -> dict:
-        return await self._queue_manager.abort_task(task_id)
+    async def abort_task(self, task_id: UUID, *, session_id: str | None = None) -> dict:
+        return await self._queue_manager.abort_task(task_id, session_id=session_id)
 
     async def emergency_stop(self) -> dict:
         return await self._queue_manager.emergency_stop()

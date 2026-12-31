@@ -34,7 +34,12 @@ class _Logger:
 def _make_client_for_queue() -> TestClient:
     app = FastAPI()
     app.include_router(queue_routes.router)
-    return TestClient(app)
+    return TestClient(
+        app,
+        client=("127.0.0.1", 1),
+        base_url="http://localhost",
+        headers={"origin": "http://localhost"},
+    )
 
 
 @pytest.mark.asyncio
@@ -343,6 +348,12 @@ def test_queue_routes_error_branches(monkeypatch: pytest.MonkeyPatch) -> None:
         forbidden = client.post("/api/v1/queue/purge")
         assert forbidden.status_code == 403
 
+        blocked = client.post(f"/api/v1/queue/task/{uuid4()}/abort")
+        assert blocked.status_code == 403
+        orchestrator.abort_task.assert_not_awaited()
+        monkeypatch.setattr(
+            queue_routes, "ensure_data_mutation_allowed", lambda _op: None
+        )
         missing = client.post(f"/api/v1/queue/task/{uuid4()}/abort")
         assert missing.status_code == 404
     finally:

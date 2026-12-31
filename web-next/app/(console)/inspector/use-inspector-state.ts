@@ -2,8 +2,10 @@
 
 import { fetchFlowTrace, fetchHistoryDetail, useHistory, useTasks } from "@/hooks/use-api";
 import { useTaskStream } from "@/hooks/use-task-stream";
+import { isUuid } from "@/components/flows/flow-data";
+import { ApiError } from "@/lib/api-client";
 import { NOTIFICATIONS } from "@/lib/ui-config";
-import type { HistoryStep } from "@/lib/types";
+import type { HistoryRequest, HistoryStep } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   adjustMermaidSizing,
@@ -54,25 +56,6 @@ function serializeMermaidError(error: unknown): string {
       return String(error);
     default:
       return "unknown Mermaid render failure";
-  }
-}
-
-async function fetchFlowTraceWithTimeout(requestId: string, timeoutMs: number) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  try {
-    const result = await Promise.race([
-    fetchFlowTrace(requestId),
-    new Promise<never>((_, reject) => {
-      timer = globalThis.setTimeout(() => {
-        reject(new Error(`Flow trace timeout after ${timeoutMs}ms`));
-      }, timeoutMs);
-    }),
-    ]);
-    return result;
-  } finally {
-    if (timer) {
-      globalThis.clearTimeout(timer);
-    }
   }
 }
 
@@ -145,71 +128,42 @@ function resetHistorySelectionState(
   setters.setMermaidError(null);
 }
 
-type HistorySelectionResult = {
-  steps: HistoryStep[];
-  diagram: string;
-};
+function linkedRequestId() {
+  return new URLSearchParams(window.location.search).get("request_id")?.toLowerCase() ?? null;
+}
 
-type SelectionStaleChecker = () => boolean;
-type SelectionResultApplier = (result: HistorySelectionResult) => void;
+function isMissing(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404, 422].includes(error.status);
+}
+
+async function loadDetails(requestId: string, signal: AbortSignal) {
+  const detail = await fetchHistoryDetail(requestId, signal);
+  if (detail?.request_id !== requestId) throw new ApiError("Unexpected history ID", 404);
+  return detail;
+}
 
 async function loadHistorySelectionResult(
   requestId: string,
-  defaultDiagram: string,
-): Promise<HistorySelectionResult> {
-  const flow = await fetchFlowTraceWithTimeout(requestId, FLOW_TRACE_TIMEOUT_MS);
-  if (!flow) {
-    throw new Error("Flow trace response is empty");
-  }
-  const { flowSteps, diagramSource } = diagramFromFlow(flow, defaultDiagram);
-  return { steps: flowSteps, diagram: diagramSource };
-}
-
-async function loadHistorySelectionFallback(
-  requestId: string,
+  signal: AbortSignal,
+  linked: boolean,
   defaultDiagram: string,
   fallbackDiagram: string,
-): Promise<HistorySelectionResult> {
-  const detail = await fetchHistoryDetail(requestId);
-  if (!detail) {
-    throw new Error("History detail response is empty");
-  }
-  const detailSteps = detail.steps || [];
-  if (detailSteps.length === 0) {
-    return { steps: [], diagram: fallbackDiagram };
-  }
-  return { steps: detailSteps, diagram: buildFlowchartDiagram(detailSteps) || defaultDiagram };
-}
-
-async function handleHistorySelectionFlowError(
-  requestId: string,
-  error: unknown,
-  options: {
-    defaultDiagram: string;
-    fallbackDiagram: string;
-    isStale: SelectionStaleChecker;
-    applyResult: SelectionResultApplier;
-    setDetailError: (value: string | null) => void;
-    t: Translator;
-  },
 ) {
-  if (options.isStale()) return;
-  console.error("Flow trace error:", error);
-  options.setDetailError(
-    error instanceof Error ? error.message : options.t("inspector.panels.diagram.errorRender"),
-  );
+  // A deep link can point outside the current page. Authorize the exact ID before
+  // fetching a diagram or subscribing to task updates for that request.
+  const detail = linked ? await loadDetails(requestId, signal) : null;
+  signal.throwIfAborted();
   try {
-    const fallbackResult = await loadHistorySelectionFallback(
-      requestId,
-      options.defaultDiagram,
-      options.fallbackDiagram,
-    );
-    if (options.isStale()) return;
-    options.applyResult(fallbackResult);
-  } catch (historyError) {
-    if (options.isStale()) return;
-    console.error("Fallback detail error:", historyError);
-    options.applyResult({ steps: [], diagram: options.fallbackDiagram });
+    const flow = await fetchFlowTrace(requestId, signal);
+    if (flow?.request_id !== requestId) throw new ApiError("Unexpected flow ID", 404);
+    const { flowSteps, diagramSource } = diagramFromFlow(flow, defaultDiagram);
+    return { steps: flowSteps, diagram: diagramSource, detail };
+  } catch (error) {
+    if (signal.aborted || isMissing(error)) throw error;
+    const fallback = detail ?? await loadDetails(requestId, signal);
+    const steps = fallback.steps ?? [];
+    const diagram = steps.length ? buildFlowchartDiagram(steps) : fallbackDiagram;
+    return { steps, diagram: diagram || defaultDiagram, detail: fallback };
   }
 }
 
@@ -230,6 +184,7 @@ export function useInspectorState(t: Translator) {
   const [diagram, setDiagram] = useState<string>(defaultDiagram);
   const [diagramLoading, setDiagramLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [linkedRequest, setLinkedRequest] = useState<HistoryRequest | null>(null);
   const [steps, setSteps] = useState<HistoryStep[]>([]);
   const [stepFilter, setStepFilter] = useState("");
   const [contractOnly, setContractOnly] = useState(false);
@@ -246,7 +201,7 @@ export function useInspectorState(t: Translator) {
   const mermaidInitializedRef = useRef(false);
   const fitViewRef = useRef<(() => void) | null>(null);
   const currentDiagramRequestRef = useRef<string | null>(null);
-  const activeSelectSeqRef = useRef(0);
+  const activeSelection = useRef<AbortController | null>(null);
   const streamRefreshRef = useRef<Record<string, string | null>>({});
   const lastHistoryAutoRefreshRef = useRef<number>(0);
 
@@ -258,10 +213,10 @@ export function useInspectorState(t: Translator) {
   );
   const stepsCount = steps.length;
 
-  const selectedRequest = useMemo(
-    () => (history || []).find((req) => req.request_id === selectedId) ?? null,
-    [history, selectedId],
-  );
+  const selectedRequest = useMemo(() => {
+    if (detailError || diagramLoading) return null;
+    return history?.find((req) => req.request_id === selectedId) ?? linkedRequest;
+  }, [history, selectedId, linkedRequest, detailError, diagramLoading]);
 
   const focusedStep = useMemo(
     () => (focusedIndex === null ? null : filteredSteps[focusedIndex]),
@@ -271,16 +226,16 @@ export function useInspectorState(t: Translator) {
   const inspectorStats = useMemo(() => buildInspectorStats(history, tasks), [history, tasks]);
   const taskBreakdown = useMemo(() => buildTaskBreakdown(tasks), [tasks]);
 
-  const trackedTaskIds = useMemo(() => {
-    if (!selectedId) return [];
-    return [selectedId];
-  }, [selectedId]);
+  const activeTaskId = selectedRequest && ["PENDING", "PROCESSING"].includes(selectedRequest.status)
+    ? selectedRequest.request_id
+    : null;
+  const trackedTaskIds = useMemo(() => activeTaskId ? [activeTaskId] : [], [activeTaskId]);
 
   const { streams: inspectorStreams } = useTaskStream(trackedTaskIds, {
     enabled: trackedTaskIds.length > 0,
   });
 
-  const streamForSelected = selectedId ? inspectorStreams[selectedId] : undefined;
+  const streamForSelected = activeTaskId ? inspectorStreams[activeTaskId] : undefined;
   const liveSelectedStatus = streamForSelected?.status ?? selectedRequest?.status ?? "—";
 
   const latencyCards = useMemo(
@@ -406,6 +361,7 @@ export function useInspectorState(t: Translator) {
           throw new Error("Mermaid API not ready.");
         }
         const rendered = await renderMermaidSource(container, mermaidApi, safeDiagram);
+        if (cancelled) return;
         if (!rendered) {
           const fallback = sanitizeMermaidDiagram(fallbackDiagram);
           const fallbackRendered = await renderMermaidSource(
@@ -413,6 +369,7 @@ export function useInspectorState(t: Translator) {
             mermaidApi,
             fallback,
           );
+          if (cancelled) return;
           if (!fallbackRendered) {
             renderPlainDiagramFallback(container, fallback);
           }
@@ -478,9 +435,12 @@ export function useInspectorState(t: Translator) {
       if (!force && currentDiagramRequestRef.current === requestId && !detailError) {
         return;
       }
-      const seq = activeSelectSeqRef.current + 1;
-      activeSelectSeqRef.current = seq;
+      activeSelection.current?.abort();
+      const controller = new AbortController();
+      activeSelection.current = controller;
       currentDiagramRequestRef.current = requestId;
+      setLinkedRequest(null);
+      setDiagram("");
       resetHistorySelectionState(
         requestId,
         {
@@ -495,45 +455,60 @@ export function useInspectorState(t: Translator) {
         },
       );
 
-      const isStale = () => activeSelectSeqRef.current !== seq;
-      const applyResult = (result: HistorySelectionResult) => {
+      try {
+        const linkedId = linkedRequestId();
+        const linked = linkedId !== null;
+        if (linked && !isUuid(requestId)) {
+          setSelectedId(null);
+          setDetailError(t("workflowControl.missing"));
+          return;
+        }
+        if (linked && linkedId !== requestId) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("request_id", requestId);
+          window.history.replaceState(null, "", url);
+        }
+        const result = await loadHistorySelectionResult(
+          requestId,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(FLOW_TRACE_TIMEOUT_MS)]),
+          linked,
+          defaultDiagram,
+          t("inspector.panels.diagram.fallback"),
+        );
+        if (controller.signal.aborted) return;
+        setLinkedRequest(result.detail);
         setSteps(result.steps);
         setDiagram(result.diagram);
-      };
-      const fallbackDiagram = t("inspector.panels.diagram.fallback");
-
-      try {
-        const primaryResult = await loadHistorySelectionResult(
-          requestId,
-          defaultDiagram,
-        );
-        if (isStale()) return;
-        applyResult(primaryResult);
-      } catch (flowError) {
-        await handleHistorySelectionFlowError(requestId, flowError, {
-          defaultDiagram,
-          fallbackDiagram,
-          isStale,
-          applyResult,
-          setDetailError,
-          t,
-        });
-      } finally {
-        if (!isStale()) {
-          setDiagramLoading(false);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setDetailError(t(isMissing(error) ? "workflowControl.missing" : "workflowControl.unavailable"));
         }
+      } finally {
+        if (!controller.signal.aborted) setDiagramLoading(false);
       }
     },
     [defaultDiagram, detailError, t],
   );
 
+  useEffect(() => () => {
+    activeSelection.current?.abort();
+    currentDiagramRequestRef.current = null;
+  }, []);
+
   useEffect(() => {
-    if (historyLoading) return;
-    if (!history || history.length === 0) return;
-    if (selectedId) return;
-    const firstHistoryItem = history[0];
-    if (!firstHistoryItem) return;
-    void handleHistorySelect(firstHistoryItem.request_id);
+    const selectFromLocation = () => {
+      const linked = linkedRequestId();
+      if (linked !== null) {
+        if (currentDiagramRequestRef.current !== linked) void handleHistorySelect(linked);
+        return;
+      }
+      if (!historyLoading && !selectedId && history?.[0]) {
+        void handleHistorySelect(history[0].request_id);
+      }
+    };
+    selectFromLocation();
+    window.addEventListener("popstate", selectFromLocation);
+    return () => window.removeEventListener("popstate", selectFromLocation);
   }, [historyLoading, history, selectedId, handleHistorySelect]);
 
   useEffect(() => {

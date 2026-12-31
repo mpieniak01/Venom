@@ -91,7 +91,11 @@ from venom_core.api.routes import tasks as tasks_routes
 from venom_core.api.routes import traffic_control as traffic_control_routes
 from venom_core.api.routes import transport as transport_routes
 from venom_core.api.routes import vast_environments as vast_environment_routes
+from venom_core.api.routes import (
+    workflow_configuration as workflow_configuration_routes,
+)
 from venom_core.api.routes import workflow_control as workflow_control_routes
+from venom_core.api.routes import workflow_executions as workflow_executions_routes
 from venom_core.api.routes import workflow_operations as workflow_operations_routes
 from venom_core.api.routes.health import healthz
 from venom_core.api.stream import EventType, connection_manager, event_broadcaster
@@ -1870,7 +1874,9 @@ app.include_router(models_routes.router)
 app.include_router(providers_routes.router)
 app.include_router(flow_routes.router)
 app.include_router(audit_stream_routes.router)
+app.include_router(workflow_configuration_routes.router)
 app.include_router(workflow_control_routes.router)
+app.include_router(workflow_executions_routes.router)
 app.include_router(workflow_operations_routes.router)
 app.include_router(benchmark_routes.router)
 app.include_router(benchmark_coding_routes.router)

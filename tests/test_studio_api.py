@@ -542,7 +542,8 @@ def test_normal_and_maf_keep_original_submit_sse_and_scoped_stop(
         task.context_history = {"session": {"session_id": request.session_id}}
         return TaskResponse(task_id=task.id, status="PROCESSING")
 
-    async def abort(task_id):
+    async def abort(task_id, *, session_id):
+        assert session_id == "one"
         calls.append(task_id)
         await runtime.state_manager.update_status(
             task_id, TaskStatus.FAILED, result="cancelled"

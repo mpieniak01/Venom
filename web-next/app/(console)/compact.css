@@ -27,7 +27,7 @@ html[data-ui-style="compact"] {
   .console-chart { max-width: 100%; background-color: #0f172a; }
   .console-tabs { max-width: 100%; flex-wrap: wrap; }
 
-  :is(.console-panel, .console-box, .console-row, .console-graph-node, .console-graph-outline, .console-diagram > svg),
+  :is(.console-panel, .console-box, .console-row, .console-diagram > svg),
   :is(.console-screen, [data-cockpit-mobile]) :is(.glass-panel, .card-shell, .box-base, .box-muted, .box-subtle) {
     border-radius: 0;
     box-shadow: var(--ui-shadow);

@@ -150,7 +150,8 @@ async def test_task_finishing_during_abort_is_idempotent_not_an_error():
     )
     state = State(owned)
 
-    async def finished(_task_id):
+    async def finished(_task_id, *, session_id):
+        assert session_id == "one"
         owned.status = TaskStatus.COMPLETED
         return {"success": False}
 

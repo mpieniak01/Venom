@@ -1,7 +1,8 @@
 "use client";
 
-import { WorkflowControlView } from "@/components/workflow-control/WorkflowControlView";
+import { FlowsView } from "@/components/flows/FlowsView";
+import "@/components/flows/flows.css";
 
-export default function WorkflowControlPage() {
-  return <WorkflowControlView />;
+export default function FlowsPage() {
+  return <FlowsView />;
 }

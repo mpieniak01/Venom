@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from venom_core.api.routes import queue as queue_routes
@@ -50,7 +50,21 @@ async def test_queue_abort_and_action_errors() -> None:
     queue_routes.set_dependencies(orchestrator)
 
     with pytest.raises(HTTPException) as exc:
-        await queue_routes.abort_task(uuid4())
+        await queue_routes.abort_task(
+            uuid4(),
+            Request(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "client": ("127.0.0.1", 1),
+                    "path": "/",
+                    "headers": [
+                        (b"host", b"localhost"),
+                        (b"origin", b"http://localhost"),
+                    ],
+                }
+            ),
+        )
     assert exc.value.status_code == 404
 
     orchestrator.pause_queue = AsyncMock(side_effect=RuntimeError("pause boom"))

@@ -326,6 +326,8 @@ class StateManager:
             logger.warning(f"Próba aktualizacji nieistniejącego zadania: {task_id}")
             return
 
+        if task.termination_reason:
+            return
         task.status = status
         if result is not None:
             task.result = result
@@ -369,6 +371,8 @@ class StateManager:
             )
             return
 
+        if task.termination_reason:
+            return
         task.result = partial_result
         if persist:
             self._schedule_save()

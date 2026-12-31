@@ -57,7 +57,14 @@ def test_queue_mutation_endpoints_success_paths_clear_cache(monkeypatch) -> None
 
 
 def test_queue_abort_paths_success_404_and_500() -> None:
-    client = _client(queue_routes.router)
+    app = FastAPI()
+    app.include_router(queue_routes.router)
+    client = TestClient(
+        app,
+        client=("127.0.0.1", 1),
+        base_url="http://localhost",
+        headers={"origin": "http://localhost"},
+    )
     task_id = str(uuid4())
 
     orchestrator = MagicMock()

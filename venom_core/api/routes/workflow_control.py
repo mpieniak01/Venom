@@ -7,14 +7,15 @@ This module provides endpoints for:
 - Audit trail access
 """
 
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from venom_core.api.dependencies import (
     get_control_plane_audit_trail,
     get_control_plane_service,
 )
+from venom_core.api.schemas.workflow_configuration import ControlAuditSummaryResponse
 from venom_core.api.schemas.workflow_control import AuditEntry as AuditEntryModel
 from venom_core.api.schemas.workflow_control import (
     ControlApplyRequest,
@@ -29,9 +30,14 @@ from venom_core.api.schemas.workflow_control import (
     WorkflowOperation,
     WorkflowStepOperation,
 )
+from venom_core.api.transport_access import (
+    is_localhost_request,
+    require_operator_request,
+)
 from venom_core.services.control_plane import ControlPlaneService
 from venom_core.services.control_plane_audit import ControlPlaneAuditTrail
 from venom_core.services.runtime_controller import ServiceType, runtime_controller
+from venom_core.services.workflow_configuration import summarize_audit_entry
 from venom_core.services.workflow_operations import get_workflow_operation_service
 from venom_core.utils.logger import get_logger
 
@@ -56,8 +62,8 @@ def _extract_user_from_request(request: Request) -> str:
             if user:
                 return str(user)
 
-        # Fallback to common identity headers
-        if hasattr(request, "headers"):
+        # Shared-entry client headers are not verified identities.
+        if is_localhost_request(request):
             for header_name in [
                 "x-authenticated-user",
                 "x-user",
@@ -339,15 +345,19 @@ async def workflow_step_operation_gateway(
 
 @router.get(
     "/audit",
-    response_model=ControlAuditResponse,
+    response_model=ControlAuditResponse | ControlAuditSummaryResponse,
+    dependencies=[Depends(require_operator_request)],
     responses={
+        403: {"description": "Operator access required"},
         500: {"description": "Internal server error"},
     },
 )
 async def get_audit_trail(
+    response: Response,
     audit_trail: Annotated[
         ControlPlaneAuditTrail, Depends(get_control_plane_audit_trail)
     ],
+    view: Literal["full", "summary"] = "full",
     operation_type: Optional[str] = None,
     resource_type: Optional[ResourceType] = None,
     triggered_by: Optional[str] = None,
@@ -357,69 +367,36 @@ async def get_audit_trail(
         int, Query(ge=1, le=100, description="Items per page (1-100)")
     ] = 50,
 ):
-    """Get audit trail of control plane operations.
-
-    Supports filtering by:
-    - operation_type (plan, apply, etc.)
-    - resource_type (config, workflow, etc.)
-    - triggered_by (user identifier)
-    - result (success, failure, cancelled)
-
-    Args:
-        operation_type: Filter by operation type
-        resource_type: Filter by resource type
-        triggered_by: Filter by user
-        result: Filter by result
-        page: Page number (1-based)
-        page_size: Number of entries per page
-        audit_trail: Audit trail service injected via Depends
-
-    Returns:
-        Audit trail entries
-    """
+    """Read one filtered page. Summary omits tickets and exception messages."""
+    response.headers["Cache-Control"] = "private, no-store"
     try:
-        # Calculate offset
-        offset = (page - 1) * page_size
-        limit = page_size
-
-        # Get entries with filters
         entries = audit_trail.get_entries(
             operation_type=operation_type,
             resource_type=resource_type,
             triggered_by=triggered_by,
             result=result,
-            limit=None,  # Get all matching entries first
+            limit=None,
         )
-
-        total_count = len(entries)
-
-        # Apply pagination
-        paginated_entries = entries[offset : offset + limit]
-
-        # Convert to response models
-        entry_models = [
-            AuditEntryModel(
-                operation_id=e.operation_id,
-                timestamp=e.timestamp,
-                triggered_by=e.triggered_by,
-                operation_type=e.operation_type,
-                resource_type=e.resource_type,
-                resource_id=e.resource_id,
-                params=e.params,
-                result=e.result,
-                reason_code=e.reason_code,
-                duration_ms=e.duration_ms,
-                error_message=e.error_message,
+        offset = (page - 1) * page_size
+        selected = entries[offset : offset + page_size]
+        if view == "summary":
+            return ControlAuditSummaryResponse(
+                entries=[summarize_audit_entry(entry) for entry in selected],
+                total_count=len(entries),
+                page=page,
+                page_size=page_size,
             )
-            for e in paginated_entries
-        ]
-
         return ControlAuditResponse(
-            entries=entry_models,
-            total_count=total_count,
+            entries=[
+                AuditEntryModel.model_validate(entry, from_attributes=True)
+                for entry in selected
+            ],
+            total_count=len(entries),
             page=page,
             page_size=page_size,
         )
-    except Exception as e:
-        logger.exception("Failed to get audit trail")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    except Exception as exc:
+        logger.warning("Failed to get audit trail")
+        raise HTTPException(
+            status_code=500, detail={"reason_code": "AUDIT_UNAVAILABLE"}
+        ) from exc

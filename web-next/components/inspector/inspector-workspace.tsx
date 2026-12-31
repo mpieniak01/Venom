@@ -103,7 +103,7 @@ export function InspectorWorkspace({
               <span>
                 {t("inspector.panels.diagram.selected")} <span className="font-semibold text-white">{selectedId ?? "—"}</span>
               </span>
-              {detailError && <span className="text-rose-300">{detailError}</span>}
+              {detailError && <span role="alert" className="text-rose-300">{detailError}</span>}
             </div>
             <IconButton
               label={flowFullscreen ? t("inspector.actions.exitFullscreen") : t("inspector.actions.fullscreen")}
@@ -116,6 +116,11 @@ export function InspectorWorkspace({
           </div>
         }
       >
+        {selectedRequest?.prompt && (
+          <p className="mb-3 line-clamp-2 break-words text-sm text-zinc-200">
+            {selectedRequest.prompt}
+          </p>
+        )}
         <TransformWrapper wheel={{ step: 0.15 }}>
           {({ zoomIn, zoomOut, resetTransform, setTransform }) => {
             fitViewRef.current = () =>

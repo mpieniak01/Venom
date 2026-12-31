@@ -426,8 +426,11 @@ tests/test_vision_conversation.py
 tests/test_voice_metadata.py
 tests/test_weather_grounding.py
 tests/test_web_skill.py
+tests/test_workflow_abort.py
+tests/test_workflow_configuration.py
 tests/test_workflow_control_api.py
 tests/test_workflow_control_contract.py
+tests/test_workflow_executions.py
 tests/test_workflow_operations.py
 tests/test_workflow_operations_api.py
 tests/test_workflow_store.py

@@ -541,17 +541,16 @@ def test_startup_rollback_cli_binds_receipt_without_reading_mutable_pid_file(
 @pytest.mark.parametrize("mismatch", ["token", "cwd", "user", "stamp"])
 def test_launch_cleanup_never_signals_foreign_identity(tmp_path, monkeypatch, mismatch):
     """Kernel handles alone do not authorize stopping another launch or OS user."""
-    import subprocess
-
     token = "a" * 32
-    child = subprocess.Popen(
+    # Wait for a stable /proc identity before simulating a foreign launch.
+    process = QualificationProcess(tmp_path, "foreign-launch")
+    pid = process.start(
         [sys.executable, "-c", "import time;time.sleep(60)"],
         cwd=tmp_path,
-        env={**os.environ, "VENOM_UI_START_TOKEN": token},
-        start_new_session=True,
+        environment={**os.environ, "VENOM_UI_START_TOKEN": token},
     )
     try:
-        observed = identity(child.pid)
+        observed = identity(pid)
         other = tmp_path / "other"
         other.mkdir()
         with monkeypatch.context() as patch:
@@ -562,7 +561,7 @@ def test_launch_cleanup_never_signals_foreign_identity(tmp_path, monkeypatch, mi
                     "stat",
                     lambda path, **kw: (
                         SimpleNamespace(st_uid=os.getuid() + 1)
-                        if str(path) == f"/proc/{child.pid}"
+                        if str(path) == f"/proc/{pid}"
                         else original(path, **kw)
                     ),
                 )
@@ -573,16 +572,17 @@ def test_launch_cleanup_never_signals_foreign_identity(tmp_path, monkeypatch, mi
             )
             with pytest.raises(ValueError, match="ownership differs"):
                 rt.retire_launch(
-                    child.pid,
+                    pid,
                     "1" if mismatch == "stamp" else observed["start_ticks"],
                     other if mismatch == "cwd" else tmp_path,
                     "VENOM_UI_START_TOKEN",
                     "b" * 32 if mismatch == "token" else token,
                 )
-        assert sp.running(child.pid)
+        assert sp.running(pid)
     finally:
-        child.terminate()
-        child.wait(timeout=5)
+        process.stop(timeout=1)
+        if process.process:
+            process.process.wait(timeout=5)
 
 
 @pytest.mark.parametrize("exited", [True, False])

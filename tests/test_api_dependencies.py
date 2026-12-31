@@ -6,24 +6,23 @@ from venom_core.api import dependencies as deps
 
 
 @pytest.fixture(autouse=True)
-def clear_dependency_caches():
-    deps.get_orchestrator.cache_clear()
-    deps.get_state_manager.cache_clear()
-    deps.get_vector_store.cache_clear()
-    deps.get_graph_store.cache_clear()
-    deps.get_lessons_store.cache_clear()
-    deps.set_orchestrator(None)
-    deps.set_state_manager(None)
-    deps.set_vector_store(None)
-    deps.set_graph_store(None)
-    deps.set_lessons_store(None)
-    deps.set_session_store(None)
-    yield
-    deps.get_orchestrator.cache_clear()
-    deps.get_state_manager.cache_clear()
-    deps.get_vector_store.cache_clear()
-    deps.get_graph_store.cache_clear()
-    deps.get_lessons_store.cache_clear()
+def isolate_api_dependencies():
+    # Clearing a getter cache alone leaves the test double in its module global.
+    originals = (
+        (deps.set_orchestrator, deps._orchestrator),
+        (deps.set_state_manager, deps._state_manager),
+        (deps.set_vector_store, deps._vector_store),
+        (deps.set_graph_store, deps._graph_store),
+        (deps.set_lessons_store, deps._lessons_store),
+        (deps.set_session_store, deps._session_store),
+    )
+    try:
+        for setter, _ in originals:
+            setter(None)
+        yield
+    finally:
+        for setter, original in originals:
+            setter(original)
 
 
 def test_getters_raise_when_missing(monkeypatch):

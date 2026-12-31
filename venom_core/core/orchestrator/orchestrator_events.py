@@ -7,7 +7,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional
 from uuid import UUID
 
-from venom_core.core.task_visibility import is_private_trace
+from venom_core.services.task_visibility import is_private_trace
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
 

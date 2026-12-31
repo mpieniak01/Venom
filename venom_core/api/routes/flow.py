@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from venom_core.api.routes import system_deps
 from venom_core.api.schemas.flow import FlowStep, FlowTraceResponse
 from venom_core.api.transport_access import allows_operator_conversation
-from venom_core.core.task_visibility import is_private_trace
+from venom_core.services.task_visibility import is_private_trace
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)

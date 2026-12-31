@@ -29,7 +29,6 @@ from venom_core.core.policy_gate import (
     PolicyEvaluationContext,
     policy_gate,
 )
-from venom_core.core.task_visibility import is_pending_operator_task
 from venom_core.core.tracer import TraceStatus
 from venom_core.memory.chat_retrieval import (
     is_conversation_fact_request,
@@ -74,6 +73,7 @@ from venom_core.services.polish_wikipedia import (
     search_polish_wikipedia,
 )
 from venom_core.services.private_conversation import PRIVATE_SOURCE, public_history
+from venom_core.services.task_visibility import is_pending_operator_task
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
 

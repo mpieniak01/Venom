@@ -16,7 +16,7 @@ from venom_core.api.schemas.feedback import (
 )
 from venom_core.core import metrics as metrics_module
 from venom_core.core.models import TaskRequest
-from venom_core.core.task_visibility import is_private_trace
+from venom_core.services.task_visibility import is_private_trace
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
 

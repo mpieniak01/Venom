@@ -7,7 +7,6 @@ from venom_core.config import SETTINGS
 from venom_core.core.knowledge_contract import KnowledgeKind
 from venom_core.core.knowledge_ttl import compute_expires_at, resolve_ttl_days
 from venom_core.core.models import ContextUsed, TaskRequest
-from venom_core.core.task_visibility import is_private_task
 from venom_core.infrastructure.traffic_control.http_client import (
     TrafficControlledHttpClient,
 )
@@ -24,6 +23,7 @@ from venom_core.memory.memory_skill import MemorySkill
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.private_conversation import PRIVATE_SOURCE, public_history
 from venom_core.services.session_store import SessionStore
+from venom_core.services.task_visibility import is_private_task
 from venom_core.services.translation_service import translation_service
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger

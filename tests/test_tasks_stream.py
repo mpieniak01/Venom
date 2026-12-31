@@ -228,11 +228,11 @@ async def test_operator_pending_task_is_private_during_provider_call(
     from venom_core.core.orchestrator.orchestrator_submit import _init_request_trace
     from venom_core.core.orchestrator.session_handler import SessionHandler
     from venom_core.core.state_manager import StateManager
-    from venom_core.core.task_visibility import is_private_task
     from venom_core.core.tracer import RequestTracer
     from venom_core.services import conversation_providers
     from venom_core.services.private_conversation import public_history
     from venom_core.services.session_store import SessionStore
+    from venom_core.services.task_visibility import is_private_task
 
     state = StateManager(str(tmp_path / "state.json"))
     trace_file = tmp_path / "trace.json"
@@ -304,9 +304,9 @@ async def test_pending_ordinary_operator_task_releases_before_model(
     from venom_core.core.orchestrator import orchestrator_dispatch as dispatch
     from venom_core.core.orchestrator.session_handler import SessionHandler
     from venom_core.core.state_manager import StateManager
-    from venom_core.core.task_visibility import is_private_task
     from venom_core.core.tracer import RequestTracer
     from venom_core.services.session_store import SessionStore
+    from venom_core.services.task_visibility import is_private_task
 
     state = StateManager(str(tmp_path / "state.json"))
     tracer = RequestTracer()

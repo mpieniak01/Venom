@@ -30,13 +30,13 @@ from venom_core.contracts.operator_tasks import (
     OperatorTaskReservation,
     reserved_operator_task,
 )
-from venom_core.core.task_visibility import is_private_task, is_private_trace
 from venom_core.services import tasks_service
 from venom_core.services.operator_diagnostics import (
     DIAGNOSTICS_INTENT,
     is_workspace_listing_task,
     parse_diagnostic_task,
 )
+from venom_core.services.task_visibility import is_private_task, is_private_trace
 from venom_core.services.tasks_stream_service import (
     build_missing_task_payload as _build_missing_task_payload,
 )

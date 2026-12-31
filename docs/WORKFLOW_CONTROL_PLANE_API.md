@@ -1,35 +1,37 @@
-# Workflow Control Plane & Composer
+# Flows and the workflow control API
 
-## Overview
+[Flows operator guide](THE_WORKFLOW_CONTROL.md) · [Polski](PL/WORKFLOW_CONTROL_PLANE_API.md)
 
-This document defines the API contract for the Workflow Control Plane and the Visual Composer interface. It provides centralized management of the entire Venom stack configuration.
+## API used by Flows
 
-Operator guide (UX flow, source semantics, troubleshooting): `docs/THE_WORKFLOW_CONTROL.md`.
+Use the console API on the same origin. Execution reads apply history visibility rules before filtering and counting. Configuration and both audit views require operator transport, either loopback or the verified operator proxy. Successful reads use `Cache-Control: private, no-store`.
 
-## Visual Composer (UX)
+| Request | Contract |
+| --- | --- |
+| `GET /api/v1/workflow/executions` | `ExecutionListResponse` contains `items`, `counts`, `total`, `next_cursor`, `as_of` and `active_outside_range`. |
+| `GET /api/v1/workflow/executions/{request_id}` | `ExecutionDetail` reads exactly one UUID. It includes the raw task and trace statuses, `display_status`, `termination_reason`, `trace_stale`, ordered steps, available model and error metadata, `task_id`, `can_abort` and `abort_block_reason`. |
+| `POST /api/v1/queue/task/{task_id}/abort` | The only write in Flows. Use the linked task UUID after confirmation. The server checks same-origin operator access, mutation policy and queue eligibility again. Re-read the execution and list after each attempt. |
+| `GET /api/v1/workflow/configuration` | `FlowConfigurationResponse` returns `as_of`, `active_runtime`, `settings`, `services`, `warnings` and `section_errors`. |
+| `GET /api/v1/workflow/control/audit?resource_type=config&view=summary` | `ControlAuditSummaryResponse` returns `entries`, `total_count`, `page` and `page_size`. The control plane keeps up to 1,000 entries in process memory by default. |
 
-The Workflow Control screen introduces a **Visual Composer** based on React Flow.
+### Execution filters and status
 
-### Swimlanes
-The diagram is organized into domains:
-1. **Decision & Intent**: Strategy (Heuristic/LLM) and Intent Classification.
-2. **Kernel & Embedding**: Execution Engine (Python/Docker) and Vector Embeddings.
-3. **Runtime & Provider**: LLM Server (Ollama/vLLM/ONNX) and Model Provider (Local/Cloud).
+- Pass timezone-aware `from` (inclusive) and `to` (exclusive) timestamps. For Today, use both local midnights converted to UTC.
+- Send search text as URL-encoded UTF-8 in the `X-Flow-Search` header, up to 128 characters after decoding. Keep it out of query strings and logs.
+- Counts follow visibility, search and time filters. The optional `status` then narrows `total` and the page. Supported values are `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `ABORTED`, `LOST`, `UNKNOWN` and `CONFLICT`.
+- `limit` defaults to 30 and accepts 1–100. Pass the previous `next_cursor` as `cursor` with unchanged filters. Results sort by creation time and UUID descending.
+- A hidden or missing execution returns 404. Invalid filters or UUIDs return 422. Unavailable trace data returns 503.
+- Aborted tasks retain the raw status `FAILED` and carry a structured termination reason. A pending task can be stopped before it starts. A processing task requires an active cancellation handle. A failed or timed-out POST must be reconciled before another attempt.
 
-### Connection Rules
-The Composer enforces valid connections:
-- `decision_strategy` -> `intent_mode`
-- `intent_mode` -> `embedding_model` (if required)
-- `runtime` -> `provider`
-- `provider` -> `model`
+### Configuration and change history
 
-Invalid connections are blocked with specific `reason_code`.
+A failed configuration section appears in `section_errors` as `runtime`, `settings` or `services`. Other sections remain available. Provider selection uses an explicit `ACTIVE_PROVIDER`, a provider-specific `LLM_SERVICE_TYPE` or the cloud setting `HYBRID_CLOUD_PROVIDER` in hybrid/cloud modes. The cloud setting alone never triggers `provider_mismatch`. The runtime check reports `runtime_drift` independently. Addresses embedded in runtime IDs are replaced with a stable opaque ID.
 
-## API Contract
+The summary includes operation ID, timestamp, actor label, operation type, resource type and ID, result, reason code and duration. Only typed `changes_count`, `dry_run` and `confirm_restart` values may appear in `params`. Tickets and exception messages are omitted. Use `result` to filter by a recorded outcome, including `success`, `failure`, `rejected`, `partial` or `cancelled`. Clients should tolerate new values. A successful `plan` does not imply a successful `apply`.
 
-## Base URL
+## Control plane API for existing clients
 
-All endpoints are prefixed with: `/api/v1/workflow/control`
+The remaining paths use the prefix `/api/v1/workflow/control`. These APIs remain available independently of Flows. Use the strict execution endpoint above for request-specific lookups.
 
 ## Core Concepts
 
@@ -174,11 +176,11 @@ Applies previously planned changes using execution ticket.
 }
 ```
 
-### 3. Get System State (Canonical Operator State)
+### 3. Get System State
 
 **Endpoint:** `GET /state`
 
-Returns canonical operator state for Workflow Control.
+Returns control plane state. A missing target can fall back to another request.
 
 **Query Parameters:**
 - `request_id` (optional) - explicit workflow target selector.
@@ -286,15 +288,15 @@ Supported operations:
 
 **Endpoint:** `GET /audit`
 
-Retrieves audit trail of control plane operations.
+Requires operator access. The default `view=full` retains operation parameters and can contain execution tickets. Use `view=summary` for the console. An unavailable audit store returns HTTP 500 with `detail.reason_code=AUDIT_UNAVAILABLE`.
 
 **Query Parameters:**
 - `operation_type` (optional) - Filter by operation type
 - `resource_type` (optional) - Filter by resource type
 - `triggered_by` (optional) - Filter by user
-- `result` (optional) - Filter by result (success, failure, cancelled)
+- `result` (optional) - Filter by the recorded result
 - `page` (optional, default: 1) - Page number
-- `page_size` (optional, default: 50) - Results per page
+- `page_size` (optional, default: 50) - Results per page, from 1 to 100
 
 **Response:**
 ```json
@@ -357,35 +359,16 @@ The Control Plane validates compatibility between:
 
 ## Error Handling
 
-All endpoints return standard HTTP status codes:
+Common control plane responses include
 - `200` - Success
 - `400` - Invalid request or execution ticket
+- `403` - Operator access denied
+- `422` - Invalid input
 - `500` - Internal server error
 
-Error responses include:
+Example error response
 ```json
 {
   "detail": "Error message here"
 }
 ```
-
-## Audit Trail
-
-All operations are logged with:
-- Operation ID (for tracking)
-- Timestamp (UTC)
-- User/system that triggered operation
-- Operation type and parameters
-- Result and reason code
-- Duration in milliseconds
-- Error message (if failed)
-
-## Security
-
-- User identification via request headers or auth middleware
-- Localhost-only restrictions for admin operations (inherited from system)
-- Audit trail for compliance
-
-## Version
-
-API Version: v1 (updated for canonical 204A contract, 2026)

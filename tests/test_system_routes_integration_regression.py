@@ -424,7 +424,9 @@ async def test_queue_routes_expanded(mock_app):
     resp = mock_app.client.post("/api/v1/queue/emergency-stop")
     assert resp.status_code == 200
 
-    # Test abort_task
+    # Test abort_task from the operator panel
+    mock_app.client.base_url = "http://localhost"
+    mock_app.client.headers["origin"] = "http://localhost"
     task_id = "12345678-1234-5678-1234-567812345678"
     mock_orch.abort_task.return_value = {"success": True}
     resp = mock_app.client.post(f"/api/v1/queue/task/{task_id}/abort")

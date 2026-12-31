@@ -9,7 +9,11 @@ import { workflowControl as workflowControlDe } from "../lib/i18n/locales/workfl
 
 function resolvePath(locale: Record<string, unknown>, path: string): unknown {
   return path.split(".").reduce<unknown>((acc, part) => {
-    if (acc && typeof acc === "object" && part in (acc as Record<string, unknown>)) {
+    if (
+      acc &&
+      typeof acc === "object" &&
+      part in (acc as Record<string, unknown>)
+    ) {
       return (acc as Record<string, unknown>)[part];
     }
     return undefined;
@@ -17,39 +21,27 @@ function resolvePath(locale: Record<string, unknown>, path: string): unknown {
 }
 
 const REQUIRED_WORKFLOW_KEYS = [
-  "workflowControl.status.draft",
-  "workflowControl.actions.planChanges",
-  "workflowControl.actions.reset",
-  "workflowControl.labels.systemStatus",
-  "workflowControl.labels.strategy",
-  "workflowControl.labels.intentMode",
-  "workflowControl.labels.activeProvider",
-  "workflowControl.labels.rawData",
-  "workflowControl.labels.domainStepRelation",
-  "workflowControl.labels.runtimeStepRelation",
-  "workflowControl.labels.stepSequenceRelation",
-  "workflowControl.messages.selectNode",
-  "workflowControl.messages.connectionRejected",
-  "workflowControl.messages.graphRelationDomainHint",
-  "workflowControl.messages.graphRelationRuntimeHint",
-  "workflowControl.messages.graphRelationSequenceHint",
-  "workflowControl.messages.unknown_node_type",
-  "workflowControl.messages.invalid_connection",
-  "workflowControl.common.unknown",
-  "workflowControl.sections.intent",
-  "workflowControl.sections.embedding",
-  "workflowControl.sections.provider",
-] as const;
+  "title",
+  "configuration",
+  "changes",
+  "executions",
+  "status.ABORTED",
+  "abort",
+  "unconfirmed",
+  "timeline",
+  "details",
+  "inspector",
+  "missing",
+].map((key) => `workflowControl.${key}`);
 
-function collectLeafKeys(
-  value: unknown,
-  prefix = "",
-): string[] {
+function collectLeafKeys(value: unknown, prefix = ""): string[] {
   if (!value || typeof value !== "object") {
     return [];
   }
   const keys: string[] = [];
-  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, nested] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
     const path = prefix ? `${prefix}.${key}` : key;
     if (nested && typeof nested === "object") {
       keys.push(...collectLeafKeys(nested, path));
@@ -71,7 +63,11 @@ describe("workflow i18n keys", () => {
     for (const [name, locale] of locales) {
       for (const key of REQUIRED_WORKFLOW_KEYS) {
         const value = resolvePath(locale, key);
-        assert.equal(typeof value, "string", `Missing key ${key} in locale ${name}`);
+        assert.equal(
+          typeof value,
+          "string",
+          `Missing key ${key} in locale ${name}`,
+        );
       }
     }
   });
@@ -81,7 +77,15 @@ describe("workflow i18n keys", () => {
     const enKeys = new Set(collectLeafKeys(workflowControlEn));
     const deKeys = new Set(collectLeafKeys(workflowControlDe));
 
-    assert.deepEqual([...enKeys].sort(), [...plKeys].sort(), "workflowControl key drift: en vs pl");
-    assert.deepEqual([...deKeys].sort(), [...plKeys].sort(), "workflowControl key drift: de vs pl");
+    assert.deepEqual(
+      [...enKeys].sort(),
+      [...plKeys].sort(),
+      "workflowControl key drift: en vs pl",
+    );
+    assert.deepEqual(
+      [...deKeys].sort(),
+      [...plKeys].sort(),
+      "workflowControl key drift: de vs pl",
+    );
   });
 });

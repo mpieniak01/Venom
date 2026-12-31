@@ -1,108 +1,34 @@
-# THE WORKFLOW CONTROL - Kompozytor Wizualny i Bezpieczny Przepływ Zmian
+# Przepływy
 
-## Przegląd
+Otwórz **Przepływy** pod adresem `/workflow-control`. W osobnych zakładkach możesz prześledzić żądanie, sprawdzić aktualną konfigurację oraz przejrzeć ostatnie operacje konfiguracyjne.
 
-THE WORKFLOW CONTROL to operatorski interfejs Venom do bezpiecznego komponowania i wdrażania konfiguracji stosu.
-Łączy:
-1. Wizualny kompozytor grafu (węzły, połączenia, swimlane).
-2. Inspektor właściwości zaznaczonego elementu.
-3. Wykonanie plan/apply z walidacją kompatybilności i audytem.
+## Jak znaleźć żądanie
 
-Ten dokument jest przewodnikiem operatorskim.
-Szczegóły payloadów API: `docs/PL/WORKFLOW_CONTROL_PLANE_API.md`.
+1. **Wykonania** domyślnie obejmują dzisiejszy dzień według lokalnej strefy czasowej. Wybierz wszystkie dostępne wpisy, aby zobaczyć także starsze zadania, zwłaszcza te rozpoczęte przed północą.
+2. Wyszukaj tekst lub ID żądania. Liczniki obejmują wszystkie widoczne wyniki w wybranym zakresie czasu. Wybierz status, aby zawęzić listę. Ponowne wybranie tego statusu usuwa filtr.
+3. Wybierz wykonanie. Oś pokazuje kroki w kolejności zapisu. Udany krok może należeć do zadania, które nadal trwa lub zakończy się błędem. Oczekujące zadanie może już zawierać kroki wyboru ścieżki.
+4. Wybierz krok, aby sprawdzić czas, komponent, czynność i dostępne szczegóły. Model zadania dotyczy tego wykonania. **Inspektor** otworzy pełną diagnostykę wskazanego ID.
 
-## Co robi ekran Workflow
+Nie każda rozmowa, operacja modułu lub pozycja kolejki tworzy ślad. Jeśli ślad jest niedostępny, sprawdź identyfikator i uprawnienia. Jeśli stan zadania oraz śladu są sprzeczne, odśwież dane przed podjęciem działania.
 
-Ekran Workflow nie jest wyłącznie mapą stanu. To interaktywna płaszczyzna sterowania:
-1. Operator wybiera i edytuje węzły w kompozytorze.
-2. Zmiany są odzwierciedlane w panelu właściwości (jedno źródło prawdy).
-3. System buduje plan, waliduje kompatybilność i bezpiecznie aplikuje zmiany.
+## Jak przerwać zadanie
 
-## Model kompozytora
+**Przerwij zadanie** dotyczy jednego powiązanego zadania. Przed potwierdzeniem sprawdź tytuł i ID. Wycofanie się z okna potwierdzenia pozostawia zadanie bez zmian. Serwer ponownie sprawdza uprawnienia i aktualny stan kolejki. Trwające zadanie wymaga aktywnego uchwytu do anulowania.
 
-### Swimlane (sekcje domenowe)
+Jeśli w czasie potwierdzania zadanie już się zakończyło, jego wynik pozostaje zachowany. Po przekroczeniu czasu oczekiwania odśwież dane i sprawdź wynik przed kolejną próbą. Status **Przerwane** wymaga zapisanej przyczyny przerwania. Starszy błąd bez takiej przyczyny pozostaje błędem.
 
-Graf jest podzielony domenowo:
-1. **Decision / Intent**
-2. **Kernel / Embedding**
-3. **Runtime / Provider**
-4. **Execution / Workflow Ops** (opcjonalnie, zależnie od funkcji)
+## Konfiguracja przepływu
 
-Podział eliminuje chaos "all-to-all" i wymusza jawne ścieżki.
+Zakładka pokazuje aktywne środowisko modelu, wybrane ustawienia efektywne oraz stany usług. Przy błędzie jednej sekcji pozostałe są nadal dostępne. Identyfikatory środowisk zawierające adresy są zastępowane skrótem.
 
-### Semantyka węzłów
+Sprawdź źródło nazwy dostawcy. Jawne `ACTIVE_PROVIDER` lub konkretna nazwa w `LLM_SERVICE_TYPE` opisują skonfigurowanego dostawcę. W trybie hybrydowym lokalna Ollama i Google w `HYBRID_CLOUD_PROVIDER` mogą współistnieć. Ostrzeżenie o rozbieżności środowiska dotyczy aktualnego odczytu. Starsze zadanie mogło korzystać z innego modelu.
 
-Typowe grupy węzłów:
-1. Strategia decyzji / tryb intencji.
-2. Kernel i usługi runtime.
-3. Embedding oraz wybór dostawcy.
+Zmiany wprowadzisz w `/models` lub `/config`.
 
-Węzły mogą prezentować statusy:
-1. Dirty (lokalna zmiana przed apply).
-2. Conflict / blocked.
-3. Wymagany restart.
-4. Tag źródła (np. lokalne vs chmura tam, gdzie dotyczy).
+## Historia zmian
 
-### Reguły połączeń
+Filtruj operacje konfiguracyjne według wyniku. Udany plan oznacza pomyślną walidację. Sprawdź wynik zastosowania zmian, aby ustalić ich skutek. Częściowe zastosowanie i wycofanie zmian to odrębne wyniki operacji.
 
-Połączenia są sterowane polityką, nie są dowolne.
-Jeśli połączenie jest zabronione, UI powinno zwrócić kod przyczyny.
+Dziennik przechowuje w pamięci bieżącego procesu domyślnie do 1000 wpisów łącznie dla wszystkich typów zasobów. Po restarcie lista może być pusta. Historia obejmuje wyłącznie operacje zarejestrowane przez usługę sterowania. Zmiany z innych paneli i przerwania zadań mogą się w niej nie pojawić. Ten widok nie umożliwia cofania zmian.
 
-Przykłady:
-1. `decision_strategy -> intent_mode` dozwolone.
-2. `runtime -> provider` dozwolone z walidacją kompatybilności.
-3. Niewspierane kombinacje blokowane z jasnym feedbackiem.
-
-## Świadomość źródła: lokalne vs chmura
-
-Tam, gdzie istnieje wybór źródła (np. embedding/provider), operator zawsze powinien widzieć, czy aktywny wybór jest lokalny czy chmurowy:
-1. W polach formularza inspektora.
-2. Na odpowiednich węzłach "bieżących" jako mały badge/tag.
-3. W komunikatach walidacyjnych, gdy dla wybranego źródła brak opcji zgodnych.
-
-Jeśli domena jest dobierana automatycznie (np. część usług runtime), unikaj mylącego "brak". Lepszy jest jawny stan `auto`, gdy użytkownik nie wybiera ręcznie.
-
-## Bezpieczny przepływ wykonania (Plan -> Apply)
-
-Rekomendowany przepływ:
-1. Edycja wartości na węźle lub w inspektorze.
-2. Uruchomienie **Plan**.
-3. Przegląd compatibility report i reason code.
-4. Apply tylko dla poprawnych zmian.
-5. Potwierdzenie operacji wymagających restartu.
-
-Kluczowe wyniki:
-1. `hot_swap` - zmiana natychmiastowa.
-2. `restart_required` - zmiana przyjęta, wymaga restartu.
-3. `rejected` - zmiana zablokowana przez politykę/kompatybilność.
-
-## Dobre praktyki operatora
-
-1. Wprowadzaj zmiany iteracyjnie, nie masowo przez wiele domen naraz.
-2. Rozwiązuj konflikty w inspektorze przed apply.
-3. Traktuj etykiety źródła (lokalne/chmura/auto) jako informację operacyjną.
-4. Korzystaj z audytu po większych apply.
-5. Utrzymuj parity i18n (PL/EN/DE) dla komunikatów workflow.
-
-## Troubleshooting
-
-### "Zmieniłem źródło na lokalne/chmura, ale lista opcji jest zła"
-1. Odśwież stan workflow.
-2. Otwórz ponownie inspektor węzła.
-3. Sprawdź compatibility report (powód filtrowania).
-4. Zweryfikuj, czy backend zwrócił opcje dla wybranego źródła.
-
-### "Węzeł pokazuje klucz tłumaczenia zamiast tekstu"
-1. Brakuje klucza i18n dla modelu/dostawcy.
-2. Dodaj klucz do słowników tłumaczeń.
-3. Fallback ma być czytelny (nie surowy klucz w finalnym UX).
-
-### "Plan przeszedł, ale Apply wymaga restartu"
-To normalne przy `restart_required`.
-Zmiana jest poprawna, ale efekt będzie widoczny po pełnym cyklu usługi.
-
-## Powiązane dokumenty
-
-1. `docs/PL/WORKFLOW_CONTROL_PLANE_API.md` - kontrakt endpointów i schematów.
-2. `docs/PL/OPERATOR_MANUAL.md` - szersze operacje dzienne.
-3. `docs/PL/FRONTEND_NEXT_GUIDE.md` - kontekst UI i frontend.
+Szczegóły kontraktów znajdziesz w [dokumentacji API Przepływów](WORKFLOW_CONTROL_PLANE_API.md).

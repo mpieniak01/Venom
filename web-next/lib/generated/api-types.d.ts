@@ -4245,6 +4245,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflow/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Flow Configuration
+         * @description Use a worker thread for synchronous configuration and service probes.
+         */
+        get: operations["get_flow_configuration_api_v1_workflow_configuration_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflow/control/plan": {
         parameters: {
             query?: never;
@@ -4429,27 +4449,49 @@ export interface paths {
         };
         /**
          * Get Audit Trail
-         * @description Get audit trail of control plane operations.
-         *
-         *     Supports filtering by:
-         *     - operation_type (plan, apply, etc.)
-         *     - resource_type (config, workflow, etc.)
-         *     - triggered_by (user identifier)
-         *     - result (success, failure, cancelled)
-         *
-         *     Args:
-         *         operation_type: Filter by operation type
-         *         resource_type: Filter by resource type
-         *         triggered_by: Filter by user
-         *         result: Filter by result
-         *         page: Page number (1-based)
-         *         page_size: Number of entries per page
-         *         audit_trail: Audit trail service injected via Depends
-         *
-         *     Returns:
-         *         Audit trail entries
+         * @description Read one filtered page. Summary omits tickets and exception messages.
          */
         get: operations["get_audit_trail_api_v1_workflow_control_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflow/executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Executions
+         * @description Visible requests in [from, to), with counts before the status filter.
+         */
+        get: operations["get_executions_api_v1_workflow_executions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflow/executions/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Execution
+         * @description Read exactly one trace. Hidden and absent IDs share a single response.
+         */
+        get: operations["get_execution_api_v1_workflow_executions__request_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5471,6 +5513,38 @@ export interface components {
             /** Entries */
             entries: components["schemas"]["AuditStreamRecord"][];
         };
+        /** AuditSummaryEntry */
+        AuditSummaryEntry: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            /** Triggered By */
+            triggered_by: string;
+            /** Operation Type */
+            operation_type: string;
+            resource_type: components["schemas"]["ResourceType"];
+            /** Resource Id */
+            resource_id: string;
+            params: components["schemas"]["AuditSummaryParams"];
+            /** Result */
+            result: string;
+            reason_code: components["schemas"]["ReasonCode"];
+            /** Duration Ms */
+            duration_ms: number | null;
+        };
+        /** AuditSummaryParams */
+        AuditSummaryParams: {
+            /** Changes Count */
+            changes_count?: number;
+            /** Dry Run */
+            dry_run?: boolean;
+            /** Confirm Restart */
+            confirm_restart?: boolean;
+        };
         /**
          * AuthType
          * @enum {string}
@@ -6365,6 +6439,17 @@ export interface components {
              */
             page_size: number;
         };
+        /** ControlAuditSummaryResponse */
+        ControlAuditSummaryResponse: {
+            /** Entries */
+            entries: components["schemas"]["AuditSummaryEntry"][];
+            /** Total Count */
+            total_count: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
         /**
          * ControlOptionsActive
          * @description Active source types inferred from current state.
@@ -6630,6 +6715,105 @@ export interface components {
             /** Time Max */
             time_max: string;
         };
+        /** ExecutionDetail */
+        ExecutionDetail: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Trace Status */
+            trace_status: string;
+            /** Task Status */
+            task_status: string | null;
+            display_status: components["schemas"]["ExecutionDisplayStatus"];
+            /** Termination Reason */
+            termination_reason: string | null;
+            /** Task Id */
+            task_id: string | null;
+            /** Can Abort */
+            can_abort: boolean;
+            /** Abort Block Reason */
+            abort_block_reason: string | null;
+            /** Trace Stale */
+            trace_stale: boolean;
+            /** Steps */
+            steps: components["schemas"]["ExecutionStepView"][];
+            /** Llm Provider */
+            llm_provider: string | null;
+            /** Llm Model */
+            llm_model: string | null;
+            /** Llm Runtime Id */
+            llm_runtime_id: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Stage */
+            error_stage: string | null;
+            /** Error Message */
+            error_message: string | null;
+        };
+        /**
+         * ExecutionDisplayStatus
+         * @enum {string}
+         */
+        ExecutionDisplayStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "ABORTED" | "LOST" | "UNKNOWN" | "CONFLICT";
+        /** ExecutionItem */
+        ExecutionItem: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Trace Status */
+            trace_status: string;
+            /** Task Status */
+            task_status: string | null;
+            display_status: components["schemas"]["ExecutionDisplayStatus"];
+            /** Termination Reason */
+            termination_reason: string | null;
+        };
+        /** ExecutionListResponse */
+        ExecutionListResponse: {
+            /** Items */
+            items: components["schemas"]["ExecutionItem"][];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Total */
+            total: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Active Outside Range */
+            active_outside_range: number;
+        };
         /**
          * ExecutionModeKPIResponse
          * @description Execution mode planner KPI payload for operational dashboarding.
@@ -6647,6 +6831,24 @@ export interface components {
             };
         } & {
             [key: string]: unknown;
+        };
+        /** ExecutionStepView */
+        ExecutionStepView: {
+            /** Index */
+            index: number;
+            /** Component */
+            component: string;
+            /** Action */
+            action: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            /** Status */
+            status: string;
+            /** Details */
+            details: string | null;
         };
         /** Face */
         Face: {
@@ -6694,6 +6896,54 @@ export interface components {
             feedback_saved: boolean;
             /** Follow Up Task Id */
             follow_up_task_id?: string | null;
+        };
+        /** FlowConfigurationResponse */
+        FlowConfigurationResponse: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            active_runtime: components["schemas"]["FlowRuntime"] | null;
+            settings: components["schemas"]["FlowSettings"] | null;
+            /** Services */
+            services: components["schemas"]["FlowService"][];
+            /** Warnings */
+            warnings: ("provider_mismatch" | "runtime_drift")[];
+            /** Section Errors */
+            section_errors: ("runtime" | "settings" | "services")[];
+        };
+        /** FlowRuntime */
+        FlowRuntime: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string | null;
+            /** Runtime Id */
+            runtime_id: string | null;
+            /** Drift Detected */
+            drift_detected: boolean | null;
+        };
+        /** FlowService */
+        FlowService: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "stopped" | "unknown" | "error";
+        };
+        /** FlowSettings */
+        FlowSettings: {
+            /** Ai Mode */
+            ai_mode: string | null;
+            /** Provider */
+            provider: string | null;
+            /** Provider Source */
+            provider_source: ("ACTIVE_PROVIDER" | "LLM_SERVICE_TYPE" | "HYBRID_CLOUD_PROVIDER") | null;
         };
         /**
          * FlowStep
@@ -9332,6 +9582,8 @@ export interface components {
             created_at?: string;
             /** @default PENDING */
             status: components["schemas"]["TaskStatus"];
+            /** Termination Reason */
+            termination_reason?: string | null;
             /** Result */
             result?: string | null;
             /** Logs */
@@ -9895,6 +10147,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["QueueActionResponse"];
                 };
+            };
+            /** @description Operator access or data mutation denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Zadanie nie istnieje lub nie jest aktywne */
             404: {
@@ -18046,6 +18305,33 @@ export interface operations {
             };
         };
     };
+    get_flow_configuration_api_v1_workflow_configuration_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowConfigurationResponse"];
+                };
+            };
+            /** @description Operator access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     plan_changes_api_v1_workflow_control_plan_post: {
         parameters: {
             query?: never;
@@ -18346,6 +18632,7 @@ export interface operations {
     get_audit_trail_api_v1_workflow_control_audit_get: {
         parameters: {
             query?: {
+                view?: "full" | "summary";
                 operation_type?: string | null;
                 resource_type?: components["schemas"]["ResourceType"] | null;
                 triggered_by?: string | null;
@@ -18367,8 +18654,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ControlAuditResponse"];
+                    "application/json": components["schemas"]["ControlAuditResponse"] | components["schemas"]["ControlAuditSummaryResponse"];
                 };
+            };
+            /** @description Operator access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -18381,6 +18675,96 @@ export interface operations {
             };
             /** @description Internal server error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_executions_api_v1_workflow_executions_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                status?: components["schemas"]["ExecutionDisplayStatus"] | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                /** @description Percent-encoded UTF-8, max 128 characters */
+                "X-Flow-Search"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Trace or visibility source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_execution_api_v1_workflow_executions__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionDetail"];
+                };
+            };
+            /** @description Execution unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Trace or visibility source unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

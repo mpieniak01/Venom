@@ -27,7 +27,7 @@ Reference detailed tree (legacy extended view):
 ├── docs/                        # documentation (English, default)
 │   ├── PL/                      # Polish documentation
 │   ├── SECURITY_POLICY.md       # official runtime and autonomy security policy
-│   ├── THE_WORKFLOW_CONTROL.md  # workflow composer and operator flow
+│   ├── THE_WORKFLOW_CONTROL.md  # Flows operator guide
 │   └── VENOM_DIAGRAM.md
 ├── docs_dev/                    # local dev docs (ignored)
 │   ├── _backlog/

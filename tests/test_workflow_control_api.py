@@ -102,7 +102,7 @@ def isolated_control_plane(monkeypatch):
 @pytest.fixture(scope="module")
 def client():
     """Fixture for FastAPI TestClient."""
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
         yield test_client
 
 
@@ -826,6 +826,7 @@ def test_extract_user_prefers_state_then_headers_and_handles_exceptions():
     )
 
     request_with_header = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
         state=SimpleNamespace(user=""),
         headers={"x-authenticated-user": "auth-user"},
     )
@@ -903,7 +904,8 @@ def test_workflow_control_routes_return_500_when_dependencies_raise(client):
 
         audit_response = client.get("/api/v1/workflow/control/audit")
         assert audit_response.status_code == 500
-        assert "audit-error" in audit_response.json()["detail"]
+        assert audit_response.json()["detail"] == {"reason_code": "AUDIT_UNAVAILABLE"}
+        assert "audit-error" not in audit_response.text
     finally:
         app.dependency_overrides.pop(
             workflow_control_routes.get_control_plane_service, None

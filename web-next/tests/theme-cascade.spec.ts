@@ -97,38 +97,16 @@ test("compact Brain keeps the filters and actions below the mobile canvas", asyn
   expect(await page.locator(".brain-legend").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test("compact workflow keeps edge endpoints aligned with the handles", async ({ page }) => {
-  await page.route("**/api/v1/workflow/control/state**", (route) => route.fulfill({
-    json: { system_state: {
-      decision_strategy: "advanced", intent_mode: "expert", kernel: "optimized",
-      runtime_services: [{ id: "backend", name: "backend", kind: "backend", status: "running" }],
-      execution_steps: [
-        { id: "first", component: "intent", action: "classify", status: "ok", stage: "execution", related_service_id: "backend" },
-        { id: "last", component: "response", action: "answer", status: "ok", stage: "execution", depends_on_step_id: "first" },
-      ],
-    } },
-  }));
+test("compact flows keeps the execution list accessible", async ({ page }) => {
+  await page.route("**/api/v1/workflow/executions**", route => route.fulfill({ json: { items: [], counts: {}, total: 0 } }));
   await page.goto("/workflow-control");
-  const node = page.locator(".console-graph-node").first();
-  await expect(node).toBeVisible();
-  const edges = page.locator(".react-flow__edge");
-  await expect(edges.nth(1)).toBeAttached();
-  const classic = await node.evaluate((el) => [el.clientWidth, el.clientHeight]);
+  const list = page.locator(".flows .list");
+  await expect(list).toBeVisible();
   await page.getByTestId("console-top-bar").getByTestId("ui-style-picker").click();
   await page.getByTestId("ui-style-option-compact").click();
-  await expect(node).toHaveCSS("border-radius", "0px");
-  expect(await node.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(classic);
-  await expect.poll(() => edges.evaluateAll((elements) => elements.length >= 2 && elements.every((edge) => {
-    const path = edge.querySelector("path")!;
-    return ["source", "target"].every((type, index) => {
-      const endpoint = path.getPointAtLength(index ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM()!);
-      return Array.from(document.querySelectorAll(`.react-flow__handle.${type}`)).some((handle) => {
-        const { x, y, width, height } = handle.getBoundingClientRect();
-        const distance = Math.hypot(endpoint.x - x - width / 2, endpoint.y - y - height / 2);
-        return Math.abs(distance - width / 2) < 1;
-      });
-    });
-  }))).toBe(true);
+  await expect(list).toHaveCSS("border-radius", "0px");
+  await list.getByRole("searchbox").focus();
+  await expect(list.getByRole("searchbox")).toBeFocused();
 });
 
 for (const theme of ["venom-dark", "venom-light"]) {

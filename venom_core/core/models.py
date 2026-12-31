@@ -38,6 +38,7 @@ class VenomTask(BaseModel):
     content: str
     created_at: datetime = Field(default_factory=get_utc_now)
     status: TaskStatus = TaskStatus.PENDING
+    termination_reason: str | None = None
     result: Optional[str] = None
     logs: List[str] = Field(default_factory=list)
     context_history: Dict[str, Any] = Field(

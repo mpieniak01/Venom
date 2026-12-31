@@ -20,9 +20,11 @@ async def purge_queue(task_manager) -> dict:
     return await task_manager.purge()
 
 
-async def abort_task(task_manager, task_id: UUID) -> dict:
+async def abort_task(
+    task_manager, task_id: UUID, *, session_id: str | None = None
+) -> dict:
     """Przerywa wykonywanie konkretnego zadania."""
-    return await task_manager.abort_task(task_id)
+    return await task_manager.abort_task(task_id, session_id=session_id)
 
 
 async def emergency_stop(task_manager) -> dict:

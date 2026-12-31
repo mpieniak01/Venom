@@ -21,7 +21,7 @@ async def cancel_session_task(
         raise HTTPException(404, {"reason_code": "chat_task_not_found"})
     if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED}:
         return "already_finished"
-    result = await orchestrator.abort_task(task_id)
+    result = await orchestrator.abort_task(task_id, session_id=session_id)
     if result.get("success"):
         return "cancelled"
     # A task can finish while Stop awaits the existing queue lock.

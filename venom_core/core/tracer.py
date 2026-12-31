@@ -62,6 +62,7 @@ class RequestTrace(BaseModel):
     )
     created_at: datetime = Field(default_factory=get_utc_now)
     finished_at: Optional[datetime] = None
+    termination_reason: str | None = None
     steps: List[TraceStep] = Field(default_factory=list)
     last_activity: datetime = Field(default_factory=get_utc_now)
     llm_provider: Optional[str] = None
@@ -413,6 +414,8 @@ class RequestTracer:
                 )
                 return
 
+            if trace.termination_reason:
+                return
             step = TraceStep(
                 component=component, action=action, status=status, details=details
             )
@@ -443,6 +446,9 @@ class RequestTracer:
                 )
                 return
 
+            # Late finalizers must not reopen an aborted request.
+            if trace.termination_reason:
+                return
             trace.status = status
             trace.last_activity = get_utc_now()
 
@@ -452,6 +458,41 @@ class RequestTracer:
 
         self._save_traces()
         logger.debug(f"Zaktualizowano status trace {request_id}: {status}")
+
+    def record_termination(self, request_id: UUID, reason: str) -> None:
+        """Synchronize an acknowledged queue cancellation without repeating it."""
+        with self._traces_lock:
+            trace = self._traces.get(request_id)
+            if trace is None:
+                return
+            if trace.termination_reason is None:
+                trace.status = TraceStatus.FAILED
+                trace.termination_reason = reason
+                trace.finished_at = trace.last_activity = get_utc_now()
+        self._save_traces()
+
+    def snapshot_executions(self, request_id: UUID | None = None) -> list[RequestTrace]:
+        """Capture immutable metrics and an optional step prefix under one lock."""
+        with self._traces_lock:
+            if request_id is not None:
+                trace = self._traces.get(request_id)
+                if trace is None:
+                    return []
+                return [
+                    trace.model_copy(
+                        update={
+                            "steps": list(trace.steps),
+                            "error_details": None,
+                            "feedback": None,
+                        }
+                    )
+                ]
+            return [
+                trace.model_copy(
+                    update={"steps": [], "error_details": None, "feedback": None}
+                )
+                for trace in self._traces.values()
+            ]
 
     def set_forced_route(
         self,

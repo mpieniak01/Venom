@@ -1,5 +1,6 @@
 """Moduł: routes/queue - Endpointy API dla zarządzania kolejką zadań."""
 
+from collections.abc import Mapping
 from typing import Any, cast
 from uuid import UUID
 
@@ -10,7 +11,13 @@ from venom_core.api.routes.permission_denied_contract import (
     resolve_actor_from_request,
 )
 from venom_core.api.schemas.queue import QueueActionResponse, QueueStatusResponse
+from venom_core.api.transport_access import allows_operator_conversation
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
+from venom_core.services.tasks_service import (
+    RequestTrace,
+    VenomTask,
+    abort_block_reason,
+)
 from venom_core.utils.logger import get_logger
 from venom_core.utils.ttl_cache import TTLCache
 
@@ -26,6 +33,7 @@ QUEUE_BASE_RESPONSES: dict[int | str, dict[str, Any]] = {
     500: {"description": "Błąd wewnętrzny podczas operacji na kolejce"},
 }
 QUEUE_ABORT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    403: {"description": "Operator access or data mutation denied"},
     404: {"description": "Zadanie nie istnieje lub nie jest aktywne"},
     503: {"description": ORCHESTRATOR_UNAVAILABLE},
     500: {"description": "Błąd wewnętrzny podczas przerywania zadania"},
@@ -208,12 +216,36 @@ async def emergency_stop(req: Request = cast(Request, None)):
         ) from e
 
 
+def _require_abort_access(request: Request) -> None:
+    # Gate every UUID before a lookup. This is the history permission for
+    # private and pending tasks, including requests without an associated trace.
+    if not allows_operator_conversation(request):
+        raise HTTPException(403, detail={"reason_code": "OPERATOR_ACCESS_DENIED"})
+    ensure_data_mutation_allowed("queue.abort_task")
+
+
+def get_abort_block_reason(
+    request: Request,
+    trace: RequestTrace,
+    task: VenomTask | None,
+) -> str | None:
+    """Preview eligibility only. The queue checks the live task under its lock."""
+    try:
+        _require_abort_access(request)
+    except (HTTPException, PermissionError):
+        return "access_denied"
+    handles = getattr(_orchestrator, "active_tasks", None)
+    if not isinstance(handles, Mapping):
+        return "queue_unavailable"
+    return abort_block_reason(task, trace, handles)
+
+
 @router.post(
     "/task/{task_id}/abort",
     response_model=QueueActionResponse,
     responses=QUEUE_ABORT_RESPONSES,
 )
-async def abort_task(task_id: UUID):
+async def abort_task(task_id: UUID, request: Request):
     """
     Przerywa wykonywanie konkretnego zadania.
 
@@ -231,6 +263,7 @@ async def abort_task(task_id: UUID):
         raise HTTPException(status_code=503, detail=ORCHESTRATOR_UNAVAILABLE)
 
     try:
+        _require_abort_access(request)
         result = await _orchestrator.abort_task(task_id)
 
         if not result.get("success"):
@@ -239,8 +272,13 @@ async def abort_task(task_id: UUID):
                 detail=result.get("message", "Nie można przerwać zadania"),
             )
 
+        _queue_cache.clear()
         logger.warning(f"Zadanie {task_id} przerwane przez API")
         return result
+    except PermissionError as e:
+        raise_permission_denied_http(
+            e, operation="queue.abort_task", actor=resolve_actor_from_request(request)
+        )
     except HTTPException:
         raise
     except Exception as e:

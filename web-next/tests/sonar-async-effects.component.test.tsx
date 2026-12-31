@@ -53,7 +53,8 @@ describe("detached effects with internal error handling", () => {
   });
 
   it("handles both inspector trace and history fallback rejection", async () => {
-    const failures = mock.method(console, "error");
+    const failures = mock.method(console, "error", () => {});
+    const failedRequests: string[] = [];
     class FakeEventSource extends EventTarget {
       onopen = null;
       onerror = null;
@@ -74,16 +75,18 @@ describe("detached effects with internal error handling", () => {
       if (url.endsWith("/api/v1/tasks/trace-1")) {
         return Response.json({ id: "trace-1", status: "COMPLETED", logs: [] });
       }
+      failedRequests.push(url);
       throw new Error("trace offline");
     };
     const { result } = renderHook(() => useInspectorState((key) => key));
 
     await waitFor(() => assert.equal(result.current.selectedId, "trace-1"));
     await waitFor(() => assert.equal(result.current.diagramLoading, false));
-    assert.equal(result.current.detailError, "trace offline");
-    assert.equal(result.current.diagram, "inspector.panels.diagram.fallback");
+    assert.equal(result.current.detailError, "workflowControl.unavailable");
+    assert.equal(result.current.diagram, "");
+    assert.deepEqual(failedRequests, ["/api/v1/flow/trace-1", "/api/v1/history/requests/trace-1"]);
     assert.equal(result.current.steps.length, 0);
-    assert.ok(failures.mock.callCount() >= 2);
+    assert.equal(failures.mock.callCount(), 0);
 
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     assert.equal(result.current.diagramLoading, false);

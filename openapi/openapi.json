@@ -488,6 +488,9 @@
               }
             }
           },
+          "403": {
+            "description": "Operator access or data mutation denied"
+          },
           "404": {
             "description": "Zadanie nie istnieje lub nie jest aktywne"
           },
@@ -9617,6 +9620,31 @@
         }
       }
     },
+    "/api/v1/workflow/configuration": {
+      "get": {
+        "tags": [
+          "workflow-control"
+        ],
+        "summary": "Get Flow Configuration",
+        "description": "Use a worker thread for synchronous configuration and service probes.",
+        "operationId": "get_flow_configuration_api_v1_workflow_configuration_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowConfigurationResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator access required"
+          }
+        }
+      }
+    },
     "/api/v1/workflow/control/plan": {
       "post": {
         "tags": [
@@ -9967,9 +9995,23 @@
           "workflow-control"
         ],
         "summary": "Get Audit Trail",
-        "description": "Get audit trail of control plane operations.\n\nSupports filtering by:\n- operation_type (plan, apply, etc.)\n- resource_type (config, workflow, etc.)\n- triggered_by (user identifier)\n- result (success, failure, cancelled)\n\nArgs:\n    operation_type: Filter by operation type\n    resource_type: Filter by resource type\n    triggered_by: Filter by user\n    result: Filter by result\n    page: Page number (1-based)\n    page_size: Number of entries per page\n    audit_trail: Audit trail service injected via Depends\n\nReturns:\n    Audit trail entries",
+        "description": "Read one filtered page. Summary omits tickets and exception messages.",
         "operationId": "get_audit_trail_api_v1_workflow_control_audit_get",
         "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "full",
+                "summary"
+              ],
+              "type": "string",
+              "default": "full",
+              "title": "View"
+            }
+          },
           {
             "name": "operation_type",
             "in": "query",
@@ -10068,13 +10110,202 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ControlAuditResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ControlAuditResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ControlAuditSummaryResponse"
+                    }
+                  ],
+                  "title": "Response Get Audit Trail Api V1 Workflow Control Audit Get"
                 }
               }
             }
           },
+          "403": {
+            "description": "Operator access required"
+          },
           "500": {
             "description": "Internal server error"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflow/executions": {
+      "get": {
+        "tags": [
+          "workflow-control"
+        ],
+        "summary": "Get Executions",
+        "description": "Visible requests in [from, to), with counts before the status filter.",
+        "operationId": "get_executions_api_v1_workflow_executions_get",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExecutionDisplayStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "X-Flow-Search",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Percent-encoded UTF-8, max 128 characters",
+              "default": "",
+              "title": "X-Flow-Search"
+            },
+            "description": "Percent-encoded UTF-8, max 128 characters"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionListResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Trace or visibility source unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflow/executions/{request_id}": {
+      "get": {
+        "tags": [
+          "workflow-control"
+        ],
+        "summary": "Get Execution",
+        "description": "Read exactly one trace. Hidden and absent IDs share a single response.",
+        "operationId": "get_execution_api_v1_workflow_executions__request_id__get",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution unavailable"
+          },
+          "503": {
+            "description": "Trace or visibility source unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -12056,6 +12287,87 @@
         ],
         "title": "AuditStreamResponse"
       },
+      "AuditSummaryEntry": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "title": "Operation Id"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "triggered_by": {
+            "type": "string",
+            "title": "Triggered By"
+          },
+          "operation_type": {
+            "type": "string",
+            "title": "Operation Type"
+          },
+          "resource_type": {
+            "$ref": "#/components/schemas/ResourceType"
+          },
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id"
+          },
+          "params": {
+            "$ref": "#/components/schemas/AuditSummaryParams"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/ReasonCode"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "timestamp",
+          "triggered_by",
+          "operation_type",
+          "resource_type",
+          "resource_id",
+          "params",
+          "result",
+          "reason_code",
+          "duration_ms"
+        ],
+        "title": "AuditSummaryEntry"
+      },
+      "AuditSummaryParams": {
+        "properties": {
+          "changes_count": {
+            "type": "integer",
+            "title": "Changes Count"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "confirm_restart": {
+            "type": "boolean",
+            "title": "Confirm Restart"
+          }
+        },
+        "type": "object",
+        "title": "AuditSummaryParams"
+      },
       "AuthType": {
         "type": "string",
         "enum": [
@@ -13973,6 +14285,37 @@
         "title": "ControlAuditResponse",
         "description": "Response from audit trail query."
       },
+      "ControlAuditSummaryResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AuditSummaryEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "total_count": {
+            "type": "integer",
+            "title": "Total Count"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries",
+          "total_count",
+          "page",
+          "page_size"
+        ],
+        "title": "ControlAuditSummaryResponse"
+      },
       "ControlOptionsActive": {
         "properties": {
           "provider_source": {
@@ -14684,6 +15027,356 @@
         "title": "EventsResponse",
         "description": "Model odpowiedzi z listą wydarzeń."
       },
+      "ExecutionDetail": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "trace_status": {
+            "type": "string",
+            "title": "Trace Status"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "display_status": {
+            "$ref": "#/components/schemas/ExecutionDisplayStatus"
+          },
+          "termination_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termination Reason"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "can_abort": {
+            "type": "boolean",
+            "title": "Can Abort"
+          },
+          "abort_block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abort Block Reason"
+          },
+          "trace_stale": {
+            "type": "boolean",
+            "title": "Trace Stale"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionStepView"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "llm_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Provider"
+          },
+          "llm_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Model"
+          },
+          "llm_runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Runtime Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Stage"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "title",
+          "created_at",
+          "finished_at",
+          "duration_seconds",
+          "trace_status",
+          "task_status",
+          "display_status",
+          "termination_reason",
+          "task_id",
+          "can_abort",
+          "abort_block_reason",
+          "trace_stale",
+          "steps",
+          "llm_provider",
+          "llm_model",
+          "llm_runtime_id",
+          "error_code",
+          "error_stage",
+          "error_message"
+        ],
+        "title": "ExecutionDetail"
+      },
+      "ExecutionDisplayStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "PROCESSING",
+          "COMPLETED",
+          "FAILED",
+          "ABORTED",
+          "LOST",
+          "UNKNOWN",
+          "CONFLICT"
+        ],
+        "title": "ExecutionDisplayStatus"
+      },
+      "ExecutionItem": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "trace_status": {
+            "type": "string",
+            "title": "Trace Status"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "display_status": {
+            "$ref": "#/components/schemas/ExecutionDisplayStatus"
+          },
+          "termination_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termination Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "title",
+          "created_at",
+          "finished_at",
+          "duration_seconds",
+          "trace_status",
+          "task_status",
+          "display_status",
+          "termination_reason"
+        ],
+        "title": "ExecutionItem"
+      },
+      "ExecutionListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ExecutionDisplayStatus"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "active_outside_range": {
+            "type": "integer",
+            "title": "Active Outside Range"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "counts",
+          "total",
+          "next_cursor",
+          "as_of",
+          "active_outside_range"
+        ],
+        "title": "ExecutionListResponse"
+      },
       "ExecutionModeKPIResponse": {
         "properties": {
           "status": {
@@ -14712,6 +15405,52 @@
         "type": "object",
         "title": "ExecutionModeKPIResponse",
         "description": "Execution mode planner KPI payload for operational dashboarding."
+      },
+      "ExecutionStepView": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "component",
+          "action",
+          "timestamp",
+          "status",
+          "details"
+        ],
+        "title": "ExecutionStepView"
       },
       "Face": {
         "properties": {
@@ -14823,6 +15562,202 @@
         ],
         "title": "FeedbackResponse",
         "description": "Response model for feedback submission."
+      },
+      "FlowConfigurationResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "active_runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowRuntime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/FlowService"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "provider_mismatch",
+                "runtime_drift"
+              ]
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "section_errors": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "runtime",
+                "settings",
+                "services"
+              ]
+            },
+            "type": "array",
+            "title": "Section Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "active_runtime",
+          "settings",
+          "services",
+          "warnings",
+          "section_errors"
+        ],
+        "title": "FlowConfigurationResponse"
+      },
+      "FlowRuntime": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "drift_detected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drift Detected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "runtime_id",
+          "drift_detected"
+        ],
+        "title": "FlowRuntime"
+      },
+      "FlowService": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "stopped",
+              "unknown",
+              "error"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "FlowService"
+      },
+      "FlowSettings": {
+        "properties": {
+          "ai_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Mode"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "provider_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ACTIVE_PROVIDER",
+                  "LLM_SERVICE_TYPE",
+                  "HYBRID_CLOUD_PROVIDER"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ai_mode",
+          "provider",
+          "provider_source"
+        ],
+        "title": "FlowSettings"
       },
       "FlowStep": {
         "properties": {
@@ -21664,6 +22599,17 @@
           "status": {
             "$ref": "#/components/schemas/TaskStatus",
             "default": "PENDING"
+          },
+          "termination_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termination Reason"
           },
           "result": {
             "anyOf": [

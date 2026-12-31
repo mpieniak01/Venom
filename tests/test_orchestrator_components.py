@@ -66,7 +66,7 @@ class DummyQueueManager:
         await asyncio.sleep(0)
         return {"purged": True}
 
-    async def abort_task(self, task_id):
+    async def abort_task(self, task_id, *, session_id=None):
         await asyncio.sleep(0)
         self.aborted = task_id
         return {"aborted": True}

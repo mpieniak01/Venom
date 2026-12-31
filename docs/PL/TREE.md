@@ -44,7 +44,7 @@ Referencyjne drzewo szczegółowe (widok rozszerzony):
 ├── docs/                        # dokumentacja (angielska, domyślna)
 │   ├── PL/                      # dokumentacja po polsku
 │   ├── SECURITY_POLICY.md       # oficjalna polityka bezpieczeństwa runtime i autonomii
-│   ├── THE_WORKFLOW_CONTROL.md  # kompozytor workflow i przepływ operatorski
+│   ├── THE_WORKFLOW_CONTROL.md  # instrukcja ekranu Przepływy
 │   └── VENOM_DIAGRAM.md
 ├── docs_dev/                    # dokumentacja deweloperska lokalnie (ignorowana)
 │   ├── _backlog/

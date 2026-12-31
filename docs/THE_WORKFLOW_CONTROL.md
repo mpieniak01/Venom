@@ -1,108 +1,34 @@
-# THE WORKFLOW CONTROL - Visual Composer & Safe Change Flow
+# Flows
 
-## Overview
+Open **Flows** at `/workflow-control`. Use the tabs to follow a recorded request, inspect the current configuration or review recent configuration operations.
 
-THE WORKFLOW CONTROL is Venom's operator interface for composing and applying stack configuration safely.
-It combines:
-1. A visual graph composer (nodes, edges, swimlanes).
-2. A property inspector for the selected element.
-3. Plan/apply execution with compatibility validation and audit trail.
+## Find a request
 
-Use this document as the operator guide.
-For payload-level API details, see `docs/WORKFLOW_CONTROL_PLANE_API.md`.
+1. **Executions** opens on the current day in your local time zone. Switch to all available records to include older requests, especially jobs still active after midnight.
+2. Search by request text or ID. The counters cover all visible matches in the time range. Select a status to narrow the list and select it again to clear that filter.
+3. Pick an execution. The timeline shows steps in recorded order. A successful step can belong to a task that is still running or eventually fails. A pending task can already have routing steps.
+4. Select a step to see its time, component, action and available details. The task model belongs to that execution. Open **Inspector** for the same request ID to investigate further.
 
-## What The Screen Does
+A conversation, module action or queued task may have no trace. A missing or inaccessible trace cannot be recovered by choosing a different request. When task and trace disagree, refresh before acting.
 
-The Workflow screen is not only a status map. It is an interactive control plane:
-1. You select or edit nodes in the composer.
-2. Changes are reflected in the property panel (single source of truth).
-3. The system builds a plan, validates compatibility, then applies safely.
+## Stop a task
 
-## Composer Model
+**Abort task** applies to one linked task. Check the title and ID before confirming. Cancelling the dialog leaves the task running. The server checks authorization and current queue state again. A running task requires a live cancellation handle.
 
-### Swimlanes (Domain Sections)
+If a task finishes while the dialog is open, its final result wins. After a timeout, refresh and check the outcome before another attempt. The **Aborted** label requires a structured termination reason. A historical failure with no reason stays a failure.
 
-The graph is split by domain:
-1. **Decision / Intent**
-2. **Kernel / Embedding**
-3. **Runtime / Provider**
-4. **Execution / Workflow Ops** (optional, depending on feature set)
+## Inspect configuration
 
-This prevents "all-to-all" chaos and makes allowed paths explicit.
+The configuration tab reads the current runtime, selected effective settings and service statuses independently. A failed section can be retried by refreshing. Runtime IDs that include addresses appear as opaque identifiers.
 
-### Node Semantics
+Check the provider source. An explicit `ACTIVE_PROVIDER` or provider-specific `LLM_SERVICE_TYPE` describes the configured provider. In hybrid mode a local Ollama runtime and Google in `HYBRID_CLOUD_PROVIDER` can coexist. A drift warning refers to the current runtime check. A historical task may legitimately have used another model.
 
-Typical node groups:
-1. Decision strategy / intent mode.
-2. Kernel/runtime services.
-3. Embedding and provider selection.
+Use `/models` or `/config` to make changes.
 
-Nodes may expose state badges such as:
-1. Dirty (local change not yet applied).
-2. Conflict / blocked.
-3. Restart required.
-4. Source tags (for example local vs cloud where applicable).
+## Review change history
 
-### Connection Rules
+Filter configuration operations by outcome. A successful plan means validation succeeded. Check the corresponding apply result to see whether changes took effect. Partial application and rollback have separate meanings.
 
-Connections are policy-driven, not free-form.
-If a connection is forbidden, the UI should show a rejection reason code.
+The history is limited to the control plane audit trail held in the current process, with up to 1,000 entries by default across all resource types. A restart can clear the log. It does not cover every settings edit or task cancellation. The view offers no undo action.
 
-Examples:
-1. `decision_strategy -> intent_mode` allowed.
-2. `runtime -> provider` allowed under compatibility constraints.
-3. Unsupported combinations are blocked with explicit feedback.
-
-## Local vs Cloud Source Awareness
-
-Where source selection exists (for example embedding/provider domains), the operator should always see whether the active choice is local or cloud:
-1. In inspector form fields.
-2. On relevant "current" nodes via a small badge/tag.
-3. In validation messages when a chosen source has no compatible options.
-
-If a domain is auto-resolved (for example runtime services), avoid misleading "missing" labels. Prefer an explicit `auto` state when user selection is not expected.
-
-## Safe Execution Flow (Plan -> Apply)
-
-Recommended operator flow:
-1. Edit values in node or inspector.
-2. Run **Plan**.
-3. Review compatibility report and reason codes.
-4. Apply only valid changes.
-5. Confirm restart-required operations when needed.
-
-Key outcomes:
-1. `hot_swap` - immediate change.
-2. `restart_required` - accepted but needs restart.
-3. `rejected` - blocked by policy or compatibility.
-
-## Operator Best Practices
-
-1. Prefer incremental edits instead of large multi-domain flips.
-2. Resolve conflicts in the inspector before apply.
-3. Treat source labels (local/cloud/auto) as operational truth.
-4. Use audit trail after each major apply.
-5. Keep frontend i18n parity (PL/EN/DE) for user-facing workflow messages.
-
-## Troubleshooting
-
-### "I changed source to local/cloud but options look wrong"
-1. Refresh workflow state.
-2. Re-open the node inspector.
-3. Check compatibility report for filtering reason.
-4. Confirm backend returned options for selected source.
-
-### "Node shows unknown translation key"
-1. Missing i18n key for model/provider label.
-2. Add key in translation dictionaries.
-3. Keep fallback readable (never raw key in final UX).
-
-### "Plan passed but apply needs restart"
-This is expected when apply mode is `restart_required`.
-The change is valid, but service lifecycle must complete before effect is visible.
-
-## Related Docs
-
-1. `docs/WORKFLOW_CONTROL_PLANE_API.md` - endpoint and schema contract.
-2. `docs/OPERATOR_MANUAL.md` - broader daily operations.
-3. `docs/FRONTEND_NEXT_GUIDE.md` - UI conventions and frontend context.
+See the [Flows API](WORKFLOW_CONTROL_PLANE_API.md) for request and response contracts.

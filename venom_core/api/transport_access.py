@@ -112,7 +112,12 @@ def is_same_origin_request(connection: HTTPConnection) -> bool:
 
 def allows_operator_conversation(connection: HTTPConnection) -> bool:
     """Use the verified operator transport and the same origin as its panel."""
-    if not is_same_origin_request(connection):
+    same_origin_read = (
+        connection.scope.get("method") in {"GET", "HEAD"}
+        and not connection.headers.get("origin")
+        and connection.headers.get("sec-fetch-site") == "same-origin"
+    )
+    if not same_origin_read and not is_same_origin_request(connection):
         return False
     if is_localhost_request(connection) and connection.url.hostname not in _LOCALHOSTS:
         return False

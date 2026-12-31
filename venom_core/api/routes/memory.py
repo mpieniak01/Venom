@@ -176,7 +176,7 @@ def ingest_to_memory(
                     and turn.get("role") == "assistant"
                     and turn.get("mode") == "direct"
                     and turn.get("status") == "COMPLETED"
-                    for turn in session_store.get_history(session_id)
+                    for turn in public_history(session_store.get_history(session_id))
                 )
             ):
                 raise HTTPException(
@@ -233,7 +233,9 @@ def save_chat_note(
         answer = next(
             (
                 turn["content"]
-                for turn in reversed(session_store.get_history(payload.session_id))
+                for turn in reversed(
+                    public_history(session_store.get_history(payload.session_id))
+                )
                 if turn.get("request_id") == request_id
                 and turn.get("role") == "assistant"
                 and turn.get("status") in {None, "COMPLETED"}

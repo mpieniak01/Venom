@@ -94,24 +94,27 @@ describe("Direct chat identity compatibility", () => {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
   });
-  for (const [runtime, autoIndex] of [
+  for (const [runtime, autoIndex, privateConversation = false] of [
     ["ollama", true], ["vllm", true], ["openai", true], ["ollama@vast:p:i:g", true],
-    ["ollama", false],
+    ["ollama", false], ["ollama@vast:p:i:g", true, true],
   ] as const) {
-    it(`completes Direct for ${runtime} (auto indexing ${autoIndex}) with the expected identity guard`, async () => {
+    it(`completes Direct for ${runtime} (auto indexing ${autoIndex}, private ${privateConversation}) with the expected identity guard`, async () => {
       let payload: Parameters<typeof sendSimpleChatStream>[0] | undefined;
       let status = "";
       let sending = true;
       let indexedTurn: [string | null, string] | undefined;
+      let completed = false;
       const send = handleSimpleTaskSend({
         clientId: "id", trimmed: "question", resolvedSession: "session",
         generationParams: null, selectedLlmModel: "selected",
         activeServerInfo: {runtime_id: runtime, config_hash: "current-hash"},
+        onCompleted: () => {completed = true;},
         sendSimpleChatStream: async (body) => {
           payload = body;
           const completion = runtime.startsWith("ollama@vast:")
             ? 'event: done\ndata: {}\n\n' : "";
-          return new Response('event: content\ndata: {"text":"answer"}\n\n' + completion, {
+          const start = privateConversation ? 'event: start\ndata: {"response_source":"conversation_provider"}\n\n' : "";
+          return new Response(start + 'event: content\ndata: {"text":"answer"}\n\n' + completion, {
             headers: {"x-request-id": "server-turn"},
           });
         },
@@ -131,7 +134,8 @@ describe("Direct chat identity compatibility", () => {
       assert.equal(await Promise.race([send.then(() => "sent"), setImmediate("pending")]), "sent");
       assert.equal(status, "COMPLETED");
       assert.equal(sending, false);
-      assert.deepEqual(indexedTurn, autoIndex ? ["session", "server-turn"] : undefined);
+      assert.deepEqual(indexedTurn, autoIndex && !privateConversation ? ["session", "server-turn"] : undefined);
+      assert.equal(completed, !privateConversation);
       assert.ok(payload);
       if (runtime.startsWith("ollama@vast:")) {
         assert.equal(payload.expectedRuntimeId, runtime);

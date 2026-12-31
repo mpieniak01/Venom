@@ -973,7 +973,7 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
     from venom_core.api.transport_access import require_operator_request
 
     store = SessionStore(str(tmp_path / "notes.json"))
-    answer_id, stopped_id, missing_id = (str(uuid4()) for _ in range(3))
+    answer_id, stopped_id, missing_id, private_id = (str(uuid4()) for _ in range(4))
     for request_id, role, content, status in (
         (answer_id, "user", "Do not save the prompt", "COMPLETED"),
         (answer_id, "assistant", "only the selected answer", "COMPLETED"),
@@ -988,6 +988,17 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
                 "status": status,
             },
         )
+    store.append_message(
+        "own",
+        {
+            "request_id": private_id,
+            "role": "assistant",
+            "content": "private",
+            "status": "COMPLETED",
+            "mode": "direct",
+            "response_source": "conversation_provider",
+        },
+    )
     app = application(store)
     vectors = Mock()
     vectors.list_entries.side_effect = [[], [{"id": "saved"}]]
@@ -1008,8 +1019,22 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
         {**payload, "session_id": "other"},
         {**payload, "request_id": stopped_id},
         {**payload, "request_id": missing_id},
+        {**payload, "request_id": private_id},
     ):
         assert client.post(path, json=denied).status_code == 409
+    assert (
+        client.post(
+            "/api/v1/memory/ingest",
+            json={
+                "text": "private",
+                "category": "assistant",
+                "session_id": "own",
+                "scope": "session",
+                "direct_request_id": private_id,
+            },
+        ).status_code
+        == 409
+    )
     vectors.upsert.assert_not_called()
     assert client.post(path, json=payload).status_code == 201
     assert client.post(path, json=payload).json()["message"] == "already_saved"

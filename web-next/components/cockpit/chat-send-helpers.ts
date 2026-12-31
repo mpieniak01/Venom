@@ -536,12 +536,13 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         const startedAt = Date.now();
         let firstChunkLogged = false;
         let streamCompleted = false;
+        let privateConversation = false;
         let studioCalculator: ReturnType<typeof studioCalculatorDone>;
 
         const handleContent = (raw: string) => {
             if (params.isCancelled?.()) throw new DOMException("Stopped", "AbortError");
             const data = JSON.parse(raw);
-            if (native && !nativeIdentity) throw new Error("omni_native_text_selection_changed");
+            if (native && !privateConversation && !nativeIdentity) throw new Error("omni_native_text_selection_changed");
             if (!data.text) return;
             buffer += data.text;
             partialAnswer = buffer;
@@ -556,9 +557,15 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             upsertLocalHistory("assistant", buffer);
         };
         const handleStart = (raw: string) => {
-            if (native) acceptNativeIdentity(JSON.parse(raw).model_identity);
+            const metadata = raw.trim() ? JSON.parse(raw) : {};
+            privateConversation = metadata.response_source === "conversation_provider";
+            if (privateConversation) {
+                accounting = undefined;
+                return;
+            }
+            if (native) acceptNativeIdentity(metadata.model_identity);
             if (!openRouter) return;
-            provenance = readOpenRouterMetadata(JSON.parse(raw));
+            provenance = readOpenRouterMetadata(metadata);
             recordAccounting("PROCESSING");
         };
         const handleCost = (raw: string) => {
@@ -569,6 +576,10 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             }
         };
         const handleDone = (raw: string) => {
+            if (privateConversation) {
+                streamCompleted = true;
+                return;
+            }
             const completion = openRouter || native || (params.studioNormal && raw.trim()) ? JSON.parse(raw) : {};
             if (params.studioNormal) studioCalculator = studioCalculatorDone(completion, native);
             if (native) {
@@ -600,8 +611,9 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
 
         await readSimpleTaskStream(reader, chunk => parser.feed(chunk));
 
+        if (privateConversation && !streamCompleted) throw new Error("conversation_provider_stream_incomplete");
         assertCompletedRemoteStream(activeServerInfo, streamCompleted);
-        params.onCompleted?.(buffer);
+        if (!privateConversation) params.onCompleted?.(buffer);
         updateSimpleStream(clientId, { text: buffer, status: "COMPLETED", done: true });
         const duration = Date.now() - startedAt;
         const timestamp = new Date().toISOString();
@@ -660,7 +672,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             void params.refreshSessionHistory?.().catch(() => undefined);
         }
         // The stream already persisted the conversation. Index it without blocking the next send.
-        if (!params.studioNormal && resolvedSession && headerRequestId && ingestMemoryEntry) {
+        if (!privateConversation && !params.studioNormal && resolvedSession && headerRequestId && ingestMemoryEntry) {
             void ingestMemoryEntry({
                 text: buffer,
                 category: "assistant",

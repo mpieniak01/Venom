@@ -15,9 +15,98 @@ from pydantic import BaseModel, ConfigDict, Field
 if TYPE_CHECKING:
     from venom_core.services.conversation_providers import ConversationContext
 
-_UNAVAILABLE = "Nie mogę teraz odczytać pamięci Venom Vision."
-_DENIED = "Dostęp do pamięci Vision wymaga zaufanego panelu operatora."
-_WHICH = "O który przedmiot chodzi? Podaj jego nazwę z Vision."
+# Backend messages have stable keys and a complete set of supported locales.
+_MESSAGES = {
+    "unavailable": (
+        "Nie mogę teraz odczytać pamięci Venom Vision.",
+        "I cannot read Venom Vision memory right now.",
+        "Ich kann gerade nicht auf den Speicher von Venom Vision zugreifen.",
+    ),
+    "denied": (
+        "Dostęp do pamięci Vision wymaga zaufanego panelu operatora.",
+        "Access to Vision memory requires the trusted operator panel.",
+        "Der Zugriff auf den Vision-Speicher erfordert das vertrauenswürdige Bedienpanel.",
+    ),
+    "which": (
+        "O który przedmiot chodzi? Podaj jego nazwę z Vision.",
+        "Which object do you mean? Enter its name from Vision.",
+        "Welchen Gegenstand meinst du? Gib seinen Namen aus Vision ein.",
+    ),
+    "conflict": (
+        "{name} — dane są sprzeczne. Sprawdź obserwacje w Vision.",
+        "{name} — the records conflict. Check the observations in Vision.",
+        "{name} — die Daten widersprechen sich. Prüfe die Beobachtungen in Vision.",
+    ),
+    "assigned": (
+        "Przypisane miejsce — {room}.",
+        "Assigned location — {room}.",
+        "Zugeordneter Ort — {room}.",
+    ),
+    "unobserved": (
+        "Brak potwierdzonej obserwacji.",
+        "No confirmed observation.",
+        "Keine bestätigte Beobachtung.",
+    ),
+    "confirmed": (
+        "Ostatnie potwierdzenie — {timestamp}{place}.",
+        "Last confirmation — {timestamp}{place}.",
+        "Letzte Bestätigung — {timestamp}{place}.",
+    ),
+    "source": ("Źródło — {source}.", "Source — {source}.", "Quelle — {source}."),
+    "current": ("Teraz — {room}.", "Now — {room}.", "Jetzt — {room}."),
+    "unknown": (
+        "Obecne miejsce nie jest potwierdzone.",
+        "Current location is unconfirmed.",
+        "Der aktuelle Ort ist nicht bestätigt.",
+    ),
+    "choose": (
+        "Który przedmiot masz na myśli? Podaj numer.",
+        "Which object do you mean? Enter its number.",
+        "Welchen Gegenstand meinst du? Gib seine Nummer ein.",
+    ),
+    "choose_number": (
+        "Podaj numer przedmiotu z listy.",
+        "Enter an object number from the list.",
+        "Gib eine Nummer aus der Liste ein.",
+    ),
+    "invalid_number": (
+        "Nie ma takiego numeru na liście.",
+        "That number is not on the list.",
+        "Diese Nummer steht nicht in der Liste.",
+    ),
+    "ambiguous_room": (
+        "Nie rozpoznaję jednoznacznie pomieszczenia. Sprawdź nazwę w Vision.",
+        "I cannot identify the room uniquely. Check its name in Vision.",
+        "Ich kann den Raum nicht eindeutig zuordnen. Prüfe seinen Namen in Vision.",
+    ),
+    "not_found": (
+        "Nie znajduję tego przedmiotu w katalogu Vision.",
+        "I cannot find that object in the Vision catalogue.",
+        "Ich finde diesen Gegenstand nicht im Vision-Katalog.",
+    ),
+    "too_many": (
+        "Pasuje wiele przedmiotów. Podaj dokładniejszą nazwę z Vision.",
+        "Several objects match. Enter a more specific name from Vision.",
+        "Mehrere Gegenstände passen. Gib einen genaueren Namen aus Vision ein.",
+    ),
+    "empty_room": (
+        "Vision nie ma zapisanych przedmiotów dla tego pomieszczenia.",
+        "Vision has no objects recorded for this room.",
+        "Vision hat für diesen Raum keine Gegenstände gespeichert.",
+    ),
+    "more": (
+        "Pozostałe przedmioty znajdziesz na mapie w Vision.",
+        "Find the remaining objects on the map in Vision.",
+        "Die übrigen Gegenstände findest du auf der Karte in Vision.",
+    ),
+}
+
+
+def _message(language: str, key: str, **values: str) -> str:
+    index = {"pl": 0, "en": 1, "de": 2}[language]
+    return _MESSAGES[key][index].format(**values)
+
+
 _ROOMS = {
     "salonie": "salon",
     "sypialni": "sypialnia",
@@ -140,30 +229,37 @@ def _label(value: str) -> str:
     return re.sub(r"[^\w .+()-]", "", " ".join(value.split()))[:96]
 
 
-def _describe(row: _Record, *, when: bool = False) -> str:
+def _describe(row: _Record, language: str, *, when: bool = False) -> str:
     name = _label(row.name)
     if row.status == "conflict":
-        return f"{name} — dane są sprzeczne. Sprawdź obserwacje w Vision."
+        return _message(language, "conflict", name=name)
     parts = [f"{name}."]
     if not when and row.assigned_room:
-        parts.append(f"Przypisane miejsce — {_label(row.assigned_room)}.")
+        parts.append(_message(language, "assigned", room=_label(row.assigned_room)))
     if row.status == "catalog_only" or not row.observation_id or not row.last_seen_at:
-        parts.append("Brak potwierdzonej obserwacji.")
+        parts.append(_message(language, "unobserved"))
     else:
         confirmed = datetime.fromtimestamp(row.last_seen_at / 1000, tz=timezone.utc)
         place = f" ({_label(row.last_seen_room)})" if row.last_seen_room else ""
-        parts.append(f"Ostatnie potwierdzenie — {confirmed:%d.%m.%Y %H:%M} UTC{place}.")
+        parts.append(
+            _message(
+                language,
+                "confirmed",
+                timestamp=f"{confirmed:%d.%m.%Y %H:%M} UTC",
+                place=place,
+            )
+        )
         if row.source_name:
-            parts.append(f"Źródło — {_label(row.source_name)}.")
+            parts.append(_message(language, "source", source=_label(row.source_name)))
         if row.status == "recent" and row.current_room:
-            parts.append(f"Teraz — {_label(row.current_room)}.")
+            parts.append(_message(language, "current", room=_label(row.current_room)))
         elif not when:
-            parts.append("Obecne miejsce nie jest potwierdzone.")
+            parts.append(_message(language, "unknown"))
     return " ".join(parts)
 
 
-def _choices(rows: list[_Record]) -> str:
-    lines = ["Który przedmiot masz na myśli? Podaj numer."]
+def _choices(rows: list[_Record], language: str) -> str:
+    lines = [_message(language, "choose")]
     for i, row in enumerate(rows, 1):
         details = [row.name, row.display_id, row.assigned_room]
         lines.append(f"{i}. " + " · ".join(_label(v) for v in details if v))
@@ -179,8 +275,15 @@ class VisionUnavailable:
         query = _parse(text)
         return bool(query and query.value and query.kind != "choice")
 
-    async def handle(self, text: str, context: ConversationContext) -> str | None:
-        return _UNAVAILABLE if self.accepts(text, context) else None
+    # The registry requires coroutine methods even for immediate replies.
+    async def handle(
+        self, text: str, context: ConversationContext
+    ) -> str | None:  # NOSONAR
+        return (
+            _message(context.language, "unavailable")
+            if self.accepts(text, context)
+            else None
+        )
 
 
 @dataclass(frozen=True)
@@ -199,12 +302,12 @@ def _resolve(
     if query.kind != "choice" and query.value:
         return {"name": query.value}, when
     if not ref or not ref.ids:
-        return _WHICH
+        return "which"
     if not query.value and len(ref.ids) > 1:
-        return "Podaj numer przedmiotu z listy."
+        return "choose_number"
     index = int(query.value or 1) - 1
     if index >= len(ref.ids):
-        return "Nie ma takiego numeru na liście."
+        return "invalid_number"
     return {"object_id": ref.ids[index]}, when or ref.when
 
 
@@ -231,7 +334,8 @@ class VisionConversationProvider:
             return None
         return ref
 
-    async def prepare(self, text: str, context: ConversationContext) -> None:
+    # The host invokes prepare as a coroutine on the same event loop.
+    async def prepare(self, text: str, context: ConversationContext) -> None:  # NOSONAR
         if not context.operator_access or not _parse(text):
             self._references.pop(_scope(context), None)
 
@@ -250,10 +354,10 @@ class VisionConversationProvider:
             return None
         if not context.operator_access:
             self._references.pop(_scope(context), None)
-            return _DENIED
+            return _message(context.language, "denied")
         resolved = _resolve(query, self._previous(context))
         if isinstance(resolved, str):
-            return resolved
+            return _message(context.language, resolved)
         key = _scope(context)
         criteria, when = resolved
         self._references.pop(key, None)
@@ -268,17 +372,17 @@ class VisionConversationProvider:
             )
             rows = [_Record.model_validate(item) for item in result[: _LIMIT + 1]]
             if self._references.get(key) is not pending:
-                return _UNAVAILABLE
-            return self._reply(rows, key, criteria, when)
+                return _message(context.language, "unavailable")
+            return self._reply(rows, key, criteria, when, context.language)
         except PermissionError:
-            return _DENIED
+            return _message(context.language, "denied")
         except LookupError:
             if "room" in criteria:
-                return "Nie rozpoznaję jednoznacznie pomieszczenia. Sprawdź nazwę w Vision."
-            return _UNAVAILABLE
+                return _message(context.language, "ambiguous_room")
+            return _message(context.language, "unavailable")
         except Exception:
             # Neither module errors nor private paths may reach the chat or the model.
-            return _UNAVAILABLE
+            return _message(context.language, "unavailable")
         finally:
             if self._references.get(key) is pending:
                 self._references.pop(key)
@@ -289,28 +393,33 @@ class VisionConversationProvider:
         key: tuple[str, str, bool],
         criteria: dict[str, str],
         when: bool,
+        language: str,
     ) -> str:
         if "room" in criteria:
-            return _room_reply(rows)
+            return _room_reply(rows, language)
         if "object_id" in criteria and any(
             row.object_id != criteria["object_id"] for row in rows
         ):
-            return _UNAVAILABLE
+            return _message(language, "unavailable")
         if not rows:
-            return "Nie znajduję tego przedmiotu w katalogu Vision."
+            return _message(language, "not_found")
         if len(rows) > _LIMIT:
-            return "Pasuje wiele przedmiotów. Podaj dokładniejszą nazwę z Vision."
-        reply = _choices(rows) if len(rows) > 1 else _describe(rows[0], when=when)
+            return _message(language, "too_many")
+        reply = (
+            _choices(rows, language)
+            if len(rows) > 1
+            else _describe(rows[0], language, when=when)
+        )
         self._references[key] = _Reference(
             time.monotonic(), tuple(row.object_id for row in rows), when
         )
         return reply
 
 
-def _room_reply(rows: list[_Record]) -> str:
+def _room_reply(rows: list[_Record], language: str) -> str:
     if not rows:
-        return "Vision nie ma zapisanych przedmiotów dla tego pomieszczenia."
-    lines = [f"- {_describe(row)}" for row in rows[:_LIMIT]]
+        return _message(language, "empty_room")
+    lines = [f"- {_describe(row, language)}" for row in rows[:_LIMIT]]
     if len(rows) > _LIMIT:
-        lines.append("Pozostałe przedmioty znajdziesz na mapie w Vision.")
+        lines.append(_message(language, "more"))
     return "\n".join(lines)

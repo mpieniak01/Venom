@@ -311,3 +311,34 @@ async def test_unrelated_chat_is_not_claimed(registry, text):
     await registry.register("vision", VisionConversationProvider(reader))
     assert await ask(text) is None
     reader.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "language,assigned,denied,offline",
+    [
+        ("pl", "Przypisane miejsce", "wymaga zaufanego", "Nie mogę"),
+        ("en", "Assigned location", "requires the trusted", "I cannot"),
+        ("de", "Zugeordneter Ort", "erfordert das vertrauenswürdige", "Ich kann"),
+    ],
+)
+async def test_vision_reply_language(registry, language, assigned, denied, offline):
+    provider = VisionConversationProvider(Mock(return_value=[CONFIRMED]))
+    await registry.register("vision", provider)
+    context = host.create_conversation_context(
+        "chat",
+        conversation_id="localized",
+        operator_access=True,
+        direct=True,
+        language=language,
+    )
+    assert assigned in await host.handle_direct_conversation_turn(WHERE, context)
+    context = host.create_conversation_context(
+        "chat",
+        conversation_id="localized",
+        operator_access=False,
+        direct=True,
+        language=language,
+    )
+    assert denied in await host.handle_direct_conversation_turn(WHERE, context)
+    await registry.unregister("vision")
+    assert offline in await host.handle_direct_conversation_turn(WHERE, context)

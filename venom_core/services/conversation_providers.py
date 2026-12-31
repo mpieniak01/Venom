@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
 
+from venom_core.services.vision_conversation import VisionUnavailable
+
 Actor = Literal["chat", "voice"]
 Language = Literal["pl", "en", "de"]
 
@@ -149,6 +151,20 @@ class ConversationProviderRegistry:
         self._active: dict[asyncio.Task[Any], str] = {}
         self._prepared: dict[ConversationContext, dict[str, Any]] = {}
         self.closed = False
+
+    def _turn_providers(
+        self, text: str, context: ConversationContext
+    ) -> dict[str, Any]:
+        # A missing optional module must not send household questions to a model.
+        # Keep the no-data reply out of module inventory, lifecycle and tool lists.
+        providers = self.providers.copy()
+        if "vision" not in providers and _OFFLINE_VISION.accepts(text, context):
+            providers["vision"] = _OFFLINE_VISION
+        return providers
+
+    def _current_provider(self, module_id: str) -> Any:
+        fallback = _OFFLINE_VISION if module_id == "vision" else None
+        return self.providers.get(module_id, fallback)
 
     async def refresh(self) -> None:
         if self.closed or self.factories is None:
@@ -322,7 +338,7 @@ class ConversationProviderRegistry:
             return
         providers = {
             module_id: provider
-            for module_id, provider in self.providers.items()
+            for module_id, provider in self._turn_providers(text, context).items()
             if not context.direct or getattr(provider, "supports_direct", False) is True
         }
         self._prepared[context] = providers
@@ -387,7 +403,7 @@ class ConversationProviderRegistry:
             ) from exc
         result = self._resolve_outcome(module_id, provider, outcomes[0])
         if not cleanup:
-            if self.closed or self.providers.get(module_id) is not provider:
+            if self.closed or self._current_provider(module_id) is not provider:
                 raise ConversationProviderError(
                     "conversation_provider_disabled", module_id
                 )
@@ -471,7 +487,7 @@ class ConversationProviderRegistry:
         providers = self._prepared.get(context, {})
         with conversation_turn(context):
             for module_id, provider in providers.items():
-                if self.providers.get(module_id) is not provider:
+                if self._current_provider(module_id) is not provider:
                     continue
                 if getattr(provider, "accepts", None) is not None and self._accepts(
                     module_id, provider, text, context
@@ -488,7 +504,7 @@ class ConversationProviderRegistry:
         if (
             self.closed
             or provider is None
-            or self.providers.get(module_id) is not provider
+            or self._current_provider(module_id) is not provider
         ):
             raise ConversationProviderError("conversation_provider_disabled", module_id)
         with conversation_turn(context):
@@ -509,7 +525,7 @@ class ConversationProviderRegistry:
         self._validate_context(context)
         await self.refresh()
         with conversation_turn(context):
-            for module_id, provider in self.providers.copy().items():
+            for module_id, provider in self._turn_providers(text, context).items():
                 if not callable(getattr(provider, operation, None)):
                     continue
                 if not self._accepts(module_id, provider, text, context):
@@ -546,13 +562,16 @@ class ConversationProviderRegistry:
             raise failure
 
 
+_OFFLINE_VISION = VisionUnavailable()
+
+
 async def handle_conversation_turn(
     text: str, context: ConversationContext
 ) -> str | None:
     """Common host entrypoint; absent extensions leave ordinary chat intact."""
     registry = get_conversation_registry()
     if registry is None:
-        return None
+        return await _OFFLINE_VISION.handle(text, context)
     return await registry.handle(text, context)
 
 
@@ -562,7 +581,7 @@ async def handle_direct_conversation_turn(
     """Run only providers that opt into Direct, before model generation."""
     registry = get_conversation_registry()
     if registry is None:
-        return None
+        return await _OFFLINE_VISION.handle(text, context)
     try:
         await registry.prepare(text, context)
         provider_id = registry.match(text, context)

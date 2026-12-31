@@ -143,6 +143,10 @@ Pytanie o możliwości Venoma otwiera pomoc aplikacji. Gdy kolejne pytanie odnos
 
 W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwadrat?”, trafiają do agenta rozmowy (`KNOWLEDGE_SEARCH`). Zadania sklasyfikowane jako `FILE_OPERATION` trafiają do agenta plików. Aby jawnie wybrać tego agenta, użyj prefiksu `/file`. Aby wyświetlić zawartość katalogu roboczego w trybie automatycznym i tylko do odczytu, podaj katalog w cudzysłowie, np. `Wypisz pliki w katalogu "docs"`. Jeśli parser listowania nie rozpozna polecenia, obowiązuje standardowa klasyfikacja. Nazwa `docs` bez cudzysłowu może wtedy trafić do obsługi dokumentacji.
 
+### Pamięć pomieszczeń Vision
+
+W zaufanym panelu operatora zapytaj „Gdzie jest laptop?”, „Kiedy go widziałeś?” lub „Co jest w salonie?”. Dla własnej nazwy z katalogu użyj „Vision, gdzie jest [nazwa]?”. Przy kilku pasujących obiektach podaj numer z listy. Wybór dotyczy bieżącej rozmowy, aktora i trybu czatu, wygasa po pięciu minutach. Każdy odczyt ponownie sprawdza uprawnienia operatora. Odpowiedź korzysta z ustawionego języka PL, EN lub DE. Przypisane miejsce oraz czas i źródło potwierdzenia przez operatora są podawane oddzielnie. Przy niedostępnym Vision rozpoznane pytanie otrzymuje lokalny komunikat. Odczyt nie otwiera kamer ani nie przekazuje danych katalogu modelowi językowemu.
+
 ### Whisper w Studio i Full
 
 Domyślne wartości to `WHISPER_BEAM_SIZE=5` i `WHISPER_COMPUTE_TYPE=int8`. Przy konfiguracji Whispera na CUDA opcja `WHISPER_CPU_FALLBACK=true` pozwala powtórzyć odczyt na CPU po błędzie CUDA. Dekoder korzysta wtedy z CPU INT8 do końca życia instancji, także przy ponownym ładowaniu modelu.

@@ -483,7 +483,7 @@ jobs:
 
       - name: SonarCloud Scan (configpath)
         if: ${{ steps.sonar_guard.outputs.enabled == 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.sonar_architecture_mode == 'noconfig') }}
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         with:
           args: >
             -Dsonar.newCode.referenceBranch=main
@@ -494,7 +494,7 @@ jobs:
 
       - name: SonarCloud Scan (noconfig)
         if: ${{ steps.sonar_guard.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.sonar_architecture_mode == 'noconfig' }}
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         with:
           args: >
             -Dsonar.newCode.referenceBranch=main

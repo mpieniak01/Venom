@@ -212,11 +212,15 @@ def studio(monkeypatch, tmp_path):
         StudioRuntime,
         "_create_audio",
         staticmethod(
-            lambda: events.append("audio-created")
-            or SimpleNamespace(
-                voice=SimpleNamespace(is_fallback_mode=False, output_sample_rate=16000),
-                speak=AsyncMock(return_value=b"\x00\x00"),
-                transcribe_checked=AsyncMock(return_value="dictated"),
+            lambda: (
+                events.append("audio-created")
+                or SimpleNamespace(
+                    voice=SimpleNamespace(
+                        is_fallback_mode=False, output_sample_rate=16000
+                    ),
+                    speak=AsyncMock(return_value=b"\x00\x00"),
+                    transcribe_checked=AsyncMock(return_value="dictated"),
+                )
             )
         ),
     )

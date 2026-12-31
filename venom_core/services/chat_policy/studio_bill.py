@@ -372,8 +372,10 @@ class Bill:
                 )
             offer = None
 
-    def _unchanged_values(self, clauses: list[str]) -> list[tuple]:
-        values = []
+    def _unchanged_values(
+        self, clauses: list[str]
+    ) -> list[tuple[str | Decimal | None, bool]]:
+        values: list[tuple[str | Decimal | None, bool]] = []
         for clause in clauses:
             if _UNCHANGED_REST.fullmatch(clause) or clause == FILLER:
                 continue

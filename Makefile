@@ -99,7 +99,8 @@ lint:
 	pre-commit run --all-files
 
 format:
-	black . && isort .
+	git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r $(PYTHON_BIN) -m isort --profile black
+	git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r $(PYTHON_BIN) -m ruff format --target-version py313 --force-exclude
 
 -include make/tests.mk
 -include make/maintenance.mk

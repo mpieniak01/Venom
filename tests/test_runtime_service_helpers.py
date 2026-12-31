@@ -376,9 +376,9 @@ def test_model_manager_storage_helpers_cover_safety_paths(
     monkeypatch.setattr(
         Path,
         "exists",
-        lambda self: False
-        if str(self) == "/usr/lib/wsl/drivers"
-        else original_exists(self),
+        lambda self: (
+            False if str(self) == "/usr/lib/wsl/drivers" else original_exists(self)
+        ),
     )
     assert mstorage.resolve_models_mount() == Path("/")
     monkeypatch.setattr(Path, "exists", original_exists)

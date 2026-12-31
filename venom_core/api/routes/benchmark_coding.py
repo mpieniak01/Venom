@@ -79,8 +79,10 @@ async def _start_maintenance_benchmark(request: CodingBenchmarkStartRequest, ser
 )
 @admitted_operation(
     "benchmark_route",
-    when=lambda request: not set(request.tasks)
-    <= {"maintenance_operator", "maintenance_repair", "maintenance_localization"},
+    when=lambda request: (
+        not set(request.tasks)
+        <= {"maintenance_operator", "maintenance_repair", "maintenance_localization"}
+    ),
 )
 async def start_coding_benchmark(request: CodingBenchmarkStartRequest):
     """

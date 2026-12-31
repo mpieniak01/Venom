@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Literal, Self, cast
+from typing import Literal, Self
 
 from venom_core.contracts.chat import NewsHeadline
 from venom_core.services.chat_policy.qualified_chat_quote import without_quotes
@@ -114,7 +114,7 @@ class PublicSourceEvidence:
         if not isinstance(excerpt, str) or len(excerpt) > MAX_PUBLIC_EXCERPT_CHARS:
             return None
         return cls(
-            cast(PublicSourceScope, scope),
+            scope,
             excerpt if scope == "wiki" else "",
             WikiUnitEvidence.from_record(value)
             if scope in {"wiki", "unavailable"}

@@ -60,6 +60,11 @@
       "url": "https://files.pythonhosted.org/packages/48/32/66b616976c5058d434ca2017979bfffd784888177b16b5038abcec93954a/arq-0.28.0-py3-none-any.whl",
       "version": "0.28.0"
     },
+    "ast-serialize": {
+      "sha256": "9f99786e0d62082a5b121b3437f3167562133711df22128de1e9886f57f0b226",
+      "url": "https://files.pythonhosted.org/packages/c5/fa/da311559dd3dae9af5825cf21660775a929b970f72e3786af3f2cd667944/ast_serialize-0.13.1-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "version": "0.13.1"
+    },
     "attrs": {
       "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
       "url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
@@ -156,9 +161,9 @@
       "version": "4.2.10"
     },
     "flake8": {
-      "sha256": "78480274a6d7289d9cb8eafeda241fac57d4ea687d26e32dfdca37b72cdeddad",
-      "url": "https://files.pythonhosted.org/packages/b5/d4/8e58a7221419bf8cb194f362ab26abf504c983135975e4c785fac0852886/flake8-7.4.1-py2.py3-none-any.whl",
-      "version": "7.4.1"
+      "sha256": "637ea1a443a78ed6ee461725cdf71ca93bc5cde0abf25436dbebdc3880b4e078",
+      "url": "https://files.pythonhosted.org/packages/5d/57/a3adc5f380f50ef3d01014cb9d3b8c17b25de9b89def20d559def4fc3c4e/flake8-7.5.0-py2.py3-none-any.whl",
+      "version": "7.5.0"
     },
     "frozenlist": {
       "sha256": "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2",
@@ -285,6 +290,11 @@
       "url": "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl",
       "version": "2.3.1"
     },
+    "isort": {
+      "sha256": "6eb3e714d64de6eba78ee29051f7fc80613c74e90c6f54f84082f59c429c0a0b",
+      "url": "https://files.pythonhosted.org/packages/7e/da/f97a4905cf8212c31d584f0222ae8b1deed391e42db910e8e908eb89002e/isort-9.0.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "9.0.2"
+    },
     "jiter": {
       "sha256": "def1f12b5cef4f53c30ec89d1644c6c5500b343f1ec5e9ac8010dad8c0a41d7b",
       "url": "https://files.pythonhosted.org/packages/d0/6a/8ec186d2307054a54a7656cb0fe1a186970f7b8740c08701874e3dffcf82/jiter-0.19.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
@@ -299,6 +309,11 @@
       "sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
       "url": "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl",
       "version": "2025.9.1"
+    },
+    "librt": {
+      "sha256": "de7dd4d3ec15cf15299cd30839773f58d6dc109a057cb2c797bb11fba478721b",
+      "url": "https://files.pythonhosted.org/packages/71/85/4d4525b1b84b85a9ed6113ee80e36853b8102cd6cfe902dc5de8e7280fe1/librt-0.17.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "0.17.0"
     },
     "license-expression": {
       "sha256": "421788fdcadb41f049d2dc934ce666626265aeccefddd25e162a26f23bcbf8a4",
@@ -346,9 +361,9 @@
       "version": "7.2.1"
     },
     "mypy": {
-      "sha256": "c49562d3d908fd49ed0938e5423daed8d407774a479b595b143a3d7f87cdae6a",
-      "url": "https://files.pythonhosted.org/packages/ab/26/c13c130f35ca8caa5f2ceab68a247775648fdcd6c9a18f158825f2bc2410/mypy-1.17.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-      "version": "1.17.1"
+      "sha256": "605d38296399a280a6cd59a9adcaa5d07559895b165b097ba38a5aa2dc9ea1ca",
+      "url": "https://files.pythonhosted.org/packages/22/fd/be32918eb98683e3c61358b8f79cef9b3e14ed44f63cb35755faf01b2560/mypy-2.5.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "2.5.0"
     },
     "mypy-extensions": {
       "sha256": "993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768",
@@ -501,9 +516,9 @@
       "version": "2.16.0"
     },
     "pyflakes": {
-      "sha256": "330ba92b8c1db2eb0b8f4068f6c58674e2649a99e334769aa50e3e9c5b11c23a",
-      "url": "https://files.pythonhosted.org/packages/44/b0/554d720d71083ccd24ba2f376c048544c073570e7bb18b34d769cef77f66/pyflakes-4.0.3-py2.py3-none-any.whl",
-      "version": "4.0.3"
+      "sha256": "b2e05e6bac8e49b67be2a6ffa63422c60f7193fc72e8180255907b41ec997dc1",
+      "url": "https://files.pythonhosted.org/packages/fd/52/98c9a0e4718abe887121279457bc7140115df22d714b7183880eb61e359f/pyflakes-4.1.0-py2.py3-none-any.whl",
+      "version": "4.1.0"
     },
     "pygithub": {
       "sha256": "23a0a5bca93baef082e03411bf0ce27204c32be8bfa7abc92fe4a3e132936df0",
@@ -616,9 +631,9 @@
       "version": "2026.9.1"
     },
     "ruff": {
-      "sha256": "cb6e8bf7b4f627548daa1b69283dac5a296bfe9ce856703b03130732e20ddfe2",
-      "url": "https://files.pythonhosted.org/packages/96/bc/058fe0aefc0fbf0d19614cb6d1a3e2c048f7dc77ca64957f33b12cfdc5ef/ruff-0.14.8-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-      "version": "0.14.8"
+      "sha256": "c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824",
+      "url": "https://files.pythonhosted.org/packages/7e/b2/8c90754ea9ee2adb2b91b2fcf9f38f5e2ca85b8f71c9dbc41f0c01c2fccb/ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "version": "0.17.8"
     },
     "smmap": {
       "sha256": "c106e05d5a61449cf6ba9a1e650227ecfb141590d2a98412103ff35d89fc7b2f",
@@ -766,15 +781,15 @@
       "version": "1.25.1"
     }
   },
-  "lock_sha256": "8bbdbd6a20c9688d032eab2e32c5dccef0a08f7e9773f9f33612ea7f278f9568",
+  "lock_sha256": "6d4ca80d8164046e70d80d6cc9cedd56c0b7632881454d901e8ec6835d115945",
   "platform": {
     "machine": "x86_64",
     "python": "3.14",
     "system": "Linux"
   },
-  "policy_sha256": "48abc35d06b65b7d38e5d56df550ee7b6ed59403797f6b929ea22104fa72377a",
+  "policy_sha256": "068d09c984c6f32f87382082fad254db2f015f0c62628b0e819474c6a30f2a6b",
   "profile": "ci",
-  "profile_policy_sha256": "c41754e33cf39f7aebb9f8986babc7bc8e123f1a2d7b5c250b736cca88acb1ce",
+  "profile_policy_sha256": "6ba013813d4141ac4733a1ce6436b3d042e09b237bde08f64164f06dc1882908",
   "qualification": "RESOLVED_ONLY",
   "resolver": {
     "name": "pip",

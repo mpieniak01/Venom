@@ -676,9 +676,11 @@ def test_failed_activation_preserves_local_model_with_vast_selected(
     monkeypatch.setattr(
         system_llm,
         "get_active_llm_runtime",
-        lambda settings=None: remote.runtime_override()
-        if settings is None
-        else SimpleNamespace(config_hash="candidate"),
+        lambda settings=None: (
+            remote.runtime_override()
+            if settings is None
+            else SimpleNamespace(config_hash="candidate")
+        ),
     )
     monkeypatch.setattr(
         system_llm.config_manager,

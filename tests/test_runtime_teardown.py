@@ -35,16 +35,18 @@ def test_systemd_owner_is_exact_and_explicit(tmp_path, monkeypatch, scope):
     monkeypatch.setattr(
         Path,
         "stat",
-        lambda path, **kw: SimpleNamespace(st_uid=stat(tmp_path).st_uid)
-        if str(path) == "/proc/42"
-        else stat(path, **kw),
+        lambda path, **kw: (
+            SimpleNamespace(st_uid=stat(tmp_path).st_uid)
+            if str(path) == "/proc/42"
+            else stat(path, **kw)
+        ),
     )
     monkeypatch.setattr(
         Path,
         "read_bytes",
-        lambda path: b"/opt/ollama\0serve"
-        if str(path) == "/proc/42/cmdline"
-        else read(path),
+        lambda path: (
+            b"/opt/ollama\0serve" if str(path) == "/proc/42/cmdline" else read(path)
+        ),
     )
     owner = rt._service(
         tmp_path,
@@ -558,9 +560,11 @@ def test_launch_cleanup_never_signals_foreign_identity(tmp_path, monkeypatch, mi
                 patch.setattr(
                     Path,
                     "stat",
-                    lambda path, **kw: SimpleNamespace(st_uid=os.getuid() + 1)
-                    if str(path) == f"/proc/{child.pid}"
-                    else original(path, **kw),
+                    lambda path, **kw: (
+                        SimpleNamespace(st_uid=os.getuid() + 1)
+                        if str(path) == f"/proc/{child.pid}"
+                        else original(path, **kw)
+                    ),
                 )
             patch.setattr(
                 rt.signal,

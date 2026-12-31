@@ -341,7 +341,6 @@ def _resolve_startup_runtime_params() -> dict[str, object]:
 
 
 def get_daemon() -> MultiRuntimeDaemon:
-    global _daemon
     if _daemon is None:
         raise RuntimeError("Daemon not initialized")
     return _daemon

@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
+from typing import TYPE_CHECKING, Any, AsyncIterator, Literal, Optional, TypeGuard
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -1227,7 +1227,7 @@ def _draft_truncated(data: Any) -> bool:
     return data.get("done") is True and data.get("done_reason") == "length"
 
 
-def _plain_native_response(data: Any) -> bool:
+def _plain_native_response(data: Any) -> TypeGuard[dict[str, Any]]:
     if not isinstance(data, dict) or data.get("error") is not None:
         return False
     message = data.get("message")
@@ -2215,15 +2215,10 @@ def _with_studio_truncation_retry(
             and not replace(reply, restrictions=frozenset()).requires_complete_draft
         )
     ):
-        return cast(
-            QualifiedReply,
-            replace(
-                reply,
-                hint=" ".join(
-                    filter(None, (reply.hint, _STUDIO_ORDINARY_DRAFT_POLICY))
-                ),
-                retry_truncated=True,
-            ),
+        return replace(
+            reply,
+            hint=" ".join(filter(None, (reply.hint, _STUDIO_ORDINARY_DRAFT_POLICY))),
+            retry_truncated=True,
         )
     return reply
 
@@ -2457,7 +2452,7 @@ def _studio_options_contract(
 def _short_dialogue_contract(
     reply: QualifiedReply,
     content: str,
-    short_dialogue: str,
+    short_dialogue: Literal["action", "question"],
     count: int | None,
 ) -> QualifiedReply:
     instructions = {

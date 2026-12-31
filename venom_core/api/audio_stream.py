@@ -2804,11 +2804,14 @@ class AudioStreamHandler:
             normalize_started_at = time.perf_counter()
             audio, sample_rate = self._load_wav_int16(wav_path)
             # A tap or digital silence should never be amplified and sent to Omni.
-            if self.active_connections.get(connection_id, {}).get(
-                "detect_empty_input"
-            ) and (
-                audio.size < sample_rate * MIN_VOICE_SESSION_DURATION_SEC
-                or np.max(np.abs(audio.astype(np.int32)), initial=0) <= 16
+            connection = self.active_connections.get(connection_id)
+            if (
+                connection is not None
+                and connection.get("detect_empty_input")
+                and (
+                    audio.size < sample_rate * MIN_VOICE_SESSION_DURATION_SEC
+                    or np.max(np.abs(audio.astype(np.int32)), initial=0) <= 16
+                )
             ):
                 await self._send_json(
                     connection_id, {"type": "complete", "status": "no_transcript"}

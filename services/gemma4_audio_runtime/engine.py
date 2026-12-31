@@ -6,7 +6,11 @@ the 217B transition. Will be removed in Phase 7 (Faza 7 cleanup).
 
 from __future__ import annotations
 
-from services.multi_runtime.engine import DaemonParams, InferenceError, ModelLoadError
+from services.multi_runtime.engine import (
+    DaemonParams,
+    InferenceError,
+    ModelLoadError,
+)
 from services.multi_runtime.engine import MultiRuntimeDaemon as Gemma4Daemon
 from services.multi_runtime.engine import MultiRuntimeEngine as Gemma4AudioEngine
 from services.multi_runtime.engine import (

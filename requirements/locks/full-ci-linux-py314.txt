@@ -1,7 +1,7 @@
 # Frozen release artifacts validated against official PyPI dependency metadata.
 # Profile: full-ci; target: Linux x86_64 / Python 3.14.8
-# Profile policy SHA256: 8899ffa58613c89a41b2b0859ea2cd3cce31f4d255d22f39e7b10d38aed8e2a8
-# Policy SHA256: 48abc35d06b65b7d38e5d56df550ee7b6ed59403797f6b929ea22104fa72377a
+# Profile policy SHA256: 13315ad82f736bc8855c194c22d6ffb499cd14bd9190e57d99799658e31e286d
+# Policy SHA256: 068d09c984c6f32f87382082fad254db2f015f0c62628b0e819474c6a30f2a6b
 # Artifact hashes pin this platform; other platforms need separate qualification.
 --index-url https://pypi.org/simple
 accelerate==1.15.0 \
@@ -30,6 +30,8 @@ apscheduler==3.11.3 \
     --hash=sha256:bbeb2ec02d23d3c06a6c07ed7f0f3939ada6680eb121fae809a69bb42c537a30
 arq==0.28.0 \
     --hash=sha256:b1696bf5614d60f4172a2c0cbdc177e23ba03a5eb9acc29bd8181f4ea71fff94
+ast-serialize==0.13.1 \
+    --hash=sha256:9f99786e0d62082a5b121b3437f3167562133711df22128de1e9886f57f0b226
 asyncssh==2.24.1 \
     --hash=sha256:fc560b4f43be0f0c602d184783e5e3876f5d24d933a25359d86e5a50a5f46fe5
 attrs==26.1.0 \
@@ -104,8 +106,8 @@ faster-whisper==1.2.1 \
     --hash=sha256:79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7
 filelock==4.2.10 \
     --hash=sha256:9479aaeb4db20b5a53e3da28493edd24720b66b8a0b84030aa56ccdf243d6857
-flake8==7.4.1 \
-    --hash=sha256:78480274a6d7289d9cb8eafeda241fac57d4ea687d26e32dfdca37b72cdeddad
+flake8==7.5.0 \
+    --hash=sha256:637ea1a443a78ed6ee461725cdf71ca93bc5cde0abf25436dbebdc3880b4e078
 flatbuffers==25.12.19 \
     --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
 frozenlist==1.8.0 \
@@ -164,6 +166,8 @@ iniconfig==2.3.1 \
     --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
 invoke==3.0.3 \
     --hash=sha256:f11327165e5cbb89b2ad1d88d3292b5113332c43b8553b494da435d6ec6f5053
+isort==9.0.2 \
+    --hash=sha256:6eb3e714d64de6eba78ee29051f7fc80613c74e90c6f54f84082f59c429c0a0b
 jinja2==3.1.6 \
     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
 jiter==0.19.0 \
@@ -182,6 +186,8 @@ lance-namespace-urllib3-client==0.13.0 \
     --hash=sha256:fb361eb4f6c7f2d1f9e92809609657b73e38241393e9c4516e12d6b6ee643a0a
 lancedb==0.25.3 \
     --hash=sha256:3035665fb8e4aaff8dff2602747cc77aeba6bc39f1a95345abc3275c97a044cb
+librt==0.17.0 \
+    --hash=sha256:de7dd4d3ec15cf15299cd30839773f58d6dc109a057cb2c797bb11fba478721b
 license-expression==30.4.4 \
     --hash=sha256:421788fdcadb41f049d2dc934ce666626265aeccefddd25e162a26f23bcbf8a4
 loguru==0.7.3 \
@@ -220,8 +226,8 @@ mss==10.2.0 \
     --hash=sha256:e79f428899280e7e64e38365b5bfed683851ebea807eeaeadaf06eb8e0d67197
 multidict==7.2.1 \
     --hash=sha256:822a7fcd33f6922b650e1b26594f09d53c5d011fe655fea7ded27b2728ce2a1b
-mypy==1.17.1 \
-    --hash=sha256:c49562d3d908fd49ed0938e5423daed8d407774a479b595b143a3d7f87cdae6a
+mypy==2.5.0 \
+    --hash=sha256:605d38296399a280a6cd59a9adcaa5d07559895b165b097ba38a5aa2dc9ea1ca
 mypy-extensions==1.2.0 \
     --hash=sha256:993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768
 narwhals==2.28.0 \
@@ -336,8 +342,8 @@ pydantic-core==2.50.5 \
     --hash=sha256:88b543705849d0c59343f97c38296dbf59eb7b3c9565bd4fe1ed638ba38da5ed
 pydantic-settings==2.16.0 \
     --hash=sha256:7e73acf7f61936a15e5a3b6eedaea29f133357faf7272f2607ba479b049dd7f2
-pyflakes==4.0.3 \
-    --hash=sha256:330ba92b8c1db2eb0b8f4068f6c58674e2649a99e334769aa50e3e9c5b11c23a
+pyflakes==4.1.0 \
+    --hash=sha256:b2e05e6bac8e49b67be2a6ffa63422c60f7193fc72e8180255907b41ec997dc1
 pygetwindow==0.0.9 \
     --hash=sha256:17894355e7d2b305cd832d717708384017c1698a90ce24f6f7fbf0242dd0a688
 pygithub==2.8.1 \
@@ -412,8 +418,8 @@ rich==13.9.4 \
     --hash=sha256:6049d5e6ec054bf2779ab3358186963bac2ea89175919d699e378b99738c2a90
 rpds-py==2026.9.1 \
     --hash=sha256:eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
-ruff==0.14.8 \
-    --hash=sha256:cb6e8bf7b4f627548daa1b69283dac5a296bfe9ce856703b03130732e20ddfe2
+ruff==0.17.8 \
+    --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824
 safetensors==0.8.0 \
     --hash=sha256:fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774
 scikit-learn==1.9.1 \

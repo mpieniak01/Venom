@@ -46,7 +46,7 @@ repos:
         files: ^(config/testing/test_catalog\.json|config/pytest-groups/[^/]+\.txt|scripts/sync_pytest_groups_from_catalog\.py)$
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
       - id: trailing-whitespace
@@ -64,16 +64,18 @@ repos:
       - id: debug-statements  # opcjonalnie
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.8
+    rev: v0.17.8
     hooks:
       - id: ruff-check       # lint + autofix
         args: ["--fix"]
         types_or: [python, pyi]
       - id: ruff-format      # formatowanie (np. czyszczenie whitespace, docstrings, styl)
+        # Keep parenthesized exception tuples while lint targets Python 3.14.
+        args: ["--target-version", "py313"]
         types_or: [python, pyi]
 
   - repo: https://github.com/pycqa/isort
-    rev: 5.12.0
+    rev: 9.0.2
     hooks:
       - id: isort
         args: ["--profile", "black"]

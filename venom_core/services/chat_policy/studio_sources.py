@@ -89,7 +89,7 @@ def combine_wikipedia_reads(
 
 def _bounded_wiki_excerpt(articles: Iterable[str]) -> str:
     remaining = MAX_PUBLIC_EXCERPT_CHARS
-    retained = []
+    retained: list[tuple[str, str]] = []
     for article in articles:
         numbered = f"[{len(retained) + 1}]" + article[article.index("]") + 1 :]
         header_match = _WIKI_ARTICLE.match(numbered)

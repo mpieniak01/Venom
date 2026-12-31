@@ -710,8 +710,9 @@ def test_isolated_preserves_payload_and_receipts(configured, monkeypatch, failur
     monkeypatch.setattr(
         remote_provider_control,
         "enabled",
-        lambda server, *args, **kwargs: server != vast_chat_runtime.SERVER
-        and enabled(server, *args, **kwargs),
+        lambda server, *args, **kwargs: (
+            server != vast_chat_runtime.SERVER and enabled(server, *args, **kwargs)
+        ),
     )
     monkeypatch.setattr(SETTINGS, "SIMPLE_MODE_SYSTEM_PROMPT", "never in isolated call")
     args = _isolated_args()

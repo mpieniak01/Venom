@@ -43,7 +43,9 @@ from venom_core.config import SETTINGS
 from venom_core.core.environment_policy import ensure_data_mutation_allowed
 from venom_core.memory.lessons_store import LessonsStore
 from venom_core.services.config_manager import config_manager as _config_manager
-from venom_core.services.memory_graph_service import MemoryGraphPayloadOptions
+from venom_core.services.memory_graph_service import (
+    MemoryGraphPayloadOptions,
+)
 from venom_core.services.memory_graph_service import (
     build_ingest_metadata as _build_ingest_metadata_svc,
 )

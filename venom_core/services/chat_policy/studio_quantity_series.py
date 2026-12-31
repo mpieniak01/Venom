@@ -470,7 +470,9 @@ def _series_plan(state: _Series) -> StudioCalculation:
         return StudioCalculation(
             f"({_number(left)}+{_number(right)})/2",
             None,
-            lambda result: f"Środkowe wartości: {_show(left)} i {_show(right)}. Mediana: {result}.",
+            lambda result: (
+                f"Środkowe wartości: {_show(left)} i {_show(right)}. Mediana: {result}."
+            ),
         )
     expression = " + ".join(_number(value) for value in values)
     if state.operation is _Operation.MINUTE_TOTAL:
@@ -478,7 +480,9 @@ def _series_plan(state: _Series) -> StudioCalculation:
             return StudioCalculation(
                 f"({expression})/60",
                 "min",
-                lambda result: f"Suma: {_show(sum(values, Decimal(0)))} sekund, czyli {result}.",
+                lambda result: (
+                    f"Suma: {_show(sum(values, Decimal(0)))} sekund, czyli {result}."
+                ),
             )
         return StudioCalculation(expression, "min", lambda result: f"Suma: {result}.")
     prefix = f"Średnia z {len(values)} pomiarów"
@@ -746,7 +750,9 @@ def _render_session_counts(
         return StudioCalculation(
             f"{report.passed}+{report.pending}",
             None,
-            lambda result: f"{report.passed} {passed_label} i {report.pending} {pending_label}. Łącznie {result}.",
+            lambda result: (
+                f"{report.passed} {passed_label} i {report.pending} {pending_label}. Łącznie {result}."
+            ),
         )
     before, after = (row.passed for row in rows.values())
     scope = "obu sesji" if "pierwszej" in rows else "obu stanowisk"

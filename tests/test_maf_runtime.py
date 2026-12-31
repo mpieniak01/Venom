@@ -1134,8 +1134,9 @@ async def test_transport_rechecks_enablement_after_initial_validation(
 
     requests = []
     model = service(
-        lambda request: requests.append(request)
-        or httpx.Response(200, json=completion())
+        lambda request: (
+            requests.append(request) or httpx.Response(200, json=completion())
+        )
     )
     model.operator_provider = "openai"
 

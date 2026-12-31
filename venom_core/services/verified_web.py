@@ -265,7 +265,9 @@ def _parse_rss(data: bytearray, *, truncated: bool) -> ElementTree.Element | Non
         return None
     if not truncated:
         return ElementTree.fromstring(payload)
-    parser = ElementTree.XMLPullParser(events=("start", "end"))
+    parser: ElementTree.XMLPullParser[ElementTree.Element] = ElementTree.XMLPullParser(
+        events=("start", "end")
+    )
     parser.feed(payload)
     # Keep only complete channel items when the byte limit cuts off the document.
     root = ElementTree.Element("rss")

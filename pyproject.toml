@@ -20,6 +20,10 @@ extend-exclude = [
   ".git",
 ]
 
+[tool.ruff.lint]
+# Preserve the existing lint policy across Ruff default-rule changes.
+select = ["E4", "E7", "E9", "F"]
+
 [tool.isort]
 profile = "black"
 skip = [
@@ -71,7 +75,6 @@ module = [
     "onnxruntime",
     "onnxruntime_genai",
     "transformers",
-    "pypandoc",
     "pypdf",
     "pytesseract",
     "radon.visitors",

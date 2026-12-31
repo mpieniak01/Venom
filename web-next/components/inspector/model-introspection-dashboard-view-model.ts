@@ -402,95 +402,6 @@ function resolveGroundingFromScore(score: number | null): RagFocusGrounding {
   return "weak";
 }
 
-function buildFallbackRagEntities(
-  snapshot: IntrospectionSnapshot | null,
-): Array<{ id: string; label: string; kind: string }> {
-  const graphNodes = snapshot?.graph?.nodes ?? [];
-  const filteredNodes = graphNodes.filter((node) => node.id !== "runtime");
-  return filteredNodes.slice(0, 6).map((node) => ({
-    id: node.id,
-    label: node.label,
-    kind: node.kind,
-  }));
-}
-
-function buildFallbackRagEvidence(args: {
-  entities: Array<{ id: string; label: string; kind: string }>;
-  snapshot: IntrospectionSnapshot | null;
-}): Array<{ id: string; from: string; to: string; label: string }> {
-  const { entities, snapshot } = args;
-  const entityIds = new Set(entities.map((entity) => entity.id));
-  const graphEdges = snapshot?.graph?.edges ?? [];
-  const selectedEdges = graphEdges
-    .filter((edge) => entityIds.has(edge.from) || entityIds.has(edge.to))
-    .slice(0, 8)
-    .map((edge, index) => ({
-      id: `edge:${index + 1}`,
-      from: edge.from,
-      to: edge.to,
-      label: edge.label,
-    }));
-
-  if (selectedEdges.length > 0) {
-    return selectedEdges;
-  }
-
-  return entities.slice(0, 4).map((entity, index) => ({
-    id: `edge:${index + 1}`,
-    from: "query",
-    to: entity.id,
-    label: entity.kind === "reuse" ? "retrieval source" : "context signal",
-  }));
-}
-
-function resolveRagFocusGrounding(args: {
-  entitiesCount: number;
-  evidenceCount: number;
-  analysisStatus: string | undefined;
-  analysisProcess: AnalysisProcessTrace | null;
-}): RagFocusGrounding {
-  const { entitiesCount, evidenceCount, analysisStatus, analysisProcess } = args;
-  if (analysisStatus !== "completed") {
-    return "unknown";
-  }
-  if (entitiesCount === 0) {
-    return "weak";
-  }
-  const ratio = evidenceCount / Math.max(1, entitiesCount);
-  const contextBoost = analysisProcess?.context_preview_truncated === false ? 0.15 : 0;
-  const truncationPenalty = analysisProcess?.response_truncated ? -0.2 : 0;
-  return resolveGroundingFromScore(Math.max(0, Math.min(1, ratio + contextBoost + truncationPenalty)));
-}
-
-function resolveRagFocusActiveEntities(args: {
-  entityIds: string[];
-  evidenceEdges: Array<{ from: string; to: string; label: string }>;
-  analysisStatus: string | undefined;
-  hasFirstChunk: boolean;
-}): string[] {
-  const { entityIds, evidenceEdges, analysisStatus, hasFirstChunk } = args;
-  if (analysisStatus === "completed") {
-    const activeSet = new Set<string>();
-    for (const edge of evidenceEdges) {
-      if (entityIds.includes(edge.from)) {
-        activeSet.add(edge.from);
-      }
-      if (entityIds.includes(edge.to)) {
-        activeSet.add(edge.to);
-      }
-    }
-    if (activeSet.size > 0) {
-      return Array.from(activeSet);
-    }
-    return entityIds.slice(0, 3);
-  }
-  if (analysisStatus === "running") {
-    const runningCount = hasFirstChunk ? 3 : 2;
-    return entityIds.slice(0, runningCount);
-  }
-  return [];
-}
-
 export function getRagGroundingTone(grounding: RagFocusGrounding): BadgeTone {
   if (grounding === "strong") {
     return "success";
@@ -890,16 +801,15 @@ export function buildRagFocusModel(args: {
     chunkCount,
     analysisTimeline,
     analysisProcess,
-    snapshot,
     ragFocusPayload,
   } = args;
   const query = (ragFocusPayload?.query || analysisPrompt || "").trim();
-  if (!query) {
+  if (!query || ragFocusPayload?.source !== "runtime_trace") {
     return null;
   }
   const source = String(ragFocusPayload?.source || "graph_fallback");
 
-  const payloadEntities =
+  const entities =
     ragFocusPayload?.entities
       ?.filter((entity) => Boolean(entity.id) && Boolean(entity.label))
       .map((entity) => ({
@@ -907,8 +817,7 @@ export function buildRagFocusModel(args: {
         label: String(entity.label),
         kind: String(entity.kind || "entity"),
       })) ?? [];
-  const entities = payloadEntities.length > 0 ? payloadEntities : buildFallbackRagEntities(snapshot);
-  const payloadEvidence =
+  const evidenceEdges =
     ragFocusPayload?.evidence_edges
       ?.filter((edge) => Boolean(edge.from) && Boolean(edge.to))
       .map((edge, index) => ({
@@ -917,23 +826,12 @@ export function buildRagFocusModel(args: {
         to: String(edge.to),
         label: String(edge.label || "evidence"),
       })) ?? [];
-  const evidenceEdges =
-    payloadEvidence.length > 0
-      ? payloadEvidence
-      : buildFallbackRagEvidence({ entities, snapshot });
-
   const entityIds = entities.map((entity) => entity.id);
   const timelineIds = new Set(analysisTimeline.map((step) => step.id));
   const hasFirstChunk = timelineIds.has("first_chunk") || chunkCount > 0;
   const activeEntityIds =
     ragFocusPayload?.active_entity_ids?.filter((id) => entityIds.includes(id)) ??
-    resolveRagFocusActiveEntities({
-      entityIds,
-      evidenceEdges,
-      analysisStatus,
-      hasFirstChunk,
-    });
-
+    [];
   const answerEvidenceLinks =
     ragFocusPayload?.answer_evidence_links
       ?.filter((link) => Boolean(link.fragment))
@@ -962,7 +860,7 @@ export function buildRagFocusModel(args: {
       step.action === "context_preview" || step.action === "prompt_trim",
     ) || timelineIds.has("stream_opened");
   const answerGroundedDone =
-    analysisStatus === "completed" && timelineIds.has("response_finalized");
+    analysisStatus === "completed" && answerEvidenceLinks.length > 0;
 
   const steps = [
     {
@@ -1016,14 +914,7 @@ export function buildRagFocusModel(args: {
     })),
     answerEvidenceLinks,
     activeEntityIds,
-    grounding:
-      groundingFromPayload ??
-      resolveRagFocusGrounding({
-        entitiesCount: entities.length,
-        evidenceCount: evidenceEdges.length,
-        analysisStatus,
-        analysisProcess,
-      }),
+    grounding: groundingFromPayload ?? "unknown",
     steps,
   };
 }

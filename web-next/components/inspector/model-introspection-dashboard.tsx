@@ -2,21 +2,22 @@
 
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Brain, Loader2, Radar, RefreshCcw } from "lucide-react";
+import { Brain, Loader2, Radar } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import { SectionHeading } from "@/components/ui/section-heading";
+import { IntrospectionHeader, Overview, RuntimeInfo, type InspectorTab } from "./model-introspection-overview";
+import { IntrospectionTokens } from "./model-introspection-tokens";
+import { IntrospectionHistory } from "./model-introspection-history";
+import { useIntrospectionLabels } from "./model-introspection-labels";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useModelIntrospectionMechanism } from "@/components/inspector/model-introspection-mechanism";
 import type {
   AnalysisTimelineEntry,
-  AnalysisLayerInternalsPayload,
   BadgeTone,
   GraphNodeDetails,
   IntrospectionSnapshot,
-  ModelArchitectureGraphReadiness,
   SnapshotComparison,
 } from "@/components/inspector/model-introspection-dashboard-types";
 import {
@@ -26,12 +27,8 @@ import {
   buildLogitLensModel,
   buildSaliencyModel,
   buildRagFocusModel,
-  computeAnalysisProgress,
-  formatCount,
-  getAnalysisPhase,
   getAnswerStatusLabel,
   getAnswerTone,
-  getOrbSubtitle,
   getTypeHintText,
   resolveSelectedGraphNodeDetails,
   splitAnswerHighlights,
@@ -39,8 +36,6 @@ import {
 import { useModelIntrospectionSnapshot } from "@/components/inspector/use-model-introspection-snapshot";
 import { useModelIntrospectionAnalysisStream } from "@/components/inspector/use-model-introspection-analysis-stream";
 import {
-  AnalysisInputPanel,
-  AnalysisOrbPanel,
   AttentionPanel,
   LogitLensPanel,
   SaliencyPanel,
@@ -113,18 +108,6 @@ type DashboardRuntimeInternalsContext = {
   saliencyStepMarker: ResultStepMarker | null;
 };
 
-function getArchitectureReadinessTone(
-  status: ModelArchitectureGraphReadiness["status"],
-): BadgeTone {
-  if (status === "available") {
-    return "success";
-  }
-  if (status === "partial") {
-    return "warning";
-  }
-  return "neutral";
-}
-
 function deriveDashboardRuntimeInternalsContext(args: {
   analysisResult: ReturnType<typeof useModelIntrospectionAnalysisStream>["analysisResult"];
   snapshot: IntrospectionSnapshot | null;
@@ -150,8 +133,7 @@ function deriveDashboardRuntimeInternalsContext(args: {
   ).toLowerCase();
   const isOllamaLiteRuntime =
     args.introspectionLevel === "lite" &&
-    runtimeProviderNormalized === "ollama" &&
-    args.logitLens?.source === "probe_lite";
+    runtimeProviderNormalized === "ollama";
   const logitLensTitle = isOllamaLiteRuntime
     ? args.t("inspector.modelIntrospection.dashboard.results.logitLens.titleLite")
     : args.t("inspector.modelIntrospection.dashboard.results.logitLens.title");
@@ -162,6 +144,7 @@ function deriveDashboardRuntimeInternalsContext(args: {
     (row) => row.availabilityClass === "proxy_ok",
   );
   const internalsProcessing = args.analysisLoading || args.analysisStreaming;
+  const marker = (name: string) => resolveResultStepMarker(name, args.analysisTimeline, internalsProcessing);
   return {
     allInternalsUnavailable,
     anyInternalsAvailable,
@@ -172,18 +155,12 @@ function deriveDashboardRuntimeInternalsContext(args: {
     proxyInternalsRows,
     availableInternalsCount,
     internalsProcessing,
-    ragStepMarker: resolveResultStepMarker("request_ready", args.analysisTimeline),
-    responseStepMarker: resolveResultStepMarker(
-      "response_finalized",
-      args.analysisTimeline,
-    ),
-    snapshotStepMarker: resolveResultStepMarker("snapshot_after", args.analysisTimeline),
-    logitStepMarker: resolveResultStepMarker("logit_lens_probe", args.analysisTimeline),
-    attentionStepMarker: resolveResultStepMarker(
-      "attention_probe",
-      args.analysisTimeline,
-    ),
-    saliencyStepMarker: resolveResultStepMarker("saliency_probe", args.analysisTimeline),
+    ragStepMarker: marker("request_ready"),
+    responseStepMarker: marker("response_finalized"),
+    snapshotStepMarker: marker("snapshot_after"),
+    logitStepMarker: marker("logit_lens_probe"),
+    attentionStepMarker: marker("attention_probe"),
+    saliencyStepMarker: marker("saliency_probe"),
   };
 }
 type ResultStepTone = "success" | "warning" | "neutral" | "danger";
@@ -202,40 +179,10 @@ type ResultStepDef = {
   timelineIds: readonly string[];
 };
 
-type SnapshotLoadingPanelProps = Readonly<{
-  snapshot: IntrospectionSnapshot | null;
-  loading: boolean;
-  t: (key: string) => string;
-}>;
-
 type SnapshotErrorPanelProps = Readonly<{
   error: string | null;
   t: (key: string) => string;
 }>;
-
-function SnapshotLoadingPanel({
-  snapshot,
-  loading,
-  t,
-}: SnapshotLoadingPanelProps) {
-  if (snapshot || !loading) {
-    return null;
-  }
-  return (
-    <Panel
-      eyebrow="// loading"
-      title={t("inspector.modelIntrospection.dashboard.loading.title")}
-      description={t("inspector.modelIntrospection.dashboard.loading.description")}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="neutral">read-only</Badge>
-        <Badge tone="neutral">brain reuse</Badge>
-        <Badge tone="neutral">diagnostics reuse</Badge>
-        <Badge tone="neutral">packages probe</Badge>
-      </div>
-    </Panel>
-  );
-}
 
 function SnapshotErrorPanel({ error, t }: SnapshotErrorPanelProps) {
   if (!error) {
@@ -279,116 +226,6 @@ function InternalsNoticeCard({
         {extraBadge ? <Badge tone="neutral">{extraBadge}</Badge> : null}
       </div>
     </div>
-  );
-}
-
-type TechnicalLayerPanelProps = Readonly<{
-  snapshot: IntrospectionSnapshot | null;
-  graphLayerOpen: boolean;
-  analysisActive: boolean;
-  architectureGraphReadiness: ModelArchitectureGraphReadiness;
-  analysisLayerInternalsPayload: AnalysisLayerInternalsPayload | null;
-  selectedGraphNodeIdEffective: string | null;
-  selectedGraphNode: { id: string; label: string; kind: string; status: string } | null;
-  selectedGraphNodeDetails: GraphNodeDetails | null;
-  selectedGraphTypeHint: string;
-  onToggleGraphLayer: () => void;
-  onSelectGraphNode: (id: string | null) => void;
-  t: (key: string) => string;
-}>;
-
-function TechnicalLayerPanel({
-  snapshot,
-  graphLayerOpen,
-  analysisActive,
-  architectureGraphReadiness,
-  analysisLayerInternalsPayload,
-  selectedGraphNodeIdEffective,
-  selectedGraphNode,
-  selectedGraphNodeDetails,
-  selectedGraphTypeHint,
-  onToggleGraphLayer,
-  onSelectGraphNode,
-  t,
-}: TechnicalLayerPanelProps) {
-  if (!snapshot) {
-    return null;
-  }
-  return (
-    <Panel
-      eyebrow="// technical"
-      title={t("inspector.modelIntrospection.dashboard.graph.layerTitle")}
-      description={t("inspector.modelIntrospection.dashboard.graph.layerDescription")}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="neutral">nodes {formatCount(snapshot.graph?.summary.nodes ?? 0)}</Badge>
-        <Badge tone="neutral">edges {formatCount(snapshot.graph?.summary.edges ?? 0)}</Badge>
-        <Badge tone={snapshot.runtime_drift.drift_detected ? "warning" : "success"}>
-          drift {snapshot.runtime_drift.drift_detected ? "present" : "clean"}
-        </Badge>
-      </div>
-      <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={getArchitectureReadinessTone(architectureGraphReadiness.status)}>
-            model graph {architectureGraphReadiness.status}
-          </Badge>
-          <Badge tone="neutral">
-            payload {architectureGraphReadiness.hasArchitecturePayload ? "present" : "missing"}
-          </Badge>
-          <Badge tone="neutral">fidelity {architectureGraphReadiness.fidelity}</Badge>
-          <Badge tone="neutral">
-            source {architectureGraphReadiness.source}
-          </Badge>
-          <Badge tone="neutral">layers {formatCount(architectureGraphReadiness.layerCount)}</Badge>
-          <Badge tone="neutral">blocks {formatCount(architectureGraphReadiness.blockCount)}</Badge>
-        </div>
-        <p className="mt-2 text-sm text-cyan-50/90">
-          {architectureGraphReadiness.recommendedNextStep}
-        </p>
-        {architectureGraphReadiness.missingSignals.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {architectureGraphReadiness.missingSignals.map((signal) => (
-              <Badge key={signal} tone="neutral">
-                {signal}
-              </Badge>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {snapshot.architecture_graph ? (
-        <div className="mt-4">
-      <ArchitectureGraphPanel
-        snapshot={snapshot}
-        readiness={architectureGraphReadiness}
-        layerInternalsPayload={analysisLayerInternalsPayload}
-        title={t("inspector.modelIntrospection.dashboard.graph.architectureTitle")}
-        description={t("inspector.modelIntrospection.dashboard.graph.architectureDescription")}
-      />
-        </div>
-      ) : null}
-      <div className="console-box mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
-        <Button variant="ghost" onClick={onToggleGraphLayer}>
-          {graphLayerOpen
-            ? t("inspector.modelIntrospection.dashboard.graph.hideLayer")
-            : t("inspector.modelIntrospection.dashboard.graph.showLayer")}
-        </Button>
-      </div>
-      {graphLayerOpen ? (
-        <div className="mt-3">
-          <GraphPanel
-            snapshot={snapshot}
-            analysisActive={analysisActive}
-            selectedGraphNodeId={selectedGraphNodeIdEffective}
-            onSelectGraphNode={onSelectGraphNode}
-            selectedGraphNode={selectedGraphNode}
-            selectedGraphNodeDetails={selectedGraphNodeDetails}
-            typeHintText={selectedGraphTypeHint}
-            title={t("inspector.modelIntrospection.dashboard.graph.title")}
-            description={t("inspector.modelIntrospection.dashboard.graph.description")}
-          />
-        </div>
-      ) : null}
-    </Panel>
   );
 }
 
@@ -578,16 +415,19 @@ function resolveResultStepStatus(args: Readonly<{
 function resolveResultStepMarker(
   stepKey: string,
   timeline: AnalysisTimelineEntry[],
+  running: boolean,
 ): ResultStepMarker | null {
   const def = RESULT_STEP_DEFS.find((item) => item.key === stepKey);
   if (!def) return null;
   const matches = timeline.filter((entry) => def.timelineIds.includes(entry.id));
+  if (!running && matches.length === 0) return null;
   const hasFailed = matches.some((entry) => entry.status === "failed");
   const hasRunning = matches.some((entry) => entry.status === "running");
   const hasDone = matches.some((entry) => entry.status === "done");
   const status = resolveResultStepStatus({ hasFailed, hasRunning, hasDone });
+  if (!running && (status === "pending" || status === "running")) return null;
   return {
-    number: def.number,
+    number: matches.length ? timeline.indexOf(matches[0]) + 1 : def.number,
     key: def.key,
     labelKey: def.labelKey,
     status,
@@ -926,7 +766,6 @@ function useDashboardDerivedState(args: {
   snapshot: IntrospectionSnapshot | null;
   t: (key: string, replacements?: Record<string, string | number>) => string;
   analysisResult: ReturnType<typeof useModelIntrospectionAnalysisStream>["analysisResult"];
-  analysisLoading: boolean;
   analysisPrompt: string;
   analysisMechanismEnabled: boolean;
   selectedGraphNodeId: string | null;
@@ -935,14 +774,13 @@ function useDashboardDerivedState(args: {
     snapshot,
     t,
     analysisResult,
-    analysisLoading,
     analysisPrompt,
     analysisMechanismEnabled,
     selectedGraphNodeId,
   } = args;
   const analysisVisible = Boolean(analysisResult?.analysis);
   const analysisRunning = analysisResult?.status === "running";
-  const analysisActive = analysisResult?.status === "running";
+  const analysisActive = analysisRunning;
   const analysisCompleted = analysisResult?.status === "completed" && analysisVisible;
   const refreshedSnapshot = analysisResult?.snapshot_after ?? snapshot;
   const analysisComparison = useMemo(() => {
@@ -965,29 +803,8 @@ function useDashboardDerivedState(args: {
   const analysisProcess = analysisResult?.analysis?.process ?? null;
   const analysisTimelineStepCount =
     analysisResult?.analysis?.timeline_step_count ?? analysisTimeline.length;
-  const analysisTimelineFirstChunk =
-    analysisTimeline.find((entry) => entry.id === "first_chunk") ?? null;
-  const analysisTimelineProgress = analysisTimeline.reduce((current, entry) => {
-    if (typeof entry.progress !== "number") {
-      return current;
-    }
-    return Math.max(current, entry.progress);
-  }, 0);
-  const analysisFirstChunkMs =
-    analysisProcess?.first_chunk_ms ??
-    analysisTimelineFirstChunk?.at_ms ??
-    analysisResult?.analysis?.response_received_ms ??
-    null;
   const analysisStepCount = analysisTimelineStepCount;
-  const analysisTraceId = analysisProcess?.request_id ?? null;
   const analysisStreaming = analysisRunning && analysisVisible;
-  const analysisPhase = getAnalysisPhase({
-    analysisVisible,
-    analysisLoading,
-    analysisStatus: analysisResult?.status,
-    firstChunkMs: analysisFirstChunkMs,
-    chunkCount: analysisResult?.analysis?.chunk_count ?? 0,
-  });
   const analysisAnswerTone = getAnswerTone(analysisResponse, analysisVisible);
   const answerStatusLabel = getAnswerStatusLabel({
     response: analysisResponse,
@@ -1099,20 +916,6 @@ function useDashboardDerivedState(args: {
     partial: operatorConclusion?.partial,
     t,
   });
-  const availablePackages = snapshot?.available_packages.length ?? 0;
-  const missingPackages = snapshot?.missing_packages.length ?? 0;
-  const totalPackages = availablePackages + missingPackages;
-  const packageCoverage = totalPackages > 0 ? (availablePackages / totalPackages) * 100 : 0;
-  const analysisProgress = computeAnalysisProgress({
-    analysisVisible,
-    analysisTimelineProgress,
-    analysisStepCount,
-    chunkCount: analysisResult?.analysis?.chunk_count ?? 0,
-    firstChunkMs: analysisFirstChunkMs,
-    elapsedMs: analysisResult?.analysis?.elapsed_ms ?? 0,
-    analysisStatus: analysisResult?.status,
-  });
-  const visualMetrics = { packageCoverage, analysisProgress };
   const selectedGraphNodeIdEffective = useMemo(
     () =>
       resolveSelectedGraphNodeIdEffective({
@@ -1162,11 +965,8 @@ function useDashboardDerivedState(args: {
     analysisHighlights,
     analysisTimeline,
     analysisProcess,
-    analysisFirstChunkMs,
     analysisStepCount,
-    analysisTraceId,
     analysisStreaming,
-    analysisPhase,
     analysisAnswerTone,
     answerStatusLabel,
     ragFocus,
@@ -1188,7 +988,6 @@ function useDashboardDerivedState(args: {
     generationProfile,
     runTrends,
     operatorChecklist,
-    visualMetrics,
     architectureGraphReadiness,
     selectedGraphNodeIdEffective,
     selectedGraphNode,
@@ -1200,9 +999,9 @@ function useDashboardDerivedState(args: {
 export function ModelIntrospectionDashboard() {
   const t = useTranslation();
   const { enabled: analysisMechanismEnabled } = useModelIntrospectionMechanism();
-  const { snapshot, loading, error, loadSnapshot } = useModelIntrospectionSnapshot({
-    autoLoad: false,
-  });
+  const labels = useIntrospectionLabels();
+  const [tab, setTab] = useState<InspectorTab>("analysis");
+  const { snapshot, loading, error, loadSnapshot } = useModelIntrospectionSnapshot();
   const [analysisPrompt, setAnalysisPrompt] = useState(
     t("inspector.modelIntrospection.dashboard.analysis.promptPlaceholder"),
   );
@@ -1211,12 +1010,13 @@ export function ModelIntrospectionDashboard() {
     analysisError,
     analysisResult,
     runAnalysis,
+    cancelAnalysis,
+    resetAnalysis,
   } = useModelIntrospectionAnalysisStream({
     analysisMechanismEnabled,
     analysisPrompt,
   });
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
-  const [graphLayerOpen, setGraphLayerOpen] = useState(false);
 
   const {
     analysisVisible,
@@ -1226,11 +1026,8 @@ export function ModelIntrospectionDashboard() {
     analysisHighlights,
     analysisTimeline,
     analysisProcess,
-    analysisFirstChunkMs,
     analysisStepCount,
-    analysisTraceId,
     analysisStreaming,
-    analysisPhase,
     analysisAnswerTone,
     answerStatusLabel,
     ragFocus,
@@ -1252,7 +1049,6 @@ export function ModelIntrospectionDashboard() {
     generationProfile,
     runTrends,
     operatorChecklist,
-    visualMetrics,
     architectureGraphReadiness,
     selectedGraphNodeIdEffective,
     selectedGraphNode,
@@ -1262,32 +1058,25 @@ export function ModelIntrospectionDashboard() {
     snapshot,
     t,
     analysisResult,
-    analysisLoading,
     analysisPrompt,
     analysisMechanismEnabled,
     selectedGraphNodeId,
   });
 
-  const handleRefreshSnapshot = useCallback(() => {
-    loadSnapshot().catch(() => undefined);
-  }, [loadSnapshot]);
-
-  const handleRunAnalysis = useCallback(async () => {
-    let snapshotForAnalysis = snapshot;
-    if (!snapshot) {
-      snapshotForAnalysis = await loadSnapshot();
+  const handleRefreshSnapshot = useCallback(async () => {
+    const next = await loadSnapshot();
+    if (next) {
+      resetAnalysis();
+      setSelectedGraphNodeId(null);
     }
-    if (!snapshotForAnalysis) {
-      return;
-    }
-    await runAnalysis();
-  }, [loadSnapshot, runAnalysis, snapshot]);
+  }, [loadSnapshot, resetAnalysis]);
 
-  const handleResetPrompt = useCallback(() => {
-    setAnalysisPrompt(
-      t("inspector.modelIntrospection.dashboard.analysis.promptPlaceholder"),
-    );
-  }, [t]);
+  const restorePrompt = (prompt: string) => {
+    if (analysisLoading) return;
+    resetAnalysis();
+    setAnalysisPrompt(prompt);
+    setTab("analysis");
+  };
 
   const {
     allInternalsUnavailable,
@@ -1319,137 +1108,296 @@ export function ModelIntrospectionDashboard() {
     t,
   });
 
+  const activeSnapshot = analysisResult?.snapshot_after ?? snapshot;
+  const hasAnalysis = analysisVisible && analysisResult?.status !== "skipped";
+  const needsResult = tab === "tokens" || tab === "sources" || tab === "timeline";
   return (
-    <div className="console-screen console-introspection space-y-6 pb-10">
-      <SectionHeading
-        eyebrow={t("inspector.modelIntrospection.page.eyebrow")}
-        title={t("inspector.modelIntrospection.page.title")}
-        description={t("inspector.modelIntrospection.page.description")}
-        as="h1"
-        size="lg"
-        rightSlot={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={handleRefreshSnapshot} disabled={loading}>
-              <RefreshCcw className="h-4 w-4" />
-              {loading ? t("common.loading") : t("inspector.modelIntrospection.actions.refresh")}
-            </Button>
-            <Button asChild variant="ghost">
-              <Link href="/inspector">
-                <Radar className="h-4 w-4" />
-                {t("inspector.modelIntrospection.actions.openInspector")}
-              </Link>
-            </Button>
-            <Button asChild variant="ghost">
-              <Link href="/brain">
-                <Brain className="h-4 w-4" />
-                {t("inspector.modelIntrospection.actions.openBrain")}
-              </Link>
-            </Button>
-          </div>
-        }
-      />
-
-      <SnapshotLoadingPanel snapshot={snapshot} loading={loading} t={t} />
+    <div className="console-screen console-introspection min-w-0 space-y-4 pb-8 [overflow-wrap:anywhere]">
+      <IntrospectionHeader snapshot={activeSnapshot} result={analysisResult} loading={loading}
+        busy={analysisLoading} refresh={handleRefreshSnapshot} tab={tab} select={setTab} />
+      {loading && !snapshot && <p role="status">{t("common.loading")}</p>}
       <SnapshotErrorPanel error={error} t={t} />
-
-      <Panel
-        eyebrow="// analysis"
-        title={t("inspector.modelIntrospection.dashboard.analysis.title")}
-        description={t("inspector.modelIntrospection.dashboard.analysis.description")}
-      >
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AnalysisInputPanel
-            prompt={analysisPrompt}
-            onPromptChange={setAnalysisPrompt}
-            onRunAnalysis={handleRunAnalysis}
-            onResetPrompt={handleResetPrompt}
-            analysisLoading={analysisLoading}
-            analysisMechanismEnabled={analysisMechanismEnabled}
-            analysisError={analysisError}
-            skipped={analysisResult?.status === "skipped"}
-            promptLabel={t("inspector.modelIntrospection.dashboard.analysis.promptLabel")}
-            promptPlaceholder={t("inspector.modelIntrospection.dashboard.analysis.promptPlaceholder")}
-            runLabel={t("inspector.modelIntrospection.dashboard.analysis.run")}
-            runningLabel={t("inspector.modelIntrospection.dashboard.analysis.running")}
-            resetLabel={t("inspector.modelIntrospection.dashboard.analysis.reset")}
-            disabledLabel={t("inspector.modelIntrospection.dashboard.analysis.disabled")}
-            skippedLabel={t("inspector.modelIntrospection.dashboard.analysis.skipped")}
+      {snapshot && error && <p role="alert">{labels.stale}</p>}
+      {tab !== "analysis" && analysisLoading && (
+        <Button variant="danger" onClick={cancelAnalysis}>{labels.stop}</Button>
+      )}
+      {tab !== "analysis" && analysisError && <p role="alert">{analysisError}</p>}
+      {tab === "analysis" && (
+        <Overview snapshot={activeSnapshot} result={analysisResult} busy={analysisLoading}
+          loading={loading} ready={Boolean(snapshot) && !loading && !error}
+          prompt={analysisPrompt} onPrompt={setAnalysisPrompt} run={runAnalysis}
+          clear={() => restorePrompt("")} cancel={cancelAnalysis}
+          error={analysisError} select={setTab} />
+      )}
+      {needsResult && !hasAnalysis && !(tab === "timeline" && analysisVisible) && (
+        <p role="status">{analysisLoading ? labels.waiting : analysisResult ? labels.noAnswer : labels.empty}</p>
+      )}
+      {tab === "sources" && hasAnalysis && (ragFocus ? (
+        <ResultStepContainer marker={ragStepMarker} className="mb-4" t={t}>
+          <ResultStepHeader marker={ragStepMarker} t={t} />
+          <RagFocusPanel
+            ragFocus={ragFocus}
+            title={t("inspector.modelIntrospection.dashboard.results.ragFocus.title")}
+            queryLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.query")}
+            entitiesLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.entities")}
+            evidenceLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.evidence")}
+            groundingLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.grounding")}
+            activeLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.active")}
+            emptyLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.empty")}
+            stepLabelPrefix={t("inspector.modelIntrospection.dashboard.results.ragFocus.step")}
+            groundingStrongLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.groundingStrong",
+            )}
+            groundingMediumLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.groundingMedium",
+            )}
+            groundingWeakLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.groundingWeak",
+            )}
+            groundingUnknownLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.groundingUnknown",
+            )}
+            sourceLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.source")}
+            sourceRuntimeTraceLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.sourceRuntimeTrace",
+            )}
+            sourceFallbackLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.sourceFallback",
+            )}
+            answerLinksLabel={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.answerLinks",
+            )}
+            answerLinksEmpty={t(
+              "inspector.modelIntrospection.dashboard.results.ragFocus.answerLinksEmpty",
+            )}
           />
-          <div className="space-y-4">
-            <AnalysisOrbPanel
-              active={analysisActive}
-              phase={analysisPhase}
-              packageCoverage={visualMetrics.packageCoverage}
-              chunks={analysisVisible ? analysisResult?.analysis?.chunk_count ?? 0 : 0}
-              elapsedMs={analysisVisible ? analysisResult?.analysis?.elapsed_ms ?? 0 : 0}
-              firstChunkMs={analysisFirstChunkMs}
-              traceId={analysisTraceId}
-              stepCount={analysisStepCount}
-              charsPerSecond={analysisProcess?.chars_per_second ?? null}
-              progress={visualMetrics.analysisProgress}
-              subtitle={getOrbSubtitle({
-                analysisStatus: analysisResult?.status,
-                analysisActive,
-                chunkCount: analysisResult?.analysis?.chunk_count ?? 0,
-                analysisStepCount,
-                idleLabel: t("inspector.modelIntrospection.dashboard.analysis.orbIdle"),
-                chunksLabel: t("inspector.modelIntrospection.dashboard.analysis.chunksLabel"),
-                stepsLabel: t("inspector.modelIntrospection.dashboard.analysis.stepsLabel"),
-                completedLabel: t("inspector.modelIntrospection.dashboard.analysis.completedLabel"),
-              })}
-            />
+        </ResultStepContainer>
+      ) : <p>{labels.noSources}</p>)}
+      {tab === "tokens" && hasAnalysis && <>
+        <IntrospectionTokens result={analysisResult} />
+        <ResultStepContainer marker={logitStepMarker} className="mb-4" t={t}>
+          <ResultStepHeader marker={logitStepMarker} t={t} />
+          <LogitLensPanel
+            logitLens={logitLens}
+            title={logitLensTitle}
+            emptyLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.empty")}
+            unavailableLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.unavailable",
+            )}
+            signalsLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.confidence",
+            )}
+            tokensLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.tokens")}
+            checkpointsLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.checkpoints",
+            )}
+            signalEarlyUnstableLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.signalEarlyUnstable",
+            )}
+            signalLateStabilizedLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.signalLateStabilized",
+            )}
+            signalLowConfidenceLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.signalLowConfidence",
+            )}
+            signalStableLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.signalStable",
+            )}
+            changedLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.changed",
+            )}
+            stableLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.stable")}
+            sourceLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.source")}
+            sourceRuntimeLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.sourceRuntime",
+            )}
+            sourceUnavailableLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.sourceUnavailable",
+            )}
+            sourceFallbackWarning={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.sourceFallbackWarning",
+            )}
+            normalizedAriaLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.normalizedAria",
+            )}
+            rawAriaLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.rawAria",
+            )}
+            rawTokensUnavailableLabel={t(
+              "inspector.modelIntrospection.dashboard.results.logitLens.rawTokensUnavailable",
+            )}
+          />
+        </ResultStepContainer>
+        {internalsHowToFull && (
+          <div className="console-panel mb-4 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 p-4">
+            <p className="text-xs uppercase tracking-wide text-cyan-100">
+              {t("inspector.modelIntrospection.dashboard.results.internalsHowToFullTitle")}
+            </p>
+            <p className="mt-2 text-sm text-cyan-50/90">{internalsHowToFull}</p>
           </div>
-        </div>
-      </Panel>
-
-      {snapshot && (
-        <Panel
-          eyebrow="// results"
-          title={t("inspector.modelIntrospection.dashboard.results.title")}
-          description={t("inspector.modelIntrospection.dashboard.results.description")}
-        >
-          <div className="relative transition-all duration-300">
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
-          <div className="min-w-0">
-          <ResultStepContainer marker={ragStepMarker} className="mb-4" t={t}>
-            <ResultStepHeader marker={ragStepMarker} t={t} />
-            <RagFocusPanel
-              ragFocus={ragFocus}
-              title={t("inspector.modelIntrospection.dashboard.results.ragFocus.title")}
-              queryLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.query")}
-              entitiesLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.entities")}
-              evidenceLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.evidence")}
-              groundingLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.grounding")}
-              activeLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.active")}
-              emptyLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.empty")}
-              stepLabelPrefix={t("inspector.modelIntrospection.dashboard.results.ragFocus.step")}
-              groundingStrongLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.groundingStrong",
-              )}
-              groundingMediumLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.groundingMedium",
-              )}
-              groundingWeakLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.groundingWeak",
-              )}
-              groundingUnknownLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.groundingUnknown",
-              )}
-              sourceLabel={t("inspector.modelIntrospection.dashboard.results.ragFocus.source")}
-              sourceRuntimeTraceLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.sourceRuntimeTrace",
-              )}
-              sourceFallbackLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.sourceFallback",
-              )}
-              answerLinksLabel={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.answerLinks",
-              )}
-              answerLinksEmpty={t(
-                "inspector.modelIntrospection.dashboard.results.ragFocus.answerLinksEmpty",
-              )}
+        )}
+      </>}
+      {tab === "inside" && activeSnapshot && <>
+        {activeSnapshot.architecture_graph && <>
+          <p className="rounded-lg border border-cyan-400/20 bg-cyan-500/10 p-3 text-sm">
+            {architectureGraphReadiness.fidelity === "native" ? labels.native : labels.schematic}
+          </p>
+          <ArchitectureGraphPanel
+            snapshot={activeSnapshot}
+            readiness={architectureGraphReadiness}
+            layerInternalsPayload={analysisLayerInternalsPayload}
+            title={t("inspector.modelIntrospection.dashboard.graph.architectureTitle")}
+            description={t("inspector.modelIntrospection.dashboard.graph.architectureDescription")}
+          />
+        </>}
+        {!activeSnapshot.architecture_graph && <p>{labels.unavailable}</p>}
+        {hasAnalysis && <>
+          {proxyInternalsRows.length > 0 && (
+            <InternalsNoticeCard
+              title={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredTitle")}
+              badgeLabel={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredBadge")}
+              message={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredMessage")}
+              tone="neutral"
+              rows={proxyInternalsRows}
+              rowsTone="neutral"
+              rowKeyPrefix="proxy-open"
+            />
+          )}
+          {anyInternalsAvailable && unavailableInternalsRows.length > 0 && (
+            <InternalsNoticeCard
+              title={t("inspector.modelIntrospection.dashboard.results.internalsPartialTitle")}
+              message={t("inspector.modelIntrospection.dashboard.results.internalsPartialMessage")}
+              tone={internalsVerdictTone}
+              badgeLabel={internalsVerdictLabel}
+              rows={unavailableInternalsRows}
+              rowsTone="warning"
+              rowKeyPrefix="partial"
+              extraBadge={probeLimitsLabel}
+            />
+          )}
+          {allInternalsUnavailable && (
+            <InternalsNoticeCard
+              title={t("inspector.modelIntrospection.dashboard.results.internalsUnavailableTitle")}
+              message={t("inspector.modelIntrospection.dashboard.results.internalsUnavailableMessage")}
+              tone={internalsVerdictTone}
+              badgeLabel={internalsVerdictLabel}
+              rows={unavailableInternalsRows}
+              rowsTone="warning"
+              rowKeyPrefix="unavailable"
+              extraBadge={probeLimitsLabel}
+            />
+          )}
+          <ResultStepContainer marker={attentionStepMarker} className="mb-4" t={t}>
+            <ResultStepHeader marker={attentionStepMarker} t={t} />
+            <AttentionPanel
+              attention={attention}
+              title={t("inspector.modelIntrospection.dashboard.results.attention.title")}
+              emptyLabel={t("inspector.modelIntrospection.dashboard.results.attention.empty")}
+              unavailableLabel={
+                isOllamaLiteRuntime
+                  ? t("inspector.modelIntrospection.dashboard.results.attention.unavailableLite")
+                  : t("inspector.modelIntrospection.dashboard.results.attention.unavailable")
+              }
             />
           </ResultStepContainer>
+          <ResultStepContainer marker={saliencyStepMarker} className="mb-4" t={t}>
+            <ResultStepHeader marker={saliencyStepMarker} t={t} />
+            <SaliencyPanel
+              saliency={saliency}
+              title={t("inspector.modelIntrospection.dashboard.results.saliency.title")}
+              emptyLabel={t("inspector.modelIntrospection.dashboard.results.saliency.empty")}
+              unavailableLabel={
+                isOllamaLiteRuntime
+                  ? t("inspector.modelIntrospection.dashboard.results.saliency.unavailableLite")
+                  : t("inspector.modelIntrospection.dashboard.results.saliency.unavailable")
+              }
+            />
+          </ResultStepContainer>
+        </>}
+        {!hasAnalysis && <RuntimeInfo snapshot={activeSnapshot} />}
+      </>}
+      {tab === "timeline" && snapshot && analysisVisible && <>
+        <Panel title={t("inspector.modelIntrospection.dashboard.results.title")}>
+          <ResultStepContainer marker={responseStepMarker} className="mb-4" t={t}>
+            <AnalysisResultsPanel
+              responseStepLabel={formatStepLabel(t, responseStepMarker)}
+              responseStepStatus={responseStepMarker?.status}
+              snapshotStepLabel={formatStepLabel(t, snapshotStepMarker)}
+              snapshotStepStatus={snapshotStepMarker?.status}
+              analysisResponse={analysisResponse}
+              analysisHighlights={analysisHighlights}
+              answerStatusLabel={answerStatusLabel}
+              analysisAnswerTone={analysisAnswerTone}
+              managerAvailable={snapshot.model_manager.available}
+              eventsCount={analysisResult?.analysis?.events.length ?? 0}
+              analysisTimeline={analysisTimeline}
+              analysisProcess={analysisProcess}
+              analysisTraceStepCount={analysisProcess?.trace_step_count ?? analysisProcess?.step_count ?? null}
+              analysisTimelineStepCount={analysisStepCount}
+              responseChars={analysisResponse.length}
+              chunkCount={analysisResult?.analysis?.chunk_count ?? 0}
+              resultsHighlightsLabel={t("inspector.modelIntrospection.dashboard.results.highlights")}
+              highlightsEmptyLabel={t("inspector.modelIntrospection.dashboard.results.highlightsEmpty")}
+              resultsVerdictLabel={t("inspector.modelIntrospection.dashboard.results.verdict")}
+              resultsVerdictReady={t("inspector.modelIntrospection.dashboard.results.verdictReady")}
+              resultsVerdictPending={t("inspector.modelIntrospection.dashboard.results.verdictPending")}
+              advancedShowLabel={t(
+                "inspector.modelIntrospection.dashboard.results.advancedShow",
+              )}
+              advancedHideLabel={t(
+                "inspector.modelIntrospection.dashboard.results.advancedHide",
+              )}
+              advancedTitle={t("inspector.modelIntrospection.dashboard.results.advancedTitle")}
+              operatorConclusion={operatorConclusion}
+              operatorConclusionLabel={t(
+                "inspector.modelIntrospection.dashboard.results.operatorConclusion",
+              )}
+              operatorConclusionConfidenceLabel={t(
+                "inspector.modelIntrospection.dashboard.results.operatorConfidence",
+              )}
+              operatorConclusionPartialLabel={t(
+                "inspector.modelIntrospection.dashboard.results.operatorPartial",
+              )}
+              streamProfile={analysisResult?.analysis?.stream_profile ?? null}
+              evidenceCoverage={evidenceCoverage}
+              inputProfile={inputProfile}
+              generationProfile={generationProfile}
+              runTrends={runTrends}
+              operatorChecklist={operatorChecklist}
+              internalsVerdict={internalsVerdict}
+            />
+          </ResultStepContainer>
+        </Panel>
+        {analysisResult?.snapshot_after && (
+          <div className="mt-2">
+            <SnapshotComparisonPanel
+              comparison={analysisComparison}
+              fallbackLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.fallback")}
+              title={t("inspector.modelIntrospection.dashboard.snapshotComparison.title")}
+              beforeLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.before")}
+              afterLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.after")}
+              deltaLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.delta")}
+            />
+          </div>
+        )}
+      </>}
+      {tab === "diagnostics" && snapshot && <>
+        <RuntimeInfo snapshot={activeSnapshot ?? snapshot} />
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="ghost">
+            <Link href="/inspector">
+              <Radar className="h-4 w-4" />
+              {t("inspector.modelIntrospection.actions.openInspector")}
+            </Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href="/brain">
+              <Brain className="h-4 w-4" />
+              {t("inspector.modelIntrospection.actions.openBrain")}
+            </Link>
+          </Button>
+        </div>
+        {analysisCapabilities && (
           <div className="mb-4">
             <div className="console-panel rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1507,212 +1455,22 @@ export function ModelIntrospectionDashboard() {
               </div>
             </div>
           </div>
-          <ResultStepContainer marker={logitStepMarker} className="mb-4" t={t}>
-            <ResultStepHeader marker={logitStepMarker} t={t} />
-            <LogitLensPanel
-              logitLens={logitLens}
-              title={logitLensTitle}
-              emptyLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.empty")}
-              unavailableLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.unavailable",
-              )}
-              signalsLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.confidence",
-              )}
-              tokensLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.tokens")}
-              checkpointsLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.checkpoints",
-              )}
-              signalEarlyUnstableLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.signalEarlyUnstable",
-              )}
-              signalLateStabilizedLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.signalLateStabilized",
-              )}
-              signalLowConfidenceLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.signalLowConfidence",
-              )}
-              signalStableLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.signalStable",
-              )}
-              changedLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.changed",
-              )}
-              stableLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.stable")}
-              sourceLabel={t("inspector.modelIntrospection.dashboard.results.logitLens.source")}
-              sourceRuntimeLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.sourceRuntime",
-              )}
-              sourceUnavailableLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.sourceUnavailable",
-              )}
-              sourceFallbackWarning={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.sourceFallbackWarning",
-              )}
-              normalizedAriaLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.normalizedAria",
-              )}
-              rawAriaLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.rawAria",
-              )}
-              rawTokensUnavailableLabel={t(
-                "inspector.modelIntrospection.dashboard.results.logitLens.rawTokensUnavailable",
-              )}
-            />
-          </ResultStepContainer>
-          {proxyInternalsRows.length > 0 && (
-            <InternalsNoticeCard
-              title={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredTitle")}
-              badgeLabel={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredBadge")}
-              message={t("inspector.modelIntrospection.dashboard.results.internalsRecoveredMessage")}
-              tone="neutral"
-              rows={proxyInternalsRows}
-              rowsTone="neutral"
-              rowKeyPrefix="proxy-open"
-            />
-          )}
-          {anyInternalsAvailable && unavailableInternalsRows.length > 0 && (
-            <InternalsNoticeCard
-              title={t("inspector.modelIntrospection.dashboard.results.internalsPartialTitle")}
-              message={t("inspector.modelIntrospection.dashboard.results.internalsPartialMessage")}
-              tone={internalsVerdictTone}
-              badgeLabel={internalsVerdictLabel}
-              rows={unavailableInternalsRows}
-              rowsTone="warning"
-              rowKeyPrefix="partial"
-              extraBadge={probeLimitsLabel}
-            />
-          )}
-          {allInternalsUnavailable && (
-            <InternalsNoticeCard
-              title={t("inspector.modelIntrospection.dashboard.results.internalsUnavailableTitle")}
-              message={t("inspector.modelIntrospection.dashboard.results.internalsUnavailableMessage")}
-              tone={internalsVerdictTone}
-              badgeLabel={internalsVerdictLabel}
-              rows={unavailableInternalsRows}
-              rowsTone="warning"
-              rowKeyPrefix="unavailable"
-              extraBadge={probeLimitsLabel}
-            />
-          )}
-          {internalsHowToFull && (
-            <div className="console-panel mb-4 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 p-4">
-              <p className="text-xs uppercase tracking-wide text-cyan-100">
-                {t("inspector.modelIntrospection.dashboard.results.internalsHowToFullTitle")}
-              </p>
-              <p className="mt-2 text-sm text-cyan-50/90">{internalsHowToFull}</p>
-            </div>
-          )}
-          <ResultStepContainer marker={attentionStepMarker} className="mb-4" t={t}>
-            <ResultStepHeader marker={attentionStepMarker} t={t} />
-            <AttentionPanel
-              attention={attention}
-              title={t("inspector.modelIntrospection.dashboard.results.attention.title")}
-              emptyLabel={t("inspector.modelIntrospection.dashboard.results.attention.empty")}
-              unavailableLabel={
-                isOllamaLiteRuntime
-                  ? t("inspector.modelIntrospection.dashboard.results.attention.unavailableLite")
-                  : t("inspector.modelIntrospection.dashboard.results.attention.unavailable")
-              }
-            />
-          </ResultStepContainer>
-          <ResultStepContainer marker={saliencyStepMarker} className="mb-4" t={t}>
-            <ResultStepHeader marker={saliencyStepMarker} t={t} />
-            <SaliencyPanel
-              saliency={saliency}
-              title={t("inspector.modelIntrospection.dashboard.results.saliency.title")}
-              emptyLabel={t("inspector.modelIntrospection.dashboard.results.saliency.empty")}
-              unavailableLabel={
-                isOllamaLiteRuntime
-                  ? t("inspector.modelIntrospection.dashboard.results.saliency.unavailableLite")
-                  : t("inspector.modelIntrospection.dashboard.results.saliency.unavailable")
-              }
-            />
-          </ResultStepContainer>
-          </div>
-          <div className="min-w-0 xl:sticky xl:top-6 xl:self-start">
-            <ResultStepContainer marker={responseStepMarker} className="mb-4" t={t}>
-              <AnalysisResultsPanel
-                responseStepLabel={formatStepLabel(t, responseStepMarker)}
-                responseStepStatus={responseStepMarker?.status}
-                snapshotStepLabel={formatStepLabel(t, snapshotStepMarker)}
-                snapshotStepStatus={snapshotStepMarker?.status}
-                analysisResponse={analysisResponse}
-                analysisHighlights={analysisHighlights}
-                answerStatusLabel={answerStatusLabel}
-                analysisAnswerTone={analysisAnswerTone}
-                managerAvailable={snapshot.model_manager.available}
-                eventsCount={analysisResult?.analysis?.events.length ?? 0}
-                analysisTimeline={analysisTimeline}
-                analysisProcess={analysisProcess}
-                analysisTraceStepCount={analysisStepCount}
-                analysisTimelineStepCount={analysisStepCount}
-                responseChars={analysisResponse.length}
-                chunkCount={analysisResult?.analysis?.chunk_count ?? 0}
-                resultsHighlightsLabel={t("inspector.modelIntrospection.dashboard.results.highlights")}
-                highlightsEmptyLabel={t("inspector.modelIntrospection.dashboard.results.highlightsEmpty")}
-                resultsVerdictLabel={t("inspector.modelIntrospection.dashboard.results.verdict")}
-                resultsVerdictReady={t("inspector.modelIntrospection.dashboard.results.verdictReady")}
-                resultsVerdictPending={t("inspector.modelIntrospection.dashboard.results.verdictPending")}
-                advancedShowLabel={t(
-                  "inspector.modelIntrospection.dashboard.results.advancedShow",
-                )}
-                advancedHideLabel={t(
-                  "inspector.modelIntrospection.dashboard.results.advancedHide",
-                )}
-                advancedTitle={t("inspector.modelIntrospection.dashboard.results.advancedTitle")}
-                operatorConclusion={operatorConclusion}
-                operatorConclusionLabel={t(
-                  "inspector.modelIntrospection.dashboard.results.operatorConclusion",
-                )}
-                operatorConclusionConfidenceLabel={t(
-                  "inspector.modelIntrospection.dashboard.results.operatorConfidence",
-                )}
-                operatorConclusionPartialLabel={t(
-                  "inspector.modelIntrospection.dashboard.results.operatorPartial",
-                )}
-                streamProfile={analysisResult?.analysis?.stream_profile ?? null}
-                evidenceCoverage={evidenceCoverage}
-                inputProfile={inputProfile}
-                generationProfile={generationProfile}
-                runTrends={runTrends}
-                operatorChecklist={operatorChecklist}
-                internalsVerdict={internalsVerdict}
-              />
-            </ResultStepContainer>
-          </div>
-          </div>
-          </div>
-        </Panel>
-      )}
-
-      {analysisResult?.snapshot_after && (
-        <div className="mt-2">
-          <SnapshotComparisonPanel
-            comparison={analysisComparison}
-            fallbackLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.fallback")}
-            title={t("inspector.modelIntrospection.dashboard.snapshotComparison.title")}
-            beforeLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.before")}
-            afterLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.after")}
-            deltaLabel={t("inspector.modelIntrospection.dashboard.snapshotComparison.delta")}
-          />
-        </div>
-      )}
-
-      <TechnicalLayerPanel
-        snapshot={snapshot}
-        graphLayerOpen={graphLayerOpen}
-        analysisActive={analysisActive}
-        architectureGraphReadiness={architectureGraphReadiness}
-        analysisLayerInternalsPayload={analysisLayerInternalsPayload}
-        selectedGraphNodeIdEffective={selectedGraphNodeIdEffective}
-        selectedGraphNode={selectedGraphNode}
-        selectedGraphNodeDetails={selectedGraphNodeDetails}
-        selectedGraphTypeHint={selectedGraphTypeHint}
-        onToggleGraphLayer={() => setGraphLayerOpen((current) => !current)}
-        onSelectGraphNode={setSelectedGraphNodeId}
-        t={t}
-      />
+        )}
+        <GraphPanel
+          snapshot={snapshot}
+          analysisActive={analysisActive}
+          selectedGraphNodeId={selectedGraphNodeIdEffective}
+          onSelectGraphNode={setSelectedGraphNodeId}
+          selectedGraphNode={selectedGraphNode}
+          selectedGraphNodeDetails={selectedGraphNodeDetails}
+          typeHintText={selectedGraphTypeHint}
+          title={labels.runtimeGraph}
+          description={t("inspector.modelIntrospection.dashboard.graph.description")}
+        />
+      </>}
+      <div hidden={tab !== "timeline" && tab !== "analysis"}>
+        <IntrospectionHistory busy={analysisLoading} result={analysisResult} onReuse={restorePrompt} />
+      </div>
     </div>
   );
 }

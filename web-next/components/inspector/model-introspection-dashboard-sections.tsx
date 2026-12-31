@@ -8,18 +8,14 @@ import {
   type MutableRefObject,
   type ReactElement,
 } from "react";
+import { useIntrospectionLabels } from "./model-introspection-labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import type cytoscapeType from "cytoscape";
 import {
-  clampPercent,
   formatCount,
-  getAnalysisProgressBarColor,
   getGraphNodeTone,
-  getOrbCoreShadow,
-  getPackageRingColor,
-  getPhaseTone,
   getLogitLensSignalTone,
   getDataSourceTone,
   getRagGroundingTone,
@@ -27,7 +23,6 @@ import {
   timelineBadgeTone,
 } from "@/components/inspector/model-introspection-dashboard-view-model";
 import type {
-  AnalysisPhase,
   AnalysisProcessTrace,
   AnalysisTimelinePath,
   AnalysisTimelineEntry,
@@ -52,41 +47,8 @@ import type {
 const panelClass = "console-panel rounded-2xl border border-white/10 bg-white/5 p-4";
 const detailPanelClass = "console-panel rounded-xl border border-white/10 bg-white/5 p-4";
 const detailRowClass = "console-row rounded-xl border border-white/10 bg-black/20 px-4 py-3";
-const metricClass = "console-box rounded-lg border border-white/5 bg-white/5 px-2 py-1.5";
 
 type TranslationFn = (key: string, replacements?: Record<string, string | number>) => string;
-
-type AnalysisOrbProps = Readonly<{
-  active: boolean;
-  phase: AnalysisPhase;
-  packageCoverage: number;
-  chunks: number;
-  elapsedMs: number;
-  subtitle: string;
-  traceId: string | null;
-  firstChunkMs: number | null;
-  stepCount: number;
-  charsPerSecond: number | null;
-  progress: number;
-}>;
-
-type AnalysisInputPanelProps = Readonly<{
-  prompt: string;
-  onPromptChange: (value: string) => void;
-  onRunAnalysis: () => void;
-  onResetPrompt: () => void;
-  analysisLoading: boolean;
-  analysisMechanismEnabled: boolean;
-  analysisError: string | null;
-  skipped: boolean;
-  promptLabel: string;
-  promptPlaceholder: string;
-  runLabel: string;
-  runningLabel: string;
-  resetLabel: string;
-  disabledLabel: string;
-  skippedLabel: string;
-}>;
 
 type AnalysisResultsPanelProps = Readonly<{
   responseStepLabel?: string;
@@ -101,7 +63,7 @@ type AnalysisResultsPanelProps = Readonly<{
   eventsCount: number;
   analysisTimeline: AnalysisTimelineEntry[];
   analysisProcess: AnalysisProcessTrace | null;
-  analysisTraceStepCount: number;
+  analysisTraceStepCount: number | null;
   analysisTimelineStepCount: number;
   responseChars: number;
   chunkCount: number;
@@ -271,55 +233,6 @@ function getGraphNodeClassName(selected: boolean): string {
   return "border-white/10 bg-black/20 hover:border-white/20 hover:bg-white/10";
 }
 
-function getPhaseStyles(phase: AnalysisPhase) {
-  const styles: Record<
-    AnalysisPhase,
-    { ring: string; core: string; text: string }
-  > = {
-    idle: {
-      ring: "border-zinc-600",
-      core: "bg-zinc-800",
-      text: "text-zinc-300",
-    },
-    requesting: {
-      ring: "border-amber-500",
-      core: "bg-amber-500",
-      text: "text-amber-100",
-    },
-    streaming: {
-      ring: "border-cyan-400",
-      core: "bg-cyan-400",
-      text: "text-cyan-100",
-    },
-    first_chunk: {
-      ring: "border-violet-400",
-      core: "bg-violet-400",
-      text: "text-violet-100",
-    },
-    completed: {
-      ring: "border-emerald-700",
-      core: "bg-emerald-700",
-      text: "text-emerald-100",
-    },
-  };
-  return styles[phase];
-}
-
-function resolveOrbScale(args: {
-  active: boolean;
-  isAnimating: boolean;
-  elapsedFactor: number;
-}): string {
-  const { active, isAnimating, elapsedFactor } = args;
-  if (!active) {
-    return "scale(1)";
-  }
-  if (!isAnimating) {
-    return "scale(1)";
-  }
-  return `scale(${1 + elapsedFactor / 1000})`;
-}
-
 export function GraphNodeCard({
   label,
   kind,
@@ -347,259 +260,6 @@ export function GraphNodeCard({
       </div>
       <p className="mt-3 font-mono text-sm text-white">{label}</p>
     </button>
-  );
-}
-
-export function AnalysisOrbPanel({
-  active,
-  phase,
-  packageCoverage,
-  chunks,
-  elapsedMs,
-  subtitle,
-  traceId,
-  firstChunkMs,
-  stepCount,
-  charsPerSecond,
-  progress,
-}: AnalysisOrbProps) {
-  const t = useTranslation();
-  const intensity = clampPercent(chunks * 32);
-  const elapsedFactor = clampPercent(elapsedMs / 120);
-  const packageCoveragePercent = clampPercent(packageCoverage);
-  const progressPercent = clampPercent(progress);
-  const [displayProgress, setDisplayProgress] = useState(progressPercent);
-  const displayProgressRef = useRef(progressPercent);
-  const phaseLabel = t(`inspector.modelIntrospection.dashboard.analysis.phase.${phase}`);
-  const phaseTone = getPhaseTone(phase);
-  const colors = getPhaseStyles(phase);
-  const packageRingColor = getPackageRingColor(packageCoveragePercent);
-  const isAnimating = active && phase !== "completed";
-  const activityTone: BadgeTone = active ? "success" : "neutral";
-  const activityLabel = active
-    ? t("inspector.modelIntrospection.dashboard.analysis.orbActivityActive")
-    : t("inspector.modelIntrospection.dashboard.analysis.orbActivityIdle");
-  const firstChunkAvailable = firstChunkMs != null;
-  const firstChunkTone: BadgeTone = firstChunkAvailable ? "success" : "neutral";
-  const firstChunkLabel = firstChunkAvailable
-    ? `${formatCount(Math.round(firstChunkMs))} ${t("inspector.modelIntrospection.common.ms")}`
-    : t("inspector.modelIntrospection.common.na");
-  const traceLabel = traceId
-    ? shortenTraceId(traceId)
-    : t("inspector.modelIntrospection.dashboard.analysis.traceMissing");
-  const firstChunkDetailLabel = firstChunkAvailable
-    ? `${firstChunkMs.toFixed(1)} ${t("inspector.modelIntrospection.common.ms")}`
-    : t("inspector.modelIntrospection.common.na");
-  const rateLabel = formatRateLabel(charsPerSecond);
-  const orbTransform = resolveOrbScale({ active, isAnimating, elapsedFactor });
-
-  useEffect(() => {
-    displayProgressRef.current = displayProgress;
-  }, [displayProgress]);
-
-  useEffect(() => {
-    const hasRaf =
-      typeof globalThis.requestAnimationFrame === "function" &&
-      typeof globalThis.cancelAnimationFrame === "function";
-    let rafId: number | null = null;
-    let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
-    const scheduleFrame = (callback: FrameRequestCallback): void => {
-      if (hasRaf) {
-        rafId = globalThis.requestAnimationFrame(callback);
-        return;
-      }
-      timeoutId = globalThis.setTimeout(() => callback(performance.now()), 16);
-    };
-    let startAt = 0;
-    const startValue = displayProgressRef.current;
-    const targetValue = progressPercent;
-    const distance = Math.abs(targetValue - startValue);
-    const duration =
-      distance < 0.25 ? 80 : Math.max(240, Math.min(1200, 160 + distance * 9));
-
-    const animate = (timestamp: number) => {
-      if (startAt === 0) {
-        startAt = timestamp;
-      }
-      const elapsed = timestamp - startAt;
-      const t = Math.min(1, elapsed / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplayProgress(startValue + (targetValue - startValue) * eased);
-      if (t < 1) {
-        scheduleFrame(animate);
-      }
-    };
-
-    scheduleFrame(animate);
-    return () => {
-      if (rafId != null) {
-        globalThis.cancelAnimationFrame(rafId);
-      }
-      if (timeoutId != null) {
-        globalThis.clearTimeout(timeoutId);
-      }
-    };
-  }, [progressPercent]);
-
-  return (
-    <div className={panelClass}>
-      <p className="text-[11px] uppercase tracking-wide text-zinc-500">
-        {t("inspector.modelIntrospection.dashboard.analysis.orbTitle")}
-      </p>
-      <div className="mt-3 flex items-center gap-4">
-        <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full">
-          <div className="absolute inset-0 rounded-full border-2 border-zinc-800 bg-black shadow-[0_0_0_1px_rgba(0,0,0,0.9),0_0_18px_rgba(0,0,0,0.45)]" />
-          <div className="absolute inset-1.5 rounded-full border border-black bg-black" />
-          <div
-            className={`absolute inset-2.5 rounded-full border-[3px] bg-black ${colors.ring} ${isAnimating ? "motion-safe:animate-pulse" : ""}`}
-            style={{
-              borderColor: packageRingColor,
-              boxShadow: `0 0 0 1px rgba(0,0,0,0.75), 0 0 12px ${packageRingColor}22`,
-            }}
-          />
-          <div
-            className={`absolute inset-6 rounded-full ${colors.core} ${isAnimating ? "motion-safe:animate-pulse" : ""}`}
-            style={{
-              transform: orbTransform,
-              boxShadow: getOrbCoreShadow(phase),
-            }}
-          />
-          <div className="relative h-full w-full rounded-full" aria-hidden="true" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-3">
-          <p className="text-sm text-zinc-200">{subtitle}</p>
-          <div className="flex flex-wrap gap-2">
-            <Badge tone={activityTone}>{activityLabel}</Badge>
-            <Badge tone={phaseTone}>{phaseLabel}</Badge>
-            <Badge tone="neutral">{formatCount(Math.round(elapsedMs))} ms</Badge>
-            <Badge tone={firstChunkTone}>
-              {t("inspector.modelIntrospection.dashboard.analysis.firstChunk")} {firstChunkLabel}
-            </Badge>
-            <Badge tone={intensity > 0 ? "warning" : "neutral"}>
-              {t("inspector.modelIntrospection.dashboard.analysis.intensity")}{" "}
-              {formatCount(Math.round(intensity))}%
-            </Badge>
-          </div>
-          <div className="console-box rounded-xl border border-white/10 bg-black/20 px-3 py-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-zinc-500">
-              <span>{t("inspector.modelIntrospection.dashboard.analysis.coverage")}</span>
-              <span>{formatCount(Math.round(packageCoveragePercent))}%</span>
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${packageCoveragePercent}%`,
-                  backgroundColor: packageRingColor,
-                }}
-              />
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-zinc-500">
-              <span>{t("inspector.modelIntrospection.dashboard.analysis.analysis")}</span>
-              <span>{formatCount(Math.round(displayProgress))}%</span>
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${displayProgress}%`,
-                  backgroundColor: getAnalysisProgressBarColor(phase),
-                }}
-              />
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <div className={metricClass}>
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-                  {t("inspector.modelIntrospection.dashboard.analysis.trace")}
-                </p>
-                <p className="mt-1 font-mono text-xs text-white">{traceLabel}</p>
-              </div>
-              <div className={metricClass}>
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-                  {t("inspector.modelIntrospection.dashboard.analysis.steps")}
-                </p>
-                <p className="mt-1 font-mono text-xs text-white">{formatCount(stepCount)}</p>
-              </div>
-              <div className={metricClass}>
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-                  {t("inspector.modelIntrospection.dashboard.analysis.firstChunk")}
-                </p>
-                <p className="mt-1 font-mono text-xs text-white">{firstChunkDetailLabel}</p>
-              </div>
-              <div className={metricClass}>
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-                  {t("inspector.modelIntrospection.dashboard.analysis.rate")}
-                </p>
-                <p className="mt-1 font-mono text-xs text-white">{rateLabel}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function AnalysisInputPanel(props: AnalysisInputPanelProps) {
-  const {
-    prompt,
-    onPromptChange,
-    onRunAnalysis,
-    onResetPrompt,
-    analysisLoading,
-    analysisMechanismEnabled,
-    analysisError,
-    skipped,
-    promptLabel,
-    promptPlaceholder,
-    runLabel,
-    runningLabel,
-    resetLabel,
-    disabledLabel,
-    skippedLabel,
-  } = props;
-
-  return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <label className="text-xs uppercase tracking-wide text-zinc-500" htmlFor="model-introspection-prompt">
-          {promptLabel}
-        </label>
-        <textarea
-          id="model-introspection-prompt"
-          value={prompt}
-          onChange={(event) => onPromptChange(event.target.value)}
-          className="min-h-28 w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 font-mono text-sm text-white outline-none transition focus:border-violet-400/60"
-          placeholder={promptPlaceholder}
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          onClick={onRunAnalysis}
-          disabled={analysisLoading || !analysisMechanismEnabled}
-        >
-          {analysisLoading ? runningLabel : runLabel}
-        </Button>
-        <Button variant="ghost" onClick={onResetPrompt} disabled={analysisLoading}>
-          {resetLabel}
-        </Button>
-      </div>
-      {!analysisMechanismEnabled && (
-        <div className="console-row rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
-          {disabledLabel}
-        </div>
-      )}
-      {analysisError && (
-        <div className="console-row rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-          {analysisError}
-        </div>
-      )}
-      {skipped && (
-        <div className="console-row rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
-          {skippedLabel}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -862,6 +522,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
     rawAriaLabel,
     rawTokensUnavailableLabel,
   } = props;
+  const l = useIntrospectionLabels();
   const [tokenViewMode, setTokenViewMode] = useState<"normalized" | "raw">("normalized");
 
   if (!logitLens) {
@@ -891,6 +552,7 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
     );
   }
 
+  const lite = logitLens.source === "probe_lite";
   const signals = logitLens.signals;
   const showRaw = tokenViewMode === "raw";
   const inputPreview = showRaw
@@ -904,52 +566,54 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
     <div className={panelClass}>
       <p className="text-xs uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Badge tone={getDataSourceTone(logitLens.source)}>
-          {sourceLabel}{" "}
-          {logitLens.source === "probe_runtime"
-            ? sourceRuntimeLabel
-            : sourceUnavailableLabel}
-        </Badge>
-        <Badge tone={logitLens.interpretability.interpretable ? "success" : "warning"}>
-          {logitLens.interpretability.interpretable ? "interpretable" : "not interpretable"}
-        </Badge>
-        <Badge tone="neutral">
-          confidence {logitLens.interpretability.confidence_band}
-        </Badge>
-        <Badge tone={resolveNoiseTone(logitLens.interpretability.token_noise_ratio)}>
-          {resolveNoiseLabel(logitLens.interpretability.token_noise_ratio)}
-        </Badge>
-        <Badge tone="neutral">
-          noise ratio {(logitLens.interpretability.token_noise_ratio * 100).toFixed(0)}%
-        </Badge>
-        <Badge tone={getLogitLensSignalTone(signals.early_unstable)}>
-          {renderSignalLabel({
-            active: signals.early_unstable,
-            activeLabel: signalEarlyUnstableLabel,
-            stableLabel: signalStableLabel,
-          })}
-        </Badge>
-        <Badge tone={getLogitLensSignalTone(signals.late_stabilized)}>
-          {renderSignalLabel({
-            active: signals.late_stabilized,
-            activeLabel: signalLateStabilizedLabel,
-            stableLabel: signalStableLabel,
-          })}
-        </Badge>
-        <Badge tone={getLogitLensSignalTone(signals.low_confidence_path)}>
-          {renderSignalLabel({
-            active: signals.low_confidence_path,
-            activeLabel: signalLowConfidenceLabel,
-            stableLabel: signalStableLabel,
-          })}
-        </Badge>
+        {lite ? <Badge tone="success">{l.liteSource}</Badge> : <>
+          <Badge tone={getDataSourceTone(logitLens.source)}>
+            {sourceLabel}{" "}
+            {logitLens.source === "probe_runtime"
+              ? sourceRuntimeLabel
+              : sourceUnavailableLabel}
+          </Badge>
+          <Badge tone={logitLens.interpretability.interpretable ? "success" : "warning"}>
+            {logitLens.interpretability.interpretable ? "interpretable" : "not interpretable"}
+          </Badge>
+          <Badge tone="neutral">
+            confidence {logitLens.interpretability.confidence_band}
+          </Badge>
+          <Badge tone={resolveNoiseTone(logitLens.interpretability.token_noise_ratio)}>
+            {resolveNoiseLabel(logitLens.interpretability.token_noise_ratio)}
+          </Badge>
+          <Badge tone="neutral">
+            noise ratio {(logitLens.interpretability.token_noise_ratio * 100).toFixed(0)}%
+          </Badge>
+          <Badge tone={getLogitLensSignalTone(signals.early_unstable)}>
+            {renderSignalLabel({
+              active: signals.early_unstable,
+              activeLabel: signalEarlyUnstableLabel,
+              stableLabel: signalStableLabel,
+            })}
+          </Badge>
+          <Badge tone={getLogitLensSignalTone(signals.late_stabilized)}>
+            {renderSignalLabel({
+              active: signals.late_stabilized,
+              activeLabel: signalLateStabilizedLabel,
+              stableLabel: signalStableLabel,
+            })}
+          </Badge>
+          <Badge tone={getLogitLensSignalTone(signals.low_confidence_path)}>
+            {renderSignalLabel({
+              active: signals.low_confidence_path,
+              activeLabel: signalLowConfidenceLabel,
+              stableLabel: signalStableLabel,
+            })}
+          </Badge>
+        </>}
         <Button
           variant={showRaw ? "ghost" : "outline"}
           size="sm"
           onClick={() => setTokenViewMode("normalized")}
           aria-label={normalizedAriaLabel}
         >
-          normalized
+          {l.normalized}
         </Button>
         <Button
           variant={showRaw ? "outline" : "ghost"}
@@ -957,14 +621,14 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
           onClick={() => setTokenViewMode("raw")}
           aria-label={rawAriaLabel}
         >
-          raw
+          {l.raw}
         </Button>
       </div>
-      {logitLens.source !== "probe_runtime" && (
+      {!lite && logitLens.source !== "probe_runtime" && (
         <p className="mt-2 text-xs text-amber-200/90">{sourceFallbackWarning}</p>
       )}
       <div className="console-box mt-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-zinc-300">
-        <p className="uppercase tracking-wide text-zinc-500">{tokensLabel}</p>
+        <p className="uppercase tracking-wide text-zinc-500">{lite ? l.liteFlow : tokensLabel}</p>
         <p className="mt-1 break-words">{inputPreview || "—"}</p>
         <p className="mt-1 text-zinc-500">→</p>
         <p className="mt-1 break-words">{outputPreview || "—"}</p>
@@ -983,24 +647,26 @@ export function LogitLensPanel(props: LogitLensPanelProps) {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-mono text-xs text-zinc-100">
-                  {checkpoint.percent}% · layer {checkpoint.layer}
+                  {lite ? `${l.position} · ${checkpoint.percent}%` : `${checkpoint.percent}% · layer ${checkpoint.layer}`}
                 </p>
-                <Badge tone={checkpoint.changed ? "warning" : "success"}>
+                {lite ? (
+                  <Badge tone="neutral">{checkpoint.top_token} · {formatCheckpointConfidence(checkpoint.confidence)}</Badge>
+                ) : <Badge tone={checkpoint.changed ? "warning" : "success"}>
                   {checkpoint.changed ? changedLabel : stableLabel}
-                </Badge>
+                </Badge>}
               </div>
               <div className="mt-2 space-y-1">
                 {topCandidates.map((candidate, index) => (
                   <p key={`${checkpoint.id}-${candidate.token}-${index}`} className="text-xs text-zinc-300">
                     {index + 1}.{" "}
                     {showRaw ? (candidate.raw_token ?? candidate.token) : candidate.token} (
-                    {formatCheckpointScore(candidate.score)})
+                    {lite ? formatCheckpointConfidence(Math.exp(candidate.score)) : formatCheckpointScore(candidate.score)})
                   </p>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] uppercase tracking-wide text-zinc-500">
+              {!lite && <p className="mt-2 text-[11px] uppercase tracking-wide text-zinc-500">
                 {signalsLabel} {formatCheckpointConfidence(checkpoint.confidence)}
-              </p>
+              </p>}
             </div>
           );
         })}
@@ -1151,13 +817,6 @@ function renderProcessFirstChunkLabel(firstChunkMs: number | null | undefined): 
     return `${firstChunkMs.toFixed(1)} ms`;
   }
   return "—";
-}
-
-function formatRateLabel(charsPerSecond: number | null): string {
-  if (charsPerSecond == null) {
-    return "—";
-  }
-  return `${charsPerSecond.toFixed(1)} chars/s`;
 }
 
 function renderAnalysisResponseStateLabel(args: {
@@ -1493,7 +1152,10 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
               >
                 <div className="flex flex-col gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm text-white">{step.label}</p>
+                    <p className="text-sm text-white">
+                      <span className="font-mono text-emerald-300">{t("inspector.modelIntrospection.dashboard.results.stepPrefix")} {index + 1} · </span>
+                      <span>{step.label}</span>
+                    </p>
                     <p className="mt-1 text-xs text-zinc-400 break-words whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
                       {step.detail}
                     </p>
@@ -1529,7 +1191,7 @@ export function AnalysisResultsPanel(props: AnalysisResultsPanelProps) {
             </Badge>
             <Badge tone="neutral">
               {t("inspector.modelIntrospection.dashboard.results.telemetry.traceSteps")}{" "}
-              {formatCount(analysisTraceStepCount)}
+              {analysisTraceStepCount == null ? "—" : formatCount(analysisTraceStepCount)}
             </Badge>
             <Badge tone="neutral">
               {t("inspector.modelIntrospection.dashboard.results.telemetry.processSteps")}{" "}

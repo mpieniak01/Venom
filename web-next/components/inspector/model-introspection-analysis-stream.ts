@@ -13,7 +13,7 @@ type ParsedSseBlock = {
 type SseDispatchState = {
   streamStartedAt: number;
   sawFirstChunk: boolean;
-  sawAnalysisDone: boolean;
+  finalResult: AnalysisResult | null;
   streamErrorMessage: string | null;
 };
 
@@ -50,7 +50,7 @@ async function* readSseBlocks(reader: ReadableStreamDefaultReader<Uint8Array>) {
     if (done) {
       break;
     }
-    buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
+    buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll("\r\n", "\n");
     let separatorIndex = buffer.indexOf("\n\n");
     while (separatorIndex !== -1) {
       const block = buffer.slice(0, separatorIndex);
@@ -166,14 +166,15 @@ function dispatchAnalysisEvent(args: {
   dataText: string;
   state: SseDispatchState;
   context: SseDispatchContext;
-  onFinalResult: (result: AnalysisResult) => void;
 }) {
-  const { eventName, dataText, state, context, onFinalResult } = args;
+  const { eventName, dataText, state, context } = args;
   if (eventName === "analysis_start" || eventName === "analysis_done") {
     if (eventName === "analysis_done") {
-      state.sawAnalysisDone = true;
       const finalResult = JSON.parse(dataText) as AnalysisResult;
-      onFinalResult(finalResult);
+      if (!["completed", "failed", "skipped"].includes(finalResult?.status)) {
+        throw new IncompleteAnalysisError();
+      }
+      state.finalResult = finalResult;
       context.onSetLiveResult({
         ...finalResult,
         status: "running",
@@ -210,7 +211,11 @@ function dispatchAnalysisEvent(args: {
   context.onPatchLiveResult((analysis) => applyDoneEvent(analysis, state));
 }
 
+export class IncompleteAnalysisError extends Error {}
+
 export async function processAnalysisStream(params: {
+  signal?: AbortSignal;
+  onActivity?: () => void;
   response: Response;
   streamStartedAt: number;
   onSetLiveResult: (result: AnalysisResult) => void;
@@ -218,52 +223,42 @@ export async function processAnalysisStream(params: {
 }): Promise<void> {
   const { response, streamStartedAt, onSetLiveResult, onPatchLiveResult } = params;
   if (!response.body) {
-    throw new Error("Streaming response unavailable.");
+    throw new IncompleteAnalysisError();
   }
 
+  params.signal?.throwIfAborted();
   const reader = response.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  params.signal?.addEventListener("abort", cancel, { once: true });
   const state: SseDispatchState = {
     streamStartedAt,
     sawFirstChunk: false,
-    sawAnalysisDone: false,
+    finalResult: null,
     streamErrorMessage: null,
   };
   const context: SseDispatchContext = { onSetLiveResult, onPatchLiveResult };
-  let pendingFinalResult: AnalysisResult | null = null;
-
-  const flushPendingFinalResult = () => {
-    if (!pendingFinalResult) {
-      return;
-    }
-    onSetLiveResult(pendingFinalResult);
-    pendingFinalResult = null;
-  };
-
   try {
     for await (const block of readSseBlocks(reader)) {
       const parsed = parseSseBlock(block);
-      if (!parsed) {
+      if (!parsed || parsed.event === "message") {
         continue;
       }
+      params.onActivity?.();
       dispatchAnalysisEvent({
         eventName: parsed.event,
         dataText: parsed.data,
         state,
         context,
-        onFinalResult: (result) => {
-          pendingFinalResult = result;
-        },
       });
     }
-    flushPendingFinalResult();
-    if (state.streamErrorMessage && !state.sawAnalysisDone) {
-      flushPendingFinalResult();
-      throw new Error(state.streamErrorMessage);
+    params.signal?.throwIfAborted();
+    if (!state.finalResult) {
+      if (state.streamErrorMessage) throw new Error(state.streamErrorMessage);
+      throw new IncompleteAnalysisError();
     }
-  } catch (streamError) {
-    flushPendingFinalResult();
-    throw streamError;
+    onSetLiveResult(state.finalResult);
   } finally {
+    params.signal?.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
 }

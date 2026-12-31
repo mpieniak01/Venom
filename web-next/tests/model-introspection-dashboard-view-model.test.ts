@@ -136,7 +136,7 @@ describe("model introspection dashboard view-model", () => {
     assert.equal(getFallbackSignalTone(signal), "warning");
   });
 
-  it("builds rag focus model from fallback graph data", () => {
+  it("never presents runtime graph nodes as retrieval evidence", () => {
     const ragFocus = buildRagFocusModel({
       analysisPrompt: "Co to jest słońce?",
       analysisStatus: "completed",
@@ -204,14 +204,8 @@ describe("model introspection dashboard view-model", () => {
       },
       ragFocusPayload: null,
     });
-    assert.ok(ragFocus);
-    assert.equal(ragFocus?.source, "graph_fallback");
-    assert.equal(ragFocus?.entities.length, 2);
-    assert.equal(ragFocus?.evidenceEdges.length, 1);
-    assert.ok((ragFocus?.evidenceEdges[0]?.id ?? "").startsWith("edge:"));
-    assert.equal(ragFocus?.answerEvidenceLinks.length, 0);
-    assert.equal(ragFocus?.steps.length, 4);
-    assert.equal(getRagGroundingTone(ragFocus?.grounding ?? "unknown"), "warning");
+    assert.equal(ragFocus, null);
+    assert.equal(getRagGroundingTone("unknown"), "neutral");
   });
 
   it("marks the current graph as diagnostic-only until architecture payload exists", () => {

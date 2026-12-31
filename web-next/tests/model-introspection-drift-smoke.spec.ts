@@ -96,10 +96,10 @@ function buildDriftAnalysisSse(): string {
 
 test.describe("Model introspection drift smoke", () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
+    await page.addInitScript((storageKey) => {
       window.localStorage.setItem("venom-language", "pl");
-      window.localStorage.setItem(MECHANISM_STORAGE_KEY, "true");
-    });
+      window.localStorage.setItem(storageKey, "true");
+    }, MECHANISM_STORAGE_KEY);
 
     await page.route("**/api/v1/**", async (route) => {
       const url = route.request().url();
@@ -223,29 +223,29 @@ test.describe("Model introspection drift smoke", () => {
     });
   });
 
-  test("manual runtime drift hard-fails analysis with dedicated code and runbook", async ({ page }) => {
+  test("runtime drift skips analysis with a specific explanation and timeline code", async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto("/inspector/model-introspection");
-    await expect(page.getByRole("heading", { name: /Podgląd wnętrza modelu/i })).toBeVisible();
-    await page.evaluate((storageKey) => {
-      window.localStorage.setItem(storageKey, "true");
-      window.dispatchEvent(new Event("venom:model-introspection-mechanism-change"));
-    }, MECHANISM_STORAGE_KEY);
-    const analysisSwitch = page.getByRole("switch", { name: /analiza|analysis/i });
-    if (await analysisSwitch.count()) {
-      const checked = await analysisSwitch.first().getAttribute("aria-checked");
-      if (checked !== "true") {
-        await analysisSwitch.first().click();
-      }
-    }
-    const runButton = page.getByRole("button", { name: /Uruchom analizę/i });
+    const main = page.getByRole("main");
+    const drift = /Aktywny model różni się od konfiguracji|The active model differs from its configuration/;
+    await expect(main.getByRole("alert").filter({ hasText: drift })).toBeVisible();
+    await main.getByRole("textbox", { name: /^(Pytanie|Prompt)$/ }).fill("Co to jest słońce?");
+    const runButton = main.getByRole("button", { name: /^(Analizuj|Run analysis)$/ });
     await expect(runButton).toBeEnabled({ timeout: 15_000 });
     const analyzeRequest = page.waitForRequest((req) =>
       req.url().includes("/api/v1/models/introspection/analyze/stream"),
     );
     await runButton.click();
-    await analyzeRequest;
+    expect((await analyzeRequest).postDataJSON()).toMatchObject({
+      live_analysis_enabled: true, prompt: "Co to jest słońce?",
+    });
+    await expect(main.getByRole("status").filter({ hasText: drift })).toBeVisible();
+    await expect(main.getByText(/^(Pominięto|Skipped)$/)).toBeVisible();
+    await expect(main.getByText(/Analiza live jest wyłączona|Live analysis is disabled/i)).toHaveCount(0);
 
-    await expect(page.getByText(/drift present/i).first()).toBeVisible();
+    const timeline = main.getByRole("button", { name: /^(Przebieg|Timeline)$/ });
+    await timeline.click();
+    await expect(timeline).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByText("R0_MODEL_DRIFT", { exact: true })).toBeVisible();
   });
 });

@@ -8,10 +8,11 @@ import math
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, TypeGuard
 from uuid import UUID, uuid4
 
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
+from venom_core.services.llm_simple_payload_service import token_usage_from_telemetry
 from venom_core.services.llm_simple_service import stream_simple_chat
 from venom_core.services.model_introspection_activation_path_service import (
     build_activation_path_payload,
@@ -34,6 +35,7 @@ from venom_core.services.model_introspection_saliency_service import (
 )
 from venom_core.services.model_introspection_service import (
     build_model_introspection_snapshot,
+    extract_model_drift_issue,
 )
 from venom_core.services.runtime_dependencies import get_request_tracer
 from venom_core.services.runtime_switch_telemetry import emit_runtime_model_event
@@ -41,6 +43,7 @@ from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
 _ANALYSIS_STREAM_FAILED = "analysis stream failed"
+_INCOMPLETE_STREAM = "analysis stream ended before the done event"
 _TIMELINE_LABEL_SNAPSHOT_CAPTURED = "Snapshot captured"
 _TIMELINE_LABEL_PROMPT_PREPARED = "Prompt prepared"
 _TIMELINE_LABEL_STREAM_OPENED = "Stream opened"
@@ -188,10 +191,14 @@ def _append_telemetry_packet_if_present(
     payload: str,
     telemetry_packets: list[dict[str, Any]] | None,
 ) -> None:
-    if event_name != "telemetry" or telemetry_packets is None:
+    if event_name not in {"telemetry", "done"} or telemetry_packets is None:
         return
     parsed_telemetry = _parse_json_dict(payload)
-    if parsed_telemetry:
+    if event_name == "done":
+        usage = parsed_telemetry.get("usage")
+        if isinstance(usage, dict):
+            telemetry_packets.append({"kind": "usage", "usage": usage})
+    elif parsed_telemetry:
         telemetry_packets.append(parsed_telemetry)
 
 
@@ -440,6 +447,51 @@ def _classify_stream_quality(
     ):
         return "buffered_delivery"
     return "single_chunk"
+
+
+def _token_metrics(
+    stream_payload: dict[str, Any],
+    logit_lens: dict[str, Any],
+    *,
+    request_ready_at_ms: float,
+    response_done_at_ms: float,
+    buffered: bool,
+) -> dict[str, Any]:
+    """Prefer upstream usage. Never count chunks or a truncated logprob sample."""
+    usage: dict[str, int] = next(
+        (
+            token_usage_from_telemetry(packet["usage"])
+            for packet in stream_payload.get("telemetry", [])
+            if packet.get("kind") == "usage" and isinstance(packet.get("usage"), dict)
+        ),
+        {},
+    )
+    count = usage.get("completion_tokens")
+    source = "upstream" if count is not None else None
+    probabilities = logit_lens.get("token_probabilities")
+    if (
+        count is None
+        and probabilities
+        and "".join(item["token"] for item in probabilities)
+        == stream_payload.get("response_text")
+    ):
+        count = len(probabilities)
+        source = "logprobs"
+    duration_ms = response_done_at_ms - request_ready_at_ms
+    first_content = stream_payload.get("first_content_at_ms")
+    return {
+        "completion_tokens": count,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "token_count_source": source,
+        "tokens_per_second": round(1000 * count / duration_ms, 2)
+        if count is not None and duration_ms > 0
+        else None,
+        "first_token_ms": round(first_content - request_ready_at_ms, 2)
+        if not buffered
+        and first_content is not None
+        and first_content >= request_ready_at_ms
+        else None,
+    }
 
 
 def _build_stream_profile(
@@ -738,9 +790,9 @@ def _build_layer_response_linkage_payload(
     answer_evidence_links_raw = rag_focus.get("answer_evidence_links")
     answer_evidence_links = (
         [
-            str(link).strip()
+            str(link["fragment"])
             for link in answer_evidence_links_raw
-            if isinstance(link, (str, int, float)) and str(link).strip()
+            if isinstance(link, dict) and link.get("fragment") in fragments
         ]
         if isinstance(answer_evidence_links_raw, list)
         else []
@@ -748,7 +800,7 @@ def _build_layer_response_linkage_payload(
     linked_fragment_count = min(len(answer_evidence_links), len(fragments))
     coverage_percent = float(evidence_coverage.get("coverage_percent") or 0.0)
     dominant_signal_labels = [signal["label"] for signal in signals[:3]]
-    linked_fragments = fragments[:linked_fragment_count]
+    linked_fragments = answer_evidence_links[:linked_fragment_count]
     summary = (
         f"{linked_fragment_count}/{len(fragments)} response fragment(s) are evidence-linked."
         if fragments
@@ -757,7 +809,7 @@ def _build_layer_response_linkage_payload(
     if dominant_signal_labels:
         summary = f"{summary} Dominant signals: {', '.join(dominant_signal_labels)}."
     impact = (
-        "This layer's signals align with response fragments that are grounded in evidence."
+        "These response fragments overlap with retrieved labels. No layer attribution was measured."
         if linked_fragment_count > 0
         else "This layer provides internal signals, but no response linkage was captured."
     )
@@ -865,7 +917,9 @@ def _resolve_layer_internals_probe_status(
     ]
     available_sources: list[str] = []
     for fallback_label, payload in probe_sources:
-        if not _is_probe_payload_available(payload):
+        if payload.get("source") == "probe_lite" or not _is_probe_payload_available(
+            payload
+        ):
             continue
         source_label = str(payload.get("source") or fallback_label).strip()
         available_sources.append(source_label or fallback_label)
@@ -1227,7 +1281,12 @@ def _build_layer_internals_payload(
     response_text: str,
     mlp_activation: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    checkpoints_raw = logit_lens.get("checkpoints")
+    # Ollama checkpoints represent positions in the answer, not network layers.
+    checkpoints_raw = (
+        []
+        if logit_lens.get("source") == "probe_lite"
+        else logit_lens.get("checkpoints")
+    )
     attention_layers_raw = attention.get("layers")
     token_weights_raw = saliency.get("token_weights")
     checkpoints = [
@@ -1384,7 +1443,7 @@ def _build_operator_reason_codes(
         noise_code = "R5_LOGIT_NOISE_MEDIUM"
 
     probe_code = "R3_PROBE_FALLBACK"
-    if logit_source == "probe_runtime":
+    if logit_source in {"probe_runtime", "probe_lite"}:
         probe_code = "R3_PROBE_PROXY" if proxy_active else "R3_PROBE_RUNTIME"
 
     return [
@@ -1401,7 +1460,6 @@ def _resolve_operator_verdict(
     rag_source: str,
     coverage_percent: float,
     grounding_score: Any,
-    logit_source: str,
 ) -> tuple[str, str]:
     grounded = (
         rag_source == "runtime_trace"
@@ -1409,11 +1467,7 @@ def _resolve_operator_verdict(
         and isinstance(grounding_score, (int, float))
         and float(grounding_score) >= 0.55
     )
-    weakly_grounded = (
-        rag_source == "runtime_trace"
-        or coverage_percent >= 35.0
-        or logit_source == "probe_runtime"
-    )
+    weakly_grounded = rag_source == "runtime_trace" and coverage_percent > 0
     if grounded:
         return ("grounded", "high" if coverage_percent >= 75 else "medium")
     if weakly_grounded:
@@ -1452,13 +1506,12 @@ def _build_operator_conclusion_payload(
         rag_source=rag_source,
         coverage_percent=coverage_percent,
         grounding_score=grounding_score,
-        logit_source=logit_source,
     )
 
     partial = (
         rag_source != "runtime_trace" or logit_source != "probe_runtime" or proxy_active
     )
-    if proxy_active and logit_source == "probe_runtime":
+    if proxy_active and logit_source in {"probe_runtime", "probe_lite"}:
         internals_quality = "proxy_probe"
     elif logit_source == "probe_runtime":
         internals_quality = "runtime_probe"
@@ -1948,26 +2001,6 @@ def _build_degraded_mode_skipped_result(
             "error_code": error_code,
         },
     }
-
-
-def _extract_model_drift_issue(snapshot: dict[str, Any]) -> dict[str, Any] | None:
-    runtime_drift = snapshot.get("runtime_drift")
-    if not isinstance(runtime_drift, dict):
-        return None
-    issues = runtime_drift.get("issues")
-    if not isinstance(issues, list) or not issues:
-        return None
-    for issue in issues:
-        if not isinstance(issue, str):
-            continue
-        normalized = issue.lower()
-        if "target model" in normalized or "model drift" in normalized:
-            return {
-                "issue": issue,
-                "runtime_active_model_id": runtime_drift.get("runtime_active_model_id"),
-                "daemon_target_model": runtime_drift.get("daemon_target_model"),
-            }
-    return None
 
 
 def _build_model_drift_skipped_result(
@@ -2499,6 +2532,8 @@ async def _collect_streaming_response(response: Any) -> dict[str, Any]:
             telemetry_packets=telemetry_packets,
         )
 
+    if "done" not in events:
+        raise RuntimeError(_INCOMPLETE_STREAM)
     return {
         "response_text": "".join(content_parts),
         "chunk_count": chunk_count,
@@ -2565,6 +2600,18 @@ def _build_ollama_lite_logit_lens_payload(
             str(item.get("token") or "") for item in normalized_tokens[:64]
         ],
         "checkpoints": checkpoints,
+        "token_probabilities": [
+            {
+                "token": item["token"],
+                "probability": math.exp(item["logprob"]),
+                "alternatives": [
+                    {"token": alt["token"], "probability": math.exp(alt["score"])}
+                    for alt in item["top_k"]
+                    if alt["token"] != item["token"]
+                ],
+            }
+            for item in normalized_tokens
+        ],
         "signals": {
             "early_unstable": bool(probabilities and probabilities[0] < 0.4),
             "late_stabilized": bool(
@@ -2611,11 +2658,20 @@ def _normalize_ollama_logprobs_tokens(
     return normalized
 
 
+def _valid_logprob(value: object) -> TypeGuard[float | int]:
+    # Providers use -9999 for a missing probability.
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and -9999 < value <= 0
+    )
+
+
 def _normalize_ollama_logprobs_token(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
     raw_logprob = item.get("logprob")
-    if not isinstance(raw_logprob, (int, float)):
+    if not _valid_logprob(raw_logprob) or not item.get("token"):
         return None
     return {
         "token": str(item.get("token") or ""),
@@ -2638,7 +2694,7 @@ def _normalize_ollama_top_k_item(top_item: Any) -> dict[str, Any] | None:
     if not isinstance(top_item, dict):
         return None
     top_logprob = top_item.get("logprob")
-    if not isinstance(top_logprob, (int, float)):
+    if not _valid_logprob(top_logprob) or not top_item.get("token"):
         return None
     return {"token": str(top_item.get("token") or ""), "score": float(top_logprob)}
 
@@ -2656,8 +2712,7 @@ def _build_ollama_checkpoint_series(
     for idx, token_index in enumerate(checkpoint_indices):
         item = normalized_tokens[token_index]
         raw_logprob = float(item["logprob"])
-        bounded_logprob = min(0.0, max(-60.0, raw_logprob))
-        confidence = max(0.0, min(1.0, math.exp(bounded_logprob)))
+        confidence = math.exp(raw_logprob)
         probabilities.append(confidence)
         token = str(item["token"])
         checkpoints.append(
@@ -3031,7 +3086,7 @@ def _build_analysis_timeline(
             "status": "done",
             "detail": f"{len(stream_payload.get('response_text', ''))} chars",
             "path": "answer_path",
-            "at_ms": elapsed_ms,
+            "at_ms": stream_payload.get("response_done_at_ms", elapsed_ms),
             "progress": 85,
         }
     )
@@ -3203,10 +3258,11 @@ async def _finalize_completed_analysis(
         top_p=args.top_p,
         process_trace=process_trace,
     )
+    response_done_at_ms = args.stream_payload["response_done_at_ms"]
     stream_profile = _build_stream_profile(
         request_ready_at_ms=args.request_ready_at_ms,
         response_received_at_ms=args.response_received_at_ms,
-        elapsed_ms=elapsed_ms,
+        elapsed_ms=response_done_at_ms,
         chunk_count=int(args.stream_payload.get("chunk_count") or 0),
         events=list(args.stream_payload.get("events") or []),
         first_content_at_ms=(
@@ -3218,6 +3274,15 @@ async def _finalize_completed_analysis(
             args.stream_payload.get("content_event_times_ms") or []
         ),
         response_text=response_text,
+    )
+    stream_profile.update(
+        _token_metrics(
+            args.stream_payload,
+            args.logit_lens,
+            request_ready_at_ms=args.request_ready_at_ms,
+            response_done_at_ms=response_done_at_ms,
+            buffered=_is_ollama_runtime(args.runtime),
+        )
     )
     evidence_coverage = _build_evidence_coverage_profile(
         response_text=response_text,
@@ -3292,6 +3357,7 @@ async def _finalize_completed_analysis(
         response_text=response_text,
         mlp_activation=mlp_activation,
     )
+    elapsed_ms = (time.perf_counter() - args.flow_started_at) * 1000.0
     payload = _build_completed_analysis_payload(
         _CompletedAnalysisPayloadContext(
             prompt=args.prompt,
@@ -3370,7 +3436,7 @@ async def _prepare_live_analysis_bootstrap(
         }
     if not prompt.strip():
         raise ValueError("prompt cannot be empty")
-    drift_issue = _extract_model_drift_issue(snapshot)
+    drift_issue = extract_model_drift_issue(snapshot.get("runtime_drift"))
     if drift_issue is not None:
         request_ready_at_ms = (time.perf_counter() - flow_started_at) * 1000.0
         return {
@@ -3587,6 +3653,7 @@ async def stream_model_introspection_analysis(
             yield chunk_text
 
         if sse_tail.strip():
+            yield "\n\n"
             drained_events, _ = _drain_sse_events(sse_tail + "\n\n")
             chunk_count, first_content_at_ms = _consume_sse_events(
                 drained_events=drained_events,
@@ -3598,6 +3665,13 @@ async def stream_model_introspection_analysis(
                 content_event_times_ms=content_event_times_ms,
                 telemetry_packets=telemetry_packets,
             )
+        if "done" not in events:
+            raise RuntimeError(_INCOMPLETE_STREAM)
+    except (asyncio.CancelledError, GeneratorExit):
+        close = getattr(body_iterator, "aclose", None)
+        if callable(close):
+            await close()
+        raise
     except Exception as exc:
         elapsed_seconds = time.perf_counter() - flow_started_at
         elapsed_ms = elapsed_seconds * 1000.0
@@ -3622,7 +3696,8 @@ async def stream_model_introspection_analysis(
 
     response_text = "".join(content_parts)
     stream_payload = {
-        "response_text": "".join(content_parts),
+        "response_done_at_ms": (time.perf_counter() - flow_started_at) * 1000.0,
+        "response_text": response_text,
         "chunk_count": chunk_count,
         "events": events,
         "first_content_at_ms": first_content_at_ms,
@@ -3751,8 +3826,12 @@ async def analyze_model_with_optional_live_run(
             skipped_result["snapshot"] = snapshot
             return skipped_result
         raise
-    elapsed_seconds = time.perf_counter() - flow_started_at
-    elapsed_ms = elapsed_seconds * 1000.0
+    stream_payload["response_done_at_ms"] = (
+        time.perf_counter() - flow_started_at
+    ) * 1000.0
+    # The non-forwarding collector times events relative to opening the response.
+    if stream_payload.get("first_content_at_ms") is not None:
+        stream_payload["first_content_at_ms"] += response_received_at_ms
     response_text = str(stream_payload.get("response_text") or "")
     hidden_state, logit_lens, attention, saliency = await _collect_probe_payloads(
         prompt=prompt,

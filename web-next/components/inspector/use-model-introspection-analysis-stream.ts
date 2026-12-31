@@ -2,90 +2,110 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiBaseUrl } from "@/lib/env";
+import { useLanguage } from "@/lib/i18n";
 import {
+  IncompleteAnalysisError,
   processAnalysisStream,
   updateLiveAnalysisResult,
-} from "@/components/inspector/model-introspection-analysis-stream";
-import type {
-  AnalysisResult,
-} from "@/components/inspector/model-introspection-dashboard-types";
+} from "./model-introspection-analysis-stream";
+import type { AnalysisResult } from "./model-introspection-dashboard-types";
+import { introspectionErrorMessage, introspectionErrors } from "./model-introspection-errors";
 
 type UseModelIntrospectionAnalysisStreamArgs = {
   analysisMechanismEnabled: boolean;
   analysisPrompt: string;
 };
 
-type UseModelIntrospectionAnalysisStreamResult = {
-  analysisLoading: boolean;
-  analysisError: string | null;
-  analysisResult: AnalysisResult | null;
-  setAnalysisResult: (result: AnalysisResult | null) => void;
-  runAnalysis: () => Promise<void>;
+type ActiveRequest = {
+  controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>;
 };
 
-function resolveApiErrorMessage(errorBody: string): string {
-  let message = errorBody || "Analysis failed";
-  try {
-    const parsed = JSON.parse(errorBody) as { detail?: string };
-    message = parsed.detail ?? message;
-  } catch {
-    // fallback to raw body
-  }
-  return message;
+function failedResult(current: AnalysisResult | null, message: string, code: string): AnalysisResult {
+  return {
+    ...current,
+    status: "failed",
+    cancelled: code === "cancelled",
+    analysis: current?.analysis ? {
+      ...current.analysis,
+      error: message,
+      error_code: code,
+    } : null,
+  };
 }
 
-export function useModelIntrospectionAnalysisStream(
-  args: UseModelIntrospectionAnalysisStreamArgs,
-): UseModelIntrospectionAnalysisStreamResult {
+export function useModelIntrospectionAnalysisStream(args: UseModelIntrospectionAnalysisStreamArgs) {
   const { analysisMechanismEnabled, analysisPrompt } = args;
+  const messages = introspectionErrors[useLanguage().language];
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
-  const isRunningRef = useRef(false);
-  const analysisHasPayload = Boolean(analysisResult?.analysis);
+  const active = useRef<ActiveRequest | null>(null);
+  const running = analysisLoading && analysisResult?.status === "running";
 
   useEffect(() => {
-    isRunningRef.current = analysisResult?.status === "running";
-  }, [analysisResult?.status]);
-
-  useEffect(() => {
-    if (!isRunningRef.current) {
-      return;
-    }
-    if (!analysisHasPayload) {
-      return;
-    }
+    if (!running) return;
     const startedAt = performance.now();
     const timer = globalThis.setInterval(() => {
-      if (!isRunningRef.current) {
-        globalThis.clearInterval(timer);
-        return;
-      }
-      setAnalysisResult((current) => {
-        if (!current?.analysis || current.status !== "running") {
-          return current;
-        }
-        const elapsed = performance.now() - startedAt;
-        const nextElapsedMs = Math.max(current.analysis.elapsed_ms, elapsed);
-        return {
-          ...current,
-          analysis: {
-            ...current.analysis,
-            elapsed_ms: nextElapsedMs,
-          },
-        };
+      const elapsed = performance.now() - startedAt;
+      setAnalysisResult(current => {
+        if (!current?.analysis || current.status !== "running") return current;
+        return updateLiveAnalysisResult(current, analysis => ({
+          ...analysis,
+          elapsed_ms: Math.max(analysis.elapsed_ms, elapsed),
+        }));
       });
     }, 200);
-    return () => {
-      globalThis.clearInterval(timer);
-    };
-  }, [analysisHasPayload, analysisResult?.status]);
+    return () => globalThis.clearInterval(timer);
+  }, [running]);
+
+  const abortActive = useCallback(() => {
+    const request = active.current;
+    if (!request) return false;
+    active.current = null;
+    clearTimeout(request.timer);
+    request.controller.abort();
+    return true;
+  }, []);
+
+  useEffect(() => () => { abortActive(); }, [abortActive]);
+
+  const failAnalysis = useCallback((message: string, code: string) => {
+    if (!abortActive()) return;
+    setAnalysisResult(current => failedResult(current, message, code));
+    setAnalysisError(message);
+    setAnalysisLoading(false);
+  }, [abortActive]);
+
+  const cancelAnalysis = useCallback(() => {
+    failAnalysis(messages.cancelled, "cancelled");
+  }, [failAnalysis, messages]);
+
+  const resetAnalysis = useCallback(() => {
+    abortActive();
+    setAnalysisLoading(false);
+    setAnalysisResult(null);
+    setAnalysisError(null);
+  }, [abortActive]);
 
   const runAnalysis = useCallback(async () => {
-    if (!analysisPrompt.trim()) {
-      setAnalysisError("Prompt cannot be empty.");
+    if (active.current || !analysisMechanismEnabled) return;
+    if (!analysisPrompt.trim() || analysisPrompt.length > 50_000) {
+      setAnalysisError(analysisPrompt.trim() ? messages.tooLong : messages.empty);
       return;
     }
+
+    const request: ActiveRequest = { controller: new AbortController() };
+    active.current = request;
+    const { signal } = request.controller;
+    const onActivity = () => {
+      if (signal.aborted) return;
+      clearTimeout(request.timer);
+      request.timer = setTimeout(() => {
+        if (active.current === request) failAnalysis(messages.timeout, "timeout");
+      }, 90_000);
+    };
+    onActivity();
     setAnalysisLoading(true);
     setAnalysisError(null);
     setAnalysisResult(null);
@@ -93,6 +113,7 @@ export function useModelIntrospectionAnalysisStream(
       const response = await fetch(
         `${getApiBaseUrl()}/api/v1/models/introspection/analyze/stream`,
         {
+          signal,
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -107,48 +128,44 @@ export function useModelIntrospectionAnalysisStream(
           }),
         },
       );
-      if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(resolveApiErrorMessage(errorBody));
-      }
-      if (!response.body) {
-        throw new Error("Streaming response unavailable.");
-      }
-      const streamStartedAt = performance.now();
-      let liveResult: AnalysisResult | null = null;
-      const onSetLiveResult = (nextResult: AnalysisResult) => {
-        liveResult = nextResult;
-        setAnalysisResult(nextResult);
-      };
-      const onPatchLiveResult = (
-        updater: (
-          analysis: NonNullable<AnalysisResult["analysis"]>,
-        ) => NonNullable<AnalysisResult["analysis"]>,
-      ) => {
-        const nextResult = updateLiveAnalysisResult(liveResult, updater);
-        if (!nextResult) {
-          return;
+      if (!response.ok) throw new Error(await response.text());
+      // Parse and apply SSE updates synchronously. React may defer or replay a state updater.
+      let live: AnalysisResult | null = null;
+      const onSetLiveResult = (result: AnalysisResult) => {
+        if (signal.aborted) return;
+        if (result.status === "failed") {
+          setAnalysisError(introspectionErrorMessage(result.analysis?.error ?? "", messages));
         }
-        liveResult = nextResult;
-        setAnalysisResult(nextResult);
+        live = result;
+        setAnalysisResult(result);
       };
       await processAnalysisStream({
         response,
-        streamStartedAt,
+        signal,
+        onActivity,
+        streamStartedAt: performance.now(),
         onSetLiveResult,
-        onPatchLiveResult,
+        onPatchLiveResult: updater => {
+          const updated = updateLiveAnalysisResult(live, updater);
+          if (updated) onSetLiveResult(updated);
+        },
       });
-    } catch (analysisRunError) {
-      const message =
-        analysisRunError instanceof Error
-          ? analysisRunError.message
-          : "Analysis failed";
-      setAnalysisResult(null);
-      setAnalysisError(message);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof IncompleteAnalysisError || error instanceof TypeError || error instanceof SyntaxError) {
+        failAnalysis(messages.interrupted, "interrupted");
+      } else {
+        const message = error instanceof Error ? introspectionErrorMessage(error.message, messages) : messages.failed;
+        failAnalysis(message, "analysis_stream_failed");
+      }
     } finally {
-      setAnalysisLoading(false);
+      clearTimeout(request.timer);
+      if (active.current === request) {
+        active.current = null;
+        setAnalysisLoading(false);
+      }
     }
-  }, [analysisMechanismEnabled, analysisPrompt]);
+  }, [analysisMechanismEnabled, analysisPrompt, failAnalysis, messages]);
 
   return {
     analysisLoading,
@@ -156,5 +173,7 @@ export function useModelIntrospectionAnalysisStream(
     analysisResult,
     setAnalysisResult,
     runAnalysis,
+    resetAnalysis,
+    cancelAnalysis,
   };
 }

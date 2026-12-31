@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const MECHANISM_STORAGE_KEY = "venom.modelIntrospection.liveAnalysisEnabled";
 
@@ -237,12 +237,29 @@ function makeSnapshot() {
   };
 }
 
+async function openOverview(page: Page) {
+  await page.goto("/inspector/model-introspection");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: /Model interior view|Podgląd wnętrza modelu/i })).toBeVisible();
+  await expect(main.locator("header").getByText("google/gemma-4-E2B-it", { exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: /^(Analysis|Analiza)$/, pressed: true })).toBeVisible();
+  return main;
+}
+
+async function openInternals(page: Page) {
+  const main = await openOverview(page);
+  const internals = main.getByRole("button", { name: /^(Internals|Wnętrze)$/ });
+  await internals.click();
+  await expect(internals).toHaveAttribute("aria-pressed", "true");
+  await expect(main.getByRole("heading", { name: /Architecture graph|Graf architektury/i })).toBeVisible();
+}
+
 test.describe("Model introspection visual information layer", () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
+    await page.addInitScript((storageKey) => {
       window.localStorage.setItem("venom-language", "en");
-      window.localStorage.setItem(MECHANISM_STORAGE_KEY, "true");
-    });
+      window.localStorage.setItem(storageKey, "true");
+    }, MECHANISM_STORAGE_KEY);
 
     await page.route("**/api/v1/**", async (route) => {
       const url = route.request().url();
@@ -366,17 +383,64 @@ test.describe("Model introspection visual information layer", () => {
     });
   });
 
+  test("automatically loads the model without starting inference or showing artificial results", async ({ page }) => {
+    const analysisRequests: string[] = [];
+    page.on("request", request => {
+      if (request.url().includes("/api/v1/models/introspection/analyze")) analysisRequests.push(request.url());
+    });
+    const main = await openOverview(page);
+    const status = main.getByRole("region", { name: /^(Analysis status|Stan analizy)$/ });
+    await expect(status.getByRole("status")).toHaveText(/Ready to analyze|Gotowy do analizy/);
+    await expect(status.locator("dd")).toHaveText(["—", "—", "—", "—"]);
+    await expect(main.getByText(/Enter a question and run an analysis|Wpisz pytanie i uruchom analizę/)).toBeVisible();
+    await expect(main.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
+    await expect(main.getByRole("button", { name: /^(Copy answer|Kopiuj odpowiedź)$/ })).toHaveCount(0);
+    await expect(main.getByText(/^(Analysis results|Wyniki analizy|RAG focus|Fokus RAG)$/i)).toHaveCount(0);
+    await expect(main.getByText(/source graph fallback|internals fallback|endpoint: missing/i)).toHaveCount(0);
+    expect(analysisRequests).toEqual([]);
+  });
+
+  test("mobile: shows measured values, opens details and keeps history after clearing", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const main = await openOverview(page);
+    const payload = {
+      status: "completed",
+      analysis: {
+        ...makeSnapshot().runtime,
+        prompt: "What is the Sun?",
+        response: "The Sun is a star.",
+        elapsed_ms: 1840,
+        events: ["start", "content", "done"],
+        timeline: [],
+        chunk_count: 1,
+        stream_profile: { completion_tokens: 6, tokens_per_second: 3.26, first_token_ms: null },
+      },
+    };
+    await page.route("**/api/v1/models/introspection/analyze/stream", route => route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: analysis_done\ndata: ${JSON.stringify(payload)}\n\n`,
+    }));
+    const prompt = main.getByRole("textbox");
+    await prompt.fill(payload.analysis.prompt);
+    await main.getByRole("button", { name: /^(Run analysis|Analizuj)$/ }).click();
+    const status = main.getByRole("region", { name: /^(Analysis status|Stan analizy)$/ });
+    await expect(status.locator("dd")).toHaveText([/1[.,]84 s/, "6", /3[.,]3 t\/s/, "—"]);
+    await expect(main.getByText(payload.analysis.response, { exact: true }).first()).toBeVisible();
+    await main.getByRole("button", { name: /^(View tokens|Zobacz tokeny)$/ }).click();
+    await expect(main.getByRole("button", { name: /^(Tokens|Tokeny)$/, pressed: true })).toBeVisible();
+    await expect(main.locator('[data-step-materializing="true"]')).toHaveCount(0);
+    await main.getByRole("button", { name: /^(Analysis|Analiza)$/ }).click();
+    await main.getByRole("button", { name: /^(Clear|Wyczyść)$/ }).click();
+    await expect(prompt).toHaveValue("");
+    await main.locator("summary").filter({ hasText: /History and comparison|Historia i porównanie/ }).click();
+    await main.getByRole("button", { name: /Reuse prompt|Use prompt|Użyj pytania/ }).click();
+    await expect(prompt).toHaveValue(payload.analysis.prompt);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   test("desktop: exposes visual mode controls and toggles overview/detail", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 900 });
-    await page.goto("/inspector/model-introspection");
-    await expect(
-      page.getByRole("heading", { name: /Model interior view|Podgląd wnętrza modelu/i }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: /Refresh snapshot|Odśwież snapshot|Odśwież migawkę/i })
-      .click();
-
-    await expect(page.getByRole("heading", { name: /Architecture graph|Graf architektury/i })).toBeVisible();
+    await openInternals(page);
     const overviewButton = page.getByTestId("architecture-mode-overview");
     const detailButton = page.getByTestId("architecture-mode-detail");
     await expect(overviewButton).toBeVisible();
@@ -407,12 +471,7 @@ test.describe("Model introspection visual information layer", () => {
 
   test("mobile: keeps overview/detail controls visible after snapshot load", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/inspector/model-introspection");
-    await page
-      .getByRole("button", { name: /Refresh snapshot|Odśwież snapshot|Odśwież migawkę/i })
-      .click();
-
-    await expect(page.getByRole("heading", { name: /Architecture graph|Graf architektury/i })).toBeVisible();
+    await openInternals(page);
     await expect(page.getByTestId("architecture-mode-overview")).toBeVisible();
     await expect(page.getByTestId("architecture-mode-detail")).toBeVisible();
     await expect(page.getByText(/Local relation map|Lokalna mapa relacji|Lokale Relationskarte/i)).toBeVisible();

@@ -3,13 +3,31 @@
 from __future__ import annotations
 
 import json
+import math
 import types
+from pathlib import Path
 
 import pytest
 
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.services import llm_simple_service
 from venom_core.services import model_introspection_analysis_service as analysis_service
+
+
+@pytest.fixture(autouse=True)
+def _isolate_analysis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "venom_core.services.model_introspection_operator_trends_service._DEFAULT_STORAGE_ROOT",
+        tmp_path,
+    )
+    for name in ("activation_path", "attention", "saliency", "mlp_activation"):
+        monkeypatch.setattr(
+            analysis_service,
+            f"build_{name}_payload",
+            lambda **_kwargs: _async_return(
+                {"status": "probe_unavailable", "source": "probe_unavailable"}
+            ),
+        )
 
 
 class _FakeStreamingResponse:
@@ -516,6 +534,8 @@ async def test_analysis_collects_streamed_answer(
     assert result["analysis"]["generation_profile"]["top_p"] is None
     assert result["analysis"]["generation_profile"]["top_p_status"] == "unavailable"
     assert result["analysis"]["stream_profile"]["chunk_count"] == 1
+    assert result["analysis"]["stream_profile"]["completion_tokens"] is None
+    assert result["analysis"]["stream_profile"]["tokens_per_second"] is None
     assert "time_to_first_byte_ms" in result["analysis"]["stream_profile"]
     assert (
         result["analysis"]["stream_profile"]["time_to_first_byte_source"]
@@ -696,7 +716,7 @@ async def test_analysis_stream_emits_progressive_events(
                 "event: start\ndata: {}\n\n",
                 'event: content\ndata: {"text":"Slonce to "}\n\n',
                 'event: content\ndata: {"text":"gwiazda."}\n\n',
-                "event: done\ndata: {}\n\n",
+                'event: done\ndata: {"usage":{"prompt_tokens":12,"completion_tokens":8},"usage_source":"upstream"}\n\n',
             ]
         )
 
@@ -831,6 +851,8 @@ async def test_analysis_stream_emits_progressive_events(
     assert analysis_done["analysis"]["rag_focus"]["source"] == "graph_fallback"
     assert "answer_evidence_links" in analysis_done["analysis"]["rag_focus"]
     assert analysis_done["analysis"]["stream_profile"]["chunk_count"] == 2
+    assert analysis_done["analysis"]["stream_profile"]["completion_tokens"] == 8
+    assert analysis_done["analysis"]["stream_profile"]["first_token_ms"] >= 0
     assert "run_trends" in analysis_done["analysis"]
 
 
@@ -846,7 +868,8 @@ async def test_analysis_stream_flushes_sse_tail_and_emits_done(
         return _FakeStreamingResponse(
             [
                 "event: start\ndata: {}\n\n",
-                'event: content\ndata: {"text":"A"}',
+                'event: content\ndata: {"text":"A"}\n\n',
+                "event: done\ndata: {}",
             ]
         )
 
@@ -1528,7 +1551,7 @@ async def test_analysis_ollama_requests_non_stream_logprobs_and_uses_lite_logit_
                 "event: start\ndata: {}\n\n",
                 'event: telemetry\ndata: {"kind":"logprobs","content":[{"token":"Słońce","logprob":-0.1,"top_logprobs":[{"token":"Słońce","logprob":-0.1},{"token":"Planeta","logprob":-2.0}]}]}\n\n',
                 'event: content\ndata: {"text":"Słońce to gwiazda."}\n\n',
-                "event: done\ndata: {}\n\n",
+                'event: done\ndata: {"usage":{"prompt_tokens":12,"completion_tokens":8},"usage_source":"upstream"}\n\n',
             ]
         )
 
@@ -1561,6 +1584,23 @@ async def test_analysis_ollama_requests_non_stream_logprobs_and_uses_lite_logit_
     assert result["analysis"]["analysis_capabilities"]["logit_lens"]["proxy"] is True
     assert result["analysis"]["analysis_capabilities"]["introspection_level"] == "lite"
     assert result["analysis"]["introspection_level"] == "lite"
+    profile = result["analysis"]["stream_profile"]
+    assert profile["completion_tokens"] == 8
+    assert profile["token_count_source"] == "upstream"
+    assert profile["prompt_tokens"] == 12
+    assert profile["tokens_per_second"] > 0
+    assert profile["first_token_ms"] is None
+    assert result["analysis"]["logit_lens"]["token_probabilities"] == [
+        {
+            "token": "Słońce",
+            "probability": pytest.approx(math.exp(-0.1)),
+            "alternatives": [
+                {"token": "Planeta", "probability": pytest.approx(math.exp(-2))}
+            ],
+        }
+    ]
+    assert result["analysis"]["layer_internals"]["summary"]["checkpoint_count"] == 0
+    assert result["analysis"]["operator_conclusion"]["verdict"] == "ungrounded"
 
 
 def test_operator_conclusion_uses_proxy_reason_code() -> None:
@@ -1689,3 +1729,117 @@ def test_collect_layer_identifiers_keeps_empty_probe_unavailable():
         activation_layers=[],
         mlp_activation={"mlp_layer": None, "residual_layer": {"layer": "missing"}},
     ) == ([], [], None, [])
+
+
+@pytest.mark.parametrize("text,count", [("Witaj świecie", 2), ("Witaj świecie!", None)])
+def test_count_only_complete_logprob_sequence(text: str, count: int | None) -> None:
+    metrics = analysis_service._token_metrics(
+        {"response_text": text, "first_content_at_ms": 70},
+        {"token_probabilities": [{"token": "Witaj"}, {"token": " świecie"}]},
+        request_ready_at_ms=50,
+        response_done_at_ms=550,
+        buffered=False,
+    )
+    assert metrics["first_token_ms"] == 20
+    assert metrics["completion_tokens"] == count
+    assert metrics["token_count_source"] == ("logprobs" if count else None)
+    assert metrics["tokens_per_second"] == (4 if count else None)
+
+
+@pytest.mark.parametrize("invalid", [True, -9999, 1, None, float("nan"), float("-inf")])
+def test_invalid_logprob_is_missing(invalid: object) -> None:
+    token = {"token": "bad", "logprob": invalid}
+    assert analysis_service._normalize_ollama_logprobs_token(token) is None
+    assert analysis_service._normalize_ollama_top_k_item(token) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_stream_does_not_finish_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = 'event: content\ndata: {"text":"partial"}\n\n'
+    monkeypatch.setattr(
+        analysis_service,
+        "build_model_introspection_snapshot",
+        lambda **kwargs: _async_return(_build_snapshot()),
+    )
+    monkeypatch.setattr(
+        analysis_service,
+        "stream_simple_chat",
+        lambda request: _async_return(_FakeStreamingResponse([partial])),
+    )
+    results = [
+        chunk
+        async for chunk in analysis_service.stream_model_introspection_analysis(
+            prompt="test", live_analysis_enabled=True
+        )
+    ]
+    events = analysis_service._iter_sse_events("".join(results))
+    assert [name for name, _ in events] == [
+        "analysis_start",
+        "content",
+        "error",
+        "analysis_done",
+    ]
+    payload = json.loads(events[-1][1])
+    assert payload["status"] == "failed"
+    assert payload["analysis"]["response"] == "partial"
+    with pytest.raises(RuntimeError, match="before the done event"):
+        await analysis_service._collect_streaming_response(
+            _FakeStreamingResponse([partial])
+        )
+
+
+@pytest.mark.asyncio
+async def test_client_disconnect_closes_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed = False
+
+    async def upstream():
+        nonlocal closed
+        try:
+            yield 'event: content\ndata: {"text":"partial"}\n\n'
+        finally:
+            closed = True
+
+    response = types.SimpleNamespace(body_iterator=upstream(), headers={})
+    monkeypatch.setattr(
+        analysis_service,
+        "build_model_introspection_snapshot",
+        lambda **kwargs: _async_return(_build_snapshot()),
+    )
+    monkeypatch.setattr(
+        analysis_service, "stream_simple_chat", lambda request: _async_return(response)
+    )
+    stream = analysis_service.stream_model_introspection_analysis(
+        prompt="test", live_analysis_enabled=True
+    )
+    assert "analysis_start" in await anext(stream)
+    assert "partial" in await anext(stream)
+    await stream.aclose()
+    assert closed
+
+
+def test_response_linkage_uses_matching_fragment_without_claiming_layer_attribution() -> (
+    None
+):
+    payload = analysis_service._build_layer_response_linkage_payload(
+        layer_id=1,
+        layer_label="Layer 1",
+        signals=[],
+        response_text="To jest gwiazda. Słońce emituje światło.",
+        rag_focus={
+            "answer_evidence_links": [
+                {
+                    "fragment": "Słońce emituje światło.",
+                    "match_method": "label_overlap",
+                },
+                {"fragment": "Unrelated."},
+            ]
+        },
+        evidence_coverage={"coverage_percent": 50},
+    )
+    assert payload["linked_fragments"] == ["Słońce emituje światło."]
+    assert payload["linked_fragment_count"] == 1
+    assert "No layer attribution" in payload["impact"]

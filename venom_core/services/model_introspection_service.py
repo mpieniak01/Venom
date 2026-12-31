@@ -895,6 +895,25 @@ async def _collect_runtime_drift(settings: Any = None) -> dict[str, Any]:
     return await anyio.to_thread.run_sync(detect_runtime_drift, settings)
 
 
+def extract_model_drift_issue(runtime_drift: Any) -> dict[str, Any] | None:
+    if not isinstance(runtime_drift, dict):
+        return None
+    issues = runtime_drift.get("issues")
+    if not isinstance(issues, list) or not issues:
+        return None
+    for issue in issues:
+        if not isinstance(issue, str):
+            continue
+        normalized = issue.lower()
+        if "target model" in normalized or "model drift" in normalized:
+            return {
+                "issue": issue,
+                "runtime_active_model_id": runtime_drift.get("runtime_active_model_id"),
+                "daemon_target_model": runtime_drift.get("daemon_target_model"),
+            }
+    return None
+
+
 async def build_model_introspection_snapshot(
     *, model_manager: Any = None, settings: Any = None
 ) -> dict[str, Any]:
@@ -924,6 +943,19 @@ async def build_model_introspection_snapshot(
         probe_health=probe_health,
     )
 
+    # A configured probe can still fail; only a completed run confirms measurements.
+    ready = (
+        bool(runtime.get("model")) and extract_model_drift_issue(runtime_drift) is None
+    )
+    capabilities = {
+        "token_probabilities": "conditional"
+        if ready and introspection_level == "lite"
+        else "unavailable",
+        "layer_probes": "conditional"
+        if ready and introspection_level == "full"
+        else "unavailable",
+        "probe_status": probe_health["status"],
+    }
     runtime_probe_node = {
         "id": "probe",
         "label": f"probe:{probe_health['status']}",
@@ -986,6 +1018,7 @@ async def build_model_introspection_snapshot(
         "missing_packages": missing_packages,
         "model_manager": model_manager_snapshot,
         "probe": probe_health,
+        "capabilities": capabilities,
         "introspection_level": introspection_level,
         "graph": graph_snapshot,
         "architecture_graph": architecture_graph,
@@ -994,7 +1027,7 @@ async def build_model_introspection_snapshot(
             "active_model": runtime["model"],
             "provider": runtime["provider"],
             "runtime_label": runtime["label"],
-            "introspection_ready": True,
+            "introspection_ready": ready,
             "introspection_level": introspection_level,
         },
     }

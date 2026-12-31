@@ -87,7 +87,13 @@ export type IntrospectionSnapshot = {
     usage_metrics: Record<string, unknown> | null;
     error: string | null;
   };
+  capabilities?: {
+    token_probabilities: "conditional" | "unavailable";
+    layer_probes: "conditional" | "unavailable";
+    probe_status: string;
+  };
   probe?: {
+    model_whitelisted?: boolean;
     enabled: boolean;
     status: string;
     healthy: boolean;
@@ -662,6 +668,11 @@ export type AnalysisResult = {
       grounding_score?: number | null;
     } | null;
     logit_lens?: {
+      token_probabilities?: Array<{
+        token: string;
+        probability: number;
+        alternatives: Array<{ token: string; probability: number }>;
+      }>;
       source?: string;
       status?: string;
       code?: string | null;
@@ -768,6 +779,11 @@ export type AnalysisResult = {
       fallback_signal?: string;
     } | null;
     stream_profile?: {
+      completion_tokens?: number | null;
+      prompt_tokens?: number | null;
+      tokens_per_second?: number | null;
+      token_count_source?: "upstream" | "logprobs" | null;
+      first_token_ms?: number | null;
       time_to_stream_open_ms?: number | null;
       time_to_first_byte_ms?: number | null;
       time_to_first_byte_estimated?: boolean;
@@ -840,6 +856,7 @@ export type AnalysisResult = {
   } | null;
   snapshot_after?: IntrospectionSnapshot;
   skipped_reason?: string;
+  cancelled?: boolean;
 };
 
 export type BadgeTone = "success" | "warning" | "neutral" | "danger";

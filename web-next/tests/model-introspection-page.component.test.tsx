@@ -1461,6 +1461,16 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+function openView(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+async function startRun() {
+  const button = screen.getByRole("button", { name: "Run analysis" }) as HTMLButtonElement;
+  await waitFor(() => assert.equal(button.disabled, false));
+  fireEvent.click(button);
+}
+
 describe("ModelIntrospectionDashboard", () => {
   it("renders snapshot data and navigation links", async () => {
     render(
@@ -1478,7 +1488,7 @@ describe("ModelIntrospectionDashboard", () => {
         ),
       );
     });
-    assert.ok(screen.getByRole("link", { name: "Open Knowledge Graph" }));
+    assert.ok(await screen.findByText("Ready to analyze"));
     assert.ok(screen.getByLabelText("Prompt"));
     assert.equal(screen.queryByText("Graph view"), null);
 
@@ -1488,15 +1498,14 @@ describe("ModelIntrospectionDashboard", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
+    await startRun();
+    openView("Timeline");
 
     await waitFor(() => {
       assert.ok(screen.getByText("Snapshot captured"));
       assert.ok(screen.getByText("Prompt prepared"));
       assert.ok(screen.getByText("First content chunk"));
-      assert.ok(
-        screen.getByText(/przetwarzanie internals|internals processing/i),
-      );
+      assert.ok(screen.getByRole("button", { name: "Stop" }));
       assert.ok(
         screen.getAllByText(/materializacja kroku|step materialization/i).length >= 1,
       );
@@ -1507,18 +1516,14 @@ describe("ModelIntrospectionDashboard", () => {
 
     await waitFor(() => {
       assert.ok(screen.getByText("Response assembled"));
-      assert.ok(screen.getByText("2 chunk(s) · 7 step(s) · completed"));
+
       assert.ok(screen.getAllByText("probe_transport_error").length >= 1);
       assert.ok(screen.getByText("Analysis results"));
-      assert.ok(screen.getByText("RAG focus"));
-      assert.ok(screen.getByText("Query node"));
-      assert.ok(screen.getByText("step retrieval_started · done"));
-      assert.ok(screen.getByText("step answer_grounded · done"));
-      assert.ok(screen.getByText("Coverage / analysis orb"));
+
       assert.ok(screen.getByText("Presentation highlights"));
       assert.ok(screen.getByText("Model verdict"));
       assert.ok(screen.getByText("Process telemetry"));
-      assert.ok(screen.getByText("trace steps 7"));
+      assert.ok(screen.getByText("trace steps 4"));
       assert.ok(screen.getByText("process steps 7"));
       assert.ok(screen.getByText("Snapshot comparison"));
       assert.ok(screen.getByText("Before"));
@@ -1526,6 +1531,15 @@ describe("ModelIntrospectionDashboard", () => {
       assert.ok(screen.getByText("Delta"));
       assert.ok(screen.getAllByText("Slonce to gwiazda.").length >= 1);
     });
+    openView("Sources");
+    assert.ok(screen.getByText("No verified sources"));
+    openView("Diagnostics");
+    assert.ok(screen.getByRole("link", { name: "Open Knowledge Graph" }));
+    openView("Analysis");
+    assert.ok(screen.getByText("Completed"));
+    openView("Clear");
+    assert.equal((screen.getByLabelText("Prompt") as HTMLTextAreaElement).value, "");
+    assert.ok(screen.getByText("Ready to analyze"));
   });
 
   it("renders architecture graph when snapshot includes architecture payload", async () => {
@@ -1562,7 +1576,7 @@ describe("ModelIntrospectionDashboard", () => {
         name: /Refresh snapshot|Odśwież migawkę/i,
       }),
     );
-
+    openView("Internals");
     await waitFor(() => {
       assert.ok(screen.getByRole("heading", { name: /Architecture graph|Graf architektury/i }));
     });
@@ -1588,8 +1602,7 @@ describe("ModelIntrospectionDashboard", () => {
       assert.ok(screen.getByText(/Architecture overview|Przegląd architektury/i));
     });
     assert.ok(screen.getAllByText(/Supporting signals|Sygnały wspierające|Unterstützende Signale/i).length >= 1);
-    assert.ok(screen.getByText("ready available"));
-    assert.ok(screen.getByText("fidelity native"));
+    assert.ok(screen.getByText(/Architecture from model configuration/));
   });
 
   it("keeps visual replacement markers with textual drilldown in detail mode", async () => {
@@ -1626,7 +1639,7 @@ describe("ModelIntrospectionDashboard", () => {
         name: /Refresh snapshot|Odśwież migawkę/i,
       }),
     );
-
+    openView("Internals");
     await waitFor(() => {
       assert.ok(screen.getByText(/Visual mode|Tryb wizualny|Visualisierungsmodus/i));
       assert.ok(screen.getByText(/replaces text|zastępuje tekst|ersetzt Text/i));
@@ -1692,7 +1705,7 @@ describe("ModelIntrospectionDashboard", () => {
         name: /Refresh snapshot|Odśwież migawkę/i,
       }),
     );
-
+    openView("Internals");
     await waitFor(() => {
       assert.equal(
         screen.queryByRole("heading", { name: /Architecture graph|Graf architektury|Architektur-Graph/i }),
@@ -1701,15 +1714,11 @@ describe("ModelIntrospectionDashboard", () => {
       assert.equal(screen.queryByText(/Visual mode|Tryb wizualny|Visualisierungsmodus/i), null);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
-
-    await waitFor(() => {
-      assert.ok(
-        screen.getByRole("button", {
-          name: /Show technical layer|Pokaż warstwę techniczną|Technische Ebene anzeigen/i,
-        }),
-      );
-    });
+    openView("Analysis");
+    await startRun();
+    await screen.findByText("Completed");
+    openView("Diagnostics");
+    assert.ok(await screen.findByTestId("runtime-graph-container"));
   });
 
   it("keeps runtime fallback selectors collapsed by default and toggles them on demand", async () => {
@@ -1721,24 +1730,9 @@ describe("ModelIntrospectionDashboard", () => {
       </LanguageProvider>,
     );
 
-    await waitFor(() => {
-      assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
-
-    await waitFor(() => {
-      assert.ok(
-        screen.getByRole("button", {
-          name: /Show technical layer|Pokaż warstwę techniczną|Technische Ebene anzeigen/i,
-        }),
-      );
-    });
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Show technical layer|Pokaż warstwę techniczną|Technische Ebene anzeigen/i,
-      }),
-    );
+    await startRun();
+    await screen.findByText("Completed");
+    openView("Diagnostics");
 
     await waitFor(() => {
       assert.ok(screen.getByTestId("runtime-graph-container"));
@@ -1782,13 +1776,13 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
+    await startRun();
+    openView("Tokens");
 
     await waitFor(() => {
       assert.ok(screen.getByText(/Co · to · jest/));
     });
-    assert.ok(screen.getAllByText(/attention: recovered via logits proxy/i).length >= 1);
-    assert.ok(screen.getAllByText(/saliency: recovered via attention proxy/i).length >= 1);
+
     assert.equal(screen.queryByText(/▁Co · ▁to · ▁jest/), null);
 
     fireEvent.click(
@@ -1799,6 +1793,9 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByText(/▁Co · ▁to · ▁jest/));
     });
+    openView("Internals");
+    assert.ok(screen.getAllByText(/attention: recovered via logits proxy/i).length >= 1);
+    assert.ok(screen.getAllByText(/saliency: recovered via attention proxy/i).length >= 1);
   });
 
   it("renders new tensor activation fields (comparisons, stability, evidence) in layer internals detail panel", async () => {
@@ -1856,7 +1853,8 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
+    await startRun();
+    openView("Internals");
 
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Layer 4/i }));
@@ -1900,16 +1898,19 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
+    await startRun();
+    await screen.findByText("Completed");
+    openView("Diagnostics");
 
     await waitFor(() => {
-      assert.ok(screen.getByText("1 chunk(s) · 9 step(s) · completed"));
       assert.ok(screen.getAllByText(/Advanced internals/i).length >= 1);
       assert.ok(screen.getAllByText(/internals partial/i).length >= 1);
       assert.ok(screen.getAllByText(/coverage 4\/4/i).length >= 1);
       assert.ok(screen.getAllByText(/attention: recovered via logits proxy/i).length >= 1);
       assert.ok(screen.getAllByText(/saliency: recovered via logits proxy/i).length >= 1);
-      assert.ok(screen.getByText(/token flow/i));
+    });
+    openView("Internals");
+    await waitFor(() => {
       assert.ok(screen.getAllByText(/Progress checkpoints|Punkty kontrolne przebiegu/i).length >= 1);
       assert.ok(screen.getAllByText(/Layer internals|Wnętrze warstwy/i).length >= 1);
       assert.ok(screen.getAllByText(/Dominant signals|Dominujące sygnały/i).length >= 1);
@@ -1920,33 +1921,37 @@ describe("ModelIntrospectionDashboard", () => {
       assert.ok(screen.getAllByText(/architecture blocks|bloków architektury/i).length >= 1);
       assert.ok(screen.getAllByText(/Heads|Głowy/i).length >= 1);
       assert.ok(screen.getAllByText(/Signals|Sygnały/i).length >= 1);
-      assert.ok(screen.getByText(/25% · layer 4/i));
-      assert.ok(screen.getAllByText(/Logit lens probe/i).length >= 1);
+
       assert.ok(screen.getAllByText(/Attention probe/i).length >= 1);
       assert.ok(screen.getAllByText(/Saliency probe/i).length >= 1);
       assert.equal(screen.queryByText(/Ukryj advanced internals/i), null);
       assert.equal(screen.queryByText(/Pokaż advanced internals/i), null);
     });
-
+    openView("Tokens");
+    assert.ok(screen.getByText(/25% · layer 4/i));
+    assert.ok(screen.getByText(/token flow/i));
+    openView("Sources");
+    await waitFor(() => {
+      assert.ok(screen.getByText("RAG focus"));
+      assert.ok(screen.getByText("Query node"));
+      assert.ok(screen.getByText("step retrieval_started · done"));
+      assert.ok(screen.getByText("step answer_grounded · done"));
+    });
+    openView("Timeline");
+    assert.ok(screen.getAllByText(/Logit lens probe/i).length >= 1);
     await waitFor(() => {
       const resultsPanel = screen.getByText("Analysis results").closest("section");
       assert.ok(resultsPanel);
       const content = resultsPanel.textContent ?? "";
-      const step2 = content.indexOf("step 2 · Prompt prepared");
-      const step5 = content.indexOf("step 5 · Response assembled");
-      const step6 = content.indexOf("step 6 · Snapshot refreshed");
-      const step7 = content.indexOf("step 7 · Logit lens probe");
-      const step8 = content.indexOf("step 8 · Attention probe");
-      const step9 = content.indexOf("step 9 · Saliency probe");
-      assert.ok(step2 >= 0);
-      assert.ok(step5 >= 0);
-      assert.ok(step6 >= 0);
-      assert.ok(step7 >= 0);
-      assert.ok(step8 >= 0);
-      assert.ok(step9 >= 0);
-      assert.ok(step2 < step5);
-      assert.ok(step7 < step8);
-      assert.ok(step8 < step9);
+      const steps = ["Snapshot captured", "Prompt prepared", "Stream opened", "First content chunk",
+        "Response assembled", "Logit lens probe", "Attention probe", "Saliency probe", "Snapshot refreshed"];
+      let offset = -1;
+      for (const [index, label] of steps.entries()) {
+        const marker = `step ${index + 1} · ${label}`;
+        const next = content.indexOf(marker, offset + 1);
+        assert.ok(next > offset, marker);
+        offset = next;
+      }
     });
   });
 
@@ -2071,9 +2076,13 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
+    await startRun();
+    openView("Tokens");
     await waitFor(() => {
       assert.ok(screen.getByText(/Token confidence \(lite\)/i));
+      assert.ok(screen.getByText(/Response position · 0%/));
+      assert.ok(screen.getByText(/Ollama · token probabilities/));
+      assert.equal(screen.queryByText(/layer -1|source probe unavailable/i), null);
       assert.ok(screen.getByText(/How to get full internals|jak uzyskać pełne internals/i));
       assert.ok(screen.getByText(/Switch runtime to multi_runtime/i));
     });
@@ -2161,13 +2170,14 @@ describe("ModelIntrospectionDashboard", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /Run analysis|Uruchom analizę/i }));
+    await startRun();
+    openView("Timeline");
 
     await waitFor(() => {
       assert.ok(screen.getByText(/1.2345/i));
       assert.ok(screen.getByText(/0.8765/i));
     });
-
+    openView("Internals");
     await waitFor(() => {
       assert.ok(screen.getByRole("button", { name: /Layer 4/i }));
     });

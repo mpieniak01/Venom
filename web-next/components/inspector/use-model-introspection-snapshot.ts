@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiBaseUrl } from "@/lib/env";
-import type {
-  IntrospectionSnapshot,
-  SnapshotResponse,
-} from "@/components/inspector/model-introspection-dashboard-types";
+import { useLanguage } from "@/lib/i18n";
+import type { IntrospectionSnapshot, SnapshotResponse } from "./model-introspection-dashboard-types";
+import { introspectionErrorMessage, introspectionErrors } from "./model-introspection-errors";
 
 type SnapshotHookResult = {
   snapshot: IntrospectionSnapshot | null;
@@ -18,73 +17,58 @@ type UseModelIntrospectionSnapshotOptions = {
   autoLoad?: boolean;
 };
 
-function readErrorMessage(data: SnapshotResponse & { detail?: string }): string {
-  if (typeof data === "object" && data && "detail" in data) {
-    return String(data.detail ?? "Request failed");
-  }
-  return "Request failed";
-}
-
 export function useModelIntrospectionSnapshot(
   options?: UseModelIntrospectionSnapshotOptions,
 ): SnapshotHookResult {
   const autoLoad = options?.autoLoad ?? true;
+  const messages = introspectionErrors[useLanguage().language];
   const [snapshot, setSnapshot] = useState<IntrospectionSnapshot | null>(null);
   const [loading, setLoading] = useState(autoLoad);
   const [error, setError] = useState<string | null>(null);
-  const latestRequestIdRef = useRef(0);
+  const active = useRef<AbortController | null>(null);
 
   const loadSnapshot = useCallback(async () => {
-    const requestId = ++latestRequestIdRef.current;
+    active.current?.abort();
+    const request = new AbortController();
+    active.current = request;
+    const timer = setTimeout(() => request.abort(), 30_000);
     setLoading(true);
     setError(null);
     try {
       const response = await fetch(
         `${getApiBaseUrl()}/api/v1/models/introspection`,
-        {
-          cache: "no-store",
-        },
+        { cache: "no-store", signal: request.signal },
       );
-      const rawBody = await response.text();
-      let data: (SnapshotResponse & { detail?: string }) | null = null;
-      try {
-        data = JSON.parse(rawBody) as SnapshotResponse & { detail?: string };
-      } catch {
-        data = null;
-      }
       if (!response.ok) {
-        const fallbackMessage = rawBody.trim() || "Request failed";
-        const errorMessage = data ? readErrorMessage(data) : fallbackMessage;
-        throw new Error(errorMessage);
+        const body = await response.text();
+        throw new Error(introspectionErrorMessage(body, messages, messages.snapshot));
       }
-      if (!data) {
-        throw new Error("Request failed");
-      }
-      const loadedSnapshot = data.snapshot;
-      if (requestId === latestRequestIdRef.current) {
-        setSnapshot(loadedSnapshot);
-        return loadedSnapshot;
-      }
-      return null;
+      const data = await response.json() as SnapshotResponse;
+      if (!data?.snapshot?.runtime) throw new Error(messages.snapshot);
+      request.signal.throwIfAborted();
+      setSnapshot(data.snapshot);
+      return data.snapshot;
     } catch (loadError) {
-      const message = loadError instanceof Error ? loadError.message : "Request failed";
-      if (requestId === latestRequestIdRef.current) {
-        setError(message);
-        setSnapshot(null);
+      if (active.current === request) {
+        const known = loadError instanceof Error && loadError.name === "Error";
+        setError(known ? loadError.message : messages.snapshot);
       }
       return null;
     } finally {
-      if (requestId === latestRequestIdRef.current) {
+      clearTimeout(timer);
+      if (active.current === request) {
+        active.current = null;
         setLoading(false);
       }
     }
-  }, []);
+  }, [messages]);
 
   useEffect(() => {
-    if (!autoLoad) {
-      return;
-    }
-    loadSnapshot().catch(() => undefined);
+    if (autoLoad) void loadSnapshot();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
   }, [autoLoad, loadSnapshot]);
 
   return { snapshot, loading, error, loadSnapshot };

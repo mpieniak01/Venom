@@ -27,6 +27,7 @@ def test_build_rag_focus_payload_uses_runtime_trace_when_available() -> None:
     payload = build_rag_focus_payload(
         prompt="Co to jest słońce?",
         snapshot=_snapshot_with_graph(),
+        response_text="To jest gwiazda. Słońce emituje światło.",
         process_trace={
             "steps": [
                 {
@@ -46,10 +47,13 @@ def test_build_rag_focus_payload_uses_runtime_trace_when_available() -> None:
     assert payload["evidence_edges"][0]["id"].startswith("edge:")
     assert payload["evidence_edges"][0]["label"] == "grounded"
     assert payload["grounding_score"] == 0.91
-    assert isinstance(payload["answer_evidence_links"], list)
+    assert [link["fragment"] for link in payload["answer_evidence_links"]] == [
+        "Słońce emituje światło."
+    ]
+    assert payload["answer_evidence_links"][0]["match_method"] == "label_overlap"
 
 
-def test_build_rag_focus_payload_falls_back_to_graph_when_trace_missing() -> None:
+def test_diagnostic_graph_is_never_retrieval_evidence() -> None:
     payload = build_rag_focus_payload(
         prompt="Co to jest słońce?",
         snapshot=_snapshot_with_graph(),
@@ -57,14 +61,13 @@ def test_build_rag_focus_payload_falls_back_to_graph_when_trace_missing() -> Non
     )
 
     assert payload["source"] == "graph_fallback"
-    assert payload["entities"]
-    assert payload["evidence_edges"]
-    assert isinstance(payload["answer_evidence_links"], list)
+    assert payload["entities"] == []
+    assert payload["evidence_edges"] == []
+    assert payload["answer_evidence_links"] == []
+    assert payload["grounding_score"] is None
 
 
-def test_build_rag_focus_payload_prefers_runtime_trace_for_request_response_steps() -> (
-    None
-):
+def test_request_and_response_do_not_imply_retrieval() -> None:
     payload = build_rag_focus_payload(
         prompt="Co to jest słońce?",
         snapshot=_snapshot_with_graph(),
@@ -85,10 +88,11 @@ def test_build_rag_focus_payload_prefers_runtime_trace_for_request_response_step
         response_text="Słońce to gwiazda naszego układu.",
     )
 
-    assert payload["source"] == "runtime_trace"
+    assert payload["source"] == "graph_fallback"
     assert payload["query"] == "Co to jest słońce?"
-    assert len(payload["entities"]) >= 1
-    assert len(payload["evidence_edges"]) >= 1
+    assert payload["entities"] == []
+    assert payload["evidence_edges"] == []
+    assert payload["grounding_score"] is None
 
 
 def test_build_rag_focus_payload_filters_invalid_trace_shapes() -> None:
@@ -133,5 +137,5 @@ def test_build_rag_focus_payload_extracts_query_from_context_preview() -> None:
             ]
         },
     )
-    assert payload["source"] == "runtime_trace"
+    assert payload["source"] == "graph_fallback"
     assert payload["query"] == "Co to jest Księżyc?"

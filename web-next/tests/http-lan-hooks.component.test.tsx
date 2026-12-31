@@ -75,7 +75,13 @@ describe("HTTP browser hook regressions without randomUUID", () => {
     };
     const snapshot = renderHook(() => useModelIntrospectionSnapshot({ autoLoad: false }));
     await act(async () => { await snapshot.result.current.loadSnapshot(); });
-    const stream = renderHook(() => useModelIntrospectionAnalysisStream({ analysisMechanismEnabled: false, analysisPrompt: "fixture" }));
+    const stream = renderHook(
+      (enabled: boolean) => useModelIntrospectionAnalysisStream({ analysisMechanismEnabled: enabled, analysisPrompt: "fixture" }),
+      { initialProps: false },
+    );
+    await act(async () => { await stream.result.current.runAnalysis(); });
+    assert.equal(calls.length, 1, "disabled analysis must not send a prompt");
+    stream.rerender(true);
     await act(async () => { await stream.result.current.runAnalysis(); });
     assert.deepEqual(calls, [
       { url: "/api/v1/models/introspection", method: "GET" },

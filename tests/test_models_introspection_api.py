@@ -149,7 +149,9 @@ def test_model_introspection_includes_runtime_packages(tmp_path: Path) -> None:
     assert snapshot["architecture_graph"]["summary"]["block_count"] == 3
 
 
+@pytest.mark.parametrize("drift", [False, True])
 def test_model_introspection_falls_back_to_derived_for_model_mismatch(
+    drift: bool,
     tmp_path: Path,
 ) -> None:
     models_dir = tmp_path / "model-introspection-models"
@@ -161,14 +163,14 @@ def test_model_introspection_falls_back_to_derived_for_model_mismatch(
     class _DummyRuntime:
         def to_payload(self) -> dict[str, object]:
             return {
-                "provider": "multi_runtime",
+                "provider": "ollama",
                 "model": "google/local-test-model",
                 "endpoint": "http://localhost:8014/v1",
                 "service_type": "local",
                 "mode": "LOCAL",
-                "label": "local-test-model · multi_runtime @ localhost:8014",
+                "label": "local-test-model · ollama @ localhost:8014",
                 "config_hash": "local-test",
-                "runtime_id": "multi_runtime@http://localhost:8014/v1",
+                "runtime_id": "ollama@http://localhost:8014/v1",
             }
 
     monkeypatch = pytest.MonkeyPatch()
@@ -181,12 +183,12 @@ def test_model_introspection_falls_back_to_derived_for_model_mismatch(
         snapshot_service,
         "detect_runtime_drift",
         lambda _settings=None: {
-            "drift_detected": False,
-            "active_server": "multi_runtime",
-            "inferred_provider": "multi_runtime",
+            "drift_detected": drift,
+            "active_server": "ollama",
+            "inferred_provider": "ollama",
             "model_name": "google/local-test-model",
             "endpoint": "http://localhost:8014/v1",
-            "issues": [],
+            "issues": ["target model does not match"] if drift else [],
         },
     )
 
@@ -207,6 +209,12 @@ def test_model_introspection_falls_back_to_derived_for_model_mismatch(
     assert any(
         node["id"] == "output" for node in snapshot["architecture_graph"]["nodes"]
     )
+    assert snapshot["summary"]["introspection_ready"] is (not drift)
+    assert snapshot["capabilities"] == {
+        "layer_probes": "unavailable",
+        "token_probabilities": "unavailable" if drift else "conditional",
+        "probe_status": snapshot["probe"]["status"],
+    }
     assert "probe" in snapshot
     assert "status" in snapshot["probe"]
     assert "profile" in snapshot["probe"]
@@ -292,3 +300,8 @@ def test_resolve_snapshot_introspection_level_full_and_none() -> None:
         },
     )
     assert none == "none"
+
+
+@pytest.mark.parametrize("drift", [None, {"issues": [None, "endpoint mismatch"]}])
+def test_unrelated_or_invalid_drift_does_not_block_inspection(drift: object) -> None:
+    assert snapshot_service.extract_model_drift_issue(drift) is None

@@ -123,8 +123,10 @@ def test_component_snapshot_reflects_policy_modes(
     monkeypatch.setenv("TTS_MODEL_PATH", str(tmp_path / "missing-voice.onnx"))
     monkeypatch.setattr(
         "services.multi_runtime.components._module_available",
-        lambda name: name in {"sentence_transformers", "lancedb"}
-        or (name == "pytesseract" and ocr_available),
+        lambda name: (
+            name in {"sentence_transformers", "lancedb"}
+            or (name == "pytesseract" and ocr_available)
+        ),
     )
     snapshot = build_component_snapshot(
         _daemon_status(

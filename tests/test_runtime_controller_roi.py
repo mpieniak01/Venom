@@ -422,8 +422,9 @@ def test_ollama_start_falls_back_to_repo_script_when_env_command_missing(monkeyp
     monkeypatch.setattr(
         runtime_controller.subprocess,
         "Popen",
-        lambda *args, **kwargs: captured.update({"args": args, "kwargs": kwargs})
-        or SimpleNamespace(pid=7),
+        lambda *args, **kwargs: (
+            captured.update({"args": args, "kwargs": kwargs}) or SimpleNamespace(pid=7)
+        ),
     )
     monkeypatch.setattr(
         controller,

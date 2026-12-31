@@ -412,7 +412,7 @@ def test_deploy_adapter_to_chat_runtime_ollama_raises_runtime_unavailable_when_d
         ),
     ):
         prepared_deploy_deps = {
-            "require_trusted_adapter_base_model_fn": lambda **_kw: ("gemma-3-4b-it"),
+            "require_trusted_adapter_base_model_fn": lambda **_kw: "gemma-3-4b-it",
             "canonical_runtime_model_id_fn": lambda value: (
                 "gemma-3-4b-it"
                 if value.strip().lower() in {"gemma3:latest", "gemma3:4b"}
@@ -503,7 +503,7 @@ def test_deploy_adapter_to_chat_runtime_ollama_raises_deploy_failed_when_probe_o
         ),
     ):
         prepared_deploy_deps_2 = {
-            "require_trusted_adapter_base_model_fn": lambda **_kw: ("gemma-3-4b-it"),
+            "require_trusted_adapter_base_model_fn": lambda **_kw: "gemma-3-4b-it",
             "canonical_runtime_model_id_fn": lambda value: (
                 "gemma-3-4b-it"
                 if value.strip().lower() in {"gemma3:latest", "gemma3:4b"}
@@ -975,7 +975,9 @@ def test_deploy_adapter_to_vllm_runtime_raises_for_non_runtime_model_dir(
             ars._deploy_adapter_to_vllm_runtime(
                 adapter_id=adapter_id,
                 settings_obj=prepared_settings_obj,
-                build_vllm_runtime_model_from_adapter_fn=lambda **_kwargs: runtime_model_dir,
+                build_vllm_runtime_model_from_adapter_fn=lambda **_kwargs: (
+                    runtime_model_dir
+                ),
                 is_runtime_model_dir_fn=lambda _path: False,
                 restart_vllm_runtime_fn=lambda **_kwargs: None,
                 get_active_llm_runtime_fn=lambda: SimpleNamespace(

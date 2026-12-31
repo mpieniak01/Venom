@@ -2065,7 +2065,6 @@ async def list_audio_tts_models(request: Request):
     },
 )
 async def update_audio_tts_model(payload: AudioTtsModelUpdateRequest, request: Request):
-    global audio_stream_handler
     _require_localhost_request(request)
     model_path = _resolve_tts_model_path(payload.model)
 

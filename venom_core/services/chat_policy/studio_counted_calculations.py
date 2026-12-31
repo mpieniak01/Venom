@@ -1,7 +1,7 @@
 """Plan bounded item discounts and session durations from consecutive turns."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 
 from venom_core.contracts.chat import HistoryMessage
@@ -151,7 +151,7 @@ def _discount_plan(
         or _UNBOUND.search(start["item"])
     ):
         return None
-    render = str
+    render: Callable[[str], str] = str
     for turn in turns:
         if _MONEY_WORD_REQUEST.fullmatch(turn):
             render = words_for_pln
@@ -310,6 +310,7 @@ def _integer_in_polish(value: int) -> str:
         hundreds, remainder = divmod(group, 100)
         tens, ones = divmod(remainder, 10)
         ending = names[_polish_form(group)]
+        words: tuple[str, ...]
         if scale and group == 1:
             words = (ending,)
         elif remainder < 20:

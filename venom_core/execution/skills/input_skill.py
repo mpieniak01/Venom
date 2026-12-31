@@ -10,7 +10,7 @@ import os
 import platform
 import sys
 from types import ModuleType
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional, cast
 
 from venom_core.core.autonomy_enforcement import require_desktop_input_permission
 from venom_core.execution.agent_contracts import tool_function as kernel_function
@@ -107,7 +107,7 @@ class InputSkill:
                 "Zainstaluj pakiet lub uruchom w trybie z interfejsem graficznym."
             )
 
-        self.pg = resolved_pg
+        self.pg = cast(Any, resolved_pg)
         self.safety_delay = max(0.0, float(safety_delay))
         self.system = platform.system()
 

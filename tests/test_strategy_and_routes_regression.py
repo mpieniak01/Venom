@@ -88,9 +88,9 @@ def test_get_roadmap_success_with_goal_data():
     goal_store = SimpleNamespace(
         get_vision=lambda: vision,
         get_milestones=lambda: [milestone],
-        get_tasks=lambda parent_id=None: [task]
-        if parent_id == milestone.goal_id
-        else [],
+        get_tasks=lambda parent_id=None: (
+            [task] if parent_id == milestone.goal_id else []
+        ),
         generate_roadmap_report=lambda: "report",
     )
     orchestrator = SimpleNamespace(

@@ -36,6 +36,8 @@ Thank you for wanting to help develop the project! Below you'll find guidelines,
 
 ## Code style and commit messages
 
+Use `make format` or `ruff format --target-version py313` to match the pre-commit formatter. Python 3.14 remains the lint and runtime target. The formatter retains parenthesized exception tuples to keep existing source formatting stable.
+
 - Python code: **PEP-8 / Black + Ruff + isort**.
 - Before committing, run `pre-commit install`.
 - Commit message:

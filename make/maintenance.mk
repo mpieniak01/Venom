@@ -21,7 +21,7 @@ audit-dead-code:
 	@$(PYTHON_BIN) scripts/dev/dead_code_audit.py
 
 audit-dead-code-vulture-install:
-	@$(PYTHON_BIN) -m pip install "vulture==2.14"
+	@$(PYTHON_BIN) -m pip install "vulture==2.17"
 
 audit-dead-code-full:
 	@$(PYTHON_BIN) scripts/dev/dead_code_audit.py --with-vulture

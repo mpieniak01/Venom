@@ -30,8 +30,10 @@ from venom_core.utils.logger import get_logger
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1/models/adapters", tags=["models"])
 
-INTERNAL_ERROR = {500: {"description": "Internal server error."}}
-ADMIN_ERRORS = {
+INTERNAL_ERROR: dict[int | str, dict[str, Any]] = {
+    500: {"description": "Internal server error."}
+}
+ADMIN_ERRORS: dict[int | str, dict[str, Any]] = {
     **INTERNAL_ERROR,
     403: {"description": "Access denied for non-localhost administrative operation."},
 }

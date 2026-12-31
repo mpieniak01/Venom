@@ -179,9 +179,11 @@ def test_adapter_ops_error_and_info_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(
         Path,
         "unlink",
-        lambda self, **_kwargs: (_ for _ in ()).throw(RuntimeError("unlink-error"))
-        if self == manager.active_adapter_state_path
-        else original_unlink(self, **_kwargs),
+        lambda self, **_kwargs: (
+            (_ for _ in ()).throw(RuntimeError("unlink-error"))
+            if self == manager.active_adapter_state_path
+            else original_unlink(self, **_kwargs)
+        ),
     )
     adapter_ops.clear_active_adapter_state(
         state_path=manager.active_adapter_state_path,

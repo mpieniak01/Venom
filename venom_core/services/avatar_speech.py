@@ -1,9 +1,15 @@
 """Local Polish speech with jaw cues aligned to its generated PCM."""
 
+from __future__ import annotations
+
 import io
 import threading
 import wave
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from piper import PiperVoice
 
 from venom_core.services.model_resources import model_operation, register_model_resource
 
@@ -64,7 +70,7 @@ class AvatarSpeech:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._model_path: Path | None = None
-        self._voice = None
+        self._voice: PiperVoice | None = None
         register_model_resource(self, "tts", "release_model_resource")
 
     def release_model_resource(self) -> bool:
@@ -73,7 +79,7 @@ class AvatarSpeech:
             self._model_path = None
         return True
 
-    def _load_voice(self, path: Path):
+    def _load_voice(self, path: Path) -> PiperVoice:
         from piper import PiperVoice
 
         if not path.is_file():
@@ -83,13 +89,15 @@ class AvatarSpeech:
             raise AvatarSpeechUnavailable("Skonfigurowany głos Piper nie jest polski.")
         self._voice = voice
         self._model_path = path
+        return voice
 
     @model_operation
     def synthesize(self, model_path: Path, text: str):
         with self._lock:
             if self._voice is None or self._model_path != model_path:
-                self._load_voice(model_path)
-            voice = self._voice
+                voice = self._load_voice(model_path)
+            else:
+                voice = self._voice
             chunks = list(voice.synthesize(text, include_alignments=True))
         if not chunks or not 8000 <= chunks[0].sample_rate <= 96000:
             raise AvatarSpeechUnavailable(

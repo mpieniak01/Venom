@@ -1719,7 +1719,9 @@ def _median_calculation(turns: Sequence[str]) -> StudioCalculation | None:
     return StudioCalculation(
         f"({_number(left)}+{_number(right)})/2",
         None,
-        lambda result: f"Środkowe wartości: {_polish(left)} i {_polish(right)}. Mediana: {result}.",
+        lambda result: (
+            f"Środkowe wartości: {_polish(left)} i {_polish(right)}. Mediana: {result}."
+        ),
     )
 
 
@@ -1906,7 +1908,9 @@ def _pack_after_removal(
     return StudioCalculation(
         f"{adjusted[kind] + remaining}-{remaining}",
         unit,
-        lambda result: f"Pozostałe: {name} {result}, {other} {adjusted[scopes[other]]} szt.",
+        lambda result: (
+            f"Pozostałe: {name} {result}, {other} {adjusted[scopes[other]]} szt."
+        ),
     )
 
 

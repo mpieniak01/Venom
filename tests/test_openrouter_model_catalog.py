@@ -340,8 +340,8 @@ async def test_free_endpoint_and_connection_capacity(state, monkeypatch, zero):
     model = {**row("vendor/a:free"), "pricing": {"prompt": zero, "completion": zero}}
     data = endpoint()
     data["endpoints"][0]["pricing"] = {"prompt": zero, "completion": zero}
-    state.side_effect = (
-        lambda path, params=None: [model, row("vendor/b")]
+    state.side_effect = lambda path, params=None: (
+        [model, row("vendor/b")]
         if path == "/models"
         else (data if "a:free" in path else endpoint())
     )
@@ -395,8 +395,8 @@ async def test_malformed_architecture_is_skipped(state, bad):
     ],
 )
 async def test_malformed_endpoint_rejected(state, bad):
-    state.side_effect = (
-        lambda path, params=None: [row()] if path == "/models" else {"endpoints": [bad]}
+    state.side_effect = lambda path, params=None: (
+        [row()] if path == "/models" else {"endpoints": [bad]}
     )
     with pytest.raises(HTTPException) as failure:
         await catalog.connect("vendor/a")

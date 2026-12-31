@@ -36,6 +36,8 @@ Dziękujemy, że chcesz pomóc w rozwoju projektu! Poniżej znajdziesz zasady, w
 
 ## Code style and commit messages
 
+Używaj `make format` lub `ruff format --target-version py313`, aby zachować zgodność z formatterem pre-commit. Python 3.14 pozostaje celem lintowania i środowiska uruchomieniowego. Formatter zachowuje nawiasy przy grupach wyjątków.
+
 - Kod w Pythonie: **PEP-8 / Black + Ruff + isort**.
 - Przed commitem uruchom `pre-commit install`.
 - Commit message:

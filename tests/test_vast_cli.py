@@ -304,7 +304,7 @@ def test_offer_table_readonly_and_render(service, tmp_path, capsys):
 
     # Assert only the offers action is dispatched; never lifecycle operations.
     with patch.object(offers_table, "vast_main") as cli:
-        cli.side_effect = lambda argv: (print(json.dumps(payload)) or 0)
+        cli.side_effect = lambda argv: print(json.dumps(payload)) or 0
         assert offers_table.main(["--profile", str(tmp_path / "profile.json")]) == 0
         argv = cli.call_args.args[0]
         assert argv[5:] == [

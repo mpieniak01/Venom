@@ -23,9 +23,11 @@ def core():
         if not {"prompt", "completion", "request"} <= raw.keys():
             raise ValueError("unknown")
         return SimpleNamespace(
-            estimate=lambda i, o: Decimal(raw["prompt"]) * i
-            + Decimal(raw["completion"]) * o
-            + Decimal(raw["request"])
+            estimate=lambda i, o: (
+                Decimal(raw["prompt"]) * i
+                + Decimal(raw["completion"]) * o
+                + Decimal(raw["request"])
+            )
         )
 
     return SimpleNamespace(

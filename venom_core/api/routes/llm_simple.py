@@ -15,7 +15,9 @@ from venom_core.api.transport_access import (
 )
 from venom_core.services.chat_history import persist_direct_response
 from venom_core.services.conversation_providers import get_conversation_registry
-from venom_core.services.llm_simple_service import release_onnx_simple_client
+from venom_core.services.llm_simple_service import (
+    release_onnx_simple_client,
+)
 from venom_core.services.llm_simple_service import (
     stream_simple_chat as stream_simple_chat_service,
 )

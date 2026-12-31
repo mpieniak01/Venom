@@ -436,7 +436,7 @@ Use this matrix to avoid ambiguity between heuristic and vulture paths.
 | Command | Script path | Heuristic findings | Vulture findings | CI hard gate |
 | --- | --- | --- | --- | --- |
 | `make audit-dead-code` | `scripts/dev/dead_code_audit.py` | Yes | No | No |
-| `make audit-dead-code-vulture-install` | `.venv` pip install (`vulture==2.14`) | No | No | No |
+| `make audit-dead-code-vulture-install` | `.venv` pip install (`vulture==2.17`) | No | No | No |
 | `make audit-dead-code-full` | `scripts/dev/dead_code_audit.py --with-vulture` | Yes | Yes | No |
 
 Additional notes:

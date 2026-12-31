@@ -39,9 +39,9 @@ class TestWhisperSkill:
         monkeypatch.setattr(
             skill,
             "_transcribe_buffer_sync",
-            lambda audio,
-            language="pl",
-            sample_rate=16000: f"{len(audio)}:{language}:{sample_rate}",
+            lambda audio, language="pl", sample_rate=16000: (
+                f"{len(audio)}:{language}:{sample_rate}"
+            ),
         )
 
         result = skill.transcribe_file("/tmp/fake.wav", language="pl")

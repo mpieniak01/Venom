@@ -218,7 +218,7 @@ def _resolve_command(
         return command
     if not session_id:
         return "explicit"
-    expected = (
+    expected: dict[str, str | None] = (
         {field: task_values.get(field) for field in command.values}
         if command.task_scope
         else {_FIELDS[field]: snapshot[_FIELDS[field]] for field in command.values}

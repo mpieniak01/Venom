@@ -562,8 +562,9 @@ class RuntimeController:
     @admitted_operation(
         "runtime_service",
         mutation=True,
-        when=lambda self, service_type: service_type
-        in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM},
+        when=lambda self, service_type: (
+            service_type in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM}
+        ),
     )
     def start_service(self, service_type: ServiceType) -> Dict[str, Any]:
         """Uruchamia usługę."""
@@ -602,8 +603,9 @@ class RuntimeController:
     @admitted_operation(
         "runtime_service",
         mutation=True,
-        when=lambda self, service_type: service_type
-        in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM},
+        when=lambda self, service_type: (
+            service_type in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM}
+        ),
     )
     def stop_service(self, service_type: ServiceType) -> Dict[str, Any]:
         """Zatrzymuje usługę."""
@@ -633,8 +635,9 @@ class RuntimeController:
     @admitted_operation(
         "runtime_service",
         mutation=True,
-        when=lambda self, service_type: service_type
-        in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM},
+        when=lambda self, service_type: (
+            service_type in {ServiceType.LLM_OLLAMA, ServiceType.LLM_VLLM}
+        ),
     )
     def restart_service(self, service_type: ServiceType) -> Dict[str, Any]:
         """Restartuje usługę."""

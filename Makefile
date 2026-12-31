@@ -99,7 +99,15 @@ lint:
 	pre-commit run --all-files
 
 format:
-	black . && isort .
+	existing_python_files() {
+		git ls-files -z -- '*.py' '*.pyi' | while IFS= read -r -d '' path; do
+			if [[ -f "$$path" ]]; then
+				printf '%s\0' "$$path"
+			fi
+		done
+	}
+	existing_python_files | xargs -0 -r $(PYTHON_BIN) -m isort --profile black
+	existing_python_files | xargs -0 -r $(PYTHON_BIN) -m ruff format --target-version py313 --force-exclude
 
 -include make/tests.mk
 -include make/maintenance.mk

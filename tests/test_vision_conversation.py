@@ -401,3 +401,30 @@ async def test_v2_catalog_only_has_no_observation(registry):
     assert "Salon" in reply
     assert "Brak potwierdzonej obserwacji" in reply
     assert "/vision?object=opaque-record" in reply
+
+
+@pytest.mark.parametrize("clock", [0, 100.0, 100.125])
+async def test_relative_clock_preserves_fraction_without_a_wall_time(registry, clock):
+    from venom_core.services.vision_conversation import _Record
+
+    record = {
+        **CONFIRMED,
+        "memory_version": 2,
+        "capture_clock": "session_relative",
+        "captured_ms": clock,
+        "confirmed_at": CONFIRMED["last_seen_at"],
+    }
+    assert _Record.model_validate(record).captured_ms == clock
+    await registry.register("vision", VisionConversationProvider(lambda **_: [record]))
+    reply = await ask(WHERE)
+    assert "Ostatnie potwierdzenie" in reply
+    assert "Czas ujęcia nie jest potwierdzony" in reply
+
+
+@pytest.mark.parametrize(
+    "clock", [True, False, "100", -0.5, float("inf"), float("nan")]
+)
+async def test_invalid_relative_clock_fails_closed(registry, clock):
+    reader = Mock(return_value=[{**CONFIRMED, "captured_ms": clock}])
+    await registry.register("vision", VisionConversationProvider(reader))
+    assert "Nie mogę" in await ask(WHERE)

@@ -233,7 +233,7 @@ class _Record(BaseModel):
     basis: Literal["catalog", "operator_observation"] | None = None
     confirmed_at: int | None = Field(default=None, ge=0)
     capture_clock: Literal["session_relative"] | None = None
-    captured_ms: int | None = Field(default=None, ge=0)
+    captured_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     observed_at: int | None = Field(default=None, ge=0)
     room_conflict: bool = False
     live_observation: bool = False

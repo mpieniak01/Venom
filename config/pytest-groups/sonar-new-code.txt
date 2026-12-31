@@ -135,6 +135,7 @@ tests/test_feedback_loop_policy.py
 tests/test_feedback_routes_logic.py
 tests/test_file_skill.py
 tests/test_flow_coordinator.py
+tests/test_flow_inspector_api.py
 tests/test_foreman_agent.py
 tests/test_forge_flow.py
 tests/test_forge_integration.py

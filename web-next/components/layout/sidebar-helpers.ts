@@ -71,7 +71,7 @@ export function getNavigationItems(language: LanguageCode = "pl"): NavItem[] {
 const sidebarGroups = [
     { id: "models", icon: Layers, routes: ["/models", "/academy", "/benchmark", "/cooperation-lab"] },
     { id: "analysis", icon: Radar, routes: ["/inspector", "/inspector/model-introspection", "/brain"] },
-    { id: "automation", icon: Workflow, routes: ["/smart-life", "/rider"] },
+    { id: "automation", icon: Workflow, routes: ["/smart-life", "/vision", "/rider"] },
 ] as const;
 
 export function getSidebarNavigation(language: LanguageCode) {

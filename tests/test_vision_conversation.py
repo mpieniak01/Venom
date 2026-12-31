@@ -84,6 +84,7 @@ async def test_optional_module_lifecycle_and_disable(tmp_path, monkeypatch):
     "question, name",
     [
         ("Kiedy widziałeś laptopa?", "laptop"),
+        ("Kiedy ostatnio widziałeś mojego laptopa?", "laptop"),
         ("Kiedy widziałeś laptopa służbowego?", "laptop służbowy"),
         ("Gdzie jest prywatny laptop?", "prywatny laptop"),
         ("Kiedy ostatnio widziałeś kamerę?", "kamera"),
@@ -199,12 +200,18 @@ async def test_expiry_unrelated_turn_and_provider_replacement_clear_history(
 
 async def test_no_module_local_refusal_without_advertising_tools(registry):
     assert "Nie mogę" in await ask(WHERE)
+    assert "Nie mogę" in await ask("Kiedy ostatnio widziałeś mojego laptopa?")
+    assert "Nie mogę" in await ask(WHEN)
+    assert await ask("2") is None
     assert await ask("Gdzie jest Warszawa?") is None
     assert await registry.list_tools() == {}
     assert not await registry.has_voice_providers()
     assert registry.providers == {}
     host.set_conversation_registry(None)
     assert "Nie mogę" in await ask(ROOM)
+    assert "Nie mogę" in await ask(WHEN)
+    assert "Nie mogę" in await ask("Kiedy ostatnio widziałeś mojego laptopa?")
+    assert await ask("2") is None
     turn = host.create_conversation_context("chat")
     assert "Nie mogę" in await host.handle_conversation_turn(WHERE, turn)
 

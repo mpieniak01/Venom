@@ -171,7 +171,7 @@ def _object_label(label: str) -> str | None:
 def _named_question(phrase: str, explicit: bool) -> _Query | None:
     match = re.fullmatch(
         r"(gdzie (?:jest|są)|kiedy (?:ostatnio )?widziałeś|co jest w) "
-        r"(?:(?:mój|moja|moje|moją) )?(.+)",
+        r"(?:(?:mój|moja|moje|moją|mojego) )?(.+)",
         phrase,
     )
     if not match:
@@ -273,7 +273,7 @@ class VisionUnavailable:
 
     def accepts(self, text: str, context: ConversationContext) -> bool:
         query = _parse(text)
-        return bool(query and query.value and query.kind != "choice")
+        return query is not None and query.kind != "choice"
 
     # The registry requires coroutine methods even for immediate replies.
     async def handle(  # NOSONAR

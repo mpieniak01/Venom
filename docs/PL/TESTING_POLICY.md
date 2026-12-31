@@ -457,7 +457,7 @@ Ta matryca rozróżnia ścieżkę heurystyczną od ścieżki vulture.
 | Komenda | Ścieżka skryptu | Heurystyka | Vulture | Hard gate CI |
 | --- | --- | --- | --- | --- |
 | `make audit-dead-code` | `scripts/dev/dead_code_audit.py` | Tak | Nie | Nie |
-| `make audit-dead-code-vulture-install` | instalacja pip w `.venv` (`vulture==2.14`) | Nie | Nie | Nie |
+| `make audit-dead-code-vulture-install` | instalacja pip w `.venv` (`vulture==2.17`) | Nie | Nie | Nie |
 | `make audit-dead-code-full` | `scripts/dev/dead_code_audit.py --with-vulture` | Tak | Tak | Nie |
 
 Dodatkowe zasady:

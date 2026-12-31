@@ -276,9 +276,9 @@ class VisionUnavailable:
         return bool(query and query.value and query.kind != "choice")
 
     # The registry requires coroutine methods even for immediate replies.
-    async def handle(
+    async def handle(  # NOSONAR
         self, text: str, context: ConversationContext
-    ) -> str | None:  # NOSONAR
+    ) -> str | None:
         return (
             _message(context.language, "unavailable")
             if self.accepts(text, context)

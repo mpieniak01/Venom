@@ -642,7 +642,10 @@ async def test_result_processor_has_no_second_translator_in_single_model(
     monkeypatch.setattr(result_processor.metrics_module, "metrics_collector", None)
     translator = AsyncMock(return_value="translated")
     state = SimpleNamespace(
-        update_status=AsyncMock(), add_log=Mock(), update_context=Mock()
+        get_task=Mock(return_value=None),
+        update_status=AsyncMock(),
+        add_log=Mock(),
+        update_context=Mock(),
     )
     orch = SimpleNamespace(
         _apply_preferred_language=translator,
@@ -769,7 +772,10 @@ async def test_auto_result_keeps_existing_memory_lessons_and_learning_policy(
         _apply_preferred_language=AsyncMock(return_value="translated"),
         task_dispatcher=SimpleNamespace(agent_map={"GENERAL_CHAT": Mock()}),
         state_manager=SimpleNamespace(
-            update_status=AsyncMock(), update_context=Mock(), add_log=Mock()
+            get_task=Mock(return_value=None),
+            update_status=AsyncMock(),
+            update_context=Mock(),
+            add_log=Mock(),
         ),
         session_handler=handler,
         _append_session_history=Mock(),
@@ -822,6 +828,7 @@ async def test_callback_dispatch_respects_single_model_before_conversation_provi
     )
     callback = Mock()
     orch = SimpleNamespace(
+        state_manager=Mock(),
         streaming_handler=SimpleNamespace(
             create_stream_callback=Mock(return_value=callback)
         ),

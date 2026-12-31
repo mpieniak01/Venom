@@ -9,6 +9,7 @@ from venom_core.core.autonomy_enforcement import AutonomyPermissionDenied
 from venom_core.core.models import TaskRequest, TaskStatus
 from venom_core.core.tracer import TraceStatus
 from venom_core.services.operator_diagnostics import DIAGNOSTICS_INTENT
+from venom_core.services.private_conversation import PRIVATE_SOURCE
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
 
@@ -34,8 +35,13 @@ class ResultProcessor:
         tool_required: bool,
     ) -> None:
         single_model = request.agent_mode == "single_model"
+        task = self.orch.state_manager.get_task(task_id)
+        private = intent == "MODULE_CONVERSATION" or (
+            task is not None
+            and task.context_history.get("response_source") == PRIVATE_SOURCE
+        )
         # 1. Apply language translation if needed
-        if not single_model:
+        if not single_model and not private:
             result = await self.orch._apply_preferred_language(task_id, request, result)
 
         # 2. Log agent usage
@@ -44,7 +50,9 @@ class ResultProcessor:
         )
         agent_name = agent.__class__.__name__ if agent else "UnknownAgent"
 
-        if single_model:
+        if private:
+            logger.info("Local provider completed task %s", task_id)
+        elif single_model:
             await self._log_agent_action(task_id, "SelectedModel", intent, result)
         elif agent is not None:
             await self._log_agent_action(task_id, agent_name, intent, result)
@@ -58,6 +66,7 @@ class ResultProcessor:
         # 3. Session Store Upsert (Facts)
         if (
             not single_model
+            and not private
             and request.use_notes is None
             and intent != DIAGNOSTICS_INTENT
             and request.session_id
@@ -109,6 +118,7 @@ class ResultProcessor:
         # 7. Save Lessons (Knowledge)
         if (
             not single_model
+            and not private
             and request.use_notes is None
             and self.orch._should_store_lesson(request, intent=intent, agent=agent)
         ):
@@ -129,6 +139,7 @@ class ResultProcessor:
         # 8. Learning Logs (RL)
         if (
             not single_model
+            and not private
             and intent != DIAGNOSTICS_INTENT
             and self.orch.lessons_manager.should_log_learning(
                 request, intent=intent, tool_required=tool_required, agent=agent

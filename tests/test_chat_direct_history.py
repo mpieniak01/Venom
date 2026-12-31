@@ -3190,3 +3190,46 @@ async def test_native_omni_keeps_ordinary_routing_after_a_local_preference_save(
         is native.return_value
     )
     native.assert_awaited_once_with(ordinary, system_context="")
+
+
+@pytest.mark.asyncio
+async def test_private_provider_turn_remains_local_on_followup(tmp_path, monkeypatch):
+    store = SessionStore(str(tmp_path / "session.json"))
+    request = SimpleChatRequest(content="Gdzie jest laptop?", session_id="operator")
+    answer = "Prywatny pokój. [Vision](/vision?object=opaque)"
+
+    async def upstream():
+        yield event("start", {"response_source": "conversation_provider"})
+        yield event("content", {"text": answer})
+        yield event("done", {"response_source": "conversation_provider"})
+
+    rendered = await consume(
+        persist_direct_response(StreamingResponse(upstream()), request, store)
+    )
+    assert json.dumps(answer) in rendered
+    assert (
+        store.get_history("operator")[-1]["response_source"] == "conversation_provider"
+    )
+    from venom_core.services.private_conversation import public_history
+
+    assert public_history(store.get_history("operator")) == []
+    forwarded = AsyncMock(return_value=StreamingResponse(upstream()))
+    monkeypatch.setattr(llm_simple, "stream_simple_chat_service", forwarded)
+    followup = SimpleChatRequest(
+        content="Opowiedz coś innego",
+        session_id="operator",
+        history=[
+            {"role": "user", "content": "Normalne pytanie"},
+            {"role": "user", "content": request.content},
+            {"role": "assistant", "content": answer},
+        ],
+    )
+    await llm_simple.stream_simple_chat(followup, session_store=store)
+    assert [turn.content for turn in forwarded.call_args.args[0].history] == [
+        "Normalne pytanie"
+    ]
+
+    client = TestClient(application(store))
+    history = client.get("/api/v1/memory/session/operator")
+    assert history.status_code == 200
+    assert answer not in history.text

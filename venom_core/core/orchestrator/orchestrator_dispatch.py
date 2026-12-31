@@ -71,6 +71,7 @@ from venom_core.services.polish_wikipedia import (
     MAX_QUERY_CHARS,
     search_polish_wikipedia,
 )
+from venom_core.services.private_conversation import PRIVATE_SOURCE, public_history
 from venom_core.utils.logger import get_logger
 from venom_core.utils.runtime_names import is_multi_runtime
 
@@ -1056,6 +1057,13 @@ async def _execute_with_stream_callback(
                 orch, task_id, intent, request, turn
             )
             if response is not None:
+                orch.state_manager.update_context(
+                    task_id,
+                    {
+                        "response_source": PRIVATE_SOURCE,
+                        "operator_response": turn.operator_access,
+                    },
+                )
                 callback = orch.streaming_handler.create_stream_callback(task_id)
                 callback(response)
                 if orch.request_tracer:
@@ -1121,7 +1129,9 @@ def append_learning_log(
 
 def ensure_session_summary(orch: "Orchestrator", task_id: UUID, task) -> None:
     try:
-        full_history = task.context_history.get("session_history_full") or []
+        full_history = public_history(
+            task.context_history.get("session_history_full") or []
+        )
         if not full_history:
             return
         raw_text = "\n".join(

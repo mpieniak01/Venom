@@ -16,6 +16,7 @@ from venom_core.core.knowledge_contract import (
     KnowledgeRecordV1,
 )
 from venom_core.memory.lessons_store import LessonsStore
+from venom_core.services.private_conversation import public_history
 
 
 def _is_record_expired(record: KnowledgeRecordV1) -> bool:
@@ -39,7 +40,9 @@ def read_session_records(
     session_id: str, session_store: Any
 ) -> list[KnowledgeRecordV1]:
     records: list[KnowledgeRecordV1] = []
-    history = session_store.get_history(session_id) if session_store else []
+    history = (
+        public_history(session_store.get_history(session_id)) if session_store else []
+    )
     for entry in history or []:
         if isinstance(entry, dict):
             records.append(from_session_store_entry(session_id, entry))

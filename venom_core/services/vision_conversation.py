@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -52,6 +53,12 @@ _MESSAGES = {
         "Last confirmation — {timestamp}{place}.",
         "Letzte Bestätigung — {timestamp}{place}.",
     ),
+    "capture_unknown": (
+        "Czas ujęcia nie jest potwierdzony.",
+        "Capture time is unverified.",
+        "Der Aufnahmezeitpunkt ist nicht bestätigt.",
+    ),
+    "details": ("Otwórz w Vision", "Open in Vision", "In Vision öffnen"),
     "source": ("Źródło — {source}.", "Source — {source}.", "Quelle — {source}."),
     "current": ("Teraz — {room}.", "Now — {room}.", "Jetzt — {room}."),
     "unknown": (
@@ -222,6 +229,14 @@ class _Record(BaseModel):
     observation_id: str | None = None
     source_name: str | None = None
     status: Literal["catalog_only", "confirmed", "conflict", "recent"]
+    memory_version: Literal[2] | None = None
+    basis: Literal["catalog", "operator_observation"] | None = None
+    confirmed_at: int | None = Field(default=None, ge=0)
+    capture_clock: Literal["session_relative"] | None = None
+    captured_ms: int | None = Field(default=None, ge=0)
+    observed_at: int | None = Field(default=None, ge=0)
+    room_conflict: bool = False
+    live_observation: bool = False
 
 
 def _label(value: str) -> str:
@@ -231,15 +246,16 @@ def _label(value: str) -> str:
 
 def _describe(row: _Record, language: str, *, when: bool = False) -> str:
     name = _label(row.name)
-    if row.status == "conflict":
+    if row.status == "conflict" and not row.memory_version:
         return _message(language, "conflict", name=name)
     parts = [f"{name}."]
-    if not when and row.assigned_room:
+    if row.assigned_room and (not when or row.room_conflict):
         parts.append(_message(language, "assigned", room=_label(row.assigned_room)))
-    if row.status == "catalog_only" or not row.observation_id or not row.last_seen_at:
+    decision_at = row.confirmed_at if row.memory_version else row.last_seen_at
+    if row.status == "catalog_only" or not row.observation_id or decision_at is None:
         parts.append(_message(language, "unobserved"))
     else:
-        confirmed = datetime.fromtimestamp(row.last_seen_at / 1000, tz=timezone.utc)
+        confirmed = datetime.fromtimestamp(decision_at / 1000, tz=timezone.utc)
         place = f" ({_label(row.last_seen_room)})" if row.last_seen_room else ""
         parts.append(
             _message(
@@ -249,12 +265,20 @@ def _describe(row: _Record, language: str, *, when: bool = False) -> str:
                 place=place,
             )
         )
+        if row.memory_version:
+            parts.append(_message(language, "capture_unknown"))
         if row.source_name:
             parts.append(_message(language, "source", source=_label(row.source_name)))
-        if row.status == "recent" and row.current_room:
+        if not row.memory_version and row.status == "recent" and row.current_room:
             parts.append(_message(language, "current", room=_label(row.current_room)))
         elif not when:
             parts.append(_message(language, "unknown"))
+    if row.memory_version:
+        if row.status == "conflict" or row.room_conflict:
+            parts.append(_message(language, "conflict", name=name))
+        parts.append(
+            f"[{_message(language, 'details')}](/vision?object={quote(row.object_id, safe='')})"
+        )
     return " ".join(parts)
 
 

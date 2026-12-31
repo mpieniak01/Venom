@@ -349,3 +349,53 @@ async def test_vision_reply_language(registry, language, assigned, denied, offli
     assert denied in await host.handle_direct_conversation_turn(WHERE, context)
     await registry.unregister("vision")
     assert offline in await host.handle_direct_conversation_turn(WHERE, context)
+
+
+async def test_v2_decision_clock_conflict_and_safe_link(registry):
+    reader = Mock(
+        return_value=[
+            {
+                **CONFIRMED,
+                "object_id": "id&name=private)",
+                "memory_version": 2,
+                "basis": "operator_observation",
+                "confirmed_at": 1_710_000_000_000,
+                "capture_clock": "session_relative",
+                "captured_ms": 321,
+                "observed_at": None,
+                "last_seen_room": "Gabinet",
+                "room_conflict": True,
+                "live_observation": False,
+                "status": "recent",
+                "current_room": "Gabinet",
+                "source_name": "USB",
+            }
+        ]
+    )
+    await registry.register("vision", VisionConversationProvider(reader))
+    reply = await ask(WHERE)
+    assert "09.03.2024 16:00 UTC" in reply
+    assert "Czas ujęcia nie jest potwierdzony" in reply
+    assert "Teraz" not in reply
+    assert "sprzeczne" in reply and "Salon" in reply and "Gabinet" in reply
+    assert "/vision?object=id%26name%3Dprivate%29" in reply
+    assert "321" not in reply
+
+
+async def test_v2_catalog_only_has_no_observation(registry):
+    reader = Mock(
+        return_value=[
+            {
+                **LAPTOP,
+                "memory_version": 2,
+                "basis": "catalog",
+                "live_observation": False,
+                "confirmed_at": None,
+            }
+        ]
+    )
+    await registry.register("vision", VisionConversationProvider(reader))
+    reply = await ask(WHERE)
+    assert "Salon" in reply
+    assert "Brak potwierdzonej obserwacji" in reply
+    assert "/vision?object=opaque-record" in reply

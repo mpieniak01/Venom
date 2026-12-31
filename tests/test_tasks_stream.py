@@ -108,3 +108,35 @@ def test_onnx_task_submission_preserves_orchestrator_contract(
     assert submitted.forced_intent == forced_intent
     assert submitted.session_id == "onnx-session"
     assert submitted.store_knowledge is False
+
+
+def test_private_provider_task_requires_operator_transport(monkeypatch):
+    from fastapi import FastAPI
+
+    from venom_core.api.routes import tasks as routes
+
+    private = VenomTask(
+        content="Gdzie jest laptop?",
+        result="Salon",
+        status=TaskStatus.COMPLETED,
+        context_history={
+            "response_source": "conversation_provider",
+            "operator_response": True,
+        },
+    )
+    ordinary = VenomTask(content="public", status=TaskStatus.COMPLETED)
+    state = DummyStateManager({private.id: private, ordinary.id: ordinary})
+    isolated = FastAPI()
+    isolated.include_router(routes.router)
+    isolated.dependency_overrides[api_deps.get_state_manager] = lambda: state
+    client = TestClient(isolated)
+    monkeypatch.setattr(routes, "allows_operator_conversation", lambda _: False)
+    assert client.get(f"/api/v1/tasks/{private.id}").status_code == 404
+    assert client.get(f"/api/v1/tasks/{private.id}/stream").status_code == 404
+    assert [row["id"] for row in client.get("/api/v1/tasks").json()] == [
+        str(ordinary.id)
+    ]
+    monkeypatch.setattr(routes, "allows_operator_conversation", lambda _: True)
+    assert client.get(f"/api/v1/tasks/{private.id}").json()["result"] == "Salon"
+    assert "Salon" in client.get(f"/api/v1/tasks/{private.id}/stream").text
+    assert len(client.get("/api/v1/tasks").json()) == 2

@@ -421,6 +421,7 @@ tests/test_vast_runtime_contracts.py
 tests/test_vast_selection.py
 tests/test_vast_serving.py
 tests/test_venom_core_init_compat.py
+tests/test_vision_conversation.py
 tests/test_voice_metadata.py
 tests/test_weather_grounding.py
 tests/test_web_skill.py

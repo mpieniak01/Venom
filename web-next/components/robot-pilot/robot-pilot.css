@@ -1,0 +1,407 @@
+/* Compact only the console containing a mounted robot. Keep the user's sidebar preference. */
+[data-console-shell]:has([data-robot-pilot]) {
+  [data-console-main] { padding: 20px clamp(16px, 2.4vw, 36px) max(16px, env(safe-area-inset-bottom)); }
+  [data-console-content] { max-width: 1600px; margin-inline: auto; }
+  [data-testid="bottom-status-bar"] { display: none; }
+  .ui-top-bar { padding-block: 10px; position: relative; }
+  .ui-top-bar > div:first-child { max-width: none; }
+  .ui-top-bar > div:first-child > div:has([data-testid="topbar-alerts"]) {
+    gap: 8px;
+    & > div:has(+ [data-testid="topbar-alerts"]) { display: none; }
+    & > button span { display: none; }
+  }
+}
+
+[data-console-shell]:has([data-robot-pilot][data-expanded="true"]) {
+  .ui-top-bar, .ui-sidebar { display: none; }
+  [data-console-column] { padding-left: 0; }
+}
+
+[data-robot-pilot] {
+  --rp-line: color-mix(in srgb, var(--text-primary) 14%, var(--bg-panel));
+  --rp-surface: color-mix(in srgb, var(--bg-panel) 94%, var(--text-primary));
+  --rp-panel: linear-gradient(158deg, color-mix(in srgb, var(--bg-panel) 97%, var(--text-primary)), var(--bg-panel) 80%);
+  --rp-gap: 18px;
+  --rp-radius: 12px;
+  --rp-accent: var(--primary);
+  --rp-field-bg: color-mix(in srgb, var(--bg-panel) 96%, var(--text-primary));
+  --rp-green: var(--primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  letter-spacing: -.015em;
+  container: pilot / inline-size;
+
+  .rp-head, .rp-bot, .rp-wifi, .rp-power, .rp-header-actions, .rp-expand, .rp-nav,
+  .rp-tab, .rp-switch, .rp-speed, .rp-ctop, .rp-stop, .rp-switch button, .rp-speed button,
+  .rp-well, .rp-speed-label, .rp-quick, .rp-adjust, .rp-acts, .rp-tools {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  &:not([data-tab="pilot"]) .rp-head {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--bg-panel); border-bottom: 1px solid var(--rp-line); padding-block: 5px;
+  }
+  .rp-head { gap: 14px; min-height: 52px; flex-wrap: wrap; }
+  .rp-head select {
+    width: auto; field-sizing: content; min-width: 62px; max-width: 160px;
+    min-height: 30px; height: 30px; padding: 0 6px; font-size: 12px;
+  }
+  .rp-head h1 { font-size: 30px; font-weight: 730; letter-spacing: -.04em; }
+  .rp-bot, .rp-wifi {
+    justify-content: center;
+    border-radius: 14px;
+    color: var(--rp-green);
+    background: var(--primary-dim);
+    border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  }
+  .rp-bot { width: 48px; height: 48px; }
+  .rp-wifi { height: 32px; border-radius: 10px; padding: 0 11px; font-size: 13px; }
+  .rp-wifi[data-online="false"] { color: var(--tone-warning-text); background: var(--tone-warning-bg); }
+  .rp-power { font: 650 15px var(--font-mono, monospace); }
+  .rp-battery {
+    position: relative; width: 28px; height: 15px; border: 1.5px solid var(--text-secondary);
+    border-radius: 4px; padding: 2px; margin-right: 2px;
+    &::after {
+      content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 6px;
+      border-radius: 0 2px 2px 0; background: var(--text-secondary);
+    }
+    span { display: block; height: 100%; background: var(--rp-green); border-radius: 2px; }
+  }
+  .rp-power[data-low="true"] { color: var(--tone-danger-text); & .rp-battery span { background: currentColor; } }
+  .rp-status { border-left: 1px solid var(--rp-line); padding-left: 14px; font-size: 13px; }
+  .rp-header-actions { margin-left: auto; flex-wrap: wrap; }
+  .rp-expand, :where(.rp-header-actions, .rp-tools, .rp-acts, .rp-adjust) button {
+    display: inline-flex; align-items: center; gap: 8px;
+    min-height: 40px; justify-content: center; padding-inline: 15px;
+    border: 1px solid var(--rp-line); background: var(--rp-surface);
+    border-radius: 30px; font-weight: 570; font-size: 13px; color: var(--text-primary);
+  }
+  .rp-nav {
+    flex-wrap: wrap; margin: 10px 0 var(--rp-gap); gap: 4px;
+    border-bottom: 1px solid var(--rp-line); color: var(--text-secondary);
+  }
+  .rp-tab {
+    position: relative; justify-content: center; height: 50px;
+    font-size: 14px; padding-inline: clamp(8px, 1.25cqi, 20px); font-weight: 570;
+    svg { width: 17px; height: 17px; }
+  }
+  .rp-tab[aria-pressed="true"] {
+    color: var(--rp-green);
+    &::after {
+      content: ""; position: absolute; bottom: -1px; width: 100%; height: 3px;
+      border-radius: 5px; background: currentColor; box-shadow: 0 -2px 12px var(--primary-dim);
+    }
+  }
+  .rp-grid { display: grid; gap: var(--rp-gap); grid-template-columns: minmax(0, 1fr); }
+  .rp-grid[data-side="true"] { grid-template-columns: minmax(0, 2.1fr) minmax(312px, 1fr); }
+  .rp-card {
+    background: var(--rp-panel); border: 1px solid var(--rp-line); min-width: 0;
+    border-radius: 21px; box-shadow: 0 10px 24px #0002;
+  }
+  .rp-camera { overflow: clip; position: relative; }
+  .rp-tools { min-height: 72px; padding: 8px 16px; flex-wrap: wrap; }
+  .rp-detail { min-width: 0; }
+  &:not([data-tab="pilot"]) .rp-grid[data-side="true"] {
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1.6fr);
+    .rp-camera { align-self: start; position: sticky; top: 76px; }
+  }
+  .rp-control { display: flex; flex-direction: column; padding: 18px clamp(14px, 1.8cqi, 26px) 22px; }
+  .rp-ctop { justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .rp-ctop strong, .rp-quick strong { font-size: 17px; font-weight: 650; letter-spacing: -.03em; }
+  .rp-switch, .rp-speed, .rp-pad-mode:has(button) {
+    padding: 3px; border: 1px solid var(--rp-line); background: var(--bg-panel);
+    border-radius: 26px; gap: 2px;
+    button {
+      color: var(--text-secondary); justify-content: center; height: 32px;
+      padding: 0 12px; font-size: 12px; font-weight: 600; gap: 6px; border-radius: 24px;
+    }
+    button[aria-pressed="true"] {
+      color: var(--button-primary-text);
+      background: linear-gradient(112deg, var(--button-primary-start), var(--button-primary-end));
+      box-shadow: inset 0 1px 1px #ffffff42, 0 1px 12px #683ade39;
+    }
+  }
+  .rp-arrows { margin-block: auto; min-width: 0; text-align: center; }
+  .rp-switch button { padding-inline: 9px; gap: 5px; }
+  .rp-switch button:not([aria-pressed="true"]) span { display: none; }
+  .rp-ctop .rp-switch { margin-left: auto; }
+  .rp-well { flex: 1; justify-content: center; padding-block: 21px; --size: clamp(178px, calc(36cqi - 203px), 280px); }
+  .rp-hint { margin-bottom: 8px; text-align: center; color: var(--text-secondary); font-size: 12px; }
+  .rp-speed-label { color: var(--text-secondary); font-size: 13px; margin: 0 0 8px 3px; }
+  .rp-speed button { flex: 1; height: 36px; font-size: 13px; padding: 0 5px; }
+  .rp-stop {
+    background: linear-gradient(110deg, #ed3152, #d91c40); color: white;
+    box-shadow: inset 0 1px 2px #ffffff42, 0 2px 18px #c7254629; position: relative;
+    height: 56px; justify-content: center; margin-top: 16px;
+    font-size: 19px; font-weight: 800; letter-spacing: .04em; border-radius: 15px;
+    kbd { font-size: 12px; padding: 2px 7px; border-radius: 5px; border: 1px solid #fff6; position: absolute; right: 17px; }
+  }
+  .rp-head .rp-stop { height: 42px; margin: 0; font-size: 15px; padding: 0 16px; & kbd { display: none; } }
+  .rp-quick { margin-top: var(--rp-gap); min-height: 82px; padding: 12px 24px; gap: 24px; }
+  .rp-quick strong { font-size: 15px; }
+  .rp-adjust, .rp-acts { flex: 1; gap: 14px; min-width: 0; }
+  .rp-adjust input[type="range"] { flex: 1; min-width: 0; accent-color: var(--rp-green); }
+  .rp-acts { justify-content: space-between; border-left: 1px solid var(--rp-line); padding-left: 24px; }
+  .rp-acts button { flex: 1; }
+  .rp-acts button:disabled, .rp-adjust button:disabled { opacity: .53; cursor: not-allowed; }
+  .rp-acts button:enabled:hover, .rp-expand:hover { border-color: var(--primary); }
+  .rp-adjust button:has(> svg:only-child) { padding-inline: 9px; }
+  .rp-control .rp-switch button { min-width: 40px; }
+  .rp-head .rp-options { cursor: pointer; }
+  .rp-head .rp-options[aria-expanded="true"] { color: var(--rp-green); }
+  .rp-short, .rp-options, .rp-mobile-status, .rp-more, .rp-grid > [hidden], .rp-quick[hidden] { display: none; }
+  :is(.rp-tab, .rp-expand, .rp-options, .rp-stop, .rp-joy, .rp-speed button, .rp-switch button):enabled {
+    cursor: pointer;
+    &:hover { filter: brightness(1.16); }
+    &:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+  }
+  :is(.rp-stop, .rp-joy):disabled { opacity: .63; cursor: not-allowed; }
+}
+
+/* Keep field styling local to the two robot consoles. */
+[data-robot-pilot] {
+  :is(button, input, select, textarea, a):focus-visible {
+    outline: 2px solid var(--rp-accent);
+    outline-offset: 3px;
+  }
+  :is(input, select, textarea) { accent-color: var(--rp-accent); }
+  :is(.rp-head, .rp-detail) :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"])) {
+    min-width: 0;
+    border: 1px solid var(--rp-line);
+    border-radius: var(--rp-radius);
+    background-color: var(--rp-field-bg);
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    &:enabled:hover { border-color: color-mix(in srgb, var(--rp-accent) 46%, var(--rp-line)); }
+    &[aria-invalid="true"] { border-color: var(--tone-danger-text); }
+    &:disabled { cursor: not-allowed; color: var(--text-secondary); }
+  }
+  .rp-detail :where(select, textarea, input:is([type="text"], [type="number"], [type="search"], [type="url"], :not([type]))) {
+    min-height: 38px; padding: 7px 11px; font-size: 14px;
+  }
+  .rp-detail textarea { line-height: 1.55; resize: vertical; }
+  .rp-detail :where(button, select, input[type="range"]):enabled { cursor: pointer; }
+  .rp-detail button:disabled { cursor: not-allowed; }
+  .rp-nav .rp-tab:enabled:hover { color: var(--rp-accent); }
+  .rp-tab, .rp-switch button, .rp-speed button, .rp-pad button, .rp-pad-mode button, .rp-stop {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Both pads use the same physical footprint. The corner keys are Rider turns. */
+  .rp-pad {
+    --key: clamp(58px, 5.2cqi, 78px);
+    display: grid;
+    grid-template: repeat(3, var(--key)) / repeat(3, var(--key));
+    gap: 7px;
+    justify-content: center;
+    width: fit-content;
+    margin: 20px auto;
+    background: radial-gradient(closest-side, #7451ff22, transparent);
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .rp-pad :is(.rp-key, .rp-brake) {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0; gap: 2px; min-width: 0; min-height: 0; width: 100%; height: 100%;
+    border: 1px solid color-mix(in srgb, #a89cff 32%, var(--rp-line));
+    border-radius: 30%;
+    background: linear-gradient(155deg, color-mix(in srgb, #8071ff 17%, var(--rp-surface)), var(--rp-field-bg));
+    box-shadow: inset 0 1px 1px #ffffff17, 0 4px 10px #0002;
+    color: var(--text-primary); cursor: pointer; touch-action: none;
+    svg { width: 44%; height: auto; stroke-width: 2.25; pointer-events: none; }
+    &:disabled { cursor: not-allowed; opacity: .57; }
+  }
+  .rp-pad .rp-turn {
+    color: var(--text-secondary); background: var(--rp-field-bg);
+    border-radius: 50%; border-color: var(--rp-line); scale: .94;
+    svg { width: 42%; }
+  }
+  .rp-pad .rp-key {
+    &:enabled:hover { border-color: var(--rp-accent); color: var(--rp-accent); }
+    &:enabled:active, &[aria-pressed="true"] {
+      background: linear-gradient(135deg, var(--button-primary-start), var(--button-primary-end));
+      border-color: #b7adff; color: var(--button-primary-text);
+      box-shadow: inset 0 2px 6px #0002, 0 0 18px #784aff54;
+    }
+  }
+  .rp-pad .rp-brake {
+    border-radius: 50%; background: linear-gradient(150deg, #ed3152, #c9153a);
+    border-color: #ff6a84; color: white; font-weight: 800;
+    font-size: clamp(10px, 1cqi, 12px); letter-spacing: .04em; line-height: 1;
+    box-shadow: inset 0 1px 3px #ffffff42, 0 0 0 3px #eb315426, 0 3px 14px #c7254633;
+    svg { width: 34%; }
+  }
+  :is(.rp-pad .rp-brake, .rp-stop):enabled:active { filter: brightness(.84); }
+  .rp-pad-mode {
+    display: flex; justify-content: center; align-items: center; gap: 6px;
+    min-height: 36px; font-size: 13px; font-weight: 550; color: var(--text-secondary);
+    button { display: flex; align-items: center; flex: 1; cursor: pointer; }
+  }
+}
+.rp-center {
+  display: grid; justify-items: center; gap: 3px;
+  color: #fff; font-size: clamp(9px, calc(var(--size) * .057), 14px);
+  font-weight: 800; letter-spacing: .04em; line-height: 1;
+  svg { width: 1.32em; height: 1.32em; color: #ff8296; }
+}
+@container pilot (width < 1080px) {
+  [data-robot-pilot] .rp-arrows .rp-pad { --key: 54px; margin-block: 10px; gap: 6px; }
+  [data-robot-pilot] .rp-arrows .rp-pad-mode button { height: 28px; font-size: 12px; }
+}
+@container pilot (width < 660px) {
+  [data-robot-pilot] .rp-arrows .rp-pad { --key: 52px; }
+  [data-robot-pilot] .rp-detail :where(select, textarea, input:is([type="text"], [type="number"], :not([type]))) { font-size: 16px; }
+}
+@media (orientation: landscape) and (height <= 520px) {
+  [data-robot-pilot] .rp-control .rp-arrows .rp-pad {
+    --key: clamp(44px, 12dvh, 58px); margin-block: 7px; gap: 5px;
+  }
+
+}
+
+/* Keep the physical dial independent of the console palette. */
+.rp-joy{width:var(--size); height:var(--size); position:relative; border-radius:50%; background:radial-gradient(circle,#0b1428 0%,#0b1428 47%,#131f33 67%,#1b2d42 70%,#070d1d 71%); box-shadow:0 0 0 1px #40506a,0 0 0 6px #060e1c,0 0 0 7px #263449,0 10px 26px #0008,inset 0 1px 5px #789acd22}
+.rp-ticks,.rp-rim,.rp-dir,.rp-knob{position:absolute; inset:0; border-radius:50%}
+.rp-ticks{inset:2%; background:repeating-conic-gradient(#66809f 0 0.68deg,transparent 0.7deg 5deg); mask:radial-gradient(closest-side,transparent 95%,black 96%); opacity:.69}
+.rp-dir{text-align:center; padding-top:5.7%}
+.rp-rim{inset:19%; box-shadow:0 0 0 1px #35425e,inset 0 0 22px #030816,0 0 0 4px #101a2d; background:radial-gradient(circle,#5943cd4f,#0a1121 72%)}
+.rp-rim:before,.rp-rim:after{content:''; position:absolute; inset:11%; border-radius:100%; border:1px dashed #535981}
+.rp-rim:after{inset:3%; border:1px solid #222d48}
+.rp-knob{inset:31%; justify-content:center; background:radial-gradient(circle at 43% 17%,#576282,#283454 51%,#18203a 77%); box-shadow:0 8px 18px #000b,inset 0 2px 3px #ffffff5a,inset 0 -3px 4px #101323,0 0 0 3px #12172d,0 0 0 5px #876aff,0 0 23px #855aff99}
+.rp-grip{width:36%; height:36%; background:radial-gradient(circle,#d0d6ed 18%,transparent 23%) 0 0/33.33% 33.33%; opacity:.8}
+
+
+.rp-joy {
+  display: block; flex-shrink: 0; touch-action: none; user-select: none;
+  color: #d3def4; -webkit-touch-callout: none;
+}
+.rp-joy > span { pointer-events: none; }
+.rp-dir svg { margin-inline: auto; width: 14%; height: auto; max-width: 24px; }
+.rp-knob { display: flex; align-items: center; }
+.rp-well[data-moving="true"] .rp-ticks { background: repeating-conic-gradient(#42fbd4 0 .85deg, transparent .9deg 5deg); }
+
+@media (width < 64rem) {
+  [data-console-shell]:has([data-robot-pilot]) {
+    [data-console-main] { padding: 0 14px max(12px, env(safe-area-inset-bottom)); }
+    .ui-top-bar {
+      position: absolute; inset: 7px auto auto 6px; padding: 0; background: none;
+      border: none; box-shadow: none; backdrop-filter: none;
+      &::after, & > div:first-child > :not(:first-child), & > div:first-child > button span { display: none; }
+      & > div:first-child > button { border: none; padding: 0; width: 40px; background: none; }
+      & > div:first-child > button svg { width: 20px; height: 20px; }
+    }
+  }
+  [data-robot-pilot]:not([data-expanded="true"]) .rp-head { padding-left: 32px; }
+}
+
+@container pilot (width < 1080px) {
+  [data-robot-pilot] .rp-head { gap: 9px; }
+  .rp-nav .rp-tab { gap: 6px; padding-inline: 8px; font-size: 13px; }
+  .rp-control .rp-speed-label, .rp-quick .rp-acts strong, .rp-head .rp-expand span { display: none; }
+  .rp-head .rp-expand { padding-inline: 11px; }
+  .rp-quick .rp-acts { gap: 6px; }
+  .rp-quick .rp-acts button { padding-inline: 8px; }
+  .rp-grid .rp-control { padding: 10px 12px; }
+  .rp-control .rp-stop { height: 48px; margin-top: 10px; }
+}
+
+@container pilot (width < 930px) {
+  [data-robot-pilot] {
+    .rp-head { min-height: 58px; gap: 8px; }
+    .rp-head h1 { font-size: 21px; }
+    .rp-head select { min-width: 50px; max-width: 64px; height: 26px; min-height: 26px; font-size: 11px; }
+    .rp-head:has(.rp-stop):not([data-options="true"]) select { display: none; }
+    .rp-control:has(.rp-hint) .rp-well { --size: 140px; padding-block: 12px; }
+    .rp-control .rp-hint { margin-bottom: 5px; font-size: 11.5px; }
+    .rp-head .rp-bot, .rp-head .rp-status, .rp-head .rp-header-actions, .rp-head .rp-wifi span,
+    .rp-nav .rp-extra, .rp-ctop strong, .rp-control .rp-stop kbd { display: none; }
+    .rp-head .rp-wifi { border: none; padding: 0; background: none; margin-left: auto; }
+    .rp-head .rp-power { gap: 6px; font-size: 14px; }
+    .rp-head .rp-battery { width: 23px; height: 14px; }
+    .rp-head .rp-expand { width: 36px; min-height: 36px; padding: 0; }
+    .rp-head .rp-options { display: grid; place-items: center; min-height: 40px; min-width: 28px; margin-inline: -7px; }
+    .rp-head[data-options="true"] .rp-header-actions { display: flex; order: 2; width: 100%; padding-bottom: 6px; }
+    .rp-head[data-options="true"] .rp-options svg { transform: rotate(180deg); }
+    .rp-head .rp-stop { font-size: 12px; height: 36px; padding-inline: 10px; }
+    .rp-head .rp-stop svg { display: none; }
+    .rp-nav { justify-content: space-between; gap: 0; margin: 0 0 11px; }
+    .rp-nav .rp-tab { padding-inline: 5px; gap: 5px; height: 40px; font-size: 12px; }
+    .rp-nav .rp-more, .rp-nav[data-more="true"] .rp-extra { display: flex; }
+    .rp-nav .rp-tab .rp-long { display: none; }
+    .rp-nav .rp-tab .rp-short { display: inline; }
+    .rp-nav .rp-extra { order: 1; flex-basis: 50%; }
+    .rp-grid { gap: 11px; }
+    .rp-card { border-radius: 16px; }
+    .rp-ctop .rp-mobile-status { display: flex; font-size: 13px; }
+    .rp-control .rp-switch button { height: 32px; padding-inline: 9px; }
+    .rp-control .rp-well { --size: 156px; padding-block: 14px; }
+    .rp-control .rp-speed button { font-size: 12px; height: 30px; }
+    .rp-control .rp-stop { font-size: 17px; border-radius: 12px; }
+    .rp-quick { margin-top: 11px; padding: 6px 12px 10px; gap: 8px; }
+    .rp-quick .rp-adjust, .rp-quick .rp-acts { gap: 7px; min-height: 40px; }
+    .rp-quick .rp-acts { border: 0; padding: 0; }
+    .rp-quick strong { font-size: 13px; }
+    .rp-quick button, .rp-tools button { padding-inline: 6px; font-size: 12px; gap: 5px; min-height: 38px; }
+    .rp-tools { min-height: 54px; padding: 7px 9px; gap: 7px; }
+    &:not([data-tab="pilot"]) .rp-grid[data-side="true"] { grid-template-columns: minmax(0, 1fr); }
+    &:not([data-tab="pilot"]) .rp-grid[data-side="true"] .rp-camera { position: relative; top: 0; }
+  }
+}
+
+@container pilot (660px <= width < 930px) {
+  [data-robot-pilot] .rp-grid[data-side="true"] { grid-template-columns: minmax(0, 1.53fr) minmax(260px, 1fr); }
+}
+@container pilot (width < 800px) {
+  [data-robot-pilot] .rp-quick { display: block; }
+  .rp-quick .rp-acts { margin-top: 4px; }
+}
+@container pilot (width < 660px) {
+  [data-robot-pilot] .rp-grid[data-side="true"] { grid-template-columns: minmax(0, 1fr); }
+}
+@container pilot (width < 350px) {
+  [data-robot-pilot] .rp-nav .rp-tab svg, [data-robot-pilot] .rp-switch button span { display: none; }
+  [data-robot-pilot] .rp-head:not([data-options="true"]) select { display: none; }
+}
+
+@media (min-width: 64rem) and (max-height: 800px) {
+  [data-console-shell]:has([data-robot-pilot]) [data-console-main] { padding-block: 10px; }
+  [data-robot-pilot] {
+    --rp-gap: 12px;
+    .rp-nav { margin-top: 2px; }
+    .rp-nav .rp-tab { height: 40px; }
+    .rp-quick { min-height: 68px; padding-block: 6px; }
+  }
+}
+
+@media (orientation: landscape) and (height <= 520px) {
+  [data-robot-pilot][data-tab="pilot"] {
+    .rp-grid[data-side="true"] { grid-template-columns: minmax(0, 1.45fr) minmax(258px, 1fr); }
+    .rp-head { min-height: 52px; }
+    .rp-control { padding: 8px 12px; }
+    .rp-control .rp-well { --size: clamp(112px, 35dvh, 154px); padding-block: 12px; }
+    .rp-control .rp-stop { height: 43px; margin-top: 8px; }
+    .rp-control .rp-speed button { height: 28px; }
+    .rp-nav { margin-block: 0 5px; }
+    .rp-head[data-options="false"] + .rp-nav { display: none; }
+    .rp-control:has(.rp-hint) .rp-well { --size: clamp(98px, 32dvh, 132px); }
+    .rp-control .rp-hint { margin-bottom: 4px; }
+    .rp-head:has(.rp-options) .rp-options { display: grid; }
+    .rp-head[data-options="true"] + .rp-nav { display: flex; }
+  }
+}
+
+
+@media (orientation: landscape) and (height < 356px) {
+  [data-robot-pilot][data-tab="pilot"] {
+    .rp-head { min-height: 46px; }
+    .rp-control { padding-block: 4px; }
+    .rp-control .rp-arrows .rp-pad { margin-block: 4px; gap: 4px; }
+    .rp-control .rp-stop { height: 36px; margin-top: 5px; }
+    .rp-ctop .rp-switch button { height: 26px; }
+    .rp-ctop .rp-switch button span { display: none; }
+    .rp-control:has(.rp-hint) .rp-well { --size: 90px; padding-block: 8px; }
+    .rp-control .rp-well { --size: 114px; padding-block: 8px; }
+  }
+}

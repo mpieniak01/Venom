@@ -25,6 +25,7 @@ def client(tracer, monkeypatch):
         "get_request_tracer",
         lambda: tracer,
     )
+    monkeypatch.setattr(flow_routes.system_deps, "get_state_manager", lambda: None)
 
     return TestClient(app)
 

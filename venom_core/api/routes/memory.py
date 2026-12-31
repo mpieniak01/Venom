@@ -35,6 +35,7 @@ from venom_core.api.schemas.memory import (
     SessionMemoryResponse,
 )
 from venom_core.api.transport_access import (
+    allows_operator_conversation,
     is_localhost_request,
     require_operator_request,
 )
@@ -59,6 +60,7 @@ from venom_core.services.memory_graph_service import (
     resolve_maybe_await as _resolve_maybe_await_svc,
 )
 from venom_core.services.memory_graph_service import session_memory_lock
+from venom_core.services.private_conversation import public_history
 from venom_core.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -174,7 +176,7 @@ def ingest_to_memory(
                     and turn.get("role") == "assistant"
                     and turn.get("mode") == "direct"
                     and turn.get("status") == "COMPLETED"
-                    for turn in session_store.get_history(session_id)
+                    for turn in public_history(session_store.get_history(session_id))
                 )
             ):
                 raise HTTPException(
@@ -231,7 +233,9 @@ def save_chat_note(
         answer = next(
             (
                 turn["content"]
-                for turn in reversed(session_store.get_history(payload.session_id))
+                for turn in reversed(
+                    public_history(session_store.get_history(payload.session_id))
+                )
                 if turn.get("request_id") == request_id
                 and turn.get("role") == "assistant"
                 and turn.get("status") in {None, "COMPLETED"}
@@ -389,6 +393,7 @@ def clear_session_memory(
 def get_session_memory(
     session_id: str,
     session_store: Annotated[Any, Depends(get_session_store)],
+    req: Request = cast(Request, None),
 ):
     """Zwraca historię i streszczenie sesji z SessionStore."""
     if not session_id:
@@ -397,6 +402,8 @@ def get_session_memory(
         raise HTTPException(status_code=503, detail="SessionStore nie jest dostępny")
 
     history = session_store.get_history(session_id)
+    if req is not None and not allows_operator_conversation(req):
+        history = public_history(history)
     summary = session_store.get_summary(session_id)
     return {
         "status": "success",

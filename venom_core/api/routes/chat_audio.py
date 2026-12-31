@@ -35,6 +35,7 @@ from venom_core.services.omni_native_dialogue import (
     NativeDialogueResult,
     NativeMode,
 )
+from venom_core.services.private_conversation import public_history
 from venom_core.services.session_store import SessionStore
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.llm_runtime import LLMRuntimeInfo
@@ -356,7 +357,9 @@ async def _native_multimodal_turn(
         revision = store.session_revision(session_id)
         if reset_context:
             contexts.discard(session_id)
-        rows = store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        rows = public_history(
+            store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        )
         image, retained, retained_request_id = contexts.inputs(
             session_id, runtime, mode, image, rows
         )
@@ -513,7 +516,9 @@ async def multimodal_turn(
         """Recheck the runtime under admission and persist only connected turns."""
         if omni_pilot.active_pilot_runtime() != runtime:
             raise HTTPException(409, {"reason_code": "omni_pilot_runtime_changed"})
-        history = store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        history = public_history(
+            store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        )
         result = await omni_pilot.answer(runtime, pcm, rate, image, history)
         if result.no_speech:
             return {

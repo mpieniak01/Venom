@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from typing import Annotated, Any, AsyncGenerator, Optional
+from typing import Annotated, Any, AsyncGenerator, Optional, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -36,6 +36,7 @@ from venom_core.services.operator_diagnostics import (
     is_workspace_listing_task,
     parse_diagnostic_task,
 )
+from venom_core.services.task_visibility import is_private_task, is_private_trace
 from venom_core.services.tasks_stream_service import (
     build_missing_task_payload as _build_missing_task_payload,
 )
@@ -190,14 +191,15 @@ def _serialize_trace_steps(trace) -> list[dict[str, Any]]:
 
 
 def _assert_task_available_for_stream(
-    task_id: UUID, state_manager: StateManager
+    task_id: UUID, state_manager: StateManager, operator_access: bool = True
 ) -> None:
-    if state_manager.get_task(task_id) is None:
+    task = state_manager.get_task(task_id)
+    if task is None or (is_private_task(task) and not operator_access):
         raise HTTPException(status_code=404, detail=f"Zadanie {task_id} nie istnieje")
 
 
 async def _task_stream_generator(
-    task_id: UUID, state_manager: StateManager
+    task_id: UUID, state_manager: StateManager, operator_access: bool = True
 ) -> AsyncGenerator[str, None]:
     poll_interval_seconds = 0.25
     fast_poll_interval_seconds = 0.05
@@ -209,7 +211,7 @@ async def _task_stream_generator(
 
     while True:
         task: Optional[VenomTask] = state_manager.get_task(task_id)
-        if task is None:
+        if task is None or (is_private_task(task) and not operator_access):
             payload = _build_missing_task_payload(task_id)
             yield f"event:task_missing\ndata:{json.dumps(payload)}\n\n"
             break
@@ -352,6 +354,7 @@ async def create_task(
 def get_task(
     task_id: UUID,
     state_manager: Annotated[StateManager, Depends(get_state_manager)],
+    req: Request = cast(Request, None),
 ):
     """
     Pobiera szczegóły zadania po ID.
@@ -367,7 +370,9 @@ def get_task(
         HTTPException: 404 jeśli zadanie nie istnieje
     """
     task = state_manager.get_task(task_id)
-    if task is None:
+    if task is None or (
+        is_private_task(task) and not (req and allows_operator_conversation(req))
+    ):
         raise HTTPException(status_code=404, detail=f"Zadanie {task_id} nie istnieje")
     return task
 
@@ -376,6 +381,7 @@ def get_task(
 def stream_task(
     task_id: UUID,
     state_manager: Annotated[StateManager, Depends(get_state_manager)],
+    req: Request = cast(Request, None),
 ):
     """
     Strumieniuje zmiany zadania jako Server-Sent Events (SSE).
@@ -388,14 +394,19 @@ def stream_task(
         StreamingResponse z wydarzeniami `task_update`/`heartbeat`
     """
 
-    _assert_task_available_for_stream(task_id, state_manager)
+    operator_access = req is not None and allows_operator_conversation(req)
+    _assert_task_available_for_stream(task_id, state_manager, operator_access)
     return StreamingResponse(
-        _task_stream_generator(task_id, state_manager), media_type="text/event-stream"
+        _task_stream_generator(task_id, state_manager, operator_access),
+        media_type="text/event-stream",
     )
 
 
 @router.get("/tasks", response_model=list[VenomTask], responses=TASKS_LIST_RESPONSES)
-def get_all_tasks(state_manager: Annotated[StateManager, Depends(get_state_manager)]):
+def get_all_tasks(
+    state_manager: Annotated[StateManager, Depends(get_state_manager)],
+    req: Request = cast(Request, None),
+):
     """
     Pobiera listę wszystkich zadań.
 
@@ -405,7 +416,10 @@ def get_all_tasks(state_manager: Annotated[StateManager, Depends(get_state_manag
     Returns:
         Lista wszystkich zadań w systemie
     """
-    return state_manager.get_all_tasks()
+    tasks = state_manager.get_all_tasks()
+    if req and allows_operator_conversation(req):
+        return tasks
+    return [task for task in tasks if not is_private_task(task)]
 
 
 @router.get(
@@ -425,6 +439,8 @@ def get_request_history(
             description="Filtr po statusie (PENDING, PROCESSING, COMPLETED, FAILED, LOST)"
         ),
     ] = None,
+    state_manager: Annotated[StateManager | None, Depends(get_state_manager)] = None,
+    req: Request = cast(Request, None),
 ):
     """
     Pobiera listę requestów z historii (paginowana).
@@ -443,8 +459,18 @@ def get_request_history(
     """
     _validate_trace_status(status)
 
+    operator_access = req is not None and allows_operator_conversation(req)
+    excluded_request_ids = (
+        {task.id for task in state_manager.get_all_tasks() if is_private_task(task)}
+        if not operator_access and state_manager is not None
+        else set()
+    )
     traces = request_tracer.get_all_traces(
-        limit=limit, offset=offset, status_filter=status
+        limit=limit,
+        offset=offset,
+        status_filter=status,
+        public_only=not operator_access,
+        excluded_request_ids=excluded_request_ids,
     )
     return [_build_history_summary(trace) for trace in traces]
 
@@ -458,6 +484,7 @@ def get_request_detail(
     request_id: UUID,
     request_tracer: Annotated[RequestTracer, Depends(get_request_tracer)],
     state_manager: Annotated[StateManager, Depends(get_state_manager)],
+    req: Request = cast(Request, None),
 ):
     """
     Pobiera szczegóły requestu z pełną listą kroków.
@@ -484,6 +511,10 @@ def get_request_detail(
         else None
     )
     task = state_manager.get_task(request_id)
+    if is_private_trace(trace, task) and not (
+        req and allows_operator_conversation(req)
+    ):
+        raise HTTPException(404, "Request nie istnieje w historii")
     context = _extract_task_context(task)
     context_preview = _extract_context_preview(trace.steps)
 

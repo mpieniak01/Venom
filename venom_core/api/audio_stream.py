@@ -56,6 +56,7 @@ from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.model_resources import ModelWorkNotDrained, model_operation
 from venom_core.services.multi_runtime_models import multi_runtime_available_models
 from venom_core.services.omni_native_dialogue import NativeDialogueError, NativeMode
+from venom_core.services.private_conversation import public_history
 from venom_core.services.runtime_admission import (
     RuntimeAdmissionError,
     get_runtime_admission,
@@ -1162,7 +1163,9 @@ class AudioStreamHandler:
         store = get_session_store()
         revision = store.session_revision(session_id)
         pcm, rate = await self._native_pcm(pilot, chunks)
-        rows = store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        rows = public_history(
+            store.get_history(session_id, limit=omni_pilot.MAX_HISTORY_ROWS)
+        )
         image, retained, _ = self._native_contexts.inputs(
             connection_id, runtime, mode, pilot.image, rows
         )

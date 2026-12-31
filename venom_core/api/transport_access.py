@@ -92,8 +92,10 @@ def require_operator_request(request: HTTPConnection) -> None:
 def is_same_origin_request(connection: HTTPConnection) -> bool:
     """Match the browser origin using the configured public origin behind the LAN proxy."""
     origin = connection.headers.get("origin")
-    if not origin:
-        return False
+    return bool(origin and _matches_panel_origin(connection, origin))
+
+
+def _matches_panel_origin(connection: HTTPConnection, origin: str) -> bool:
     url = connection.url
     if is_shared_entry(connection):
         if not connection.scope.get(_VERIFIED_PROXY_SCOPE_KEY, False):
@@ -110,9 +112,29 @@ def is_same_origin_request(connection: HTTPConnection) -> bool:
     return origin == f"{schemes.get(url.scheme, url.scheme)}://{url.netloc}"
 
 
+def _is_same_origin_read(connection: HTTPConnection) -> bool:
+    if connection.scope.get("method") not in {"GET", "HEAD"} or connection.headers.get(
+        "origin"
+    ):
+        return False
+    fetch_site = connection.headers.get("sec-fetch-site")
+    if fetch_site:
+        return fetch_site == "same-origin"
+    # Fetch Metadata is unavailable on insecure LAN HTTP origins.
+    try:
+        referer = urlsplit(connection.headers.get("referer", ""))
+    except ValueError:
+        return False
+    return bool(
+        referer.netloc
+        and _matches_panel_origin(connection, f"{referer.scheme}://{referer.netloc}")
+    )
+
+
 def allows_operator_conversation(connection: HTTPConnection) -> bool:
     """Use the verified operator transport and the same origin as its panel."""
-    if not is_same_origin_request(connection):
+    same_origin_read = _is_same_origin_read(connection)
+    if not same_origin_read and not is_same_origin_request(connection):
         return False
     if is_localhost_request(connection) and connection.url.hostname not in _LOCALHOSTS:
         return False

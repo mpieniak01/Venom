@@ -21,7 +21,9 @@ from venom_core.memory.chat_retrieval import (
 )
 from venom_core.memory.memory_skill import MemorySkill
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
+from venom_core.services.private_conversation import PRIVATE_SOURCE, public_history
 from venom_core.services.session_store import SessionStore
+from venom_core.services.task_visibility import is_private_task
 from venom_core.services.translation_service import translation_service
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
@@ -165,9 +167,6 @@ class SessionHandler:
                 return
             if not isinstance(getattr(task, "context_history", {}), dict):
                 task.context_history = {}
-            short_content = content
-            was_trimmed = False  # pełny tekst w historii (bez placeholdera)
-
             history: List[Dict[str, Any]] = (
                 task.context_history.get("session_history") or []
             )[:]
@@ -177,14 +176,17 @@ class SessionHandler:
 
             entry: Dict[str, object] = {
                 "role": role,
-                "content": short_content,
+                "content": content,
                 "session_id": session_id,
                 "request_id": str(task_id),
                 "timestamp": get_utc_now_iso(),
             }
-            if was_trimmed:
-                entry["original_length"] = len(content)
-
+            private = (
+                is_private_task(task)
+                or task.context_history.get("response_source") == PRIVATE_SOURCE
+            )
+            if private:
+                entry["response_source"] = PRIVATE_SOURCE
             # Add policy fields if present
             if policy_blocked:
                 entry["policy_blocked"] = policy_blocked
@@ -204,7 +206,9 @@ class SessionHandler:
                 self.session_store.append_message(
                     session_id,
                     entry,
-                    knowledge_metadata=self._build_session_knowledge_metadata(
+                    knowledge_metadata=None
+                    if private
+                    else self._build_session_knowledge_metadata(
                         kind=KnowledgeKind.SESSION_MESSAGE,
                         session_id=session_id,
                         request_id=str(task_id),
@@ -254,7 +258,7 @@ class SessionHandler:
         )
         return [
             str(entry["content"])
-            for entry in history or fallback or []
+            for entry in public_history(history or fallback or [])
             if entry.get("role") == "user"
             and entry.get("content")
             and not entry.get("policy_blocked")
@@ -391,7 +395,7 @@ class SessionHandler:
             summary = task.context_history.get("session_summary")
         if not history:
             history = task.context_history.get("session_history") or []
-        return summary, history
+        return summary, public_history(history)
 
     def _attach_memory_block(
         self,
@@ -519,7 +523,9 @@ class SessionHandler:
     def _ensure_session_summary(self, task_id: UUID, task: "VenomTask") -> None:
         """Tworzy streszczenie gdy historia jest długa."""
         try:
-            full_history = task.context_history.get("session_history_full") or []
+            full_history = public_history(
+                task.context_history.get("session_history_full") or []
+            )
             if not full_history:
                 return
             older_history = full_history[:-SESSION_HISTORY_LIMIT] or full_history

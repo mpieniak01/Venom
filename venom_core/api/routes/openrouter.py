@@ -6,11 +6,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from venom_core.api.dependencies import get_vector_store
+from venom_core.api.dependencies import get_session_store, get_vector_store
 from venom_core.api.operator_origin import require_operator_origin
 from venom_core.api.routes.system_config import require_localhost_request
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.services import openrouter_runtime as runtime
+from venom_core.services.private_conversation import filter_request_history
 from venom_core.services.runtime_admission import admitted_operation
 from venom_core.services.runtime_switch_gate import (
     begin_runtime_switch,
@@ -21,6 +22,7 @@ from venom_core.services.runtime_switch_telemetry import (
     assert_runtime_switch_ownership_token,
     assert_runtime_switch_source_allowed,
 )
+from venom_core.services.session_store import SessionStore
 
 router = APIRouter(
     prefix="/openrouter", dependencies=[Depends(require_localhost_request)]
@@ -39,14 +41,19 @@ async def catalog():
 
 
 @router.post("/quote")
-async def quote(request: SimpleChatRequest):
+async def quote(
+    request: SimpleChatRequest,
+    session_store: Annotated[SessionStore | None, Depends(get_session_store)] = None,
+):
     from venom_core.services.llm_simple_service import (
         prepare_openrouter_operator_request,
     )
     from venom_core.services.openrouter_chat import quote as create_quote
 
     return create_quote(
-        await prepare_openrouter_operator_request(request, get_store=get_vector_store)
+        await prepare_openrouter_operator_request(
+            filter_request_history(request, session_store), get_store=get_vector_store
+        )
     )
 
 

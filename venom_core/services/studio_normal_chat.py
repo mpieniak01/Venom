@@ -46,6 +46,7 @@ from venom_core.services.chat_policy.studio_sources import (
 )
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
 from venom_core.services.ollama_audio import is_host_ollama
+from venom_core.services.private_conversation import public_history
 from venom_core.services.public_source_evidence import (
     PublicSourceContext,
     PublicSourceEvidence,
@@ -238,7 +239,7 @@ async def _normal_chat_setup(
     omit_truncated, local_qualification, omit_assistant_links = _normal_history_options(
         request
     )
-    history_records = store.get_history(session_id)
+    history_records = public_history(store.get_history(session_id))
     history = recent_turns(
         store,
         session_id,

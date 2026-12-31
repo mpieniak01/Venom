@@ -577,6 +577,7 @@ async def test_chat_provider_preserves_trace_streaming_and_bypasses_dispatcher(
     monkeypatch.setattr(dispatch, "ExecutionStrategy", strategy)
     callback = Mock()
     orch = SimpleNamespace(
+        state_manager=Mock(),
         streaming_handler=SimpleNamespace(create_stream_callback=lambda _: callback),
         request_tracer=Mock(),
     )
@@ -592,6 +593,13 @@ async def test_chat_provider_preserves_trace_streaming_and_bypasses_dispatcher(
     )
     strategy.assert_not_called()
     callback.assert_called_once_with("handled")
+    orch.state_manager.update_context.assert_called_once_with(
+        task_id,
+        {
+            "response_source": "conversation_provider",
+            "operator_response": provider.calls[0][1].operator_access,
+        },
+    )
     turn = provider.calls[0][1]
     assert turn.task_id == str(task_id)
     assert turn.conversation_id == "actual-conversation"
@@ -1226,6 +1234,7 @@ async def test_explicit_forced_tool_preserves_dispatcher_and_other_tool_intents(
         dispatch, "ExecutionStrategy", lambda _: SimpleNamespace(execute=execution)
     )
     orch = SimpleNamespace(
+        state_manager=Mock(),
         streaming_handler=SimpleNamespace(create_stream_callback=lambda _: Mock()),
         request_tracer=None,
     )
@@ -2204,7 +2213,8 @@ async def test_selected_module_conversation_checks_task_and_resets_stream(
     )
     orch = SimpleNamespace(
         state_manager=SimpleNamespace(
-            get_task=Mock(return_value=None if scenario == "missing_task" else task)
+            get_task=Mock(return_value=None if scenario == "missing_task" else task),
+            update_context=Mock(),
         ),
         streaming_handler=SimpleNamespace(create_stream_callback=lambda _: callback),
         request_tracer=Mock(),

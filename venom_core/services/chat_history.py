@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.core.intent_manager import IntentManager
 from venom_core.services.background_priority import run_drainable_thread
+from venom_core.services.private_conversation import PRIVATE_SOURCE
 from venom_core.services.public_source_evidence import (
     read_claim_start,
     unverified_read_claim,
@@ -63,6 +64,7 @@ class DirectHistory:
         self.length_limited = False
         self.cost: dict[str, Any] | None = None
         self.model_identity: dict[str, str] | None = None
+        self.private_conversation = False
         self.tool_result: dict[str, Any] | None = None
         self.public_source_evidence = public_source_evidence
 
@@ -96,6 +98,8 @@ class DirectHistory:
         return None
 
     def _observe_metadata(self, kind: str, value: dict[str, Any]) -> None:
+        if kind in {"start", "done"} and value.get("response_source") == PRIVATE_SOURCE:
+            self.private_conversation = True
         identity = value.get("model_identity")
         if (
             isinstance(identity, dict)
@@ -161,6 +165,8 @@ class DirectHistory:
             "content": "".join(self.parts),
             "timestamp": now,
         }
+        if self.private_conversation:
+            assistant["response_source"] = PRIVATE_SOURCE
         if self.length_limited:
             assistant["finish_reason"] = "length"
         if self.model_identity is not None:

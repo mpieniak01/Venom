@@ -19,6 +19,7 @@ from venom_core.services.llm_simple_service import release_onnx_simple_client
 from venom_core.services.llm_simple_service import (
     stream_simple_chat as stream_simple_chat_service,
 )
+from venom_core.services.private_conversation import filter_request_history
 from venom_core.services.session_store import SessionStore
 from venom_core.services.studio_normal_chat import prepare_studio_normal
 
@@ -84,7 +85,9 @@ async def stream_simple_chat(
             prepared, system_context=system_context, **operator_context
         )
     else:
-        response = await stream_simple_chat_service(request, **operator_context)
+        response = await stream_simple_chat_service(
+            filter_request_history(request, session_store), **operator_context
+        )
     return persist_direct_response(
         response, request, session_store, public_source_evidence=evidence
     )

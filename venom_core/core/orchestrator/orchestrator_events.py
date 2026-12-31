@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional
 from uuid import UUID
 
+from venom_core.services.task_visibility import is_private_trace
 from venom_core.utils.helpers import get_utc_now_iso
 from venom_core.utils.logger import get_logger
 
@@ -22,6 +24,14 @@ async def broadcast_event(
     agent: Optional[str] = None,
     data: Optional[dict[str, Any]] = None,
 ) -> None:
+    if data and (task_id := data.get("task_id")):
+        with suppress(ValueError, TypeError):
+            request_id = UUID(str(task_id))
+            task = orch.state_manager.get_task(request_id)
+            tracer = getattr(orch, "request_tracer", None)
+            trace = tracer.get_trace(request_id) if tracer else None
+            if is_private_trace(trace, task):
+                return
     await orch.event_client.broadcast(
         event_type=event_type, message=message, agent=agent, data=data
     )

@@ -31,7 +31,7 @@ def app(monkeypatch):
         require_operator_request(request)
         return {"host": request.client.host, "local": is_localhost_request(request)}
 
-    @app.post("/conversation-access")
+    @app.api_route("/conversation-access", methods=["GET", "POST"])
     def conversation_access(request: Request):
         return {"allowed": allows_operator_conversation(request)}
 
@@ -265,3 +265,55 @@ def test_backend_lan_profile_fails_closed_when_entry_profile_is_misconfigured(ap
     with TestClient(app, client=("127.0.0.1", 12000)) as client:
         headers = proxy_headers("127.0.0.1", "0")
         assert client.get("/admin", headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "site,origin,expected",
+    [
+        ("same-origin", "", True),
+        ("cross-site", "", False),
+        ("same-origin", "http://evil.test:3300", False),
+        ("", "", False),
+    ],
+)
+def test_originless_conversation_read_requires_verified_same_origin(
+    app, site, origin, expected
+):
+    headers = {**proxy_headers(), "origin": origin, "sec-fetch-site": site}
+    with TestClient(app, client=("127.0.0.1", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": expected
+        }
+        assert client.post("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }
+    with TestClient(app, client=("192.168.1.11", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }
+
+
+@pytest.mark.parametrize(
+    "site,referer,expected",
+    [
+        ("", "http://venom.test:3300/chat", True),
+        ("", "http://evil.test:3300/chat", False),
+        ("cross-site", "http://venom.test:3300/chat", False),
+        ("", "http://[invalid", False),
+    ],
+)
+def test_insecure_lan_conversation_read_checks_referrer(app, site, referer, expected):
+    headers = {
+        **proxy_headers(),
+        "origin": "",
+        "sec-fetch-site": site,
+        "referer": referer,
+    }
+    with TestClient(app, client=("127.0.0.1", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": expected
+        }
+    with TestClient(app, client=("192.168.1.11", 12000)) as client:
+        assert client.get("/conversation-access", headers=headers).json() == {
+            "allowed": False
+        }

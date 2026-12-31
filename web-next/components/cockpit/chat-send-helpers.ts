@@ -416,6 +416,24 @@ async function readSimpleTaskStream(
     }
 }
 
+function simpleRequestRuntimeDetails(
+    params: SimpleTaskSendParams,
+    privateConversation: boolean,
+) {
+    const { selectedLlmModel, activeServerInfo } = params;
+    const runtime = privateConversation ? undefined : activeServerInfo;
+    const model = privateConversation ? undefined : selectedLlmModel || undefined;
+    return {
+        model,
+        llm_provider: privateConversation ? "conversation_provider" : runtime?.active_server ?? runtime?.runtime_id?.split("@")[0] ?? "local",
+        llm_model: model ?? null,
+        llm_model_name: model ?? null,
+        llm_endpoint: runtime?.active_endpoint ?? null,
+        llm_config_hash: runtime?.config_hash ?? null,
+        llm_runtime_id: runtime?.runtime_id ?? null,
+    };
+}
+
 export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
     const {
         clientId,
@@ -440,6 +458,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
     let resolvedRequestId = clientId;
     let partialAnswer = "";
     const openRouter = isOpenRouterRuntime(activeServerInfo?.runtime_id) || activeServerInfo?.active_server === "openrouter";
+    let privateConversation = false;
     let accounting = openRouter ? params.initialCost ?? pendingOpenRouterCost() : undefined;
     let provenance = readOpenRouterMetadata({requested_model: selectedLlmModel});
     let actualUsage: ReturnType<typeof readOpenRouterUsage> = null;
@@ -455,6 +474,15 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
       nativeIdentity = identity;
     };
     const recordAccounting = (status: string) => {
+        if (privateConversation) {
+            setSimpleRequestDetails(previous => ({...previous, [resolvedRequestId]: {
+                request_id: resolvedRequestId, prompt: trimmed, status,
+                created_at: previous[resolvedRequestId]?.created_at ?? new Date().toISOString(),
+                session_id: resolvedSession ?? null, llm_provider: "conversation_provider",
+                llm_model: null,
+            }}));
+            return;
+        }
         if (!accounting) return;
         setSimpleRequestDetails(previous => ({...previous, [resolvedRequestId]: {
             ...previous[resolvedRequestId], request_id: resolvedRequestId, prompt: trimmed,
@@ -541,7 +569,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         const handleContent = (raw: string) => {
             if (params.isCancelled?.()) throw new DOMException("Stopped", "AbortError");
             const data = JSON.parse(raw);
-            if (native && !nativeIdentity) throw new Error("omni_native_text_selection_changed");
+            if (native && !privateConversation && !nativeIdentity) throw new Error("omni_native_text_selection_changed");
             if (!data.text) return;
             buffer += data.text;
             partialAnswer = buffer;
@@ -556,19 +584,30 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             upsertLocalHistory("assistant", buffer);
         };
         const handleStart = (raw: string) => {
-            if (native) acceptNativeIdentity(JSON.parse(raw).model_identity);
+            const metadata = raw.trim() ? JSON.parse(raw) : {};
+            privateConversation = metadata.response_source === "conversation_provider";
+            if (privateConversation) {
+                accounting = undefined;
+                recordAccounting("PROCESSING");
+                return;
+            }
+            if (native) acceptNativeIdentity(metadata.model_identity);
             if (!openRouter) return;
-            provenance = readOpenRouterMetadata(JSON.parse(raw));
+            provenance = readOpenRouterMetadata(metadata);
             recordAccounting("PROCESSING");
         };
         const handleCost = (raw: string) => {
             const cost = readOpenRouterCost(JSON.parse(raw));
-            if (cost && openRouter) {
+            if (cost && openRouter && !privateConversation) {
                 accounting = cost;
                 recordAccounting("PROCESSING");
             }
         };
         const handleDone = (raw: string) => {
+            if (privateConversation) {
+                streamCompleted = true;
+                return;
+            }
             const completion = openRouter || native || (params.studioNormal && raw.trim()) ? JSON.parse(raw) : {};
             if (params.studioNormal) studioCalculator = studioCalculatorDone(completion, native);
             if (native) {
@@ -600,13 +639,12 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
 
         await readSimpleTaskStream(reader, chunk => parser.feed(chunk));
 
+        if (privateConversation && !streamCompleted) throw new Error("conversation_provider_stream_incomplete");
         assertCompletedRemoteStream(activeServerInfo, streamCompleted);
-        params.onCompleted?.(buffer);
+        if (!privateConversation) params.onCompleted?.(buffer);
         updateSimpleStream(clientId, { text: buffer, status: "COMPLETED", done: true });
         const duration = Date.now() - startedAt;
         const timestamp = new Date().toISOString();
-        const simpleModelName = selectedLlmModel || undefined;
-        const simpleEndpoint = activeServerInfo?.active_endpoint ?? undefined;
         setLocalSessionHistory((prev) => {
             const next = [...prev];
             upsertHistoryEntry(next, simpleRequestId, "user", trimmed, timestamp, resolvedSession);
@@ -628,20 +666,13 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         });
         const timing = uiTimingsRef.current.get(simpleRequestId);
         const steps = buildSimpleRequestSteps(timing, timestamp);
-        const simpleProvider = activeServerInfo?.active_server ?? activeServerInfo?.runtime_id?.split("@")[0] ?? "local";
         setSimpleRequestDetails((prev) => ({
             ...prev,
             [simpleRequestId]: {
                 request_id: simpleRequestId,
                 prompt: trimmed,
                 status: "COMPLETED",
-                model: simpleModelName,
-                llm_provider: simpleProvider,
-                llm_model: simpleModelName ?? null,
-                llm_model_name: simpleModelName ?? null,
-                llm_endpoint: simpleEndpoint ?? null,
-                llm_config_hash: activeServerInfo?.config_hash ?? null,
-                llm_runtime_id: activeServerInfo?.runtime_id ?? null,
+                ...simpleRequestRuntimeDetails(params, privateConversation),
                 ...(nativeIdentity ? {model_identity: nativeIdentity} : {}),
                 ...(studioCalculator ? { studioCalculator } : {}),
                 ...(accounting ? {openrouter_cost: accounting, openrouter_metadata: provenance, ...(actualUsage ? {openrouter_usage: actualUsage} : {})} : {}),
@@ -660,7 +691,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
             void params.refreshSessionHistory?.().catch(() => undefined);
         }
         // The stream already persisted the conversation. Index it without blocking the next send.
-        if (!params.studioNormal && resolvedSession && headerRequestId && ingestMemoryEntry) {
+        if (!privateConversation && !params.studioNormal && resolvedSession && headerRequestId && ingestMemoryEntry) {
             void ingestMemoryEntry({
                 text: buffer,
                 category: "assistant",
@@ -682,7 +713,7 @@ export async function handleSimpleTaskSend(params: SimpleTaskSendParams) {
         }, 200);
     } catch (error_) {
         recordAccounting("FAILED");
-        failSimpleTaskSend(params, resolvedRequestId, error_, openRouter, partialAnswer);
+        failSimpleTaskSend(params, resolvedRequestId, error_, openRouter && !privateConversation, partialAnswer);
     } finally {
         setSending(false);
     }

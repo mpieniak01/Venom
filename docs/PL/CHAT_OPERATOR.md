@@ -145,7 +145,7 @@ W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwa
 
 ### Pamięć pomieszczeń Vision
 
-W zaufanym panelu operatora zapytaj „Gdzie jest laptop?”, „Kiedy go widziałeś?” lub „Co jest w salonie?”. Dla własnej nazwy z katalogu użyj „Vision, gdzie jest [nazwa]?”. Przy kilku pasujących obiektach podaj numer z listy. Wybór dotyczy bieżącej rozmowy, aktora i trybu czatu, wygasa po pięciu minutach. Każdy odczyt ponownie sprawdza uprawnienia operatora. Odpowiedź korzysta z ustawionego języka PL, EN lub DE. Przypisane miejsce oraz czas i źródło potwierdzenia przez operatora są podawane oddzielnie. Przy niedostępnym Vision rozpoznane pytanie otrzymuje lokalny komunikat. Odczyt nie otwiera kamer ani nie przekazuje danych katalogu modelowi językowemu.
+W zaufanym panelu operatora zapytaj „Gdzie jest laptop?”, „Kiedy go widziałeś?” lub „Co jest w salonie?”. Dla własnej nazwy z katalogu użyj „Vision, gdzie jest [nazwa]?”. Przy kilku pasujących obiektach podaj numer z listy. Wybór dotyczy bieżącej rozmowy, aktora i trybu czatu, wygasa po pięciu minutach. Każdy odczyt ponownie sprawdza uprawnienia operatora. Odpowiedź korzysta z ustawionego języka PL, EN lub DE. Przypisane miejsce oraz czas i źródło potwierdzenia przez operatora są podawane oddzielnie. Przy niedostępnym Vision rozpoznane pytanie otrzymuje lokalny komunikat. Odczyt nie otwiera kamer ani nie przekazuje danych katalogu modelowi językowemu. Prywatne odpowiedzi dostawcy wraz z odpowiadającymi im pytaniami są widoczne w historii zaufanego operatora. Kolejne wywołania modeli i streszczenia pomijają te tury. Są również wyłączone z automatycznego indeksowania w pamięci i zapisywania jako notatki czatu.
 
 ### Whisper w Studio i Full
 

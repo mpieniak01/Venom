@@ -12,6 +12,7 @@ from venom_core.core import routing_integration
 from venom_core.core.models import TaskRequest, TaskResponse, TaskStatus
 from venom_core.services.execution_mode_planner import decide_execution_mode
 from venom_core.services.llm_runtime_selection import get_active_llm_runtime
+from venom_core.services.task_visibility import is_pending_operator_task
 from venom_core.utils.helpers import get_utc_now, get_utc_now_iso
 from venom_core.utils.logger import get_logger
 
@@ -71,6 +72,7 @@ def _init_request_trace(
         task.id,
         request.content,
         session_id=request.session_id,
+        **({"operator_only": True} if is_pending_operator_task(task) else {}),
     )
     orch.request_tracer.add_step(
         task.id,
@@ -207,7 +209,11 @@ async def submit_task(orch: "Orchestrator", request: TaskRequest) -> TaskRespons
     orch._refresh_kernel_if_needed()
     orch.last_activity = get_utc_now()
 
-    task = orch.state_manager.create_task(content=request.content)
+    task = (
+        orch.state_manager.create_task(content=request.content, operator_pending=True)
+        if request._conversation_operator_access
+        else orch.state_manager.create_task(content=request.content)
+    )
 
     runtime_info = get_active_llm_runtime()
     runtime_context = _prepare_runtime_context(request, runtime_info)
@@ -243,13 +249,14 @@ async def submit_task(orch: "Orchestrator", request: TaskRequest) -> TaskRespons
     log_message = f"Zadanie uruchomione: {get_utc_now_iso()}"
     orch.state_manager.add_log(task.id, log_message)
 
-    _spawn_background_task(
-        orch._broadcast_event(
-            event_type="TASK_CREATED",
-            message=f"Utworzono nowe zadanie: {request.content[:100]}...",
-            data={"task_id": str(task.id), "content": request.content},
+    if not is_pending_operator_task(task):
+        _spawn_background_task(
+            orch._broadcast_event(
+                event_type="TASK_CREATED",
+                message=f"Utworzono nowe zadanie: {request.content[:100]}...",
+                data={"task_id": str(task.id), "content": request.content},
+            )
         )
-    )
 
     if request.images:
         orch.state_manager.add_log(

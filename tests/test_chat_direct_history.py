@@ -973,7 +973,7 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
     from venom_core.api.transport_access import require_operator_request
 
     store = SessionStore(str(tmp_path / "notes.json"))
-    answer_id, stopped_id, missing_id = (str(uuid4()) for _ in range(3))
+    answer_id, stopped_id, missing_id, private_id = (str(uuid4()) for _ in range(4))
     for request_id, role, content, status in (
         (answer_id, "user", "Do not save the prompt", "COMPLETED"),
         (answer_id, "assistant", "only the selected answer", "COMPLETED"),
@@ -988,6 +988,17 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
                 "status": status,
             },
         )
+    store.append_message(
+        "own",
+        {
+            "request_id": private_id,
+            "role": "assistant",
+            "content": "private",
+            "status": "COMPLETED",
+            "mode": "direct",
+            "response_source": "conversation_provider",
+        },
+    )
     app = application(store)
     vectors = Mock()
     vectors.list_entries.side_effect = [[], [{"id": "saved"}]]
@@ -1008,8 +1019,22 @@ def test_chat_note_indexes_completed_answer_once_and_respects_session(
         {**payload, "session_id": "other"},
         {**payload, "request_id": stopped_id},
         {**payload, "request_id": missing_id},
+        {**payload, "request_id": private_id},
     ):
         assert client.post(path, json=denied).status_code == 409
+    assert (
+        client.post(
+            "/api/v1/memory/ingest",
+            json={
+                "text": "private",
+                "category": "assistant",
+                "session_id": "own",
+                "scope": "session",
+                "direct_request_id": private_id,
+            },
+        ).status_code
+        == 409
+    )
     vectors.upsert.assert_not_called()
     assert client.post(path, json=payload).status_code == 201
     assert client.post(path, json=payload).json()["message"] == "already_saved"
@@ -3190,3 +3215,84 @@ async def test_native_omni_keeps_ordinary_routing_after_a_local_preference_save(
         is native.return_value
     )
     native.assert_awaited_once_with(ordinary, system_context="")
+
+
+@pytest.mark.asyncio
+async def test_private_provider_turn_remains_local_on_followup(tmp_path, monkeypatch):
+    store = SessionStore(str(tmp_path / "session.json"))
+    request = SimpleChatRequest(content="Gdzie jest laptop?", session_id="operator")
+    answer = "Prywatny pokój. [Vision](/vision?object=opaque)"
+
+    async def upstream():
+        yield event("start", {"response_source": "conversation_provider"})
+        yield event("content", {"text": answer})
+        yield event("done", {"response_source": "conversation_provider"})
+
+    rendered = await consume(
+        persist_direct_response(StreamingResponse(upstream()), request, store)
+    )
+    assert json.dumps(answer) in rendered
+    assert (
+        store.get_history("operator")[-1]["response_source"] == "conversation_provider"
+    )
+    from venom_core.services.private_conversation import public_history
+
+    assert public_history(store.get_history("operator")) == []
+    public_id = str(uuid4())
+    for role, content in (("user", request.content), ("assistant", "Public answer")):
+        store.append_message(
+            "operator", {"request_id": public_id, "role": role, "content": content}
+        )
+    forwarded = AsyncMock(return_value=StreamingResponse(upstream()))
+    monkeypatch.setattr(llm_simple, "stream_simple_chat_service", forwarded)
+    followup = SimpleChatRequest(
+        content="Opowiedz coś innego",
+        session_id="operator",
+        history=[
+            {"role": "user", "content": "Normalne pytanie"},
+            {"role": "user", "content": request.content},
+            {"role": "assistant", "content": answer},
+            {"role": "user", "content": request.content},
+            {"role": "assistant", "content": "Public answer"},
+        ],
+    )
+    await llm_simple.stream_simple_chat(followup, session_store=store)
+    assert [turn.content for turn in forwarded.call_args.args[0].history] == [
+        "Normalne pytanie",
+        request.content,
+        "Public answer",
+    ]
+
+    client = TestClient(application(store))
+    history = client.get("/api/v1/memory/session/operator")
+    assert history.status_code == 200
+    assert answer not in history.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["start", "done"])
+async def test_direct_voice_does_not_reuse_private_provider_turn(monkeypatch, kind):
+    from venom_core.api.schemas.llm_simple import HistoryMessage
+    from venom_core.services import direct_voice
+
+    prior = [
+        HistoryMessage(role="user", content="public question"),
+        HistoryMessage(role="assistant", content="public answer"),
+    ]
+
+    async def packets():
+        metadata = {"response_source": "conversation_provider"}
+        yield event("start", metadata if kind == "start" else {})
+        yield event("content", {"text": "private answer"})
+        yield event("done", metadata if kind == "done" else {})
+
+    monkeypatch.setattr(
+        direct_voice,
+        "stream_simple_chat",
+        AsyncMock(return_value=StreamingResponse(packets())),
+    )
+    answer, history = await direct_voice.complete_direct_turn(
+        "private question", prior, session_id="operator"
+    )
+    assert answer == "private answer"
+    assert history == prior

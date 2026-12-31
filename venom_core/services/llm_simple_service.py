@@ -2829,7 +2829,10 @@ def _local_text_stream(
     async def chunks() -> AsyncIterator[str]:
         result = dict(await reply() if callable(reply) else reply)
         text = result.pop("text")
-        yield _SSE_EVENT_START
+        if result.get("response_source") == "conversation_provider":
+            yield 'event: start\ndata: {"response_source":"conversation_provider"}\n\n'
+        else:
+            yield _SSE_EVENT_START
         yield (
             _SSE_CONTENT_PREFIX
             + json.dumps({"text": text}, ensure_ascii=False)

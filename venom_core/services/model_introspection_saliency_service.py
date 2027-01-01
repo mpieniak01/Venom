@@ -113,6 +113,29 @@ def _build_native_saliency_payload(
     }
 
 
+def _attention_head_observations(
+    heads: list[Any], token_count: int
+) -> dict[int, list[float]]:
+    observations: dict[int, list[float]] = {}
+    for head in heads:
+        links = head.get("links") if isinstance(head, dict) else None
+        if not isinstance(links, list):
+            continue
+        for link in links:
+            if not isinstance(link, dict) or link.get("from_index") != token_count - 1:
+                continue
+            index = link.get("to_index")
+            weight = _safe_float(link.get("weight"))
+            if (
+                isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index < token_count
+                and weight is not None
+            ):
+                observations.setdefault(index, []).append(weight)
+    return observations
+
+
 def _attention_head_token_weights(
     probe: dict[str, Any], layer: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -124,23 +147,7 @@ def _attention_head_token_weights(
     if not isinstance(tokens, list) or not tokens or not isinstance(heads, list):
         return []
     # Each head reports only its top links; average the observations for each token.
-    observations: dict[int, list[float]] = {}
-    for head in heads:
-        links = head.get("links") if isinstance(head, dict) else None
-        if not isinstance(links, list):
-            continue
-        for link in links:
-            if not isinstance(link, dict) or link.get("from_index") != len(tokens) - 1:
-                continue
-            index = link.get("to_index")
-            weight = _safe_float(link.get("weight"))
-            if (
-                isinstance(index, int)
-                and not isinstance(index, bool)
-                and 0 <= index < len(tokens)
-                and weight is not None
-            ):
-                observations.setdefault(index, []).append(weight)
+    observations = _attention_head_observations(heads, len(tokens))
     return _normalize_token_weights(
         [
             {

@@ -958,6 +958,29 @@ async def build_mlp_activation_payload(
             runtime_label=runtime_label_str,
         )
 
+    return _build_mlp_success_payload(
+        mlp_layer_index=mlp_layer_index,
+        mlp_hidden_slice=mlp_hidden_slice,
+        raw_layers_by_index=raw_layers_by_index,
+        residual_layer_index=residual_layer_index,
+        selected_layers=selected_layers,
+        architecture_graph=architecture_graph,
+        runtime_label=runtime_label_str,
+        settings=settings,
+    )
+
+
+def _build_mlp_success_payload(
+    *,
+    mlp_layer_index: int,
+    mlp_hidden_slice: list[float],
+    raw_layers_by_index: dict[int, dict[str, Any]],
+    residual_layer_index: int | None,
+    selected_layers: list[int],
+    architecture_graph: dict[str, Any] | None,
+    runtime_label: str | None,
+    settings: Any,
+) -> dict[str, Any]:
     mlp_entry, mlp_metrics = _build_mlp_layer_entry(
         layer_index=mlp_layer_index,
         hidden_slice=mlp_hidden_slice,
@@ -1002,7 +1025,7 @@ async def build_mlp_activation_payload(
         "status": "ok",
         "code": None,
         "message": "MLP activation ready",
-        "runtime_label": runtime_label_str,
+        "runtime_label": runtime_label,
         "selected_layers": selected_layers,
         "mlp_layer": mlp_entry,
         "residual_layer": residual_entry,

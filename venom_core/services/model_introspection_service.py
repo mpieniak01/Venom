@@ -245,7 +245,6 @@ def _select_newest_native_candidate(
 def _collect_hf_cache_candidates(
     *,
     candidates: list[tuple[float, Path, dict[str, Any], dict[str, Any]]],
-    runtime_model: str,
     runtime_model_store: str,
 ) -> None:
     hf_cache_roots = [
@@ -340,7 +339,6 @@ def _resolve_native_architecture_source(
     runtime_model_store = _resolve_runtime_model_store(runtime_model)
     _collect_hf_cache_candidates(
         candidates=candidates,
-        runtime_model=runtime_model,
         runtime_model_store=runtime_model_store,
     )
     hf_cache_source = _select_newest_native_candidate(

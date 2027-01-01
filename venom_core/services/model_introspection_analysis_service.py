@@ -3506,6 +3506,11 @@ def _build_live_analysis_request(
     top_p: float | None,
     ollama_lite_mode: bool,
 ) -> SimpleChatRequest:
+    stream = None
+    if ollama_lite_mode:
+        stream = False
+    elif is_multi_runtime(runtime.get("provider")):
+        stream = True
     request = SimpleChatRequest(
         content=prompt,
         model=runtime["model"],
@@ -3514,9 +3519,7 @@ def _build_live_analysis_request(
         max_tokens=max_tokens,
         temperature=temperature,
         top_p=top_p,
-        stream=False
-        if ollama_lite_mode
-        else (True if is_multi_runtime(runtime.get("provider")) else None),
+        stream=stream,
         logprobs=True
         if ollama_lite_mode or is_multi_runtime(runtime.get("provider"))
         else None,
@@ -3919,6 +3922,43 @@ async def stream_model_introspection_analysis(
     yield _serialize_sse_event("analysis_done", final_result)
 
 
+def _resolve_live_analysis_exception(
+    exc: Exception,
+    *,
+    prompt: str,
+    bootstrap: _LiveAnalysisBootstrap,
+    response_received_at_ms: float,
+) -> dict[str, Any] | None:
+    elapsed_ms = (time.perf_counter() - bootstrap.flow_started_at) * 1000.0
+    if _is_identity_error(exc):
+        result = _build_failed_analysis_result(
+            prompt=prompt,
+            runtime=bootstrap.runtime,
+            events=["error"],
+            chunk_count=0,
+            response_text="",
+            request_ready_at_ms=bootstrap.request_ready_at_ms,
+            response_received_at_ms=response_received_at_ms,
+            elapsed_ms=elapsed_ms,
+            error_message="runtime_identity_changed",
+        )
+    else:
+        degraded_details = _resolve_degraded_error_details(exc)
+        if degraded_details is None:
+            return None
+        error_code, detail = degraded_details
+        result = _build_degraded_mode_skipped_result(
+            prompt=prompt,
+            runtime=bootstrap.runtime,
+            request_ready_at_ms=bootstrap.request_ready_at_ms,
+            elapsed_ms=elapsed_ms,
+            error_code=error_code,
+            detail=detail,
+        )
+    result["snapshot"] = bootstrap.snapshot
+    return result
+
+
 async def analyze_model_with_optional_live_run(
     *,
     prompt: str,
@@ -3962,70 +4002,28 @@ async def analyze_model_with_optional_live_run(
     try:
         response = await stream_simple_chat(request)
     except Exception as exc:
-        if _is_identity_error(exc):
-            failed = _build_failed_analysis_result(
-                prompt=prompt,
-                runtime=runtime,
-                events=["error"],
-                chunk_count=0,
-                response_text="",
-                request_ready_at_ms=request_ready_at_ms,
-                response_received_at_ms=request_ready_at_ms,
-                elapsed_ms=(time.perf_counter() - flow_started_at) * 1000.0,
-                error_message="runtime_identity_changed",
-            )
-            failed["snapshot"] = snapshot
+        failed = _resolve_live_analysis_exception(
+            exc,
+            prompt=prompt,
+            bootstrap=bootstrap,
+            response_received_at_ms=request_ready_at_ms,
+        )
+        if failed is not None:
             return failed
-        degraded_details = _resolve_degraded_error_details(exc)
-        if degraded_details is not None:
-            error_code, detail = degraded_details
-            elapsed_seconds = time.perf_counter() - flow_started_at
-            elapsed_ms = elapsed_seconds * 1000.0
-            skipped_result = _build_degraded_mode_skipped_result(
-                prompt=prompt,
-                runtime=runtime,
-                request_ready_at_ms=request_ready_at_ms,
-                elapsed_ms=elapsed_ms,
-                error_code=error_code,
-                detail=detail,
-            )
-            skipped_result["snapshot"] = snapshot
-            return skipped_result
         raise
     request_id = _parse_request_id(_get_response_header(response, "X-Request-Id"))
     response_received_at_ms = (time.perf_counter() - flow_started_at) * 1000.0
     try:
         stream_payload = await _collect_streaming_response(response)
     except Exception as exc:
-        if _is_identity_error(exc):
-            failed = _build_failed_analysis_result(
-                prompt=prompt,
-                runtime=runtime,
-                events=["error"],
-                chunk_count=0,
-                response_text="",
-                request_ready_at_ms=request_ready_at_ms,
-                response_received_at_ms=response_received_at_ms,
-                elapsed_ms=(time.perf_counter() - flow_started_at) * 1000.0,
-                error_message="runtime_identity_changed",
-            )
-            failed["snapshot"] = snapshot
+        failed = _resolve_live_analysis_exception(
+            exc,
+            prompt=prompt,
+            bootstrap=bootstrap,
+            response_received_at_ms=response_received_at_ms,
+        )
+        if failed is not None:
             return failed
-        degraded_details = _resolve_degraded_error_details(exc)
-        if degraded_details is not None:
-            error_code, detail = degraded_details
-            elapsed_seconds = time.perf_counter() - flow_started_at
-            elapsed_ms = elapsed_seconds * 1000.0
-            skipped_result = _build_degraded_mode_skipped_result(
-                prompt=prompt,
-                runtime=runtime,
-                request_ready_at_ms=request_ready_at_ms,
-                elapsed_ms=elapsed_ms,
-                error_code=error_code,
-                detail=detail,
-            )
-            skipped_result["snapshot"] = snapshot
-            return skipped_result
         raise
     stream_payload["response_done_at_ms"] = (
         time.perf_counter() - flow_started_at

@@ -747,6 +747,21 @@ def _trace_stream_completion(
     _call_tracer(request_tracer, "update_status", request_id, TraceStatus.COMPLETED)
 
 
+def _is_runtime_identity_http_error(exc: Any, response_text: str) -> bool:
+    if exc.response is None or exc.response.status_code != 503:
+        return False
+    try:
+        body = json.loads(response_text)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    detail = body.get("detail") or body.get("error") or body.get("message")
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("code")
+    return detail == "runtime_identity_changed"
+
+
 def _build_llm_http_error(
     exc: Any,
     runtime,
@@ -773,18 +788,9 @@ def _build_llm_http_error(
             f"{exc.response.status_code if exc.response else 'HTTP'}"
         ),
     }
-    if exc.response is not None and exc.response.status_code == 503:
-        try:
-            body = json.loads(response_text)
-        except (ValueError, TypeError):
-            body = None
-        if isinstance(body, dict):
-            detail = body.get("detail") or body.get("error") or body.get("message")
-            if isinstance(detail, dict):
-                detail = detail.get("message") or detail.get("code")
-            if detail == "runtime_identity_changed":
-                error_message = detail
-                error_payload = {"code": detail, "message": detail}
+    if _is_runtime_identity_http_error(exc, response_text):
+        error_message = "runtime_identity_changed"
+        error_payload = {"code": error_message, "message": error_message}
     return error_message, error_details, error_payload
 
 
@@ -1891,6 +1897,17 @@ async def _direct_conversation_reply(
     )
 
 
+async def _stream_introspection_chat(request: SimpleChatRequest, system_context: str):
+    assert_runtime_request_allowed(request_kind="simple_chat")
+    from venom_core.services import openrouter_runtime
+
+    if openrouter_runtime.selection() is not None:
+        from venom_core.services.openrouter_chat import response
+
+        return await response(request)
+    return await _stream_non_openrouter_chat(request, system_context=system_context)
+
+
 async def stream_simple_chat(
     request: SimpleChatRequest,
     *,
@@ -1903,14 +1920,7 @@ async def stream_simple_chat(
     conversation_operator_access: bool | None = None,
 ):
     if request._introspection_exact_model:
-        assert_runtime_request_allowed(request_kind="simple_chat")
-        from venom_core.services import openrouter_runtime
-
-        if openrouter_runtime.selection() is not None:
-            from venom_core.services.openrouter_chat import response
-
-            return await response(request)
-        return await _stream_non_openrouter_chat(request, system_context=system_context)
+        return await _stream_introspection_chat(request, system_context)
 
     direct_reply = await _direct_conversation_reply(
         request, conversation_operator_access, operator_message_language

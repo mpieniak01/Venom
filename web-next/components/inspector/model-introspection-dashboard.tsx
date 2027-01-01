@@ -1006,7 +1006,7 @@ function RuntimeSelector({ busy, refresh, setSwitching }: Readonly<{
 }>) {
   const labels = useIntrospectionLabels();
   const runtime = useRuntime();
-  const [switching, setLocalSwitching] = useState(false);
+  const [localSwitching, setLocalSwitching] = useState(false);
   const [error, setError] = useState(false);
   const [activated, setActivated] = useState(false);
   async function activate() {
@@ -1026,7 +1026,7 @@ function RuntimeSelector({ busy, refresh, setSwitching }: Readonly<{
       setSwitching(false);
     }
   }
-  const disabled = busy || switching || runtime.runtimeSwitchInProgress;
+  const disabled = busy || localSwitching || runtime.runtimeSwitchInProgress;
   return (
     <div className="mt-3 space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -1052,9 +1052,9 @@ function RuntimeSelector({ busy, refresh, setSwitching }: Readonly<{
         </label>
       </div>
       <Button disabled={disabled || !runtime.selectedModel || !runtime.selectedServer}
-        onClick={() => void activate()}>{switching ? <Loader2 className="size-4 animate-spin" /> : labels.modelActivate}</Button>
+        onClick={() => void activate()}>{localSwitching ? <Loader2 className="size-4 animate-spin" /> : labels.modelActivate}</Button>
       {error && <p role="alert" className="text-sm text-rose-300">{labels.modelSelectionError}</p>}
-      {activated && <p role="status" className="text-sm text-emerald-300">{labels.modelActivated}</p>}
+      {activated && <output className="block text-sm text-emerald-300">{labels.modelActivated}</output>}
     </div>
   );
 }
@@ -1146,7 +1146,7 @@ export function ModelIntrospectionDashboard() {
     return Boolean(next);
   }, [loadSnapshot, resetAnalysis]);
 
-  const handleModelActivated = async () => {
+  const handleModelActivated = () => {
     resetAnalysis();
     return handleRefreshSnapshot();
   };

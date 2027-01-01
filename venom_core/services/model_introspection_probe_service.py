@@ -762,6 +762,40 @@ def _enrich_retry_diagnostics(
         diagnostics["retry_class"] = "hard_retry_exhausted"
 
 
+def _build_probe_payload(
+    *,
+    prompt: str,
+    mode: str,
+    layers: list[int],
+    heads: list[int],
+    top_k: int,
+    context: ProbeRunContext | None,
+    target_output_token_index: int | None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "prompt": prompt,
+        "mode": mode,
+        "layer_selection": layers,
+        "top_k": top_k,
+    }
+    if heads and mode == "attention":
+        payload["head_selection"] = heads
+    if context is not None:
+        payload["model"] = context.model
+        if context.input_ids is not None:
+            payload["input_token_ids"] = context.input_ids
+        if context.output_ids is not None:
+            payload["output_token_ids"] = context.output_ids
+            payload["target_output_token_index"] = context.target
+    if (
+        "target_output_token_index" not in payload
+        and mode == "saliency"
+        and isinstance(target_output_token_index, int)
+    ):
+        payload["target_output_token_index"] = max(0, target_output_token_index)
+    return payload
+
+
 async def run_model_introspection_probe(
     *,
     prompt: str,
@@ -822,27 +856,15 @@ async def run_model_introspection_probe(
     )
     endpoint = str(runtime.endpoint)
     probe_url = _build_probe_url(endpoint)
-    probe_payload = {
-        "prompt": prompt,
-        "mode": normalized_mode,
-        "layer_selection": sanitized_layers,
-        "top_k": top_k,
-    }
-    if sanitized_heads and normalized_mode == "attention":
-        probe_payload["head_selection"] = sanitized_heads
-    if context is not None:
-        probe_payload["model"] = context.model
-        if context.input_ids is not None:
-            probe_payload["input_token_ids"] = context.input_ids
-        if context.output_ids is not None:
-            probe_payload["output_token_ids"] = context.output_ids
-            probe_payload["target_output_token_index"] = context.target
-    if (
-        "target_output_token_index" not in probe_payload
-        and normalized_mode == "saliency"
-        and isinstance(target_output_token_index, int)
-    ):
-        probe_payload["target_output_token_index"] = max(0, target_output_token_index)
+    probe_payload = _build_probe_payload(
+        prompt=prompt,
+        mode=normalized_mode,
+        layers=sanitized_layers,
+        heads=sanitized_heads,
+        top_k=top_k,
+        context=context,
+        target_output_token_index=target_output_token_index,
+    )
     return await _execute_probe_with_retry(
         probe_url=probe_url,
         probe_payload=probe_payload,

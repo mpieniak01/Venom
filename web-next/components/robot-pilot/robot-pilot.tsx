@@ -100,7 +100,7 @@ export function RobotPilotBattery({ battery, batteryStatus, batteryThresholds, o
   const text = value === null ? "—" : value + "%";
   const description = `${t.battery}: ${text} · ${t[state]}`;
   return <span className={overlay ? "rp-power rp-power-overlay" : "rp-power"} data-robot-battery="" data-battery-state={state}
-    title={description} aria-label={description}>
+    role="img" title={description} aria-label={description}>
     <span className="rp-battery" aria-hidden><span style={{ width: (value ?? 0) + "%" }} /></span>
     {text}{state === "charging" && <Zap size={12} aria-hidden />}
     {state === "stale" && <span className="rp-power-note" aria-hidden> · {overlay ? t.stale : "!"}</span>}

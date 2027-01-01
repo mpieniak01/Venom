@@ -176,6 +176,7 @@ describe("RobotPilot", () => {
     update({ ...props, battery: Number.NaN });
     assert.equal(overlay().dataset.batteryState, "missing");
     assert.equal(overlay().textContent, "—");
+    assert.equal(overlay().getAttribute("role"), "img");
     assert.match(overlay().getAttribute("aria-label") ?? "", /brak danych/);
     update({ ...props, battery: null });
     assert.equal(overlay().dataset.batteryState, "missing");

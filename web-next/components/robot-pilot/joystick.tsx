@@ -83,6 +83,11 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
       if (!current.centered) release();
       return;
     }
+    if (!enabled) {
+      // When drive is locked, only a deliberate centre tap can stop.
+      release();
+      return;
+    }
     current.centered = false;
     move(vector);
   }
@@ -92,15 +97,17 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
   }
 
   return (
-    <button type="button" className="rp-joy" aria-label={label} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" disabled={!enabled}
+    <button type="button" className="rp-joy" aria-label={label}
+      aria-keyshortcuts={enabled ? "ArrowUp ArrowDown ArrowLeft ArrowRight Escape" : "Escape"}
+      data-drive-enabled={enabled} data-stop-enabled={Boolean(onCenter)} disabled={!enabled && !onCenter}
       onPointerDown={(event) => {
-        if (!enabled || gesture.current || event.button !== 0 || !event.isPrimary) return;
+        if ((!enabled && !onCenter) || gesture.current || event.button !== 0 || !event.isPrimary) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current = { pointer: event.pointerId, centered: true };
         track(event);
       }}
       onPointerMove={(event) => {
-        if (!enabled || !pointerGesture(event.pointerId)) return;
+        if (!pointerGesture(event.pointerId)) return;
         if (!(event.buttons & 1)) return release();
         track(event);
       }}
@@ -137,7 +144,7 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
       ))}
       <span className="rp-rim" />
       <span className="rp-knob" style={{ translate: offset[0] * 81 + "% " + -offset[1] * 81 + "%" }}>
-        {onCenter && !offset[0] && !offset[1]
+        {!offset[0] && !offset[1]
           ? <span className="rp-center" aria-hidden><Square fill="currentColor" />STOP</span>
           : <span className="rp-grip" />}
       </span>

@@ -1358,7 +1358,7 @@ export function ModelIntrospectionDashboard() {
       </>}
       {tab === "inside" && activeSnapshot && <>
         {activeSnapshot.architecture_graph && <>
-          <p className="rounded-lg border border-cyan-400/20 bg-cyan-500/10 p-3 text-sm">
+          <p className="console-panel rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] p-3 text-sm">
             {architectureGraphReadiness.fidelity === "native" ? labels.native : labels.schematic}
           </p>
           <ArchitectureGraphPanel

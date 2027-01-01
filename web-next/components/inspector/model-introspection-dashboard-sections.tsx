@@ -4042,7 +4042,7 @@ type ArchitectureProgressCheckpointsProps = Readonly<{
 
 function ArchitectureProgressCheckpoints({ progressCheckpoints, t }: ArchitectureProgressCheckpointsProps) {
   return (
-    <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4184,7 +4184,7 @@ function ArchitectureRelations({
   t,
 }: ArchitectureRelationsProps) {
   return (
-    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -4327,7 +4327,7 @@ type ArchitectureTransitionDetailProps = Readonly<{
 
 function ArchitectureTransitionDetail({ selectedTransition, t }: ArchitectureTransitionDetailProps) {
   return (
-    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureTransitionDetailTitle")}
@@ -4722,7 +4722,7 @@ function LayerActivationPathCard({
     return null;
   }
   return (
-    <div className="console-panel rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel rounded-xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">
           {t("inspector.modelIntrospection.dashboard.graph.architectureLayerInternalsActivationPath")}
@@ -5242,7 +5242,7 @@ function ArchitectureLayerInternalsSection({
   t,
 }: ArchitectureLayerInternalsSectionProps) {
   return (
-    <div className="console-panel mt-4 rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+    <div className="console-panel mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-zinc-500">
@@ -5522,7 +5522,7 @@ export function ArchitectureGraphPanel(props: ArchitectureGraphPanelProps) {
   }
 
   return (
-    <div className="console-panel rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-5">
+    <div className="console-panel rounded-2xl border border-white/10 bg-white/5 p-5">
       <div className="space-y-1">
         <p className="text-[11px] uppercase tracking-wide text-zinc-500">{"// architecture"}</p>
         <h3 className="text-lg font-semibold text-white">{title}</h3>

@@ -8,6 +8,7 @@ import types
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 from venom_core.api.schemas.llm_simple import SimpleChatRequest
 from venom_core.services import llm_simple_service
@@ -1425,6 +1426,159 @@ def test_collect_rag_focus_payload_safe_returns_fallback_on_error(
         response_text="a",
     )
     assert payload["source"] == "graph_fallback"
+
+
+@pytest.mark.asyncio
+async def test_live_analysis_uses_selected_model_even_with_active_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from venom_core.services import vast_chat_runtime
+
+    runtime = types.SimpleNamespace(
+        provider="ollama",
+        model_name="lfm3-omni:2b",
+        endpoint="http://localhost:11434",
+        service_type="local",
+        runtime_id="ollama@http://localhost:11434",
+        config_hash="selected_config",
+    )
+    monkeypatch.setattr(vast_chat_runtime, "preflight", AsyncMock())
+    monkeypatch.setattr(llm_simple_service, "get_active_llm_runtime", lambda: runtime)
+    active_adapter = AsyncMock(return_value="lfm3-omni:2b")
+    monkeypatch.setattr(llm_simple_service, "_get_active_adapter_id", active_adapter)
+
+    request = analysis_service._build_live_analysis_request(
+        prompt="hello",
+        runtime={
+            "provider": runtime.provider,
+            "model": runtime.model_name,
+            "runtime_id": runtime.runtime_id,
+            "config_hash": runtime.config_hash,
+        },
+        max_tokens=8,
+        temperature=None,
+        top_p=None,
+        ollama_lite_mode=True,
+    )
+    assert request._introspection_exact_model is True
+    assert request.expected_runtime_id == runtime.runtime_id
+    assert request.expected_config_hash == runtime.config_hash
+    (
+        selected_runtime,
+        provider,
+        model,
+    ) = await llm_simple_service._resolve_non_openrouter_runtime(request)
+    assert selected_runtime is runtime
+    assert provider == "ollama"
+    assert model == "lfm3-omni:2b"
+    active_adapter.assert_not_awaited()
+
+    ordinary_request = SimpleChatRequest.model_validate(
+        {**request.model_dump(), "_introspection_exact_model": True}
+    )
+    assert ordinary_request._introspection_exact_model is False
+    _, _, model = await llm_simple_service._resolve_non_openrouter_runtime(
+        ordinary_request
+    )
+    assert model == "venom-adapter-lfm3-omni:2b"
+    active_adapter.assert_awaited_once()
+
+    runtime.model_name = "another-model"
+    with pytest.raises(HTTPException) as exc_info:
+        await llm_simple_service._resolve_non_openrouter_runtime(request)
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "runtime_identity_changed"
+
+
+@pytest.mark.asyncio
+async def test_live_analysis_bypasses_local_chat_shortcuts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from venom_core.services import omni_native_text, openrouter_runtime
+
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: None)
+    runtime_guard = Mock()
+    monkeypatch.setattr(
+        llm_simple_service, "assert_runtime_request_allowed", runtime_guard
+    )
+    shortcuts = [
+        (llm_simple_service, "_direct_conversation_reply"),
+        (llm_simple_service, "_local_preference_reply"),
+        (omni_native_text, "route_response"),
+    ]
+    for module, name in shortcuts:
+        monkeypatch.setattr(module, name, AsyncMock(side_effect=AssertionError(name)))
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_personality_greeting_stream",
+        Mock(side_effect=AssertionError("greeting")),
+    )
+    run_model = AsyncMock(return_value="model response")
+    monkeypatch.setattr(llm_simple_service, "_stream_non_openrouter_chat", run_model)
+    request = analysis_service._build_live_analysis_request(
+        prompt="Cześć!",
+        runtime={"provider": "ollama", "model": "lfm3-omni:2b"},
+        max_tokens=None,
+        temperature=None,
+        top_p=None,
+        ollama_lite_mode=True,
+    )
+    assert await llm_simple_service.stream_simple_chat(request) == "model response"
+    runtime_guard.assert_called_once_with(request_kind="simple_chat")
+    run_model.assert_awaited_once_with(request, system_context="")
+    assert not llm_simple_service._allows_local_direct_reply(request, "")
+
+    runtime = types.SimpleNamespace(provider="ollama", service_type="local")
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_prepare_qualified_reply",
+        Mock(side_effect=AssertionError("qualified reply")),
+    )
+    original_prompt = "model system prompt"
+    monkeypatch.setattr(
+        llm_simple_service,
+        "_prepare_local_direct_prompt",
+        lambda *_args: (request, original_prompt),
+    )
+    assert llm_simple_service._qualified_stream_prompt(
+        request, runtime, request.model, ""
+    ) == (request, original_prompt, None, None)
+
+
+@pytest.mark.asyncio
+async def test_live_analysis_keeps_openrouter_quote_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from venom_core.services import openrouter_chat, openrouter_runtime
+
+    monkeypatch.setattr(openrouter_runtime, "selection", lambda: {"model": "remote"})
+    monkeypatch.setattr(llm_simple_service, "assert_runtime_request_allowed", Mock())
+    quote = Mock(side_effect=HTTPException(409, "openrouter_quote_required"))
+    monkeypatch.setattr(openrouter_chat, "validate_quote", quote)
+    request = analysis_service._build_live_analysis_request(
+        prompt="hello",
+        runtime={
+            "provider": "openrouter",
+            "model": "remote",
+            "runtime_id": "openrouter@remote",
+            "config_hash": "remote_config",
+        },
+        max_tokens=8,
+        temperature=None,
+        top_p=None,
+        ollama_lite_mode=False,
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        await llm_simple_service.stream_simple_chat(request)
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "openrouter_quote_required"
+    quote.assert_called_once_with(request)
 
 
 def test_build_payload_sets_top_p_for_simple_chat_request() -> None:

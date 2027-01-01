@@ -3506,9 +3506,11 @@ def _build_live_analysis_request(
     top_p: float | None,
     ollama_lite_mode: bool,
 ) -> SimpleChatRequest:
-    return SimpleChatRequest(
+    request = SimpleChatRequest(
         content=prompt,
         model=runtime["model"],
+        expected_runtime_id=runtime.get("runtime_id"),
+        expected_config_hash=runtime.get("config_hash"),
         max_tokens=max_tokens,
         temperature=temperature,
         top_p=top_p,
@@ -3522,6 +3524,8 @@ def _build_live_analysis_request(
         if ollama_lite_mode or is_multi_runtime(runtime.get("provider"))
         else None,
     )
+    request._introspection_exact_model = True
+    return request
 
 
 def _make_probe_run_context(

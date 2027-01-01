@@ -1882,6 +1882,16 @@ async def stream_simple_chat(
     operator_message_language: str | None = None,
     conversation_operator_access: bool | None = None,
 ):
+    if request._introspection_exact_model:
+        assert_runtime_request_allowed(request_kind="simple_chat")
+        from venom_core.services import openrouter_runtime
+
+        if openrouter_runtime.selection() is not None:
+            from venom_core.services.openrouter_chat import response
+
+            return await response(request)
+        return await _stream_non_openrouter_chat(request, system_context=system_context)
+
     direct_reply = await _direct_conversation_reply(
         request, conversation_operator_access, operator_message_language
     )
@@ -2528,12 +2538,14 @@ async def _resolve_non_openrouter_runtime(request: SimpleChatRequest):
     assert_identity(runtime, request.expected_runtime_id, request.expected_config_hash)
     if is_remote(runtime) and request.model not in {None, runtime.model_name}:
         raise HTTPException(status_code=409, detail="vast_chat_model_selection_changed")
+    if request._introspection_exact_model and request.model != runtime.model_name:
+        raise HTTPException(status_code=409, detail="runtime_identity_changed")
     runtime_provider = _validate_simple_chat_runtime(runtime)
     model_name = _resolve_model_name_for_simple_request(
         request_model=request.model,
         runtime_model=runtime.model_name,
         active_adapter_id=None
-        if is_remote(runtime)
+        if is_remote(runtime) or request._introspection_exact_model
         else await _get_active_adapter_id(),
     )
     if not model_name:
@@ -2620,6 +2632,8 @@ def _qualified_stream_prompt(
     request, system_prompt = _prepare_local_direct_prompt(
         request, runtime, model_name, system_context
     )
+    if request._introspection_exact_model:
+        return request, system_prompt, None, None
     qualified_reply = _prepare_qualified_reply(request, runtime, model_name)
     complete_reply = (
         qualified_reply
@@ -2882,7 +2896,8 @@ def _uses_default_simple_prompt() -> bool:
 
 def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) -> bool:
     return (
-        not request.studio_normal
+        not request._introspection_exact_model
+        and not request.studio_normal
         and not system_context
         and request.max_tokens is None
         and _uses_default_simple_prompt()

@@ -1393,6 +1393,7 @@ class ChatCompletionRequest(BaseModel):
     logprobs: bool | None = None
     top_logprobs: int | None = Field(default=None, ge=0, le=20)
     include_token_ids: bool = False
+    require_exact_model: bool = False
 
 
 class IntrospectionProbeRequest(BaseModel):
@@ -1408,12 +1409,12 @@ class IntrospectionProbeRequest(BaseModel):
         default=None, min_length=1, max_length=131072
     )
     output_token_ids: list[int] | None = Field(
-        default=None, min_length=1, max_length=4096
+        default=None, min_length=1, max_length=8192
     )
     target_output_token_index: int | None = Field(
         default=0,
         ge=0,
-        le=4095,
+        le=8191,
         description=(
             "Position in the supplied generated IDs, or next-token rank "
             "when the generated sequence is unavailable."
@@ -1670,6 +1671,10 @@ async def _run_chat_generation(
         if not engine.is_loaded():
             raise RuntimeError("Model not loaded")
         model = engine.model_id
+        if payload.require_exact_model and (
+            not payload.model or model.casefold() != payload.model.casefold()
+        ):
+            raise RuntimeError("runtime_identity_changed")
         if on_ready is not None:
             on_ready(model)
         daemon_params = daemon.status()["params"]

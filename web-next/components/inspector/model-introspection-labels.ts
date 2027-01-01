@@ -2,17 +2,6 @@ import { useLanguage } from "@/lib/i18n";
 
 const pl = {
   analysis: "Analiza",
-  modelSelection: "Zmień aktywny model",
-  modelSelectionError: "Nie udało się przełączyć modelu.",
-  modelActivate: "Aktywuj model",
-  modelActivated: "Aktywny model został zmieniony.",
-  runtime: "Silnik",
-  model: "Model",
-  probeOptions: "Parametry pomiaru",
-  probeLayer: "Warstwa",
-  probeHead: "Głowa attention",
-  targetToken: "Pozycja tokenu odpowiedzi (od 0)",
-  automatic: "Automatycznie",
   timeline: "Przebieg",
   position: "Pozycja w odpowiedzi",
   liteSource: "Ollama · prawdopodobieństwa tokenów",
@@ -95,17 +84,6 @@ const pl = {
 
 const en: typeof pl = {
   analysis: "Analysis",
-  modelSelection: "Change active model",
-  modelSelectionError: "Could not switch the model.",
-  modelActivate: "Activate model",
-  modelActivated: "Active model updated.",
-  runtime: "Runtime",
-  model: "Model",
-  probeOptions: "Measurement settings",
-  probeLayer: "Layer",
-  probeHead: "Attention head",
-  targetToken: "Response token position (from 0)",
-  automatic: "Automatic",
   timeline: "Timeline",
   position: "Response position",
   liteSource: "Ollama · token probabilities",
@@ -188,17 +166,6 @@ const en: typeof pl = {
 
 const de: typeof pl = {
   analysis: "Analyse",
-  modelSelection: "Aktives Modell wechseln",
-  modelSelectionError: "Modellwechsel fehlgeschlagen.",
-  modelActivate: "Modell aktivieren",
-  modelActivated: "Aktives Modell aktualisiert.",
-  runtime: "Laufzeit",
-  model: "Modell",
-  probeOptions: "Messeinstellungen",
-  probeLayer: "Schicht",
-  probeHead: "Attention-Kopf",
-  targetToken: "Position des Antwort-Tokens (ab 0)",
-  automatic: "Automatisch",
   timeline: "Verlauf",
   position: "Position in der Antwort",
   liteSource: "Ollama · Token-Wahrscheinlichkeiten",
@@ -279,7 +246,33 @@ const de: typeof pl = {
   previous: "Frage dieser Analyse",
 };
 
-const labels = { pl, en, de };
+const controlTranslations = {
+  modelSelection: { pl: "Zmień aktywny model", en: "Change active model", de: "Aktives Modell wechseln" },
+  modelSelectionError: { pl: "Nie udało się przełączyć modelu.", en: "Could not switch the model.", de: "Modellwechsel fehlgeschlagen." },
+  modelActivate: { pl: "Aktywuj model", en: "Activate model", de: "Modell aktivieren" },
+  modelActivated: { pl: "Aktywny model został zmieniony.", en: "Active model updated.", de: "Aktives Modell aktualisiert." },
+  runtime: { pl: "Silnik", en: "Runtime", de: "Laufzeit" },
+  model: { pl: "Model", en: "Model", de: "Modell" },
+  probeOptions: { pl: "Parametry pomiaru", en: "Measurement settings", de: "Messeinstellungen" },
+  probeLayer: { pl: "Warstwa", en: "Layer", de: "Schicht" },
+  probeHead: { pl: "Głowa attention", en: "Attention head", de: "Attention-Kopf" },
+  targetToken: { pl: "Pozycja tokenu odpowiedzi (od 0)", en: "Response token position (from 0)", de: "Position des Antwort-Tokens (ab 0)" },
+  automatic: { pl: "Automatycznie", en: "Automatic", de: "Automatisch" },
+};
+
+type ControlLabels = { [K in keyof typeof controlTranslations]: string };
+
+function controlsFor(language: "pl" | "en" | "de"): ControlLabels {
+  return Object.fromEntries(
+    Object.entries(controlTranslations).map(([key, translations]) => [key, translations[language]]),
+  ) as ControlLabels;
+}
+
+const labels = {
+  pl: { ...pl, ...controlsFor("pl") },
+  en: { ...en, ...controlsFor("en") },
+  de: { ...de, ...controlsFor("de") },
+};
 
 export function useIntrospectionLabels() {
   return labels[useLanguage().language];

@@ -129,6 +129,7 @@ def test_native_final_logit_lens_matches_model_distribution(tiny_gemma):
             .logits[0, -1]
             .float()
         )
+    assert len(last_layer["logits_top"]) == 3
     for item in last_layer["logits_top"]:
         assert item["score"] == pytest.approx(
             float(actual[item["token_index"]]), abs=1e-5

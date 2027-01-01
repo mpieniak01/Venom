@@ -280,6 +280,21 @@ def test_build_llm_http_error_and_stream_headers():
     assert headers["X-Session-Id"] == "sid"
 
 
+def test_identity_change_http_error_preserves_safe_code():
+    request = httpx.Request("POST", MOCK_HTTP)
+    response = httpx.Response(
+        503, request=request, json={"detail": "runtime_identity_changed"}
+    )
+    exc = httpx.HTTPStatusError("unavailable", request=request, response=response)
+    _, _, payload = llm_simple_service._build_llm_http_error(
+        exc, DummyRuntime(), "model-x", response_text=response.text
+    )
+    assert payload == {
+        "code": "runtime_identity_changed",
+        "message": "runtime_identity_changed",
+    }
+
+
 @pytest.mark.asyncio
 async def test_read_http_error_response_text_returns_body():
     request = httpx.Request("POST", MOCK_HTTP)

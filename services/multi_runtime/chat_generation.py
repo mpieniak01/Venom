@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import threading
 from collections import deque
 from dataclasses import dataclass, field
@@ -66,10 +67,20 @@ class ChatGeneration:
         token = tokenizer.decode(
             [token_id], skip_special_tokens=False, clean_up_tokenization_spaces=False
         )
+        convert = getattr(tokenizer, "convert_ids_to_tokens", None)
+        raw_token = convert(token_id) if callable(convert) else None
+        byte_match = re.fullmatch(r"<0x([0-9A-Fa-f]{2})>", raw_token or "")
+        token_bytes = (
+            [int(byte_match.group(1), 16)]
+            if byte_match
+            else list(token.encode("utf-8"))
+            if "\ufffd" not in token
+            else None
+        )
         return {
             "token": token,
             "token_id": token_id,
-            "bytes": list(token.encode("utf-8")) if "\ufffd" not in token else None,
+            "bytes": token_bytes,
             "logprob": logprob if math.isfinite(logprob) else -9999.0,
             "special_token": token_id in tokenizer.all_special_ids,
         }

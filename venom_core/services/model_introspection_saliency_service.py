@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    probe_run_context,
     resolve_probe_layers,
     run_model_introspection_probe,
 )
@@ -160,10 +161,19 @@ async def _build_saliency_proxy_from_attention(
         "message": "Saliency payload approximated from attention probe",
         "runtime_label": runtime_label,
         "method": "attention_proxy",
-        "target_output_token_index": _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        "target_output_token_index": probe.get(
+            "target_output_token_index",
+            probe_run_context.get().target
+            if probe_run_context.get()
+            else _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        ),
+        "target_output_token_id": probe.get("target_output_token_id"),
+        "target_selection_mode": probe.get("target_selection_mode"),
         "target_output_token": _resolve_target_token(
-            probe_target_token=None,
-            requested_target_token=requested_target_token,
+            probe_target_token=probe.get("target_output_token"),
+            requested_target_token=requested_target_token
+            if not probe_run_context.get() or probe_run_context.get().target == 0
+            else None,
         ),
         "token_weights": token_weights,
         "diagnostics": proxy_diagnostics,
@@ -218,10 +228,19 @@ async def _build_saliency_proxy_from_logits(
         "message": "Saliency payload approximated from logits probe",
         "runtime_label": runtime_label,
         "method": "logits_proxy",
-        "target_output_token_index": _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        "target_output_token_index": probe.get(
+            "target_output_token_index",
+            probe_run_context.get().target
+            if probe_run_context.get()
+            else _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        ),
+        "target_output_token_id": probe.get("target_output_token_id"),
+        "target_selection_mode": probe.get("target_selection_mode"),
         "target_output_token": _resolve_target_token(
-            probe_target_token=None,
-            requested_target_token=requested_target_token,
+            probe_target_token=probe.get("target_output_token"),
+            requested_target_token=requested_target_token
+            if not probe_run_context.get() or probe_run_context.get().target == 0
+            else None,
         ),
         "token_weights": token_weights,
         "diagnostics": proxy_diagnostics,

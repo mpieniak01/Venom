@@ -3546,8 +3546,7 @@ def _make_probe_run_context(
     model = str(generation.get("model") or runtime.get("model") or "")
     expected = str(runtime.get("model") or "")
     if model.lower() != expected.lower():
-        model = expected
-        generation = {}
+        raise ValueError("runtime_identity_changed")
     summary = (architecture_graph or {}).get("summary") or {}
     options = stream_payload.get("probe_options") or {}
     return ProbeRunContext(
@@ -3558,6 +3557,25 @@ def _make_probe_run_context(
         selected_layer=options.get("probe_layer"),
         selected_head=options.get("probe_head"),
         target=options.get("target_output_token_index") or 0,
+    )
+
+
+def _generation_identity_changed(
+    runtime: dict[str, Any], payload: dict[str, Any]
+) -> bool:
+    try:
+        _make_probe_run_context(runtime, payload, None)
+    except ValueError as exc:
+        if str(exc) == "runtime_identity_changed":
+            return True
+        raise
+    return False
+
+
+def _is_identity_error(exc: Exception) -> bool:
+    return (
+        getattr(exc, "detail", None) == "runtime_identity_changed"
+        or str(exc) == "runtime_identity_changed"
     )
 
 
@@ -3703,7 +3721,12 @@ async def stream_model_introspection_analysis(
         if error_message is not None:
             yield _serialize_sse_event(
                 "error",
-                {"code": "analysis_stream_failed", "message": error_message},
+                {
+                    "code": "runtime_identity_changed"
+                    if _is_identity_error(exc)
+                    else "analysis_stream_failed",
+                    "message": error_message,
+                },
             )
         else:
             yield _serialize_sse_event(
@@ -3806,7 +3829,12 @@ async def stream_model_introspection_analysis(
         if error_message is not None:
             yield _serialize_sse_event(
                 "error",
-                {"code": "analysis_stream_failed", "message": error_message},
+                {
+                    "code": "runtime_identity_changed"
+                    if _is_identity_error(exc)
+                    else "analysis_stream_failed",
+                    "message": error_message,
+                },
             )
         yield _serialize_sse_event("analysis_done", done_payload)
         return
@@ -3826,6 +3854,26 @@ async def stream_model_introspection_analysis(
         "probe_head": probe_head,
         "target_output_token_index": target_output_token_index,
     }
+    if _generation_identity_changed(runtime, stream_payload):
+        error_message = "runtime_identity_changed"
+        yield _serialize_sse_event(
+            "error", {"code": error_message, "message": error_message}
+        )
+        yield _serialize_sse_event(
+            "analysis_done",
+            _build_failed_analysis_result(
+                prompt=prompt,
+                runtime=runtime,
+                events=events + ["error"],
+                chunk_count=chunk_count,
+                response_text=response_text,
+                request_ready_at_ms=request_ready_at_ms,
+                response_received_at_ms=response_received_at_ms,
+                elapsed_ms=stream_payload["response_done_at_ms"],
+                error_message=error_message,
+            ),
+        )
+        return
     hidden_state, logit_lens, attention, saliency = await _collect_probe_payloads(
         prompt=prompt,
         runtime=runtime,
@@ -3914,6 +3962,20 @@ async def analyze_model_with_optional_live_run(
     try:
         response = await stream_simple_chat(request)
     except Exception as exc:
+        if _is_identity_error(exc):
+            failed = _build_failed_analysis_result(
+                prompt=prompt,
+                runtime=runtime,
+                events=["error"],
+                chunk_count=0,
+                response_text="",
+                request_ready_at_ms=request_ready_at_ms,
+                response_received_at_ms=request_ready_at_ms,
+                elapsed_ms=(time.perf_counter() - flow_started_at) * 1000.0,
+                error_message="runtime_identity_changed",
+            )
+            failed["snapshot"] = snapshot
+            return failed
         degraded_details = _resolve_degraded_error_details(exc)
         if degraded_details is not None:
             error_code, detail = degraded_details
@@ -3935,6 +3997,20 @@ async def analyze_model_with_optional_live_run(
     try:
         stream_payload = await _collect_streaming_response(response)
     except Exception as exc:
+        if _is_identity_error(exc):
+            failed = _build_failed_analysis_result(
+                prompt=prompt,
+                runtime=runtime,
+                events=["error"],
+                chunk_count=0,
+                response_text="",
+                request_ready_at_ms=request_ready_at_ms,
+                response_received_at_ms=response_received_at_ms,
+                elapsed_ms=(time.perf_counter() - flow_started_at) * 1000.0,
+                error_message="runtime_identity_changed",
+            )
+            failed["snapshot"] = snapshot
+            return failed
         degraded_details = _resolve_degraded_error_details(exc)
         if degraded_details is not None:
             error_code, detail = degraded_details
@@ -3963,6 +4039,20 @@ async def analyze_model_with_optional_live_run(
         "probe_head": probe_head,
         "target_output_token_index": target_output_token_index,
     }
+    if _generation_identity_changed(runtime, stream_payload):
+        failed = _build_failed_analysis_result(
+            prompt=prompt,
+            runtime=runtime,
+            events=list(stream_payload.get("events") or []) + ["error"],
+            chunk_count=int(stream_payload.get("chunk_count") or 0),
+            response_text=response_text,
+            request_ready_at_ms=request_ready_at_ms,
+            response_received_at_ms=response_received_at_ms,
+            elapsed_ms=stream_payload["response_done_at_ms"],
+            error_message="runtime_identity_changed",
+        )
+        failed["snapshot"] = snapshot
+        return failed
     hidden_state, logit_lens, attention, saliency = await _collect_probe_payloads(
         prompt=prompt,
         runtime=runtime,

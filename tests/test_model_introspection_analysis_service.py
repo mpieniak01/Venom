@@ -2034,3 +2034,75 @@ def test_native_stream_probabilities_cover_exact_generated_token_sequence():
     assert isinstance(probabilities, list)
     assert probabilities[0]["probability"] == math.exp(-0.3)
     assert probabilities[1]["special_token"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_generation_model_change_fails_before_probes(monkeypatch, streaming):
+    monkeypatch.setattr(
+        analysis_service,
+        "build_model_introspection_snapshot",
+        lambda **kwargs: _async_return(_build_snapshot()),
+    )
+    chunks = [
+        'event: telemetry\ndata: {"kind":"generation","model":"different"}\n\n',
+        "event: done\ndata: {}\n\n",
+    ]
+    monkeypatch.setattr(
+        analysis_service,
+        "stream_simple_chat",
+        lambda request: _async_return(_FakeStreamingResponse(chunks)),
+    )
+
+    async def unexpected(**kwargs):
+        raise AssertionError("probes should not run after a model change")
+
+    monkeypatch.setattr(analysis_service, "_collect_probe_payloads", unexpected)
+    if streaming:
+        events = [
+            event
+            async for event in analysis_service.stream_model_introspection_analysis(
+                prompt="test", live_analysis_enabled=True
+            )
+        ]
+        assert any('"code": "runtime_identity_changed"' in event for event in events)
+        assert '"status": "failed"' in events[-1]
+    else:
+        result = await analysis_service.analyze_model_with_optional_live_run(
+            prompt="test", live_analysis_enabled=True
+        )
+        assert result["status"] == "failed"
+        assert result["analysis"]["error"] == "runtime_identity_changed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_runtime_identity_error_event_fails_analysis(monkeypatch, streaming):
+    monkeypatch.setattr(
+        analysis_service,
+        "build_model_introspection_snapshot",
+        lambda **kwargs: _async_return(_build_snapshot()),
+    )
+    chunks = [
+        'event: error\ndata: {"code":"runtime_identity_changed","message":"runtime_identity_changed"}\n\n'
+    ]
+    monkeypatch.setattr(
+        analysis_service,
+        "stream_simple_chat",
+        lambda request: _async_return(_FakeStreamingResponse(chunks)),
+    )
+    if streaming:
+        events = [
+            event
+            async for event in analysis_service.stream_model_introspection_analysis(
+                prompt="test", live_analysis_enabled=True
+            )
+        ]
+        assert any('"code": "runtime_identity_changed"' in event for event in events)
+        assert '"status": "failed"' in events[-1]
+    else:
+        result = await analysis_service.analyze_model_with_optional_live_run(
+            prompt="test", live_analysis_enabled=True
+        )
+        assert result["status"] == "failed"
+        assert result["analysis"]["error"] == "runtime_identity_changed"

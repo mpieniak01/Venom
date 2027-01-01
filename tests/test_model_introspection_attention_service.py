@@ -286,3 +286,25 @@ async def test_attention_proxy_from_logits_returns_none_for_invalid_shapes(
         diagnostics={},
     )
     assert payload is None
+
+
+@pytest.mark.asyncio
+async def test_native_retry_retains_selected_layer(monkeypatch):
+    calls = []
+
+    async def probe(**kwargs):
+        calls.append(kwargs)
+        return {"status": "probe_unavailable"}
+
+    monkeypatch.setattr(service, "run_model_introspection_probe", probe)
+    context = service.probe_run_context.set(service.probe_run_context.get())
+    from venom_core.services.model_introspection_probe_service import ProbeRunContext
+
+    service.probe_run_context.set(ProbeRunContext(model="m", selected_layer=12))
+    try:
+        await service._retry_native_attention_payload(
+            prompt="q", runtime_label=None, diagnostics={}
+        )
+    finally:
+        service.probe_run_context.reset(context)
+    assert calls[0]["layer_selection"] == [12]

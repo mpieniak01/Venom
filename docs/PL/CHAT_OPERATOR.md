@@ -626,3 +626,7 @@ Użyj `Rachunek:` dla nazwanych pozycji z ilościami i cenami za sztukę w złot
 Przy aktualizacji dotyczącej wskazanych adresatów Studio może użyć dwóch poprzednich tur użytkownika, aby połączyć wysyłkę z późniejszymi potwierdzeniami. Wysłanie, odbiór i odczyt to oddzielne fakty. Nowe pytanie o harmonogram lub zadanie nie dziedziczy stanu dostawy.
 
 Izolowane wywołania przez temporary_routes zachowują globalny wybór modelu. Dla HTTP 429 wyłącznie potwierdzone odrzucenie typu `provider_rate_limit` (`temporarily rate-limited` z prawidłową liczbą sekund w `Retry-After`) zwalnia dostęp do runtime, ale rezerwacja budżetu pozostaje do rozliczenia. Przy włączonej kontroli dostępu już pierwsza odpowiedź `rate limit exceeded` może spowodować kwarantannę runtime mimo nagłówka `Retry-After`.
+
+### Anulowanie strumienia Multi Runtime
+
+Anulowanie strumienia przerywa dostarczanie danych klientowi. Rezerwacja runtime pozostaje zajęta do faktycznego zakończenia workera generowania; nowa generacja lub zmiana modelu może do tego czasu oczekiwać.

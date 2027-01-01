@@ -1019,6 +1019,7 @@ function RuntimeSelector({ busy, refresh, setSwitching }: Readonly<{
       await runtime.activateRuntimeSelection(runtime.selectedServer, runtime.selectedModel);
       setActivated(await refresh());
     } catch {
+      await refresh();
       setError(true);
     } finally {
       setLocalSwitching(false);
@@ -1235,7 +1236,7 @@ export function ModelIntrospectionDashboard() {
               <label className="space-y-1 text-sm text-theme-secondary">
                 {labels.targetToken}
                 <input className={measurementControlClass} type="number" min={0} max={127} value={targetToken ?? 0}
-                  onChange={(e) => setTargetToken(Math.max(0, Math.min(127, Number(e.target.value))))} />
+                  onChange={(e) => setTargetToken(Math.max(0, Math.min(127, Math.trunc(Number(e.target.value)))))} />
               </label>
             </fieldset>
           )}

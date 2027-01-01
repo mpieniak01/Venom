@@ -449,6 +449,11 @@ def test_daemon_launcher_preserves_flags_in_own_interpreter(tmp_path, device):
     python = isolated_python(tmp_path)
     capture = tmp_path / "environment.json"
     environment = launcher_environment(tmp_path)
+    env_file = tmp_path / "probe.env"
+    env_file.write_text(
+        "GEMMA4_AUDIO_PROBE_MAX_SALIENCY_TOKENS=42\nGEMMA4_AUDIO_PROBE_MAX_HEADS=9\n"
+    )
+    environment["ENV_FILE"] = str(env_file)
     environment.update(
         PATH=f"{binary}:/usr/bin:/bin",
         MULTI_RUNTIME_COMPONENT_PYTHON=str(python),
@@ -470,6 +475,8 @@ def test_daemon_launcher_preserves_flags_in_own_interpreter(tmp_path, device):
         assert actual["GEMMA4_AUDIO_DEVICE_TARGET"] == device
         assert actual["GEMMA4_AUDIO_PRECISION"] == "bfloat16"
         assert actual["GEMMA4_AUDIO_PROBE_ENABLED"] == "true"
+        assert actual["GEMMA4_AUDIO_PROBE_MAX_SALIENCY_TOKENS"] == "42"
+        assert actual["GEMMA4_AUDIO_PROBE_MAX_HEADS"] == "9"
         assert actual["VENOM_INTROSPECTION_PROBE_MAX_TOP_K"] == "7"
         assert "PYTHONPATH" not in actual
         assert "VIRTUAL_ENV" not in actual

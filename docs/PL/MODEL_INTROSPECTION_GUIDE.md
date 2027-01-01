@@ -22,7 +22,7 @@ Flow Inspector nadal zyje pod `/inspector`. Introspekcja modelu jest osobnym ekr
 
 ### Lokalny profil Gemma 4 E2B
 
-W selektorze modelu operatora wybierz `multi_runtime` i zainstalowany `google/gemma-4-E2B-it`. Runtime odczytuje lokalne wagi Safetensors z `GEMMA4_AUDIO_CACHE_DIR`. Upewnij się, że izolowany komponent Multi Runtime korzysta z zakwalifikowanego interpretera CUDA.
+W selektorze modelu operatora wybierz `multi_runtime` i zainstalowany `google/gemma-4-E2B-it`. Następnie kliknij **Aktywuj model**. Runtime odczytuje lokalne wagi Safetensors z `GEMMA4_AUDIO_CACHE_DIR`. Upewnij się, że izolowany komponent Multi Runtime korzysta z zakwalifikowanego interpretera CUDA.
 
 Na GPU 12 GiB włącz pomiary oraz poniższy profil INT4 po zainstalowaniu opcjonalnej zależności `bitsandbytes` w wersji zapisanej w `requirements-maintenance-comparison.txt` w tym komponencie (bez zmiany zakwalifikowanych zależności CUDA).
 
@@ -32,6 +32,8 @@ GEMMA4_AUDIO_PRECISION=int4
 GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
 GEMMA4_AUDIO_DEVICE_TARGET=cuda
 ```
+
+Zapisz ustawienia w `.env.dev`, a następnie uruchom ponownie backend i Multi Runtime, aby oba procesy odczytały konfigurację. Użyj obsługiwanych poleceń lokalnego stosu i sprawdź plan zatrzymania komponentów.
 
 Przed pomiarami sprawdź załadowany model, efektywną kwantyzację i zajętą pamięć VRAM przez `/v1/daemon/status` na endpoincie Multi Runtime. Inspector odczytuje aktualny wybór operatora. Pozostałe kombinacje runtime i modelu udostępniają funkcje obsługiwane przez aktywny model. Dopasuj limity liczby tokenów oraz warstw do dostępnej pamięci GPU.
 

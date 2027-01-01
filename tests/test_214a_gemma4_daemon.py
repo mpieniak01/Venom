@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 import services.multi_runtime.main as runtime_main
 from services.multi_runtime.engine import (
+    DaemonParams,
     InferenceError,
     ModelLoadError,
     MultiRuntimeDaemon,
@@ -32,6 +33,27 @@ from services.multi_runtime.engine import (
     _free_vram,
     _get_vram_info,
 )
+
+
+def test_quantization_status_reflects_loaded_model() -> None:
+    params = DaemonParams(precision="int4", quantization_backend="bitsandbytes")
+    engine = SimpleNamespace(model=SimpleNamespace(is_loaded_in_4bit=False))
+    check = MultiRuntimeDaemon._compute_quantization_effectiveness
+    assert check(active=params, staged=params, engine=engine) == (
+        False,
+        "requested_int_quantization_not_active",
+    )
+    assert MultiRuntimeDaemon._resolve_effective_precision_mode(params, engine) == (
+        "unknown",
+        "requested_int_quantization_not_active",
+    )
+    engine.model.is_loaded_in_4bit = True
+    assert check(active=params, staged=params, engine=engine) == (True, None)
+    assert MultiRuntimeDaemon._resolve_effective_precision_mode(params, engine) == (
+        "int4_bnb",
+        None,
+    )
+
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -794,9 +794,11 @@ async def run_model_introspection_probe(
         )
 
     context = probe_run_context.get()
-    if context is None and model:
+    if context is None and (
+        model or input_token_ids is not None or output_token_ids is not None
+    ):
         context = ProbeRunContext(
-            model,
+            model or str(runtime.model_name),
             input_token_ids,
             output_token_ids,
             target=target_output_token_index or 0,
@@ -830,8 +832,9 @@ async def run_model_introspection_probe(
         probe_payload["head_selection"] = sanitized_heads
     if context is not None:
         probe_payload["model"] = context.model
-        if context.input_ids is not None and context.output_ids:
+        if context.input_ids is not None:
             probe_payload["input_token_ids"] = context.input_ids
+        if context.output_ids is not None:
             probe_payload["output_token_ids"] = context.output_ids
             probe_payload["target_output_token_index"] = context.target
     if (

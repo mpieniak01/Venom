@@ -527,3 +527,29 @@ async def test_probe_forwards_exact_generation_context(monkeypatch) -> None:
     assert captured["target_output_token_index"] == 1
     assert captured["head_selection"] == [2]
     assert captured["layer_selection"] == [35]
+
+
+@pytest.mark.asyncio
+async def test_probe_forwards_input_ids_without_explicit_model_or_output(monkeypatch):
+    monkeypatch.setattr(
+        probe_service,
+        "get_active_llm_runtime",
+        lambda: _runtime("multi_runtime", "http://localhost:8014/v1"),
+    )
+    captured = {}
+
+    async def post(**kwargs):
+        captured.update(kwargs["payload"])
+        return httpx.Response(status_code=200, json={"status": "ok", "probe": {}})
+
+    monkeypatch.setattr(probe_service, "_post_probe_request", post)
+    result = await probe_service.run_model_introspection_probe(
+        prompt="q",
+        mode="hidden",
+        layer_selection=[1],
+        top_k=1,
+        input_token_ids=[2, 3],
+    )
+    assert result["status"] == "ok"
+    assert captured["input_token_ids"] == [2, 3]
+    assert "output_token_ids" not in captured

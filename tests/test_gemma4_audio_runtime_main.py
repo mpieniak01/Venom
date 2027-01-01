@@ -23,6 +23,62 @@ def _make_test_daemon(engine_stub) -> MultiRuntimeDaemon:
     return daemon
 
 
+def test_probe_limits_match_supported_generation_length() -> None:
+    payload = runtime_main.IntrospectionProbeRequest(
+        prompt="test", output_token_ids=[1] * 8192, target_output_token_index=8191
+    )
+    assert len(payload.output_token_ids) == 8192
+    with pytest.raises(ValueError):
+        runtime_main.IntrospectionProbeRequest(
+            prompt="test", output_token_ids=[1] * 8193
+        )
+    with pytest.raises(ValueError):
+        runtime_main.IntrospectionProbeRequest(
+            prompt="test", target_output_token_index=8192
+        )
+
+
+def test_exact_chat_model_is_checked_before_generation(monkeypatch) -> None:
+    engine = SimpleNamespace(
+        model_id="other/model",
+        is_loaded=lambda: True,
+        respond=MagicMock(return_value=("ok", 0.1)),
+    )
+    monkeypatch.setattr(runtime_main, "_daemon", _make_test_daemon(engine))
+    client = TestClient(runtime_main.app)
+    request = {
+        "model": "expected/model",
+        "messages": [{"role": "user", "content": "Hi"}],
+    }
+    response = client.post(
+        "/v1/chat/completions", json={**request, "require_exact_model": True}
+    )
+    assert response.status_code == 503
+    assert "runtime_identity_changed" in response.text
+    engine.respond.assert_not_called()
+    response = client.post(
+        "/v1/chat/completions",
+        json={**request, "require_exact_model": True, "stream": True},
+    )
+    assert response.status_code == 200
+    assert "runtime_identity_changed" in response.text
+    engine.respond.assert_not_called()
+    response = client.post("/v1/chat/completions", json=request)
+    assert response.status_code == 200
+    engine.respond.assert_called_once()
+
+
+def test_byte_fallback_preserves_raw_token_bytes() -> None:
+    from services.multi_runtime.chat_generation import ChatGeneration
+
+    tokenizer = SimpleNamespace(
+        decode=lambda *_args, **_kwargs: "\ufffd",
+        convert_ids_to_tokens=lambda _id: "<0xF0>",
+        all_special_ids=[],
+    )
+    assert ChatGeneration._token_payload(tokenizer, 1, -0.5)["bytes"] == [240]
+
+
 def test_extract_text_prompt_from_openai_messages_prefers_latest_user_text() -> None:
     messages = [
         {"role": "system", "content": "rules"},

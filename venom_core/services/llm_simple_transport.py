@@ -66,6 +66,12 @@ def _decode_stream_packet(data: str) -> dict[str, Any] | None:
     if not isinstance(packet, dict):
         return None
     if packet.get("error") is not None:
+        error = packet["error"]
+        if (
+            isinstance(error, dict)
+            and error.get("message") == "runtime_identity_changed"
+        ):
+            raise UpstreamStreamError("runtime_identity_changed")
         # Never expose private provider/conversation details from an error body.
         raise UpstreamStreamError("upstream_stream_error")
     return packet

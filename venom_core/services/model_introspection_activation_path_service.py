@@ -744,10 +744,10 @@ def _resolve_residual_transition(
     architecture_graph: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     mlp_raw = raw_layers_by_index.get(mlp_layer_index) or {}
-    if "residual_slice" in mlp_raw:
+    if "residual_slice" in mlp_raw and _safe_slice(mlp_raw.get("hidden_slice")):
         residual_entry = _build_residual_layer_entry(
             layer_index=mlp_layer_index,
-            raw_layer={"hidden_slice": mlp_raw["residual_slice"]},
+            raw_layer=mlp_raw,
             architecture_graph=architecture_graph,
         )
         return residual_entry, (

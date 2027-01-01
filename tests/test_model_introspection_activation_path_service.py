@@ -172,3 +172,18 @@ async def test_build_mlp_activation_payload_uses_mlp_and_residual_layers(
     assert payload["tensor_activation"]["vector_length"] == 4
     assert payload["tensor_activation"]["focus_layer"] == 3
     assert payload["tensor_activation"]["residual_layer"] == 4
+
+
+def test_residual_transition_uses_post_mlp_block_output():
+    entry, transition = activation_service._resolve_residual_transition(
+        mlp_entry={"layer": 4, "hidden_slice": [0.2, 0.3]},
+        raw_layers_by_index={
+            4: {"residual_slice": [1.0, 1.0], "hidden_slice": [1.2, 1.3]}
+        },
+        residual_layer_index=4,
+        mlp_layer_index=4,
+        mlp_hidden_slice=[0.2, 0.3],
+        architecture_graph=None,
+    )
+    assert entry["hidden_slice"] == [1.2, 1.3]
+    assert transition is not None

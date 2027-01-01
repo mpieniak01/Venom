@@ -2,6 +2,7 @@ import "./component-test-setup";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ToastProvider } from "../components/ui/toast";
 import { LanguageProvider } from "../lib/i18n";
 import { en } from "../lib/i18n/locales/en";
 import { ModelIntrospectionDashboard } from "../components/inspector/model-introspection-dashboard";
@@ -1472,6 +1473,82 @@ async function startRun() {
 }
 
 describe("ModelIntrospectionDashboard", () => {
+  for (const fails of [true, false]) it(`refreshes the snapshot after ${fails ? "a partially failed" : "a successful"} model switch`, async () => {
+    let snapshots = 0;
+    let serverSwitched = false;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/models/introspection")) {
+        snapshots += 1;
+        return new Response(JSON.stringify({ success: true, snapshot: makeSnapshotBeforeFixture() }), { status: 200 });
+      }
+      let value: unknown = {};
+      if (url.includes("/llm-runtime/options")) value = { runtimes: [{ runtime_id: "ollama", status: "online", models: [{ name: "gemma3:latest", provider: "ollama" }] }] };
+      else if (url.includes("/llm-servers/active")) {
+        if (init?.method === "POST") serverSwitched = true;
+        value = { active_server: "vllm", active_model: "old-model" };
+      } else if (url.includes("/models/switch")) return new Response(JSON.stringify(fails ? { detail: "failed" } : { success: true }), { status: fails ? 500 : 200 });
+      else if (url.includes("/models/operations")) value = { operations: [] };
+      else if (url.includes("/models/resources")) value = { memory: { rss_mib: 0, gpu: [] } };
+      else if (url.endsWith("/api/v1/models")) value = { models: [], providers: {} };
+      return new Response(JSON.stringify(value), { status: 200 });
+    };
+    render(<LanguageProvider initialLanguage="en" initialDictionary={en}>
+      <ToastProvider><ModelIntrospectionMechanismProvider><ModelIntrospectionDashboard /></ModelIntrospectionMechanismProvider></ToastProvider>
+    </LanguageProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Change active model" }));
+    const server = await screen.findByLabelText("Runtime") as HTMLSelectElement;
+    await waitFor(() => assert.ok(Array.from(server.options).some((option) => option.value === "ollama")));
+    fireEvent.change(server, { target: { value: "ollama" } });
+    const model = screen.getByLabelText("Model") as HTMLSelectElement;
+    await waitFor(() => assert.ok(Array.from(model.options).some((option) => option.value === "gemma3:latest")));
+    fireEvent.change(model, { target: { value: "gemma3:latest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Activate model" }));
+    await screen.findByText(fails ? "Could not switch the model." : "Active model updated.");
+    assert.equal(serverSwitched, true);
+    assert.ok(snapshots >= 2);
+  });
+
+  it("submits integer probe settings and resets them on refresh", async () => {
+    let requestBody: Record<string, unknown> | undefined;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/analyze/stream")) {
+        requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return createStreamingAnalysisResponse();
+      }
+      if (!url.includes("/api/v1/models/introspection")) throw new Error(`Unexpected fetch URL: ${url}`);
+      const graph = makeArchitectureGraphFixture();
+      return new Response(JSON.stringify({ success: true, snapshot: {
+        ...makeSnapshotBeforeFixture(), introspection_level: "full",
+        architecture_graph: { ...graph, summary: { ...graph.summary, attention_heads: 2 } },
+      } }), { status: 200 });
+    };
+    render(
+      <LanguageProvider initialLanguage="en" initialDictionary={en}>
+        <ModelIntrospectionMechanismProvider><ModelIntrospectionDashboard /></ModelIntrospectionMechanismProvider>
+      </LanguageProvider>,
+    );
+    const layer = await screen.findByLabelText("Layer") as HTMLSelectElement;
+    const head = screen.getByLabelText("Attention head") as HTMLSelectElement;
+    const token = screen.getByLabelText("Response token position (from 0)") as HTMLInputElement;
+    fireEvent.change(layer, { target: { value: "2" } });
+    fireEvent.change(head, { target: { value: "1" } });
+    fireEvent.change(token, { target: { value: "1.5" } });
+    assert.equal(token.value, "1");
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Test" } });
+    await startRun();
+    await waitFor(() => assert.ok(requestBody));
+    assert.equal(requestBody?.probe_layer, 2);
+    assert.equal(requestBody?.probe_head, 1);
+    assert.equal(requestBody?.target_output_token_index, 1);
+    await waitFor(() => assert.equal((screen.getByRole("button", { name: "Run analysis" }) as HTMLButtonElement).disabled, false));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh snapshot|Odśwież migawkę/i }));
+    await waitFor(() => assert.equal(layer.value, ""));
+    assert.equal(head.value, "");
+    assert.equal(token.value, "0");
+  });
+
   it("renders snapshot data and navigation links", async () => {
     render(
       <LanguageProvider initialLanguage="en" initialDictionary={en}>

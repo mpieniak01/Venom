@@ -279,3 +279,33 @@ async def test_build_saliency_payload_uses_requested_target_token_when_probe_mis
 
     assert payload["target_output_token_index"] == 0
     assert payload["target_output_token"] == "Słońce"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["attention", "logits"])
+async def test_saliency_proxy_preserves_actual_target(monkeypatch, mode):
+    async def probe(**kwargs):
+        return {
+            "status": "ok",
+            "probe": {
+                "target_output_token_index": 3,
+                "target_output_token": "▁actual",
+                "target_output_token_id": 42,
+                "target_selection_mode": "explicit",
+                "layers": [
+                    {
+                        "attention_top": [{"token": "a", "token_index": 0, "score": 1}],
+                        "logits_top": [{"token": "a", "token_index": 0, "score": 1}],
+                    }
+                ],
+            },
+        }
+
+    monkeypatch.setattr(service, "run_model_introspection_probe", probe)
+    fn = getattr(service, f"_build_saliency_proxy_from_{mode}")
+    result = await fn(
+        prompt="q", runtime_label=None, diagnostics={}, requested_target_token="first"
+    )
+    assert result["target_output_token_index"] == 3
+    assert result["target_output_token"] == "actual"
+    assert result["target_output_token_id"] == 42

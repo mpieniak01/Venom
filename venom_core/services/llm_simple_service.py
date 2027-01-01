@@ -485,6 +485,8 @@ def _build_payload(
         "messages": messages,
         "stream": stream,
     }
+    if request._introspection_exact_model and is_multi_runtime(runtime.provider):
+        payload["require_exact_model"] = True
     if stream and (
         runtime.provider in {"ollama", "vllm", "openai", "onnx"}
         or is_multi_runtime(runtime.provider)
@@ -771,6 +773,18 @@ def _build_llm_http_error(
             f"{exc.response.status_code if exc.response else 'HTTP'}"
         ),
     }
+    if exc.response is not None and exc.response.status_code == 503:
+        try:
+            body = json.loads(response_text)
+        except (ValueError, TypeError):
+            body = None
+        if isinstance(body, dict):
+            detail = body.get("detail") or body.get("error") or body.get("message")
+            if isinstance(detail, dict):
+                detail = detail.get("message") or detail.get("code")
+            if detail == "runtime_identity_changed":
+                error_message = detail
+                error_payload = {"code": detail, "message": detail}
     return error_message, error_details, error_payload
 
 
@@ -846,6 +860,10 @@ def _emit_connection_error_and_mark_failed(
 def _emit_internal_error_and_mark_failed(
     *, exc: Exception, runtime, request_id: UUID, stream_start: float
 ) -> str:
+    identity_error = (
+        isinstance(exc, llm_simple_transport.UpstreamStreamError)
+        and str(exc) == "runtime_identity_changed"
+    )
     _record_simple_error(
         request_id,
         error_code="internal_error",
@@ -866,8 +884,10 @@ def _emit_internal_error_and_mark_failed(
         error_code="internal_error",
     )
     error_payload = {
-        "code": "internal_error",
-        "message": f"Nieoczekiwany błąd: {exc}",
+        "code": "runtime_identity_changed" if identity_error else "internal_error",
+        "message": "runtime_identity_changed"
+        if identity_error
+        else f"Nieoczekiwany błąd: {exc}",
     }
     return f"event: error\ndata: {json.dumps(error_payload)}\n\n"
 

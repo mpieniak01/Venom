@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    probe_run_context,
     resolve_probe_layers,
     run_model_introspection_probe,
 )
@@ -299,10 +300,13 @@ async def _retry_native_attention_payload(
     runtime_label: str | None,
     diagnostics: dict[str, Any],
 ) -> dict[str, Any] | None:
+    context = probe_run_context.get()
+    selected_layer = context.selected_layer if context is not None else None
+    layers_to_retry = [selected_layer] if selected_layer is not None else []
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="attention",
-        layer_selection=[],
+        layer_selection=layers_to_retry,
         top_k=_ATTENTION_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -316,7 +320,7 @@ async def _retry_native_attention_payload(
         return None
     retry_diagnostics = dict(diagnostics)
     retry_diagnostics["native_retry"] = True
-    retry_diagnostics["native_retry_layer_selection"] = []
+    retry_diagnostics["native_retry_layer_selection"] = layers_to_retry
     return _build_native_attention_payload(
         runtime_label=runtime_label,
         diagnostics=retry_diagnostics,

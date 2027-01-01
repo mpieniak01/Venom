@@ -586,7 +586,9 @@ class MultiRuntimeDaemon:
         (
             self._effective_precision_mode,
             self._effective_config_reason,
-        ) = self._resolve_effective_precision_mode(self._active_runtime_config)
+        ) = self._resolve_effective_precision_mode(
+            self._active_runtime_config, self._target_engine
+        )
         logger.info("Target model loaded: %s", self._target_id)
 
     def soft_reload(self) -> str:
@@ -792,7 +794,9 @@ class MultiRuntimeDaemon:
         (
             self._effective_precision_mode,
             self._effective_config_reason,
-        ) = self._resolve_effective_precision_mode(self._active_runtime_config)
+        ) = self._resolve_effective_precision_mode(
+            self._active_runtime_config, self._target_engine
+        )
 
         return reload_signal
 
@@ -980,30 +984,42 @@ class MultiRuntimeDaemon:
     ) -> tuple[bool, Optional[str]]:
         if engine is None:
             return False, "model_not_loaded"
+        model = getattr(engine, "model", None)
+        active_quantized = bool(
+            active.quantization_backend == "bitsandbytes"
+            and active.precision in {"int4", "int8"}
+            and getattr(model, f"is_loaded_in_{active.precision[3:]}bit", False)
+        )
         if (
             staged.precision in {"int4", "int8"}
             and staged.quantization_backend == "bitsandbytes"
         ):
-            if (
-                active.precision in {"int4", "int8"}
-                and active.quantization_backend == "bitsandbytes"
-            ):
+            if active_quantized and active.precision == staged.precision:
                 return True, None
             return False, "requested_int_quantization_not_active"
+        if active_quantized:
+            return True, None
         if (
             active.precision in {"int4", "int8"}
             and active.quantization_backend == "bitsandbytes"
         ):
-            return True, None
+            return False, "requested_int_quantization_not_active"
         return False, "no_quantization_requested"
 
     @staticmethod
     def _resolve_effective_precision_mode(
         active: DaemonParams,
+        engine: Optional[MultiRuntimeEngine] = None,
     ) -> tuple[str, Optional[str]]:
         precision = str(active.precision or "auto").lower().strip()
         qbackend = str(active.quantization_backend or "").lower().strip()
         if precision in {"int4", "int8"} and qbackend == "bitsandbytes":
+            if engine is None or not getattr(
+                getattr(engine, "model", None),
+                f"is_loaded_in_{precision[3:]}bit",
+                False,
+            ):
+                return ("unknown", "requested_int_quantization_not_active")
             return (f"{precision}_bnb", None)
         if precision == "auto":
             return ("framework_default", "auto_precision_selected")

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bot, ChevronDown, CircleStop, Ellipsis, Gauge, Joystick as StickIcon,
-  Maximize, Minimize, Move, Wifi, WifiOff,
+  Maximize, Minimize, Move, Wifi, WifiOff, Zap,
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import { Joystick } from "./joystick";
@@ -12,16 +12,19 @@ const labels = {
   pl: {
     online: "Połączono", offline: "Brak połączenia", battery: "Bateria", more: "Więcej", functions: "Funkcje",
     center: "Dotknij środka, aby zatrzymać", expand: "Pełny ekran", exit: "Zwiń", control: "Sterowanie", arrows: "Strzałki",
+    fresh: "aktualna", low: "niski poziom", critical: "krytyczny poziom", charging: "ładowanie", stale: "dane nieaktualne", missing: "brak danych",
     speed: "Limit prędkości", levels: ["Wolno", "Normalnie", "Szybko"], actions: "Szybkie akcje",
   },
   en: {
     online: "Connected", offline: "Disconnected", battery: "Battery", more: "More", functions: "Functions",
     center: "Tap the centre to stop", expand: "Full screen", exit: "Collapse", control: "Controls", arrows: "Arrows",
+    fresh: "current", low: "low", critical: "critical", charging: "charging", stale: "outdated", missing: "unavailable",
     speed: "Speed limit", levels: ["Slow", "Normal", "Fast"], actions: "Quick actions",
   },
   de: {
     online: "Verbunden", offline: "Getrennt", battery: "Akku", more: "Mehr", functions: "Funktionen",
     center: "Zum Stoppen die Mitte antippen", expand: "Vollbild", exit: "Verkleinern", control: "Steuerung", arrows: "Pfeile",
+    fresh: "aktuell", low: "niedrig", critical: "kritisch", charging: "lädt", stale: "veraltet", missing: "nicht verfügbar",
     speed: "Tempolimit", levels: ["Langsam", "Normal", "Schnell"], actions: "Schnellaktionen",
   },
 };
@@ -31,17 +34,20 @@ export interface RobotPilotProps {
   device?: ReactNode;
   connected: boolean;
   battery: number | null;
+  batteryStatus?: { charging?: boolean; stale?: boolean };
+  batteryThresholds?: { low: number; critical: number };
   status: ReactNode;
   headerActions?: ReactNode;
   tabs: readonly { id: string; label: string; icon: ReactNode }[];
   activeTab: string;
   onTab: (id: string) => void;
-  camera: ReactNode;
+  camera: ReactNode | ((batteryOverlay: ReactNode) => ReactNode);
   cameraTools?: ReactNode;
   showCamera?: boolean;
   joystickEnabled: boolean;
   onStick: (x: number, y: number) => void;
   arrows: ReactNode;
+  arrowsHaveStop?: boolean;
   onStop: () => void;
   stopDisabled?: boolean;
   adjustment: ReactNode;
@@ -80,22 +86,37 @@ function PilotTabs({ tabs, activeTab, onTab }: Pick<RobotPilotProps, "tabs" | "a
   );
 }
 
-function RobotStatus({ connected, battery }: Pick<RobotPilotProps, "connected" | "battery">) {
+export type RobotPilotBatteryProps = Pick<RobotPilotProps, "battery" | "batteryStatus" | "batteryThresholds"> & { overlay?: boolean };
+
+export function RobotPilotBattery({ battery, batteryStatus, batteryThresholds, overlay = false }: RobotPilotBatteryProps) {
+  const { language } = useLanguage();
+  const t = labels[language];
+  const value = battery !== null && Number.isFinite(battery) && battery >= 0 && battery <= 100
+    ? Math.round(battery) : null;
+  const low = batteryThresholds?.low ?? 20;
+  const critical = batteryThresholds?.critical ?? 10;
+  const state = value === null ? "missing" : batteryStatus?.stale ? "stale"
+    : batteryStatus?.charging ? "charging" : value <= critical ? "critical" : value <= low ? "low" : "fresh";
+  const text = value === null ? "—" : value + "%";
+  const description = `${t.battery}: ${text} · ${t[state]}`;
+  return <span className={overlay ? "rp-power rp-power-overlay" : "rp-power"} data-robot-battery="" data-battery-state={state}
+    role="img" title={description} aria-label={description}>
+    <span className="rp-battery" aria-hidden><span style={{ width: (value ?? 0) + "%" }} /></span>
+    {text}{state === "charging" && <Zap size={12} aria-hidden />}
+    {state === "stale" && <span className="rp-power-note" aria-hidden> · {overlay ? t.stale : "!"}</span>}
+  </span>;
+}
+
+function RobotStatus({ connected, battery, batteryStatus, batteryThresholds }: Pick<RobotPilotProps, "connected" | "battery" | "batteryStatus" | "batteryThresholds">) {
   const { language } = useLanguage();
   const t = labels[language];
   const connection = connected ? t.online : t.offline;
-  const value = battery !== null && Number.isFinite(battery) && battery >= 0 && battery <= 100
-    ? Math.round(battery) : null;
   return <>
     <span className="rp-wifi" data-online={connected} title={connection}>
       {connected ? <Wifi size={16} /> : <WifiOff size={16} />}
       <span>{connection}</span>
     </span>
-    <span className="rp-power" data-low={value !== null && value <= 20} title={t.battery}>
-      <span className="sr-only">{t.battery}</span>
-      <span className="rp-battery"><span style={{ width: (value ?? 0) + "%" }} /></span>
-      {value === null ? "—" : value + "%"}
-    </span>
+    <RobotPilotBattery battery={battery} batteryStatus={batteryStatus} batteryThresholds={batteryThresholds} />
   </>;
 }
 
@@ -114,6 +135,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
   const [expanded, setExpanded] = useState(false);
   const [options, setOptions] = useState(false);
   const [analog, setAnalog] = useState(true);
+  const [stickActive, setStickActive] = useState(false);
   const [level, setLevel] = useState(1);
   const cancel = useRef(() => {});
   const pilot = props.activeTab === "pilot";
@@ -138,7 +160,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
   }, [onStop, stopDisabled]);
 
   const stopButton = (
-    <button type="button" className="rp-stop" aria-keyshortcuts="Escape" disabled={stopDisabled} onClick={stop}>
+    <button type="button" className="rp-stop" aria-keyshortcuts="Escape" disabled={stopDisabled} onPointerDown={event => event.preventDefault()} onClick={stop}>
       <CircleStop size={24} strokeWidth={2.6} /> STOP <kbd>Esc</kbd>
     </button>
   );
@@ -152,7 +174,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
           aria-label={props.title + " · " + t.more} aria-expanded={options}
           onClick={() => { cancel.current(); setOptions(!options); }}><ChevronDown size={18} /></button>}
         {props.device}
-        <RobotStatus connected={props.connected} battery={props.battery} />
+        <RobotStatus connected={props.connected} battery={props.battery} batteryStatus={props.batteryStatus} batteryThresholds={props.batteryThresholds} />
         {(!compact || !pilot) && <div className="rp-status">{props.status}</div>}
         <div className="rp-header-actions">{props.headerActions}</div>
         <button className="rp-expand" type="button" aria-label={expanded ? t.exit : t.expand}
@@ -167,7 +189,9 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
       {props.message}
       <div className="rp-grid" data-side={props.showCamera || pilot}>
         <div className="rp-camera rp-card" hidden={!pilot && !props.showCamera}>
-          {props.camera}
+          {typeof props.camera === "function"
+            ? props.camera(<RobotPilotBattery overlay battery={props.battery} batteryStatus={props.batteryStatus} batteryThresholds={props.batteryThresholds} />)
+            : <div className="rp-camera-frame">{props.camera}<RobotPilotBattery overlay battery={props.battery} batteryStatus={props.batteryStatus} batteryThresholds={props.batteryThresholds} /></div>}
           {props.cameraTools && <div className="rp-tools">{props.cameraTools}</div>}
         </div>
         <div className="rp-card rp-control" hidden={!pilot}>
@@ -184,9 +208,9 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
           {analog ? <>
             <div className="rp-well" data-moving={props.moving}>
               <Joystick enabled={pilot && props.joystickEnabled} speed={(level + 1) / 3}
-                label={"Joystick · " + t.control + (props.joystickEnabled && !stopDisabled ? " · " + t.center : "")}
-                onCenter={props.joystickEnabled && !stopDisabled ? stop : undefined}
-                onStick={props.onStick} cancelRef={cancel} />
+                label={"Joystick · " + t.control + " · STOP" + (pilot && !stopDisabled ? " · " + t.center : "")}
+                onCenter={pilot && !stopDisabled ? stop : undefined}
+                onStick={props.onStick} onActiveChange={setStickActive} cancelRef={cancel} />
             </div>
             {!props.joystickEnabled && props.joystickHint && <p className="rp-hint">{props.joystickHint}</p>}
             <div className="rp-speed-label"><Gauge size={16} />{t.speed}</div>
@@ -197,7 +221,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
               ))}
             </div>
           </> : <div className="rp-arrows">{props.arrows}</div>}
-          {pilot && stopButton}
+          {pilot && (analog ? stickActive : !props.arrowsHaveStop) && stopButton}
         </div>
         <div className="rp-detail" hidden={pilot}>{props.children}</div>
       </div>

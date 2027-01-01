@@ -44,6 +44,19 @@ describe("RobotPilot", () => {
     assert.deepEqual(calls.slice(2), [[0, 0]]);
   });
 
+  it("offers STOP during movement and does not resume a retired gesture", () => {
+    const { pointer, calls, stick } = fixture();
+    assert.match(stick.getAttribute("aria-label") ?? "", /STOP/);
+    pointer("pointerdown");
+    const stop = screen.getByRole("button", { name: /^STOP/ });
+    fireEvent.pointerDown(stop);
+    fireEvent.click(stop);
+    pointer("pointermove", 100, 0);
+    pointer("pointerup");
+    assert.deepEqual(calls, [[0, 2/3], [0, 0], "stop"]);
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+  });
+
   it("uses a tap on the resting knob for STOP, without starting a drive", () => {
     const { pointer, calls, stick } = fixture();
     pointer("pointerdown", 120, 110);
@@ -108,7 +121,7 @@ describe("RobotPilot", () => {
     fireEvent.click(screen.getByText("other"));
     update({ activeTab: "other", showCamera: true, battery: null });
     assert.equal(screen.getByTestId("feed"), camera);
-    assert.ok(screen.getByText("—"));
+    assert.ok(screen.getAllByText("—").length > 0);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "draft" } });
     fireEvent.click(screen.getByRole("button", { name: /^STOP/ }));
     update({ activeTab: "pilot" });
@@ -118,11 +131,81 @@ describe("RobotPilot", () => {
     assert.deepEqual(calls, [[0, 2/3], [0, 0], "other", "stop"]);
   });
 
+  it("keeps the single centre STOP when drive is locked and preserves arrow and tab fallbacks", () => {
+    const { update, stick, calls, pointer } = fixture();
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+    fireEvent.click(stick, { detail: 0 });
+    assert.deepEqual(calls, ["stop"]);
+    update({ joystickEnabled: false });
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+    assert.equal(stick.querySelector(".rp-center")?.textContent, "STOP");
+    assert.equal((stick as HTMLButtonElement).disabled, false);
+    pointer("pointerdown", 100, 100);
+    pointer("pointerup", 100, 100);
+    pointer("pointerdown", 100, 0);
+    pointer("pointerup", 100, 0);
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 100, 0);
+    pointer("pointerup", 100, 0);
+    fireEvent.keyDown(stick, { key: "ArrowUp" });
+    fireEvent.keyUp(stick, { key: "ArrowUp" });
+    assert.deepEqual(calls, ["stop", "stop"]);
+    update({ joystickEnabled: false, stopDisabled: true });
+    assert.equal((stick as HTMLButtonElement).disabled, true);
+    assert.equal(stick.querySelector(".rp-center")?.textContent, "STOP");
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+    fireEvent.click(stick, { detail: 0 });
+    assert.deepEqual(calls, ["stop", "stop"]);
+    update({ joystickEnabled: true });
+    fireEvent.click(screen.getByTitle("Strzałki"));
+    assert.ok(screen.getByRole("button", { name: /^STOP/ }));
+    update({ arrowsHaveStop: true });
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+    update({ arrowsHaveStop: true, joystickEnabled: false });
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+    update({ arrowsHaveStop: false, joystickEnabled: false });
+    assert.ok(screen.getByRole("button", { name: /^STOP/ }));
+    update({ activeTab: "other" });
+    assert.ok(screen.getByRole("button", { name: /^STOP/ }));
+  });
+
+  it("shows battery states in the camera slot and sticky header without inventing a measurement", () => {
+    const { update } = fixture();
+    const props = { camera: (overlay: React.ReactNode) => <div data-testid="camera-frame">{overlay}</div> };
+    update(props);
+    const frame = screen.getByTestId("camera-frame");
+    const overlay = () => frame.querySelector("[data-robot-battery]") as HTMLElement;
+    assert.equal(overlay().dataset.batteryState, "fresh");
+    assert.equal(overlay().textContent, "62%");
+    update({ ...props, battery: 20 });
+    assert.equal(overlay().dataset.batteryState, "low");
+    update({ ...props, battery: 10 });
+    assert.equal(overlay().dataset.batteryState, "critical");
+    update({ ...props, battery: 15, batteryStatus: { charging: true } });
+    assert.equal(overlay().dataset.batteryState, "charging");
+    update({ ...props, battery: 15, batteryStatus: { stale: true, charging: true } });
+    assert.equal(overlay().dataset.batteryState, "stale");
+    assert.match(overlay().textContent ?? "", /15%.*nieaktualne/);
+    update({ ...props, battery: Number.NaN });
+    assert.equal(overlay().dataset.batteryState, "missing");
+    assert.equal(overlay().textContent, "—");
+    assert.equal(overlay().getAttribute("role"), "img");
+    assert.match(overlay().getAttribute("aria-label") ?? "", /brak danych/);
+    update({ ...props, battery: null });
+    assert.equal(overlay().dataset.batteryState, "missing");
+    assert.equal(overlay().textContent, "—");
+    update({ ...props, battery: 35, batteryThresholds: { low: 40, critical: 30 }, activeTab: "other" });
+    assert.equal(overlay().dataset.batteryState, "low");
+    const headerBattery = document.querySelector(".rp-head [data-robot-battery]") as HTMLElement;
+    assert.equal(headerBattery.dataset.batteryState, "low");
+    assert.match(headerBattery.textContent ?? "", /35%/);
+  });
+
   it("does not resume after STOP or Escape until a fresh gesture", () => {
     const { pointer, calls, stick } = fixture();
     fireEvent.click(screen.getByText("Szybko"));
     pointer("pointerdown");
-    fireEvent.click(screen.getByRole("button", { name: /^STOP/ }));
+    fireEvent.click(stick, { detail: 0 });
     pointer("pointermove", 0, 100);
     fireEvent.click(screen.getByText("Wolno"));
     fireEvent.keyDown(stick, { key: "ArrowLeft" });

@@ -30,21 +30,25 @@ interface JoystickProps {
   speed: number;
   label: string;
   onCenter?: () => void;
+  onActiveChange: (active: boolean) => void;
   onStick: (x: number, y: number) => void;
   cancelRef: React.RefObject<() => void>;
 }
 
-export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }: Readonly<JoystickProps>) {
+export function Joystick({ enabled, speed, label, onCenter, onActiveChange, onStick, cancelRef }: Readonly<JoystickProps>) {
   const gesture = useRef<Gesture | null>(null);
   const output = useRef(onStick);
+  const activeChange = useRef(onActiveChange);
   const [offset, setOffset] = useState<Vector>([0, 0]);
 
   useLayoutEffect(() => { output.current = onStick; }, [onStick]);
+  useLayoutEffect(() => { activeChange.current = onActiveChange; }, [onActiveChange]);
 
   function release() {
     const previous = gesture.current;
     if (!previous) return;
     gesture.current = null;
+    activeChange.current(false);
     setOffset([0, 0]);
     if ("key" in previous || !previous.centered) output.current(0, 0);
   }
@@ -64,6 +68,7 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
   }, [cancelRef, enabled, speed]);
 
   function move([x, y]: Vector) {
+    activeChange.current(true);
     setOffset([x, y]);
     output.current(x * speed, y * speed);
   }
@@ -83,6 +88,11 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
       if (!current.centered) release();
       return;
     }
+    if (!enabled) {
+      // When drive is locked, only a deliberate centre tap can stop.
+      release();
+      return;
+    }
     current.centered = false;
     move(vector);
   }
@@ -92,15 +102,17 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
   }
 
   return (
-    <button type="button" className="rp-joy" aria-label={label} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" disabled={!enabled}
+    <button type="button" className="rp-joy" aria-label={label}
+      aria-keyshortcuts={enabled ? "ArrowUp ArrowDown ArrowLeft ArrowRight Escape" : "Escape"}
+      data-drive-enabled={enabled} data-stop-enabled={Boolean(onCenter)} disabled={!enabled && !onCenter}
       onPointerDown={(event) => {
-        if (!enabled || gesture.current || event.button !== 0 || !event.isPrimary) return;
+        if ((!enabled && !onCenter) || gesture.current || event.button !== 0 || !event.isPrimary) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current = { pointer: event.pointerId, centered: true };
         track(event);
       }}
       onPointerMove={(event) => {
-        if (!enabled || !pointerGesture(event.pointerId)) return;
+        if (!pointerGesture(event.pointerId)) return;
         if (!(event.buttons & 1)) return release();
         track(event);
       }}
@@ -137,7 +149,7 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
       ))}
       <span className="rp-rim" />
       <span className="rp-knob" style={{ translate: offset[0] * 81 + "% " + -offset[1] * 81 + "%" }}>
-        {onCenter && !offset[0] && !offset[1]
+        {!offset[0] && !offset[1]
           ? <span className="rp-center" aria-hidden><Square fill="currentColor" />STOP</span>
           : <span className="rp-grip" />}
       </span>

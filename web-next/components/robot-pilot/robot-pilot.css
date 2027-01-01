@@ -38,7 +38,7 @@
     align-items: center;
     gap: 9px;
   }
-  &:not([data-tab="pilot"]) .rp-head {
+  .rp-head {
     position: sticky; top: 0; z-index: 20;
     background: var(--bg-panel); border-bottom: 1px solid var(--rp-line); padding-block: 5px;
   }
@@ -68,7 +68,9 @@
     }
     span { display: block; height: 100%; background: var(--rp-green); border-radius: 2px; }
   }
-  .rp-power[data-low="true"] { color: var(--tone-danger-text); & .rp-battery span { background: currentColor; } }
+  .rp-power[data-battery-state="low"] { color: var(--tone-warning-text); & .rp-battery span { background: currentColor; } }
+  .rp-power[data-battery-state="critical"] { color: var(--tone-danger-text); & .rp-battery span { background: currentColor; } }
+  .rp-power[data-battery-state="stale"], .rp-power[data-battery-state="missing"] { color: var(--text-secondary); & .rp-battery span { background: currentColor; } }
   .rp-status { border-left: 1px solid var(--rp-line); padding-left: 14px; font-size: 13px; }
   .rp-header-actions { margin-left: auto; flex-wrap: wrap; }
   .rp-expand, :where(.rp-header-actions, .rp-tools, .rp-acts, .rp-adjust) button {
@@ -100,6 +102,7 @@
     border-radius: 21px; box-shadow: 0 10px 24px #0002;
   }
   .rp-camera { overflow: clip; position: relative; }
+  .rp-camera-frame { position: relative; }
   .rp-tools { min-height: 72px; padding: 8px 16px; flex-wrap: wrap; }
   .rp-detail { min-width: 0; }
   &:not([data-tab="pilot"]) .rp-grid[data-side="true"] {
@@ -157,6 +160,26 @@
     &:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
   }
   :is(.rp-stop, .rp-joy):disabled { opacity: .63; cursor: not-allowed; }
+}
+
+/* Also used by the standalone camera preview, outside the pilot root. */
+[data-robot-battery].rp-power-overlay {
+  display: flex; align-items: center; position: absolute; top: 12px; right: 12px;
+  z-index: 2; pointer-events: none; gap: 5px; padding: 5px 8px;
+  max-width: calc(100% - 24px); white-space: nowrap;
+  border: 1px solid #ffffff38; border-radius: 9px; color: #fff;
+  background: #101520c9; font: 650 12px/1.2 var(--font-mono, monospace);
+  .rp-power-note { overflow: hidden; text-overflow: ellipsis; }
+  .rp-battery, svg { flex: none; }
+  .rp-battery {
+    position: relative; width: 21px; height: 12px; border: 1.5px solid currentColor;
+    border-radius: 4px; padding: 2px; margin-right: 2px;
+    &::after { content: ""; position: absolute; right: -4px; top: 2px; width: 2px; height: 6px; border-radius: 0 2px 2px 0; background: currentColor; }
+    span { display: block; height: 100%; background: #43eac0; border-radius: 2px; }
+  }
+  &[data-battery-state="low"] { color: #ffe083; & .rp-battery span { background: currentColor; } }
+  &[data-battery-state="critical"] { color: #ff9aab; & .rp-battery span { background: currentColor; } }
+  &[data-battery-state="stale"], &[data-battery-state="missing"] { color: #e2e8f0; & .rp-battery span { background: currentColor; } }
 }
 
 /* Keep field styling local to the two robot consoles. */
@@ -280,6 +303,15 @@
 .rp-joy > span { pointer-events: none; }
 .rp-dir svg { margin-inline: auto; width: 14%; height: auto; max-width: 24px; }
 .rp-knob { display: flex; align-items: center; }
+.rp-knob:has(.rp-center) {
+  background: radial-gradient(circle at 43% 17%, #70344b, #412237 56%, #27162a 80%);
+  box-shadow: 0 8px 18px #000b, inset 0 2px 3px #ffffff38, inset 0 -3px 4px #160c1b,
+    0 0 0 3px #211626, 0 0 0 5px #f2738a, 0 0 16px #f2738a55;
+}
+.rp-joy[data-stop-enabled="false"] .rp-knob:has(.rp-center) {
+  box-shadow: 0 8px 18px #0008, inset 0 2px 3px #ffffff24, 0 0 0 3px #211626, 0 0 0 5px #99566a;
+}
+.rp-joy[data-drive-enabled="false"] .rp-dir { opacity: .5; }
 .rp-well[data-moving="true"] .rp-ticks { background: repeating-conic-gradient(#42fbd4 0 .85deg, transparent .9deg 5deg); }
 
 @media (width < 64rem) {

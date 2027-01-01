@@ -13,6 +13,13 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from venom_core.services.vision_spatial_context import (
+    ROOM_FORMS,
+    SpatialQuestion,
+    parse_spatial_question,
+    spatial_reply,
+)
+
 if TYPE_CHECKING:
     from venom_core.services.conversation_providers import ConversationContext
 
@@ -22,6 +29,11 @@ _MESSAGES = {
         "Nie mogę teraz odczytać pamięci Venom Vision.",
         "I cannot read Venom Vision memory right now.",
         "Ich kann gerade nicht auf den Speicher von Venom Vision zugreifen.",
+    ),
+    "memory_missing": (
+        "Brak dostępnych zapisów katalogu przedmiotów Vision. Nie mam potwierdzonej obserwacji ani pozycji.",
+        "No Vision object catalogue records are available. I have no confirmed observation or position.",
+        "Keine Einträge im Vision-Objektkatalog verfügbar. Beobachtung und Position sind unbestätigt.",
     ),
     "denied": (
         "Dostęp do pamięci Vision wymaga zaufanego panelu operatora.",
@@ -47,6 +59,11 @@ _MESSAGES = {
         "Brak potwierdzonej obserwacji.",
         "No confirmed observation.",
         "Keine bestätigte Beobachtung.",
+    ),
+    "history_unavailable": (
+        "Historia obserwacji jest niedostępna. Obecne miejsce nie jest potwierdzone.",
+        "Observation history is unavailable. Current location is unconfirmed.",
+        "Die Beobachtungshistorie ist nicht verfügbar. Der aktuelle Ort ist nicht bestätigt.",
     ),
     "confirmed": (
         "Ostatnie potwierdzenie — {timestamp}{place}.",
@@ -114,19 +131,6 @@ def _message(language: str, key: str, **values: str) -> str:
     return _MESSAGES[key][index].format(**values)
 
 
-_ROOMS = {
-    "salonie": "salon",
-    "sypialni": "sypialnia",
-    "kuchni": "kuchnia",
-    "łazience": "łazienka",
-    "przedpokoju": "przedpokój",
-    "pokoju": "pokój",
-    "gabinecie": "gabinet",
-    "biurze": "biuro",
-    "garażu": "garaż",
-    "jadalni": "jadalnia",
-    "korytarzu": "korytarz",
-}
 # An unqualified "where is..." must not claim arbitrary places, files or people.
 # Quoting a label or addressing Vision explicitly supports custom catalog names.
 _OBJECTS = frozenset(
@@ -151,7 +155,7 @@ _MODIFIERS = frozenset(
     "czarny biały niebieski czerwony".split()
 )
 _ORDINALS = {"pierwszy": 1, "drugi": 2, "trzeci": 3}
-_LIMIT = 8
+MAX_CHAT_MEMORY_ROWS = 8
 _TTL = 300
 
 
@@ -190,8 +194,8 @@ def _named_question(phrase: str, explicit: bool) -> _Query | None:
     if not label or len(label) > 96:
         return None
     if question == "co jest w":
-        if explicit or quoted or label in _ROOMS:
-            return _Query("room", _ROOMS.get(label, label))
+        if explicit or quoted or label in ROOM_FORMS:
+            return _Query("room", ROOM_FORMS.get(label, label))
         return None
     name = label if explicit or quoted else _object_label(label)
     if name:
@@ -199,13 +203,16 @@ def _named_question(phrase: str, explicit: bool) -> _Query | None:
     return None
 
 
-def _parse(text: str) -> _Query | None:
+def _parse(text: str) -> _Query | SpatialQuestion | None:
     if len(text) > 200:
         return None
     phrase = " ".join(text.casefold().split()).rstrip("?.")
     prefix = re.match(r"^(?:/vision|(?:venom )?vision)[,:]? ", phrase)
     if prefix:
         phrase = phrase[prefix.end() :]
+    spatial = parse_spatial_question(phrase, explicit=prefix is not None)
+    if spatial:
+        return spatial
     if phrase in _ORDINALS:
         return _Query("choice", str(_ORDINALS[phrase]))
     if re.fullmatch(r"[1-8]", phrase):
@@ -231,6 +238,7 @@ class _Record(BaseModel):
     status: Literal["catalog_only", "confirmed", "conflict", "recent"]
     memory_version: Literal[2] | None = None
     basis: Literal["catalog", "operator_observation"] | None = None
+    observation_history_status: Literal["available", "unavailable"] | None = None
     confirmed_at: int | None = Field(default=None, ge=0)
     capture_clock: Literal["session_relative"] | None = None
     captured_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -262,6 +270,8 @@ def _describe(row: _Record, language: str, *, when: bool = False) -> str:
 
 
 def _observation_details(row: _Record, language: str, *, when: bool) -> list[str]:
+    if row.observation_history_status == "unavailable":
+        return [_message(language, "history_unavailable")]
     decision_at = row.confirmed_at if row.memory_version else row.last_seen_at
     if row.status == "catalog_only" or not row.observation_id or decision_at is None:
         return [_message(language, "unobserved")]
@@ -349,8 +359,14 @@ class VisionConversationProvider:
 
     supports_direct = True
 
-    def __init__(self, read_memory: Callable[..., list[dict]]):
+    def __init__(
+        self,
+        read_memory: Callable[..., list[dict]],
+        *,
+        read_world_context: Callable[..., dict] | None = None,
+    ):
         self._read = read_memory
+        self._read_world_context = read_world_context
         self._references: dict[tuple[str, str, bool], _Reference] = {}
 
     def _previous(self, context: ConversationContext) -> _Reference | None:
@@ -365,8 +381,14 @@ class VisionConversationProvider:
 
     # The host invokes prepare as a coroutine on the same event loop.
     async def prepare(self, text: str, context: ConversationContext) -> None:  # NOSONAR
-        if not context.operator_access or not _parse(text):
-            self._references.pop(_scope(context), None)
+        key = _scope(context)
+        reference = self._references.get(key)
+        if (
+            not context.operator_access
+            or not _parse(text)
+            or (reference is not None and not reference.ids)
+        ):
+            self._references.pop(key, None)
 
     def accepts(self, text: str, context: ConversationContext) -> bool:
         query = _parse(text)
@@ -377,6 +399,14 @@ class VisionConversationProvider:
             return bool(ref and len(ref.ids) > 1)
         return True
 
+    def _pending(self, key: tuple[str, str, bool], when: bool) -> _Reference:
+        self._references.pop(key, None)
+        if len(self._references) >= 128:
+            self._references.pop(next(iter(self._references)))
+        pending = _Reference(time.monotonic(), (), when)
+        self._references[key] = pending
+        return pending
+
     async def handle(self, text: str, context: ConversationContext) -> str | None:
         query = _parse(text)
         if not query:
@@ -384,33 +414,57 @@ class VisionConversationProvider:
         if not context.operator_access:
             self._references.pop(_scope(context), None)
             return _message(context.language, "denied")
+        if isinstance(query, SpatialQuestion):
+            return await self._spatial(query, context)
         resolved = _resolve(query, self._previous(context))
         if isinstance(resolved, str):
             return _message(context.language, resolved)
         key = _scope(context)
         criteria, when = resolved
-        self._references.pop(key, None)
-        if len(self._references) >= 128:
-            self._references.pop(next(iter(self._references)))
         # A late read must never restore a reference after a newer/denied turn.
-        pending = _Reference(time.monotonic(), (), when)
-        self._references[key] = pending
+        pending = self._pending(key, when)
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(self._read, **criteria), 3
             )
-            rows = [_Record.model_validate(item) for item in result[: _LIMIT + 1]]
+            rows = [
+                _Record.model_validate(item)
+                for item in result[: MAX_CHAT_MEMORY_ROWS + 1]
+            ]
             if self._references.get(key) is not pending:
                 return _message(context.language, "unavailable")
             return self._reply(rows, key, criteria, when, context.language)
         except PermissionError:
             return _message(context.language, "denied")
+        except FileNotFoundError:
+            return _message(context.language, "memory_missing")
         except LookupError:
             if "room" in criteria:
                 return _message(context.language, "ambiguous_room")
             return _message(context.language, "unavailable")
         except Exception:
             # Neither module errors nor private paths may reach the chat or the model.
+            return _message(context.language, "unavailable")
+        finally:
+            if self._references.get(key) is pending:
+                self._references.pop(key)
+
+    async def _spatial(
+        self, query: SpatialQuestion, context: ConversationContext
+    ) -> str:
+        key = _scope(context)
+        pending = self._pending(key, False)
+        try:
+            reader = self._read_world_context
+            if reader is None:
+                return _message(context.language, "unavailable")
+            snapshot = await asyncio.wait_for(asyncio.to_thread(reader, limit=50), 3)
+            if self._references.get(key) is not pending:
+                return _message(context.language, "unavailable")
+            return spatial_reply(query, snapshot, context.language)
+        except PermissionError:
+            return _message(context.language, "denied")
+        except Exception:
             return _message(context.language, "unavailable")
         finally:
             if self._references.get(key) is pending:
@@ -432,7 +486,7 @@ class VisionConversationProvider:
             return _message(language, "unavailable")
         if not rows:
             return _message(language, "not_found")
-        if len(rows) > _LIMIT:
+        if len(rows) > MAX_CHAT_MEMORY_ROWS:
             return _message(language, "too_many")
         reply = (
             _choices(rows, language)
@@ -448,7 +502,7 @@ class VisionConversationProvider:
 def _room_reply(rows: list[_Record], language: str) -> str:
     if not rows:
         return _message(language, "empty_room")
-    lines = [f"- {_describe(row, language)}" for row in rows[:_LIMIT]]
-    if len(rows) > _LIMIT:
+    lines = [f"- {_describe(row, language)}" for row in rows[:MAX_CHAT_MEMORY_ROWS]]
+    if len(rows) > MAX_CHAT_MEMORY_ROWS:
         lines.append(_message(language, "more"))
     return "\n".join(lines)

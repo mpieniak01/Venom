@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import threading
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -106,11 +107,187 @@ def registry():
     assert not registry._prepared
 
 
-def ask(text, *, session="thread", operator=True, actor="chat"):
+def ask(text, *, session="thread", operator=True, actor="chat", language="pl"):
     turn = host.create_conversation_context(
-        actor, conversation_id=session, operator_access=operator, direct=True
+        actor,
+        conversation_id=session,
+        operator_access=operator,
+        direct=True,
+        language=language,
     )
     return host.handle_direct_conversation_turn(text, turn)
+
+
+@pytest.fixture
+def world_reader():
+    room = {"building_id": "home", "level_id": "ground", "room_id": "living"}
+    map_ref = {"map_id": "h40-floor", "revision": "v1", "sha256": "a" * 64}
+    source = {
+        "source_id": "xiaomi",
+        "name": "Xiaomi C500 Pro",
+        "availability": "unknown",
+        "synchronization": "unknown",
+        "world_pose_available": False,
+    }
+    calibration = {
+        "room": room,
+        "source_id": "xiaomi",
+        "plane_id": "floor",
+        "natural_error_cm": 3.61,
+        "calibration_status": "validated",
+        "projection_status": "local",
+        "created_at": "2026-12-30T12:34:56+00:00",
+        "map_position_available": False,
+        "world_pose_available": False,
+        "fusion_allowed": False,
+        "position_error_bound_m": None,
+    }
+    return Mock(
+        return_value={
+            "schema_version": 1,
+            "basis": "stored_evidence",
+            "status": "complete",
+            "truncated": [],
+            "active_map": map_ref,
+            "maps": [
+                {**map_ref, "status": "pending"},
+                {**map_ref, "map_id": "quest-room", "status": "validated"},
+            ],
+            "rooms": [{**room, "name": "Salon"}],
+            "sources": [source, {**source, "source_id": "usb", "name": "USB RGB-D"}],
+            "calibrations": [calibration],
+            "world_fusion_available": False,
+            "private_path": "/home/private/dataset",
+        }
+    )
+
+
+async def test_spatial_provider_replies_only_from_stored_evidence(
+    registry, world_reader
+):
+    objects = Mock(return_value=[])
+    await registry.register(
+        "vision", VisionConversationProvider(objects, read_world_context=world_reader)
+    )
+    reply = await ask("Jaki jest stan mapy mieszkania?")
+    assert "h40-floor / v1 — oczekuje na kwalifikację (aktywna)" in reply
+    assert "quest-room / v1 — zwalidowana" in reply
+    assert "Brak potwierdzonego pomiaru wspólnej pozycji" in reply
+    assert "/home/private" not in reply and "a" * 64 not in reply
+    sources = await ask("Jakie kamery są dostępne?")
+    assert "Xiaomi C500 Pro" in sources and "USB RGB-D" in sources
+    assert (
+        "Aktualna dostępność, widoczność i synchronizacja źródeł są niepotwierdzone"
+        in sources
+    )
+    visible = await ask("Które kamery widzą salon?")
+    assert "zapisaną lokalną kalibracją" in visible and "Xiaomi C500 Pro" in visible
+    assert "USB RGB-D" not in visible and "widoczność" in visible
+    calibration = await ask("Vision, stan kalibracji")
+    assert (
+        "Xiaomi C500 Pro / Salon / floor — błąd kontroli naturalnej 3.61 cm"
+        in calibration
+    )
+    assert "wspólnej pozycji" in calibration
+    assert "zapisano profil 30.12.2026 12:34 UTC" in calibration
+    assert "Czas ujęcia kalibracyjnego nie jest potwierdzony" in calibration
+    assert world_reader.call_args_list == [call(limit=50)] * 4
+    objects.assert_not_called()
+    assert await ask("Włącz kamerę") is None
+    assert await ask("Jaka jest mapa Europy?") is None
+
+
+@pytest.mark.parametrize(
+    "name, question",
+    [
+        ("Garaż", "Co widzi Vision w garażu?"),
+        ("Biuro", "Co widzi Vision w biurze?"),
+        ("Jadalnia", "Co widzi Vision w jadalni?"),
+        ("Salon /  kuchnia", "Vision, visibility Salon / kuchnia"),
+    ],
+)
+async def test_spatial_visibility_matches_original_room_name(
+    registry, world_reader, name, question
+):
+    world_reader.return_value["rooms"][0]["name"] = name
+    # A display label may collide after punctuation removal.
+    if "/" in name:
+        world_reader.return_value["rooms"].append(
+            {
+                "building_id": "home",
+                "level_id": "ground",
+                "room_id": "other",
+                "name": "Salon kuchnia",
+            }
+        )
+    await registry.register(
+        "vision", VisionConversationProvider(Mock(), read_world_context=world_reader)
+    )
+    reply = await ask(question)
+    assert "Xiaomi C500 Pro" in reply
+    assert "widoczność i synchronizacja źródeł są niepotwierdzone" in reply
+
+
+async def test_spatial_queries_in_orchestrator_and_unavailable_fallback(
+    registry, world_reader
+):
+    objects = Mock(return_value=[LAPTOP])
+    provider = VisionConversationProvider(objects, read_world_context=world_reader)
+    await registry.register("vision", provider)
+    assert "Laptop" in await ask(WHERE)
+    assert "Dostęp do pamięci" in await ask("Vision, mapy", operator=False)
+    world_reader.assert_not_called()
+    assert "O który" in await ask(WHEN)
+    assert "Laptop" in await ask(WHERE)
+    assert "Registered sources" in await ask("Vision, sources", language="en")
+    assert "O który" in await ask(WHEN)
+    turn = host.create_conversation_context("chat", operator_access=True, language="de")
+    text = "Vision, kalibrierung"
+    await registry.prepare(text, turn)
+    try:
+        assert registry.match(text, turn) == "vision"
+        assert (
+            "Fehler der natürlichen Kontrollmessung"
+            in await registry.handle_selected("vision", text, turn)
+        )
+    finally:
+        await registry.finish(turn)
+    fallback = VisionConversationProvider(objects)
+    assert "nicht auf den Speicher" in await fallback.handle(text, turn)
+    assert "nicht auf den Speicher" in await host.VisionUnavailable().handle(text, turn)
+
+
+async def test_spatial_partial_unknown_and_invalid_evidence(registry, world_reader):
+    payload = deepcopy(world_reader.return_value)
+    payload.update(
+        status="partial",
+        truncated=["objects"],
+        maps=[],
+        active_map=None,
+        calibrations=[],
+        sources=[],
+    )
+    world_reader.return_value = payload
+    await registry.register(
+        "vision", VisionConversationProvider(Mock(), read_world_context=world_reader)
+    )
+    assert "Brak potwierdzonej aktywnej mapy" in await ask("Vision, stan map")
+    assert "Brak dostępnych zapisów map" in await ask("Vision, stan map")
+    assert "Zapis jest niepełny" in await ask("Vision, źródła")
+    assert "Brak dostępnych zapisów źródeł" in await ask("Vision, źródła")
+    assert "Brak dostępnego potwierdzonego pomiaru" in await ask("Vision, kalibracja")
+    assert "Nie rozpoznaję jednoznacznie" in await ask("Vision, widoczność garaż")
+    assert "Brak dostępnego potwierdzonego pomiaru" in await ask(
+        "Vision, widoczność salon"
+    )
+    payload["active_map"] = {"map_id": "missing", "revision": "v1", "sha256": "b" * 64}
+    assert "status jest nieustalony" in await ask("Vision, stan map")
+    payload["world_fusion_available"] = True
+    assert "Nie mogę" in await ask("Vision, mapy")
+    world_reader.side_effect = PermissionError("private path")
+    assert "Dostęp do pamięci" in await ask("Vision, mapy")
+    world_reader.side_effect = OSError("private path")
+    assert "Nie mogę" in await ask("Vision, mapy")
 
 
 async def test_two_turns_read_again_and_distinguish_place_from_confirmation(registry):
@@ -428,3 +605,86 @@ async def test_invalid_relative_clock_fails_closed(registry, clock):
     reader = Mock(return_value=[{**CONFIRMED, "captured_ms": clock}])
     await registry.register("vision", VisionConversationProvider(reader))
     assert "Nie mogę" in await ask(WHERE)
+
+
+@pytest.mark.parametrize("operator", [False, True])
+async def test_late_spatial_read_cannot_disclose_after_intervening_turn(
+    registry, world_reader, operator
+):
+    entered = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def read(**kwargs):
+        loop.call_soon_threadsafe(entered.set)
+        release.wait(2)
+        return world_reader.return_value
+
+    await registry.register(
+        "vision",
+        VisionConversationProvider(
+            Mock(return_value=[LAPTOP]), read_world_context=read
+        ),
+    )
+    pending = asyncio.create_task(ask("Vision, mapy"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        reply = await ask(WHERE, operator=operator)
+        assert ("Laptop" if operator else "zaufanego") in reply
+    finally:
+        release.set()
+    answer = await pending
+    assert "Nie mogę" in answer and "h40-floor" not in answer
+    followup = await ask(WHEN)
+    assert ("Laptop" if operator else "O który") in followup
+
+
+async def test_late_spatial_read_cannot_disclose_after_unresolved_followup(
+    registry, world_reader
+):
+    entered = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def read(**kwargs):
+        loop.call_soon_threadsafe(entered.set)
+        release.wait(2)
+        return world_reader.return_value
+
+    await registry.register(
+        "vision",
+        VisionConversationProvider(Mock(), read_world_context=read),
+    )
+    pending = asyncio.create_task(ask("Vision, mapy"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        assert "O który" in await ask(WHEN)
+    finally:
+        release.set()
+    answer = await pending
+    assert "Nie mogę" in answer and "h40-floor" not in answer
+
+
+@pytest.mark.parametrize(
+    "language,expected",
+    [
+        ("pl", "Historia obserwacji jest niedostępna"),
+        ("en", "Observation history is unavailable"),
+        ("de", "Die Beobachtungshistorie ist nicht verfügbar"),
+    ],
+)
+async def test_v2_history_unavailable_preserves_catalog_and_explicit_uncertainty(
+    registry, language, expected
+):
+    row = {
+        **LAPTOP,
+        "memory_version": 2,
+        "basis": "catalog",
+        "observation_history_status": "unavailable",
+    }
+    await registry.register(
+        "vision", VisionConversationProvider(Mock(return_value=[row]))
+    )
+    answer = await ask(WHERE, language=language)
+    assert expected in answer and "Salon" in answer
+    assert "Teraz" not in answer

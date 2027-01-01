@@ -135,6 +135,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
   const [expanded, setExpanded] = useState(false);
   const [options, setOptions] = useState(false);
   const [analog, setAnalog] = useState(true);
+  const [stickActive, setStickActive] = useState(false);
   const [level, setLevel] = useState(1);
   const cancel = useRef(() => {});
   const pilot = props.activeTab === "pilot";
@@ -159,7 +160,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
   }, [onStop, stopDisabled]);
 
   const stopButton = (
-    <button type="button" className="rp-stop" aria-keyshortcuts="Escape" disabled={stopDisabled} onClick={stop}>
+    <button type="button" className="rp-stop" aria-keyshortcuts="Escape" disabled={stopDisabled} onPointerDown={event => event.preventDefault()} onClick={stop}>
       <CircleStop size={24} strokeWidth={2.6} /> STOP <kbd>Esc</kbd>
     </button>
   );
@@ -207,9 +208,9 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
           {analog ? <>
             <div className="rp-well" data-moving={props.moving}>
               <Joystick enabled={pilot && props.joystickEnabled} speed={(level + 1) / 3}
-                label={"Joystick · " + t.control + (pilot && !stopDisabled ? " · " + t.center : " · STOP")}
+                label={"Joystick · " + t.control + " · STOP" + (pilot && !stopDisabled ? " · " + t.center : "")}
                 onCenter={pilot && !stopDisabled ? stop : undefined}
-                onStick={props.onStick} cancelRef={cancel} />
+                onStick={props.onStick} onActiveChange={setStickActive} cancelRef={cancel} />
             </div>
             {!props.joystickEnabled && props.joystickHint && <p className="rp-hint">{props.joystickHint}</p>}
             <div className="rp-speed-label"><Gauge size={16} />{t.speed}</div>
@@ -220,7 +221,7 @@ export function RobotPilot(props: Readonly<RobotPilotProps>) {
               ))}
             </div>
           </> : <div className="rp-arrows">{props.arrows}</div>}
-          {pilot && !analog && !props.arrowsHaveStop && stopButton}
+          {pilot && (analog ? stickActive : !props.arrowsHaveStop) && stopButton}
         </div>
         <div className="rp-detail" hidden={pilot}>{props.children}</div>
       </div>

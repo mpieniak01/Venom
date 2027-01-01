@@ -44,6 +44,19 @@ describe("RobotPilot", () => {
     assert.deepEqual(calls.slice(2), [[0, 0]]);
   });
 
+  it("offers STOP during movement and does not resume a retired gesture", () => {
+    const { pointer, calls, stick } = fixture();
+    assert.match(stick.getAttribute("aria-label") ?? "", /STOP/);
+    pointer("pointerdown");
+    const stop = screen.getByRole("button", { name: /^STOP/ });
+    fireEvent.pointerDown(stop);
+    fireEvent.click(stop);
+    pointer("pointermove", 100, 0);
+    pointer("pointerup");
+    assert.deepEqual(calls, [[0, 2/3], [0, 0], "stop"]);
+    assert.equal(screen.queryByRole("button", { name: /^STOP/ }), null);
+  });
+
   it("uses a tap on the resting knob for STOP, without starting a drive", () => {
     const { pointer, calls, stick } = fixture();
     pointer("pointerdown", 120, 110);

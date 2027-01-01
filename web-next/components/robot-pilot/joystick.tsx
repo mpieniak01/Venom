@@ -30,21 +30,25 @@ interface JoystickProps {
   speed: number;
   label: string;
   onCenter?: () => void;
+  onActiveChange: (active: boolean) => void;
   onStick: (x: number, y: number) => void;
   cancelRef: React.RefObject<() => void>;
 }
 
-export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }: Readonly<JoystickProps>) {
+export function Joystick({ enabled, speed, label, onCenter, onActiveChange, onStick, cancelRef }: Readonly<JoystickProps>) {
   const gesture = useRef<Gesture | null>(null);
   const output = useRef(onStick);
+  const activeChange = useRef(onActiveChange);
   const [offset, setOffset] = useState<Vector>([0, 0]);
 
   useLayoutEffect(() => { output.current = onStick; }, [onStick]);
+  useLayoutEffect(() => { activeChange.current = onActiveChange; }, [onActiveChange]);
 
   function release() {
     const previous = gesture.current;
     if (!previous) return;
     gesture.current = null;
+    activeChange.current(false);
     setOffset([0, 0]);
     if ("key" in previous || !previous.centered) output.current(0, 0);
   }
@@ -64,6 +68,7 @@ export function Joystick({ enabled, speed, label, onCenter, onStick, cancelRef }
   }, [cancelRef, enabled, speed]);
 
   function move([x, y]: Vector) {
+    activeChange.current(true);
     setOffset([x, y]);
     output.current(x * speed, y * speed);
   }

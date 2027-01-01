@@ -27,6 +27,10 @@ from venom_core.services.model_introspection_logit_lens_service import (
 from venom_core.services.model_introspection_operator_trends_service import (
     record_operator_run,
 )
+from venom_core.services.model_introspection_probe_service import (
+    ProbeRunContext,
+    probe_run_context,
+)
 from venom_core.services.model_introspection_rag_focus_service import (
     build_rag_focus_payload,
 )
@@ -40,6 +44,7 @@ from venom_core.services.model_introspection_service import (
 from venom_core.services.runtime_dependencies import get_request_tracer
 from venom_core.services.runtime_switch_telemetry import emit_runtime_model_event
 from venom_core.utils.logger import get_logger
+from venom_core.utils.runtime_names import is_multi_runtime
 
 logger = get_logger(__name__)
 _ANALYSIS_STREAM_FAILED = "analysis stream failed"
@@ -2639,10 +2644,15 @@ def _resolve_ollama_logprobs_packet(
 ) -> dict[str, Any] | None:
     telemetry_raw = stream_payload.get("telemetry")
     telemetry_packets = telemetry_raw if isinstance(telemetry_raw, list) else []
-    for packet in telemetry_packets:
-        if isinstance(packet, dict) and str(packet.get("kind") or "") == "logprobs":
-            return packet
-    return None
+    content = [
+        item
+        for packet in telemetry_packets
+        if isinstance(packet, dict)
+        and packet.get("kind") == "logprobs"
+        and isinstance(packet.get("content"), list)
+        for item in packet["content"]
+    ]
+    return {"kind": "logprobs", "content": content} if content else None
 
 
 def _normalize_ollama_logprobs_tokens(
@@ -2671,13 +2681,20 @@ def _normalize_ollama_logprobs_token(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
     raw_logprob = item.get("logprob")
-    if not _valid_logprob(raw_logprob) or not item.get("token"):
+    if not _valid_logprob(raw_logprob) or (
+        not item.get("token") and not isinstance(item.get("token_id"), int)
+    ):
         return None
-    return {
+    result = {
         "token": str(item.get("token") or ""),
         "logprob": float(raw_logprob),
         "top_k": _normalize_ollama_logprobs_top_k(item.get("top_logprobs")),
     }
+    if isinstance(item.get("token_id"), int):
+        result["token_id"] = item["token_id"]
+    if isinstance(item.get("special_token"), bool):
+        result["special_token"] = item["special_token"]
+    return result
 
 
 def _normalize_ollama_logprobs_top_k(top_raw: Any) -> list[dict[str, Any]]:
@@ -3290,17 +3307,22 @@ async def _finalize_completed_analysis(
     )
     rag_profile = _build_rag_profile(rag_focus=rag_focus)
     logit_profile = _build_logit_profile(logit_lens=args.logit_lens)
-    architecture_graph = refreshed_snapshot.get("architecture_graph")
-    if not isinstance(architecture_graph, dict):
-        architecture_graph = args.snapshot.get("architecture_graph")
+    architecture_graph = args.snapshot.get("architecture_graph")
     hidden_state = args.hidden_state
-    mlp_activation = await _collect_mlp_activation_payload_safe(
-        prompt=args.prompt,
-        architecture_graph=architecture_graph
-        if isinstance(architecture_graph, dict)
-        else None,
-        settings=args.settings,
+    context = _make_probe_run_context(
+        args.runtime, args.stream_payload, architecture_graph
     )
+    context_token = probe_run_context.set(context)
+    try:
+        mlp_activation = await _collect_mlp_activation_payload_safe(
+            prompt=args.prompt,
+            architecture_graph=architecture_graph
+            if isinstance(architecture_graph, dict)
+            else None,
+            settings=args.settings,
+        )
+    finally:
+        probe_run_context.reset(context_token)
     analysis_capabilities = _build_analysis_capabilities_payload(
         hidden_state=hidden_state,
         attention=args.attention,
@@ -3484,16 +3506,120 @@ def _build_live_analysis_request(
     top_p: float | None,
     ollama_lite_mode: bool,
 ) -> SimpleChatRequest:
-    return SimpleChatRequest(
+    stream = None
+    if ollama_lite_mode:
+        stream = False
+    elif is_multi_runtime(runtime.get("provider")):
+        stream = True
+    request = SimpleChatRequest(
         content=prompt,
         model=runtime["model"],
+        expected_runtime_id=runtime.get("runtime_id"),
+        expected_config_hash=runtime.get("config_hash"),
         max_tokens=max_tokens,
         temperature=temperature,
         top_p=top_p,
-        stream=False if ollama_lite_mode else None,
-        logprobs=True if ollama_lite_mode else None,
-        top_logprobs=3 if ollama_lite_mode else None,
+        stream=stream,
+        logprobs=True
+        if ollama_lite_mode or is_multi_runtime(runtime.get("provider"))
+        else None,
+        top_logprobs=3
+        if ollama_lite_mode or is_multi_runtime(runtime.get("provider"))
+        else None,
     )
+    request._introspection_exact_model = True
+    return request
+
+
+def _make_probe_run_context(
+    runtime: dict[str, Any],
+    stream_payload: dict[str, Any],
+    architecture_graph: dict[str, Any] | None,
+) -> ProbeRunContext | None:
+    if not is_multi_runtime(runtime.get("provider")):
+        return None
+    generation = next(
+        (
+            packet
+            for packet in stream_payload.get("telemetry", [])
+            if isinstance(packet, dict) and packet.get("kind") == "generation"
+        ),
+        {},
+    )
+    model = str(generation.get("model") or runtime.get("model") or "")
+    expected = str(runtime.get("model") or "")
+    if model.lower() != expected.lower():
+        raise ValueError("runtime_identity_changed")
+    summary = (architecture_graph or {}).get("summary") or {}
+    options = stream_payload.get("probe_options") or {}
+    return ProbeRunContext(
+        model=model,
+        input_ids=generation.get("input_token_ids"),
+        output_ids=generation.get("output_token_ids"),
+        layer_count=summary.get("layer_count"),
+        selected_layer=options.get("probe_layer"),
+        selected_head=options.get("probe_head"),
+        target=options.get("target_output_token_index") or 0,
+    )
+
+
+def _generation_identity_changed(
+    runtime: dict[str, Any], payload: dict[str, Any]
+) -> bool:
+    try:
+        _make_probe_run_context(runtime, payload, None)
+    except ValueError as exc:
+        if str(exc) == "runtime_identity_changed":
+            return True
+        raise
+    return False
+
+
+def _is_identity_error(exc: Exception) -> bool:
+    return (
+        getattr(exc, "detail", None) == "runtime_identity_changed"
+        or str(exc) == "runtime_identity_changed"
+    )
+
+
+def _attach_generated_token_probabilities(
+    logit_lens: dict[str, Any], stream_payload: dict[str, Any]
+) -> None:
+    packet = _resolve_ollama_logprobs_packet(stream_payload)
+    if packet is None:
+        return
+    tokens = _normalize_ollama_logprobs_tokens(packet)
+    if not tokens:
+        return
+    logit_lens["token_probabilities"] = [
+        {
+            "token": item["token"],
+            "token_id": item.get("token_id"),
+            "special_token": item.get("special_token", False),
+            "probability": math.exp(item["logprob"]),
+            "alternatives": [
+                {"token": alt["token"], "probability": math.exp(alt["score"])}
+                for alt in item["top_k"]
+                if alt["token"] != item["token"]
+            ],
+        }
+        for item in tokens
+    ]
+    generation = next(
+        (
+            packet
+            for packet in stream_payload.get("telemetry", [])
+            if isinstance(packet, dict) and packet.get("kind") == "generation"
+        ),
+        {},
+    )
+    logit_lens["generation_model"] = generation.get("model")
+    logit_lens["token_probability_source"] = "generation_logprobs"
+    logit_lens["token_ids_match_generation"] = [
+        item.get("token_id") for item in tokens
+    ] == generation.get("output_token_ids")
+    logit_lens["output_tokens"] = [item["token"] for item in tokens]
+    logit_lens["raw_output_tokens"] = logit_lens["output_tokens"]
 
 
 async def _collect_probe_payloads(
@@ -3520,15 +3646,24 @@ async def _collect_probe_payloads(
             _collect_saliency_payload_safe(prompt=prompt, response_text=response_text),
         )
         return hidden_state, logit_lens, attention, saliency
-    hidden_state, logit_lens, attention, saliency = await asyncio.gather(
-        _collect_activation_path_payload_safe(
-            prompt=prompt,
-            architecture_graph=architecture_graph,
-        ),
-        _collect_logit_lens_payload_safe(prompt=prompt, response_text=response_text),
-        _collect_attention_payload_safe(prompt=prompt),
-        _collect_saliency_payload_safe(prompt=prompt, response_text=response_text),
-    )
+    context = _make_probe_run_context(runtime, stream_payload, architecture_graph)
+    context_token = probe_run_context.set(context)
+    try:
+        hidden_state, logit_lens, attention, saliency = await asyncio.gather(
+            _collect_activation_path_payload_safe(
+                prompt=prompt,
+                architecture_graph=architecture_graph,
+            ),
+            _collect_logit_lens_payload_safe(
+                prompt=prompt, response_text=response_text
+            ),
+            _collect_attention_payload_safe(prompt=prompt),
+            _collect_saliency_payload_safe(prompt=prompt, response_text=response_text),
+        )
+    finally:
+        probe_run_context.reset(context_token)
+    if context is not None:
+        _attach_generated_token_probabilities(logit_lens, stream_payload)
     return hidden_state, logit_lens, attention, saliency
 
 
@@ -3539,6 +3674,9 @@ async def stream_model_introspection_analysis(
     max_tokens: int | None = 128,
     temperature: float | None = 0.2,
     top_p: float | None = None,
+    probe_layer: int | None = None,
+    probe_head: int | None = None,
+    target_output_token_index: int | None = None,
     model_manager: Any = None,
     settings: Any = None,
 ) -> AsyncIterator[str]:
@@ -3586,7 +3724,12 @@ async def stream_model_introspection_analysis(
         if error_message is not None:
             yield _serialize_sse_event(
                 "error",
-                {"code": "analysis_stream_failed", "message": error_message},
+                {
+                    "code": "runtime_identity_changed"
+                    if _is_identity_error(exc)
+                    else "analysis_stream_failed",
+                    "message": error_message,
+                },
             )
         else:
             yield _serialize_sse_event(
@@ -3689,7 +3832,12 @@ async def stream_model_introspection_analysis(
         if error_message is not None:
             yield _serialize_sse_event(
                 "error",
-                {"code": "analysis_stream_failed", "message": error_message},
+                {
+                    "code": "runtime_identity_changed"
+                    if _is_identity_error(exc)
+                    else "analysis_stream_failed",
+                    "message": error_message,
+                },
             )
         yield _serialize_sse_event("analysis_done", done_payload)
         return
@@ -3704,6 +3852,31 @@ async def stream_model_introspection_analysis(
         "content_event_times_ms": content_event_times_ms,
         "telemetry": telemetry_packets,
     }
+    stream_payload["probe_options"] = {
+        "probe_layer": probe_layer,
+        "probe_head": probe_head,
+        "target_output_token_index": target_output_token_index,
+    }
+    if _generation_identity_changed(runtime, stream_payload):
+        error_message = "runtime_identity_changed"
+        yield _serialize_sse_event(
+            "error", {"code": error_message, "message": error_message}
+        )
+        yield _serialize_sse_event(
+            "analysis_done",
+            _build_failed_analysis_result(
+                prompt=prompt,
+                runtime=runtime,
+                events=events + ["error"],
+                chunk_count=chunk_count,
+                response_text=response_text,
+                request_ready_at_ms=request_ready_at_ms,
+                response_received_at_ms=response_received_at_ms,
+                elapsed_ms=stream_payload["response_done_at_ms"],
+                error_message=error_message,
+            ),
+        )
+        return
     hidden_state, logit_lens, attention, saliency = await _collect_probe_payloads(
         prompt=prompt,
         runtime=runtime,
@@ -3749,6 +3922,43 @@ async def stream_model_introspection_analysis(
     yield _serialize_sse_event("analysis_done", final_result)
 
 
+def _resolve_live_analysis_exception(
+    exc: Exception,
+    *,
+    prompt: str,
+    bootstrap: _LiveAnalysisBootstrap,
+    response_received_at_ms: float,
+) -> dict[str, Any] | None:
+    elapsed_ms = (time.perf_counter() - bootstrap.flow_started_at) * 1000.0
+    if _is_identity_error(exc):
+        result = _build_failed_analysis_result(
+            prompt=prompt,
+            runtime=bootstrap.runtime,
+            events=["error"],
+            chunk_count=0,
+            response_text="",
+            request_ready_at_ms=bootstrap.request_ready_at_ms,
+            response_received_at_ms=response_received_at_ms,
+            elapsed_ms=elapsed_ms,
+            error_message="runtime_identity_changed",
+        )
+    else:
+        degraded_details = _resolve_degraded_error_details(exc)
+        if degraded_details is None:
+            return None
+        error_code, detail = degraded_details
+        result = _build_degraded_mode_skipped_result(
+            prompt=prompt,
+            runtime=bootstrap.runtime,
+            request_ready_at_ms=bootstrap.request_ready_at_ms,
+            elapsed_ms=elapsed_ms,
+            error_code=error_code,
+            detail=detail,
+        )
+    result["snapshot"] = bootstrap.snapshot
+    return result
+
+
 async def analyze_model_with_optional_live_run(
     *,
     prompt: str,
@@ -3756,6 +3966,9 @@ async def analyze_model_with_optional_live_run(
     max_tokens: int | None = 128,
     temperature: float | None = 0.2,
     top_p: float | None = None,
+    probe_layer: int | None = None,
+    probe_head: int | None = None,
+    target_output_token_index: int | None = None,
     model_manager: Any = None,
     settings: Any = None,
 ) -> dict[str, Any]:
@@ -3789,42 +4002,28 @@ async def analyze_model_with_optional_live_run(
     try:
         response = await stream_simple_chat(request)
     except Exception as exc:
-        degraded_details = _resolve_degraded_error_details(exc)
-        if degraded_details is not None:
-            error_code, detail = degraded_details
-            elapsed_seconds = time.perf_counter() - flow_started_at
-            elapsed_ms = elapsed_seconds * 1000.0
-            skipped_result = _build_degraded_mode_skipped_result(
-                prompt=prompt,
-                runtime=runtime,
-                request_ready_at_ms=request_ready_at_ms,
-                elapsed_ms=elapsed_ms,
-                error_code=error_code,
-                detail=detail,
-            )
-            skipped_result["snapshot"] = snapshot
-            return skipped_result
+        failed = _resolve_live_analysis_exception(
+            exc,
+            prompt=prompt,
+            bootstrap=bootstrap,
+            response_received_at_ms=request_ready_at_ms,
+        )
+        if failed is not None:
+            return failed
         raise
     request_id = _parse_request_id(_get_response_header(response, "X-Request-Id"))
     response_received_at_ms = (time.perf_counter() - flow_started_at) * 1000.0
     try:
         stream_payload = await _collect_streaming_response(response)
     except Exception as exc:
-        degraded_details = _resolve_degraded_error_details(exc)
-        if degraded_details is not None:
-            error_code, detail = degraded_details
-            elapsed_seconds = time.perf_counter() - flow_started_at
-            elapsed_ms = elapsed_seconds * 1000.0
-            skipped_result = _build_degraded_mode_skipped_result(
-                prompt=prompt,
-                runtime=runtime,
-                request_ready_at_ms=request_ready_at_ms,
-                elapsed_ms=elapsed_ms,
-                error_code=error_code,
-                detail=detail,
-            )
-            skipped_result["snapshot"] = snapshot
-            return skipped_result
+        failed = _resolve_live_analysis_exception(
+            exc,
+            prompt=prompt,
+            bootstrap=bootstrap,
+            response_received_at_ms=response_received_at_ms,
+        )
+        if failed is not None:
+            return failed
         raise
     stream_payload["response_done_at_ms"] = (
         time.perf_counter() - flow_started_at
@@ -3833,6 +4032,25 @@ async def analyze_model_with_optional_live_run(
     if stream_payload.get("first_content_at_ms") is not None:
         stream_payload["first_content_at_ms"] += response_received_at_ms
     response_text = str(stream_payload.get("response_text") or "")
+    stream_payload["probe_options"] = {
+        "probe_layer": probe_layer,
+        "probe_head": probe_head,
+        "target_output_token_index": target_output_token_index,
+    }
+    if _generation_identity_changed(runtime, stream_payload):
+        failed = _build_failed_analysis_result(
+            prompt=prompt,
+            runtime=runtime,
+            events=list(stream_payload.get("events") or []) + ["error"],
+            chunk_count=int(stream_payload.get("chunk_count") or 0),
+            response_text=response_text,
+            request_ready_at_ms=request_ready_at_ms,
+            response_received_at_ms=response_received_at_ms,
+            elapsed_ms=stream_payload["response_done_at_ms"],
+            error_message="runtime_identity_changed",
+        )
+        failed["snapshot"] = snapshot
+        return failed
     hidden_state, logit_lens, attention, saliency = await _collect_probe_payloads(
         prompt=prompt,
         runtime=runtime,

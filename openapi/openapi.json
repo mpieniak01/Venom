@@ -18571,6 +18571,43 @@
             ],
             "title": "Top P",
             "default": 0.9
+          },
+          "probe_layer": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Layer"
+          },
+          "probe_head": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Head"
+          },
+          "target_output_token_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 8191.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Output Token Index"
           }
         },
         "type": "object",
@@ -18607,6 +18644,58 @@
             "maxItems": 64,
             "title": "Layer Selection"
           },
+          "head_selection": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Head Selection"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "input_token_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 131072,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Token Ids"
+          },
+          "output_token_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 4096,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Token Ids"
+          },
           "top_k": {
             "type": "integer",
             "maximum": 256.0,
@@ -18618,7 +18707,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 255.0,
+                "maximum": 4095.0,
                 "minimum": 0.0
               },
               {
@@ -18626,7 +18715,7 @@
               }
             ],
             "title": "Target Output Token Index",
-            "description": "Dla trybu saliency: indeks rangi tokenu next-token logits (0 = top-1, 1 = top-2, ...), nie pozycja tokenu w wygenerowanej sekwencji.",
+            "description": "Pozycja tokenu w output_token_ids; bez identyfikatorów kolejność w next-token logits.",
             "default": 0
           }
         },

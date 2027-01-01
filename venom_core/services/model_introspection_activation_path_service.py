@@ -6,6 +6,8 @@ import math
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    probe_run_context,
+    resolve_probe_layers,
     run_model_introspection_probe,
 )
 from venom_core.utils.logger import get_logger
@@ -719,7 +721,9 @@ def _resolve_mlp_probe_slice(
             runtime_label=runtime_label,
         )
 
-    mlp_hidden_slice = _safe_slice(mlp_layer_raw.get("hidden_slice"))
+    mlp_hidden_slice = _safe_slice(
+        mlp_layer_raw.get("mlp_slice", mlp_layer_raw.get("hidden_slice"))
+    )
     if not mlp_hidden_slice:
         return None, _build_mlp_unavailable_payload(
             status="failed",
@@ -739,6 +743,18 @@ def _resolve_residual_transition(
     mlp_hidden_slice: list[float],
     architecture_graph: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    mlp_raw = raw_layers_by_index.get(mlp_layer_index) or {}
+    if "residual_slice" in mlp_raw and _safe_slice(mlp_raw.get("hidden_slice")):
+        residual_entry = _build_residual_layer_entry(
+            layer_index=mlp_layer_index,
+            raw_layer=mlp_raw,
+            architecture_graph=architecture_graph,
+        )
+        return residual_entry, (
+            _build_transition(previous_layer=mlp_entry, current_layer=residual_entry)
+            if residual_entry is not None
+            else None
+        )
     residual_entry = _build_residual_layer_entry(
         layer_index=residual_layer_index,
         raw_layer=(
@@ -788,7 +804,9 @@ async def build_activation_path_payload(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="hidden",
-        layer_selection=_ACTIVATION_PATH_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(
+            _ACTIVATION_PATH_LAYER_SELECTION, "hidden"
+        ),
         top_k=8,
     )
     status = str(probe_payload.get("status") or "probe_unavailable")
@@ -895,6 +913,9 @@ async def build_mlp_activation_payload(
             runtime_label=None,
         )
 
+    context = probe_run_context.get()
+    if context and context.selected_layer is not None:
+        mlp_layer_index = context.selected_layer
     residual_layer_index, selected_layers = _resolve_residual_layer_selection(
         architecture_graph=architecture_graph,
         mlp_layer_index=mlp_layer_index,
@@ -937,6 +958,29 @@ async def build_mlp_activation_payload(
             runtime_label=runtime_label_str,
         )
 
+    return _build_mlp_success_payload(
+        mlp_layer_index=mlp_layer_index,
+        mlp_hidden_slice=mlp_hidden_slice,
+        raw_layers_by_index=raw_layers_by_index,
+        residual_layer_index=residual_layer_index,
+        selected_layers=selected_layers,
+        architecture_graph=architecture_graph,
+        runtime_label=runtime_label_str,
+        settings=settings,
+    )
+
+
+def _build_mlp_success_payload(
+    *,
+    mlp_layer_index: int,
+    mlp_hidden_slice: list[float],
+    raw_layers_by_index: dict[int, dict[str, Any]],
+    residual_layer_index: int | None,
+    selected_layers: list[int],
+    architecture_graph: dict[str, Any] | None,
+    runtime_label: str | None,
+    settings: Any,
+) -> dict[str, Any]:
     mlp_entry, mlp_metrics = _build_mlp_layer_entry(
         layer_index=mlp_layer_index,
         hidden_slice=mlp_hidden_slice,
@@ -952,6 +996,9 @@ async def build_mlp_activation_payload(
     )
 
     notes = _build_mlp_notes(architecture_graph)
+    if "mlp_slice" in (raw_layers_by_index.get(mlp_layer_index) or {}):
+        notes[0] = "Native MLP output activation from a forward hook."
+        notes[1] = "Native residual activation from the selected block."
 
     transition_summary, transition_impact, max_delta_norm = (
         _resolve_transition_descriptors(transition)
@@ -970,12 +1017,15 @@ async def build_mlp_activation_payload(
         transition=transition,
         settings=settings,
     )
+    if "mlp_slice" in (raw_layers_by_index.get(mlp_layer_index) or {}):
+        tensor_activation["source"] = "probe_runtime.hidden.mlp_slice"
+        tensor_activation["slice_kind"] = "mlp_output_slice"
     return {
         "source": "probe_runtime",
         "status": "ok",
         "code": None,
         "message": "MLP activation ready",
-        "runtime_label": runtime_label_str,
+        "runtime_label": runtime_label,
         "selected_layers": selected_layers,
         "mlp_layer": mlp_entry,
         "residual_layer": residual_entry,

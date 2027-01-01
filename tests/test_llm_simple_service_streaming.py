@@ -985,6 +985,10 @@ async def test_native_ollama_packets_preserve_completion_and_usage():
         (None, "upstream_stream_incomplete"),
         ('{"done":true,"done_reason":"abort"}', "upstream_generation_failed"),
         ('{"error":"private model error"}', "upstream_stream_error"),
+        (
+            '{"error":{"message":"runtime_identity_changed"}}',
+            "runtime_identity_changed",
+        ),
     ],
 )
 async def test_native_ollama_fails_on_incomplete_or_failed_stream(last_line, error):
@@ -996,3 +1000,48 @@ async def test_native_ollama_fails_on_incomplete_or_failed_stream(last_line, err
     with pytest.raises(transport.UpstreamStreamError, match=error):
         async for _ in packets:
             pass
+
+
+def test_native_generation_telemetry_preserves_exact_token_id_and_usage_metadata():
+    data = {
+        "choices": [
+            {
+                "logprobs": {
+                    "content": [
+                        {
+                            "token": "<eos>",
+                            "token_id": 1,
+                            "special_token": True,
+                            "logprob": -0.5,
+                        }
+                    ]
+                },
+            }
+        ],
+        "generation": {
+            "model": "google/example-it",
+            "input_token_ids": [2, 4],
+            "output_token_ids": [1],
+        },
+    }
+    events = llm_simple_service._model_telemetry_events(data)
+    packets = [json.loads(event.split("data: ", 1)[1]) for event in events]
+    assert packets[0]["content"][0]["token_id"] == 1
+    assert packets[0]["content"][0]["special_token"] is True
+    assert packets[1] == {"kind": "generation", **data["generation"]}
+
+
+def test_exact_model_constraint_only_for_introspection_multi_runtime():
+    request = SimpleChatRequest(content="hello")
+    request._introspection_exact_model = True
+    payload = llm_simple_service._build_payload(
+        request, _Runtime("multi_runtime"), "model-x", []
+    )
+    assert payload["require_exact_model"] is True
+    assert "require_exact_model" not in llm_simple_service._build_payload(
+        request, _Runtime("ollama"), "model-x", []
+    )
+    request._introspection_exact_model = False
+    assert "require_exact_model" not in llm_simple_service._build_payload(
+        request, _Runtime("multi_runtime"), "model-x", []
+    )

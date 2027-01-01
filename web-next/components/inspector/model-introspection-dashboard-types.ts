@@ -47,6 +47,7 @@ export type ModelArchitectureGraph = {
     edges: number;
     layer_count: number;
     block_count: number;
+    attention_heads?: number;
   };
   meta: {
     runtime: string;
@@ -670,6 +671,8 @@ export type AnalysisResult = {
     logit_lens?: {
       token_probabilities?: Array<{
         token: string;
+        token_id?: number | null;
+        special_token?: boolean;
         probability: number;
         alternatives: Array<{ token: string; probability: number }>;
       }>;
@@ -741,6 +744,8 @@ export type AnalysisResult = {
       method?: string | null;
       target_output_token_index?: number | null;
       target_output_token?: string | null;
+      target_selection_mode?: string | null;
+      target_output_token_id?: number | null;
       token_weights?: Array<{
         token?: string;
         token_index?: number;

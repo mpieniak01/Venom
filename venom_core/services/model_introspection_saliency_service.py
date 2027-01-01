@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    probe_run_context,
+    resolve_probe_layers,
     run_model_introspection_probe,
 )
 
@@ -91,6 +93,8 @@ def _build_native_saliency_payload(
     method: str,
     target_output_token_index: int,
     target_output_token: str | None,
+    target_selection_mode: str | None = None,
+    target_output_token_id: int | None = None,
     token_weights: list[dict[str, Any]],
 ) -> dict[str, Any]:
     return {
@@ -102,9 +106,58 @@ def _build_native_saliency_payload(
         "method": method,
         "target_output_token_index": target_output_token_index,
         "target_output_token": target_output_token,
+        "target_selection_mode": target_selection_mode,
+        "target_output_token_id": target_output_token_id,
         "token_weights": token_weights,
         "diagnostics": diagnostics,
     }
+
+
+def _attention_head_observations(
+    heads: list[Any], token_count: int
+) -> dict[int, list[float]]:
+    observations: dict[int, list[float]] = {}
+    for head in heads:
+        links = head.get("links") if isinstance(head, dict) else None
+        if not isinstance(links, list):
+            continue
+        for link in links:
+            if not isinstance(link, dict) or link.get("from_index") != token_count - 1:
+                continue
+            index = link.get("to_index")
+            weight = _safe_float(link.get("weight"))
+            if (
+                isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index < token_count
+                and weight is not None
+            ):
+                observations.setdefault(index, []).append(weight)
+    return observations
+
+
+def _attention_head_token_weights(
+    probe: dict[str, Any], layer: dict[str, Any]
+) -> list[dict[str, Any]]:
+    tokenization = probe.get("tokenization")
+    tokens = (
+        tokenization.get("tokens_preview") if isinstance(tokenization, dict) else None
+    )
+    heads = layer.get("heads")
+    if not isinstance(tokens, list) or not tokens or not isinstance(heads, list):
+        return []
+    # Each head reports only its top links; average the observations for each token.
+    observations = _attention_head_observations(heads, len(tokens))
+    return _normalize_token_weights(
+        [
+            {
+                "token": tokens[index],
+                "token_index": index,
+                "weight": sum(weights) / len(weights),
+            }
+            for index, weights in observations.items()
+        ]
+    )
 
 
 async def _build_saliency_proxy_from_attention(
@@ -117,7 +170,7 @@ async def _build_saliency_proxy_from_attention(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="attention",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -145,6 +198,13 @@ async def _build_saliency_proxy_from_attention(
         else []
     )
     if not token_weights:
+        token_weights = _attention_head_token_weights(probe, last_layer)
+        if token_weights:
+            diagnostics = {
+                **diagnostics,
+                "attention_aggregation": "mean_observed_heads",
+            }
+    if not token_weights:
         return None
     proxy_diagnostics = dict(diagnostics)
     proxy_diagnostics["proxy_from_mode"] = "attention"
@@ -155,10 +215,19 @@ async def _build_saliency_proxy_from_attention(
         "message": "Saliency payload approximated from attention probe",
         "runtime_label": runtime_label,
         "method": "attention_proxy",
-        "target_output_token_index": _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        "target_output_token_index": probe.get(
+            "target_output_token_index",
+            probe_run_context.get().target
+            if probe_run_context.get()
+            else _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        ),
+        "target_output_token_id": probe.get("target_output_token_id"),
+        "target_selection_mode": probe.get("target_selection_mode"),
         "target_output_token": _resolve_target_token(
-            probe_target_token=None,
-            requested_target_token=requested_target_token,
+            probe_target_token=probe.get("target_output_token"),
+            requested_target_token=requested_target_token
+            if not probe_run_context.get() or probe_run_context.get().target == 0
+            else None,
         ),
         "token_weights": token_weights,
         "diagnostics": proxy_diagnostics,
@@ -175,7 +244,7 @@ async def _build_saliency_proxy_from_logits(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="logits",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -213,10 +282,19 @@ async def _build_saliency_proxy_from_logits(
         "message": "Saliency payload approximated from logits probe",
         "runtime_label": runtime_label,
         "method": "logits_proxy",
-        "target_output_token_index": _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        "target_output_token_index": probe.get(
+            "target_output_token_index",
+            probe_run_context.get().target
+            if probe_run_context.get()
+            else _SALIENCY_TARGET_OUTPUT_TOKEN_INDEX,
+        ),
+        "target_output_token_id": probe.get("target_output_token_id"),
+        "target_selection_mode": probe.get("target_selection_mode"),
         "target_output_token": _resolve_target_token(
-            probe_target_token=None,
-            requested_target_token=requested_target_token,
+            probe_target_token=probe.get("target_output_token"),
+            requested_target_token=requested_target_token
+            if not probe_run_context.get() or probe_run_context.get().target == 0
+            else None,
         ),
         "token_weights": token_weights,
         "diagnostics": proxy_diagnostics,
@@ -314,6 +392,8 @@ async def _retry_native_saliency_payload(
         method=str(probe.get("method") or "integrated_gradients"),
         target_output_token_index=target_index,
         target_output_token=target_token,
+        target_selection_mode=probe.get("target_selection_mode"),
+        target_output_token_id=probe.get("target_output_token_id"),
         token_weights=token_weights,
     )
 
@@ -356,7 +436,7 @@ async def build_saliency_payload(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="saliency",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     status = str(probe_payload.get("status") or "probe_unavailable")
@@ -416,5 +496,7 @@ async def build_saliency_payload(
         method=str(probe.get("method") or "integrated_gradients"),
         target_output_token_index=target_index,
         target_output_token=target_token_str,
+        target_selection_mode=probe.get("target_selection_mode"),
+        target_output_token_id=probe.get("target_output_token_id"),
         token_weights=token_weights,
     )

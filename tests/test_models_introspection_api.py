@@ -305,3 +305,21 @@ def test_resolve_snapshot_introspection_level_full_and_none() -> None:
 @pytest.mark.parametrize("drift", [None, {"issues": [None, "endpoint mismatch"]}])
 def test_unrelated_or_invalid_drift_does_not_block_inspection(drift: object) -> None:
     assert snapshot_service.extract_model_drift_issue(drift) is None
+
+
+def test_native_hf_cache_config_without_name_metadata(monkeypatch, tmp_path):
+    cache = tmp_path / "hf"
+    snapshot_dir = cache / "models--google--example-it" / "snapshots" / "revision"
+    snapshot_dir.mkdir(parents=True)
+    (snapshot_dir / "config.json").write_text(
+        json.dumps({"model_type": "example", "text_config": {"num_hidden_layers": 35}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(snapshot_service.SETTINGS, "GEMMA4_AUDIO_CACHE_DIR", str(cache))
+    source = snapshot_service._resolve_native_architecture_source(
+        runtime={"model": "google/example-it"}, model_manager=None
+    )
+    assert source is not None
+    assert source["source"] == "native hf cache config"
+    section = snapshot_service._resolve_native_architecture_section(source["config"])
+    assert snapshot_service._resolve_native_layer_count(section) == 35

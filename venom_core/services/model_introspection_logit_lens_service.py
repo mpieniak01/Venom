@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    resolve_probe_layers,
     run_model_introspection_probe,
 )
 
@@ -56,6 +57,9 @@ def _normalize_top_k(entries: Any) -> list[dict[str, Any]]:
                 "score": round(score, 6),
             }
         )
+        probability = _safe_float(entry.get("probability"))
+        if probability is not None and 0 <= probability <= 1:
+            normalized[-1]["probability"] = probability
     normalized.sort(key=lambda item: item["score"], reverse=True)
     return normalized
 
@@ -63,6 +67,8 @@ def _normalize_top_k(entries: Any) -> list[dict[str, Any]]:
 def _compute_top_confidence(top_k: list[dict[str, Any]]) -> float | None:
     if not top_k:
         return None
+    if "probability" in top_k[0]:
+        return float(top_k[0]["probability"])
     scores = [float(item["score"]) for item in top_k]
     max_score = max(scores)
     exp_values = [math.exp(score - max_score) for score in scores]
@@ -311,7 +317,7 @@ async def build_logit_lens_payload(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="logits",
-        layer_selection=_LOGIT_LENS_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_LOGIT_LENS_LAYER_SELECTION, "logits"),
         top_k=_LOGIT_LENS_TOP_K,
     )
     status = str(probe_payload.get("status") or "probe_unavailable")

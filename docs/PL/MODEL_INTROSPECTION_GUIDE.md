@@ -20,6 +20,25 @@ Flow Inspector nadal zyje pod `/inspector`. Introspekcja modelu jest osobnym ekr
 | przejsciowy / degraded | `internals fallback`, `attention_unavailable`, `saliency_unavailable`, `probe_failed` | UI dziala, ale probe nie dostarczyly pelnych danych internals dla tego runu |
 | docelowy / ready | osobne `answer verdict` i `internals verdict`, dane dla `attention`, `saliency`, `logit lens` | analiza jest pelna i nie opiera sie na fallbacku |
 
+### Lokalny profil Gemma 4 E2B
+
+Runtime odczytuje lokalne wagi Safetensors z `GEMMA4_AUDIO_CACHE_DIR`. Upewnij się, że izolowany komponent Multi Runtime korzysta z zakwalifikowanego interpretera CUDA.
+
+Na GPU 12 GiB włącz pomiary oraz poniższy profil INT4 po zainstalowaniu opcjonalnej zależności `bitsandbytes` w wersji zapisanej w `requirements-maintenance-comparison.txt` w tym komponencie (bez zmiany zakwalifikowanych zależności CUDA).
+
+```dotenv
+GEMMA4_AUDIO_PROBE_ENABLED=true
+GEMMA4_AUDIO_PRECISION=int4
+GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
+GEMMA4_AUDIO_DEVICE_TARGET=cuda
+```
+
+Zapisz ustawienia w `.env.dev`. Zmień istniejący wpis `GEMMA4_AUDIO_PROBE_ENABLED` na `true` zamiast dodawać duplikat; w ten sam sposób zaktualizuj pozostałe istniejące wpisy. Następnie uruchom ponownie backend i Multi Runtime, aby oba procesy odczytały konfigurację. Najpierw sprawdź stan stosu i plan zatrzymania; użyj obsługiwanych poleceń backendu (`make api-stop`, potem `make api`) oraz `make multi-runtime-restart` dla daemona. W instalacji zarządzanej użyj odpowiedniego wrappera stosu i jego kontroli bezpieczeństwa.
+
+Po ponownym uruchomieniu obu procesów w selektorze modelu operatora wybierz `multi_runtime` i zainstalowany `google/gemma-4-E2B-it`, a następnie kliknij **Aktywuj model**.
+
+Przed pomiarami sprawdź załadowany model, efektywną kwantyzację i zajętą pamięć VRAM przez `/v1/daemon/status` na endpoincie Multi Runtime. Inspector odczytuje aktualny wybór operatora. Pozostałe kombinacje runtime i modelu udostępniają funkcje obsługiwane przez aktywny model. Dopasuj limity liczby tokenów oraz warstw do dostępnej pamięci GPU.
+
 ## 3. Kontrakt danych
 
 Widok opiera sie na polu `analysis_capabilities`.

@@ -31,10 +31,14 @@ function sample(prompt = "Co to jest?") {
 
 describe("Introspection token measurements", () => {
   it("keeps the original answer intact and orders the measured alternatives", () => {
-    const { container, rerender } = render(<IntrospectionAnswer result={sample()} />);
+    const run = sample();
+    const { container, rerender } = render(<IntrospectionAnswer result={run} />);
     assert.equal(container.textContent, "To gwiazda");
     const chosen = screen.getByRole("button", { name: /gwiazda/ });
     fireEvent.click(chosen);
+    assert.equal(chosen.getAttribute("aria-pressed"), "true");
+    assert.match(container.textContent ?? "", /53%.*satelita.*27%.*planeta.*13%/);
+    rerender(<IntrospectionAnswer result={{ ...run }} />);
     assert.equal(chosen.getAttribute("aria-pressed"), "true");
     assert.match(container.textContent ?? "", /53%.*satelita.*27%.*planeta.*13%/);
     fireEvent.click(chosen);

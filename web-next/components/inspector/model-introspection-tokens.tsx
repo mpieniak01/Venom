@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useIntrospectionLabels } from "./model-introspection-labels";
 import { Panel } from "@/components/ui/panel";
 import { useLanguage, type LanguageCode } from "@/lib/i18n";
@@ -137,7 +137,12 @@ function TokenPicker({ tokens, inline = false }: Readonly<{ tokens: Tokens; inli
 
 export function IntrospectionAnswer({ result }: Props) {
   const response = result?.analysis?.response ?? "";
-  const tokens = measuredTokens(result);
+  const measured = result?.analysis?.logit_lens?.token_probabilities;
+  const status = result?.status;
+  const tokens = useMemo(() => {
+    if (status !== "completed" || !Array.isArray(measured) || !measured.every(valid)) return [];
+    return measured.filter((item) => !item.special_token);
+  }, [status, measured]);
   if (!tokens.length || tokens.map((item) => item.token).join("") !== response) {
     return <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{response}</div>;
   }
@@ -168,7 +173,7 @@ export function IntrospectionTokens({ result }: Props) {
             <span className={`rounded px-2 py-1 ${color(0.5)}`}>{t.mid}</span>
             <span className={`rounded px-2 py-1 ${color(1)}`}>{t.high}</span>
           </div>
-          {tokens.map((item) => item.token).join("") !== result?.analysis?.response &&
+          {tokens.filter((item) => !item.special_token).map((item) => item.token).join("") !== result?.analysis?.response &&
             <p className="mb-3 text-sm text-amber-300">{t.mismatch}</p>}
           <TokenPicker tokens={tokens} />
         </>

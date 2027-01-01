@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,62 @@ def _make_test_daemon(engine_stub) -> MultiRuntimeDaemon:
     daemon = MultiRuntimeDaemon(cache_dir="models_cache/hf")
     daemon._target_engine = engine_stub  # noqa: SLF001
     return daemon
+
+
+def test_probe_limits_match_supported_generation_length() -> None:
+    payload = runtime_main.IntrospectionProbeRequest(
+        prompt="test", output_token_ids=[1] * 8192, target_output_token_index=8191
+    )
+    assert len(payload.output_token_ids) == 8192
+    with pytest.raises(ValueError):
+        runtime_main.IntrospectionProbeRequest(
+            prompt="test", output_token_ids=[1] * 8193
+        )
+    with pytest.raises(ValueError):
+        runtime_main.IntrospectionProbeRequest(
+            prompt="test", target_output_token_index=8192
+        )
+
+
+def test_exact_chat_model_is_checked_before_generation(monkeypatch) -> None:
+    engine = SimpleNamespace(
+        model_id="other/model",
+        is_loaded=lambda: True,
+        respond=MagicMock(return_value=("ok", 0.1)),
+    )
+    monkeypatch.setattr(runtime_main, "_daemon", _make_test_daemon(engine))
+    client = TestClient(runtime_main.app)
+    request = {
+        "model": "expected/model",
+        "messages": [{"role": "user", "content": "Hi"}],
+    }
+    response = client.post(
+        "/v1/chat/completions", json={**request, "require_exact_model": True}
+    )
+    assert response.status_code == 503
+    assert "runtime_identity_changed" in response.text
+    engine.respond.assert_not_called()
+    response = client.post(
+        "/v1/chat/completions",
+        json={**request, "require_exact_model": True, "stream": True},
+    )
+    assert response.status_code == 200
+    assert "runtime_identity_changed" in response.text
+    engine.respond.assert_not_called()
+    response = client.post("/v1/chat/completions", json=request)
+    assert response.status_code == 200
+    engine.respond.assert_called_once()
+
+
+def test_byte_fallback_preserves_raw_token_bytes() -> None:
+    from services.multi_runtime.chat_generation import ChatGeneration
+
+    tokenizer = SimpleNamespace(
+        decode=lambda *_args, **_kwargs: "\ufffd",
+        convert_ids_to_tokens=lambda _id: "<0xF0>",
+        all_special_ids=[],
+    )
+    assert ChatGeneration._token_payload(tokenizer, 1, -0.5)["bytes"] == [240]
 
 
 def test_extract_text_prompt_from_openai_messages_prefers_latest_user_text() -> None:
@@ -343,6 +400,9 @@ def test_chat_completions_uses_pydantic_payload_and_sampling(
 
         def respond(self, _audio, **kwargs):
             captured.update(kwargs)
+            generation = kwargs["generation"]
+            generation.input_token_ids.extend([11, 12, 13, 14, 15, 16, 17])
+            generation.output_token_ids.extend([20, 21, 22])
             return "to jest odpowiedz", 0.25
 
     daemon = _make_test_daemon(EngineStub())
@@ -369,8 +429,11 @@ def test_chat_completions_uses_pydantic_payload_and_sampling(
     assert captured["do_sample"] is expected_sampling
     assert captured["temperature"] == temperature
     assert captured["top_p"] == top_p
-    assert body["usage"]["prompt_tokens"] >= 1
-    assert body["usage"]["completion_tokens"] == max(1, len("to jest odpowiedz") // 4)
+    assert body["usage"] == {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+        "total_tokens": 10,
+    }
 
 
 def test_chat_completions_accepts_image_urls(monkeypatch) -> None:
@@ -517,25 +580,60 @@ def test_image_from_path_rejects_outside_allowed_dir(
         raise AssertionError("Expected ValueError for path traversal/outside path")
 
 
-def test_chat_completions_rejects_streaming(monkeypatch) -> None:
+def test_chat_completions_streams_actual_token_records(monkeypatch) -> None:
     class EngineStub:
-        model_id = "m"
+        model_id = "actual-model"
 
         def is_loaded(self) -> bool:
             return True
 
-    daemon = _make_test_daemon(EngineStub())
+        def respond(self, _audio, **kwargs):
+            generation = kwargs["generation"]
+            generation.input_token_ids.extend([1, 2, 3])
+            generation.output_token_ids.extend([4, 5])
+            record = {"token": "Hello", "token_id": 4, "logprob": -0.5}
+            generation.on_chunk("Hello", [record])
+            generation.on_chunk(" world", [])
+            generation.finish_reason = "length"
+            return "Hello world", 0.0
+
+    daemon = MultiRuntimeDaemon(cache_dir="models_cache/hf")
+    daemon._target_engine = EngineStub()
     monkeypatch.setattr(runtime_main, "_daemon", daemon)
-
     client = TestClient(runtime_main.app)
-
     response = client.post(
         "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "hej"}], "stream": True},
+        json={
+            "model": "alias",
+            "messages": [{"role": "user", "content": "hej"}],
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "logprobs": True,
+            "top_logprobs": 2,
+        },
     )
-
-    assert response.status_code == 400
-    assert "Streaming is not supported" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    raw_packets = [
+        line.removeprefix("data: ")
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert raw_packets[-1] == "[DONE]"
+    packets = [json.loads(packet) for packet in raw_packets[:-1]]
+    assert packets[0]["model"] == "actual-model"
+    assert packets[0]["choices"][0]["delta"]["role"] == "assistant"
+    assert packets[1]["choices"][0]["delta"]["content"] == "Hello"
+    assert packets[1]["choices"][0]["logprobs"]["content"][0]["token_id"] == 4
+    assert packets[2]["choices"][0]["delta"]["content"] == " world"
+    assert packets[3]["choices"][0]["finish_reason"] == "length"
+    assert packets[4]["usage"] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+    }
+    assert packets[4]["generation"]["input_token_ids"] == [1, 2, 3]
+    assert packets[4]["generation"]["output_token_ids"] == [4, 5]
 
 
 @pytest.mark.asyncio
@@ -826,3 +924,109 @@ async def test_voice_replay_reads_audio_off_event_loop(monkeypatch, tmp_path):
         b"recorded wav",
         "audio/wav",
     )
+
+
+def test_chat_generation_streamer_uses_full_vocabulary_logprobs() -> None:
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    from services.multi_runtime.chat_generation import ChatGeneration
+
+    class TinyTokenizer:
+        all_special_ids = [0]
+
+        def decode(self, ids, *, skip_special_tokens, **_kwargs):
+            tokens = {0: "<eos>", 1: "A", 2: " B", 3: " C"}
+            return "".join(
+                tokens[i] for i in ids if not (skip_special_tokens and i == 0)
+            )
+
+    chunks = []
+    capture = ChatGeneration(
+        include_logprobs=True,
+        top_logprobs=1,
+        on_chunk=lambda text, records: chunks.append((text, records)),
+    )
+    options = capture.generate_options(TinyTokenizer())
+    streamer = options["streamer"]
+    processor = options["logits_processor"][0]
+    stopper = options["stopping_criteria"][0]
+    prompt = torch.tensor([[2, 1, 3]])
+    streamer.put(prompt)
+    assert capture.input_token_ids == [2, 1, 3]
+    assert not stopper(prompt, None)
+    capture.cancel_event.set()
+    assert stopper(prompt, None)
+
+    logits = torch.tensor([[0.0, 1.0, 2.0, 3.0]])
+    assert processor(prompt, logits) is logits
+    streamer.put(torch.tensor([2]))
+    processor(prompt, logits)
+    streamer.put(torch.tensor([0]))
+    streamer.end()
+    capture.finalize(
+        SimpleNamespace(generation_config=SimpleNamespace(eos_token_id=0)), 2
+    )
+
+    assert capture.output_token_ids == [2, 0]
+    assert capture.text == " B"
+    assert capture.finish_reason == "stop"
+    assert "".join(text for text, _ in chunks) == capture.text
+    records = [record for _, packet in chunks for record in packet]
+    assert records == capture.logprobs
+    expected = float(logits[0].log_softmax(dim=0)[2])
+    assert records[0]["logprob"] == pytest.approx(expected)
+    assert records[0]["token_id"] == 2
+    assert records[0]["top_logprobs"][0]["token_id"] == 3
+    assert records[0]["top_logprobs"][0]["logprob"] < 0
+    assert records[1]["special_token"] is True
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_disconnect_signals_generation_without_releasing_engine(
+    monkeypatch,
+) -> None:
+    from threading import Event
+
+    from services.multi_runtime.chat_generation import ChatGeneration
+
+    active = Event()
+    done = Event()
+    captured = ChatGeneration()
+
+    class EngineStub:
+        model_id = "actual-model"
+
+        def is_loaded(self) -> bool:
+            return True
+
+        def respond(self, _audio, **kwargs):
+            generation = kwargs["generation"]
+            active.set()
+            assert generation.cancel_event.wait(timeout=3)
+            assert runtime_main._respond_inflight_requests > 0
+            done.set()
+            return "", 0.0
+
+    daemon = _make_test_daemon(EngineStub())
+    stream = runtime_main._stream_chat_generation(
+        daemon,
+        runtime_main.ChatCompletionRequest(stream=True),
+        [],
+        "hej",
+        [],
+        captured,
+        "chatcmpl-test",
+        0,
+    )
+    await anext(stream)
+    assert await asyncio.to_thread(active.wait, 3)
+    await stream.aclose()
+    assert captured.cancel_event.is_set()
+    assert await asyncio.to_thread(done.wait, 3)
+    deadline = asyncio.get_running_loop().time() + 3
+    while (
+        runtime_main._respond_inflight_requests
+        and asyncio.get_running_loop().time() < deadline
+    ):
+        await asyncio.sleep(0.01)
+    assert runtime_main._respond_inflight_requests == 0

@@ -485,7 +485,12 @@ def _build_payload(
         "messages": messages,
         "stream": stream,
     }
-    if stream and runtime.provider in {"ollama", "vllm", "openai", "onnx"}:
+    if request._introspection_exact_model and is_multi_runtime(runtime.provider):
+        payload["require_exact_model"] = True
+    if stream and (
+        runtime.provider in {"ollama", "vllm", "openai", "onnx"}
+        or is_multi_runtime(runtime.provider)
+    ):
         payload["stream_options"] = {"include_usage": True}
     from venom_core.services.vast_chat_runtime import is_remote
 
@@ -543,6 +548,32 @@ def _extract_logprobs_telemetry(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _extract_generation_telemetry(data: dict[str, Any]) -> dict[str, Any] | None:
+    generation = data.get("generation")
+    if not isinstance(generation, dict) or not isinstance(generation.get("model"), str):
+        return None
+    result = {"kind": "generation", "model": generation["model"]}
+    for key in ("input_token_ids", "output_token_ids"):
+        ids = generation.get(key)
+        if not isinstance(ids, list) or not all(
+            type(token_id) is int and token_id >= 0 for token_id in ids
+        ):
+            return None
+        result[key] = ids
+    return result
+
+
+def _model_telemetry_events(data: dict[str, Any]) -> list[str]:
+    return [
+        "event: telemetry\ndata: " + json.dumps(packet, ensure_ascii=False) + "\n\n"
+        for packet in (
+            _extract_logprobs_telemetry(data),
+            _extract_generation_telemetry(data),
+        )
+        if packet is not None
+    ]
+
+
 def _extract_logprobs_content(data: dict[str, Any]) -> list[Any] | None:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -572,11 +603,16 @@ def _normalize_logprobs_item(item: Any) -> dict[str, Any] | None:
     raw_logprob = item.get("logprob")
     if not isinstance(raw_logprob, (int, float)):
         return None
-    return {
+    result = {
         "token": str(item.get("token") or ""),
         "logprob": float(raw_logprob),
         "top_logprobs": _normalize_top_logprobs(item.get("top_logprobs")),
     }
+    if isinstance(item.get("token_id"), int):
+        result["token_id"] = item["token_id"]
+    if isinstance(item.get("special_token"), bool):
+        result["special_token"] = item["special_token"]
+    return result
 
 
 def _normalize_top_logprobs(top_logprobs_raw: Any) -> list[dict[str, Any]]:
@@ -711,6 +747,21 @@ def _trace_stream_completion(
     _call_tracer(request_tracer, "update_status", request_id, TraceStatus.COMPLETED)
 
 
+def _is_runtime_identity_http_error(exc: Any, response_text: str) -> bool:
+    if exc.response is None or exc.response.status_code != 503:
+        return False
+    try:
+        body = json.loads(response_text)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    detail = body.get("detail") or body.get("error") or body.get("message")
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("code")
+    return detail == "runtime_identity_changed"
+
+
 def _build_llm_http_error(
     exc: Any,
     runtime,
@@ -737,6 +788,9 @@ def _build_llm_http_error(
             f"{exc.response.status_code if exc.response else 'HTTP'}"
         ),
     }
+    if _is_runtime_identity_http_error(exc, response_text):
+        error_message = "runtime_identity_changed"
+        error_payload = {"code": error_message, "message": error_message}
     return error_message, error_details, error_payload
 
 
@@ -812,6 +866,10 @@ def _emit_connection_error_and_mark_failed(
 def _emit_internal_error_and_mark_failed(
     *, exc: Exception, runtime, request_id: UUID, stream_start: float
 ) -> str:
+    identity_error = (
+        isinstance(exc, llm_simple_transport.UpstreamStreamError)
+        and str(exc) == "runtime_identity_changed"
+    )
     _record_simple_error(
         request_id,
         error_code="internal_error",
@@ -832,8 +890,10 @@ def _emit_internal_error_and_mark_failed(
         error_code="internal_error",
     )
     error_payload = {
-        "code": "internal_error",
-        "message": f"Nieoczekiwany błąd: {exc}",
+        "code": "runtime_identity_changed" if identity_error else "internal_error",
+        "message": "runtime_identity_changed"
+        if identity_error
+        else f"Nieoczekiwany błąd: {exc}",
     }
     return f"event: error\ndata: {json.dumps(error_payload)}\n\n"
 
@@ -849,7 +909,7 @@ def _update_stream_state_from_packet(
         [dict[str, Any]], list[str]
     ] = _extract_sse_contents,
 ) -> list[str]:
-    return _update_stream_state_from_packet_impl(
+    events = _update_stream_state_from_packet_impl(
         packet=packet,
         state=state,
         runtime_telemetry=runtime_telemetry,
@@ -860,6 +920,8 @@ def _update_stream_state_from_packet(
             request_id, stream_start, content
         ),
     )
+
+    return events + _model_telemetry_events(packet)
 
 
 def _visible_stream_contents(
@@ -1614,13 +1676,8 @@ async def _stream_simple_chunks_non_stream(
                 return
             runtime_telemetry = _extract_runtime_telemetry(data)
             usage = _token_usage_from_telemetry(runtime_telemetry)
-            logprobs_telemetry = _extract_logprobs_telemetry(data)
-            if logprobs_telemetry is not None:
-                yield (
-                    "event: telemetry\ndata: "
-                    + json.dumps(logprobs_telemetry, ensure_ascii=False)
-                    + "\n\n"
-                )
+            for telemetry_event in _model_telemetry_events(data):
+                yield telemetry_event
             if content:
                 chunks.append(content)
                 _trace_first_chunk(request_id, stream_start, content)
@@ -1840,6 +1897,17 @@ async def _direct_conversation_reply(
     )
 
 
+async def _stream_introspection_chat(request: SimpleChatRequest, system_context: str):
+    assert_runtime_request_allowed(request_kind="simple_chat")
+    from venom_core.services import openrouter_runtime
+
+    if openrouter_runtime.selection() is not None:
+        from venom_core.services.openrouter_chat import response
+
+        return await response(request)
+    return await _stream_non_openrouter_chat(request, system_context=system_context)
+
+
 async def stream_simple_chat(
     request: SimpleChatRequest,
     *,
@@ -1851,6 +1919,9 @@ async def stream_simple_chat(
     operator_message_language: str | None = None,
     conversation_operator_access: bool | None = None,
 ):
+    if request._introspection_exact_model:
+        return await _stream_introspection_chat(request, system_context)
+
     direct_reply = await _direct_conversation_reply(
         request, conversation_operator_access, operator_message_language
     )
@@ -2497,12 +2568,14 @@ async def _resolve_non_openrouter_runtime(request: SimpleChatRequest):
     assert_identity(runtime, request.expected_runtime_id, request.expected_config_hash)
     if is_remote(runtime) and request.model not in {None, runtime.model_name}:
         raise HTTPException(status_code=409, detail="vast_chat_model_selection_changed")
+    if request._introspection_exact_model and request.model != runtime.model_name:
+        raise HTTPException(status_code=409, detail="runtime_identity_changed")
     runtime_provider = _validate_simple_chat_runtime(runtime)
     model_name = _resolve_model_name_for_simple_request(
         request_model=request.model,
         runtime_model=runtime.model_name,
         active_adapter_id=None
-        if is_remote(runtime)
+        if is_remote(runtime) or request._introspection_exact_model
         else await _get_active_adapter_id(),
     )
     if not model_name:
@@ -2589,6 +2662,8 @@ def _qualified_stream_prompt(
     request, system_prompt = _prepare_local_direct_prompt(
         request, runtime, model_name, system_context
     )
+    if request._introspection_exact_model:
+        return request, system_prompt, None, None
     qualified_reply = _prepare_qualified_reply(request, runtime, model_name)
     complete_reply = (
         qualified_reply
@@ -2686,7 +2761,9 @@ def _stream_non_openrouter_response(
     if complete_reply is not None:
         completions_url = native_chat_url(runtime)
     force_non_stream = request.stream is False or complete_reply is not None
-    if is_multi_runtime(runtime_provider) or force_non_stream:
+    if (
+        is_multi_runtime(runtime_provider) and request.stream is not True
+    ) or force_non_stream:
         if not completions_url:
             raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
         payload = (
@@ -2849,7 +2926,8 @@ def _uses_default_simple_prompt() -> bool:
 
 def _allows_local_direct_reply(request: SimpleChatRequest, system_context: str) -> bool:
     return (
-        not request.studio_normal
+        not request._introspection_exact_model
+        and not request.studio_normal
         and not system_context
         and request.max_tokens is None
         and _uses_default_simple_prompt()

@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 import anyio
 
+from venom_core.config import SETTINGS
 from venom_core.services.llm_runtime_selection import (
     detect_runtime_drift,
     get_active_llm_runtime,
@@ -18,6 +19,7 @@ from venom_core.services.llm_runtime_selection import (
 from venom_core.services.model_introspection_probe_service import (
     build_probe_health_payload,
 )
+from venom_core.utils.runtime_names import is_multi_runtime
 
 _INTROSPECTION_PACKAGES: tuple[tuple[str, str], ...] = (
     ("transformer_lens", "transformer-lens"),
@@ -220,7 +222,7 @@ def _append_native_candidate_if_matching(
 def _resolve_runtime_model_store(runtime_model: str) -> str:
     if "/" not in runtime_model:
         return ""
-    owner, name = runtime_model.split("/", 1)
+    owner, name = runtime_model.removesuffix(":latest").split("/", 1)
     return f"models--{owner}--{name}"
 
 
@@ -243,10 +245,10 @@ def _select_newest_native_candidate(
 def _collect_hf_cache_candidates(
     *,
     candidates: list[tuple[float, Path, dict[str, Any], dict[str, Any]]],
-    runtime_model: str,
     runtime_model_store: str,
 ) -> None:
     hf_cache_roots = [
+        Path(SETTINGS.GEMMA4_AUDIO_CACHE_DIR).expanduser().resolve(),
         Path("./models_cache/hf").resolve(),
         Path("./models/cache/huggingface/hub").resolve(),
     ]
@@ -257,11 +259,17 @@ def _collect_hf_cache_candidates(
         if not snapshots_root.exists():
             continue
         for config_path in snapshots_root.rglob(_CONFIG_JSON_FILENAME):
-            _append_native_candidate_if_matching(
-                candidates=candidates,
-                config_path=config_path,
-                runtime_model=runtime_model,
-            )
+            # The exact Hugging Face repository directory identifies the model.
+            # Cached configs need not carry _name_or_path or model_name fields.
+            config = _read_json_file(config_path)
+            if not config:
+                continue
+            try:
+                candidates.append(
+                    (config_path.stat().st_mtime, config_path, config, {})
+                )
+            except OSError:
+                continue
 
 
 def _resolve_active_adapter_source(model_manager: Any) -> dict[str, Any] | None:
@@ -331,7 +339,6 @@ def _resolve_native_architecture_source(
     runtime_model_store = _resolve_runtime_model_store(runtime_model)
     _collect_hf_cache_candidates(
         candidates=candidates,
-        runtime_model=runtime_model,
         runtime_model_store=runtime_model_store,
     )
     hf_cache_source = _select_newest_native_candidate(
@@ -949,7 +956,8 @@ async def build_model_introspection_snapshot(
     )
     capabilities = {
         "token_probabilities": "conditional"
-        if ready and introspection_level == "lite"
+        if ready
+        and (introspection_level == "lite" or is_multi_runtime(runtime.get("provider")))
         else "unavailable",
         "layer_probes": "conditional"
         if ready and introspection_level == "full"

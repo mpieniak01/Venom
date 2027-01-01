@@ -18,6 +18,9 @@ class ModelIntrospectionAnalyzeRequest(BaseModel):
     max_tokens: int | None = Field(default=128, ge=1, le=8192)
     temperature: float | None = Field(default=0.2, ge=0.0, le=2.0)
     top_p: float | None = Field(default=0.9, gt=0.0, le=1.0)
+    probe_layer: int | None = Field(default=None, ge=1)
+    probe_head: int | None = Field(default=None, ge=0)
+    target_output_token_index: int | None = Field(default=None, ge=0, le=8191)
 
 
 class ModelIntrospectionProbeRequest(BaseModel):
@@ -26,13 +29,20 @@ class ModelIntrospectionProbeRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=50000)
     mode: Literal["hidden", "attention", "logits", "saliency"] = Field(default="hidden")
     layer_selection: list[int] = Field(default_factory=list, max_length=64)
+    head_selection: list[int] = Field(default_factory=list, max_length=32)
+    model: str | None = Field(default=None, max_length=512)
+    input_token_ids: list[int] | None = Field(
+        default=None, min_length=1, max_length=131072
+    )
+    output_token_ids: list[int] | None = Field(
+        default=None, min_length=1, max_length=4096
+    )
     top_k: int = Field(default=8, ge=1, le=256)
     target_output_token_index: int | None = Field(
         default=0,
         ge=0,
-        le=255,
+        le=4095,
         description=(
-            "Dla trybu saliency: indeks rangi tokenu next-token logits "
-            "(0 = top-1, 1 = top-2, ...), nie pozycja tokenu w wygenerowanej sekwencji."
+            "Pozycja tokenu w output_token_ids; bez identyfikatorów kolejność w next-token logits."
         ),
     )

@@ -104,6 +104,54 @@ async def test_build_saliency_payload_falls_back_to_attention_proxy(
 
 
 @pytest.mark.asyncio
+async def test_attention_proxy_accepts_native_head_links(monkeypatch):
+    calls = []
+
+    async def probe(**kwargs):
+        calls.append(kwargs["mode"])
+        if kwargs["mode"] == "saliency":
+            return {"status": "probe_unavailable", "diagnostics": {}}
+        assert kwargs["mode"] == "attention"
+        return {
+            "status": "ok",
+            "probe": {
+                "tokenization": {"tokens_preview": ["▁Alpha", "▁beta", "▁query"]},
+                "layers": [
+                    {
+                        "layer": 31,
+                        "heads": [
+                            {
+                                "head": 0,
+                                "links": [
+                                    {"from_index": 2, "to_index": 0, "weight": 0.8},
+                                    {"from_index": 2, "to_index": 1, "weight": 0.2},
+                                ],
+                            },
+                            {
+                                "head": 1,
+                                "links": [
+                                    {"from_index": 2, "to_index": 0, "weight": 0.4},
+                                    {"from_index": 2, "to_index": 99, "weight": 1.0},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            },
+        }
+
+    monkeypatch.setattr(service, "run_model_introspection_probe", probe)
+    result = await service.build_saliency_payload(prompt="q", response_text="answer")
+    assert calls == ["saliency", "saliency", "attention"]
+    assert result["method"] == "attention_proxy"
+    assert result["token_weights"] == [
+        {"token": "Alpha", "token_index": 0, "weight": 0.6},
+        {"token": "beta", "token_index": 1, "weight": 0.2},
+    ]
+    assert result["diagnostics"]["attention_aggregation"] == "mean_observed_heads"
+
+
+@pytest.mark.asyncio
 async def test_build_saliency_payload_falls_back_to_logits_proxy_when_attention_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -279,3 +327,33 @@ async def test_build_saliency_payload_uses_requested_target_token_when_probe_mis
 
     assert payload["target_output_token_index"] == 0
     assert payload["target_output_token"] == "Słońce"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["attention", "logits"])
+async def test_saliency_proxy_preserves_actual_target(monkeypatch, mode):
+    async def probe(**kwargs):
+        return {
+            "status": "ok",
+            "probe": {
+                "target_output_token_index": 3,
+                "target_output_token": "▁actual",
+                "target_output_token_id": 42,
+                "target_selection_mode": "explicit",
+                "layers": [
+                    {
+                        "attention_top": [{"token": "a", "token_index": 0, "score": 1}],
+                        "logits_top": [{"token": "a", "token_index": 0, "score": 1}],
+                    }
+                ],
+            },
+        }
+
+    monkeypatch.setattr(service, "run_model_introspection_probe", probe)
+    fn = getattr(service, f"_build_saliency_proxy_from_{mode}")
+    result = await fn(
+        prompt="q", runtime_label=None, diagnostics={}, requested_target_token="first"
+    )
+    assert result["target_output_token_index"] == 3
+    assert result["target_output_token"] == "actual"
+    assert result["target_output_token_id"] == 42

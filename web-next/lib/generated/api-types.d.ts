@@ -7924,6 +7924,12 @@ export interface components {
              * @default 0.9
              */
             top_p: number | null;
+            /** Probe Layer */
+            probe_layer?: number | null;
+            /** Probe Head */
+            probe_head?: number | null;
+            /** Target Output Token Index */
+            target_output_token_index?: number | null;
         };
         /**
          * ModelIntrospectionProbeRequest
@@ -7940,6 +7946,14 @@ export interface components {
             mode: "hidden" | "attention" | "logits" | "saliency";
             /** Layer Selection */
             layer_selection?: number[];
+            /** Head Selection */
+            head_selection?: number[];
+            /** Model */
+            model?: string | null;
+            /** Input Token Ids */
+            input_token_ids?: number[] | null;
+            /** Output Token Ids */
+            output_token_ids?: number[] | null;
             /**
              * Top K
              * @default 8
@@ -7947,7 +7961,7 @@ export interface components {
             top_k: number;
             /**
              * Target Output Token Index
-             * @description Dla trybu saliency: indeks rangi tokenu next-token logits (0 = top-1, 1 = top-2, ...), nie pozycja tokenu w wygenerowanej sekwencji.
+             * @description Pozycja tokenu w output_token_ids; bez identyfikatorów kolejność w next-token logits.
              * @default 0
              */
             target_output_token_index: number | null;

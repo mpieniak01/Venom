@@ -33,6 +33,7 @@ import {
   resolveSelectedGraphNodeDetails,
   splitAnswerHighlights,
 } from "@/components/inspector/model-introspection-dashboard-view-model";
+import { useRuntime } from "@/components/models/hooks/use-runtime";
 import { useModelIntrospectionSnapshot } from "@/components/inspector/use-model-introspection-snapshot";
 import { useModelIntrospectionAnalysisStream } from "@/components/inspector/use-model-introspection-analysis-stream";
 import {
@@ -996,12 +997,78 @@ function useDashboardDerivedState(args: {
   };
 }
 
+const measurementControlClass = "w-full rounded-lg border border-white/10 bg-theme-surface px-2.5 py-2 text-sm text-theme-primary disabled:opacity-50";
+
+function RuntimeSelector({ busy, refresh, setSwitching }: Readonly<{
+  busy: boolean;
+  refresh: () => Promise<boolean>;
+  setSwitching: (value: boolean) => void;
+}>) {
+  const labels = useIntrospectionLabels();
+  const runtime = useRuntime();
+  const [switching, setLocalSwitching] = useState(false);
+  const [error, setError] = useState(false);
+  const [activated, setActivated] = useState(false);
+  async function activate() {
+    if (!runtime.selectedServer || !runtime.selectedModel) return;
+    setSwitching(true);
+    setLocalSwitching(true);
+    setError(false);
+    setActivated(false);
+    try {
+      await runtime.activateRuntimeSelection(runtime.selectedServer, runtime.selectedModel);
+      setActivated(await refresh());
+    } catch {
+      setError(true);
+    } finally {
+      setLocalSwitching(false);
+      setSwitching(false);
+    }
+  }
+  const disabled = busy || switching || runtime.runtimeSwitchInProgress;
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm text-theme-secondary">
+          {labels.runtime}
+          <select className={measurementControlClass} value={runtime.selectedServer ?? ""}
+            disabled={disabled} onChange={(event) => {
+              setActivated(false);
+              runtime.setSelectedServer(event.target.value || null);
+              runtime.setSelectedModel(null);
+            }}>
+            <option value="">{labels.automatic}</option>
+            {runtime.serverOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm text-theme-secondary">
+          {labels.model}
+          <select className={measurementControlClass} value={runtime.selectedModel ?? ""}
+            disabled={disabled} onChange={(event) => { setActivated(false); runtime.setSelectedModel(event.target.value || null); }}>
+            <option value="">{labels.automatic}</option>
+            {runtime.modelOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <Button disabled={disabled || !runtime.selectedModel || !runtime.selectedServer}
+        onClick={() => void activate()}>{switching ? <Loader2 className="size-4 animate-spin" /> : labels.modelActivate}</Button>
+      {error && <p role="alert" className="text-sm text-rose-300">{labels.modelSelectionError}</p>}
+      {activated && <p role="status" className="text-sm text-emerald-300">{labels.modelActivated}</p>}
+    </div>
+  );
+}
+
 export function ModelIntrospectionDashboard() {
   const t = useTranslation();
   const { enabled: analysisMechanismEnabled } = useModelIntrospectionMechanism();
   const labels = useIntrospectionLabels();
   const [tab, setTab] = useState<InspectorTab>("analysis");
   const { snapshot, loading, error, loadSnapshot } = useModelIntrospectionSnapshot();
+  const [showRuntimeSelector, setShowRuntimeSelector] = useState(false);
+  const [runtimeSwitching, setRuntimeSwitching] = useState(false);
+  const [probeLayer, setProbeLayer] = useState<number>();
+  const [probeHead, setProbeHead] = useState<number>();
+  const [targetToken, setTargetToken] = useState<number>();
   const [analysisPrompt, setAnalysisPrompt] = useState(
     t("inspector.modelIntrospection.dashboard.analysis.promptPlaceholder"),
   );
@@ -1013,8 +1080,11 @@ export function ModelIntrospectionDashboard() {
     cancelAnalysis,
     resetAnalysis,
   } = useModelIntrospectionAnalysisStream({
-    analysisMechanismEnabled,
+    analysisMechanismEnabled: analysisMechanismEnabled && !runtimeSwitching,
     analysisPrompt,
+    probeLayer,
+    probeHead,
+    targetToken,
   });
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
 
@@ -1068,8 +1138,17 @@ export function ModelIntrospectionDashboard() {
     if (next) {
       resetAnalysis();
       setSelectedGraphNodeId(null);
+      setProbeLayer(undefined);
+      setProbeHead(undefined);
+      setTargetToken(undefined);
     }
+    return Boolean(next);
   }, [loadSnapshot, resetAnalysis]);
+
+  const handleModelActivated = async () => {
+    resetAnalysis();
+    return handleRefreshSnapshot();
+  };
 
   const restorePrompt = (prompt: string) => {
     if (analysisLoading) return;
@@ -1109,6 +1188,7 @@ export function ModelIntrospectionDashboard() {
   });
 
   const activeSnapshot = analysisResult?.snapshot_after ?? snapshot;
+  const nativeGraph = snapshot?.architecture_graph?.meta.fidelity === "native" ? snapshot.architecture_graph : null;
   const hasAnalysis = analysisVisible && analysisResult?.status !== "skipped";
   const needsResult = tab === "tokens" || tab === "sources" || tab === "timeline";
   return (
@@ -1122,9 +1202,48 @@ export function ModelIntrospectionDashboard() {
         <Button variant="danger" onClick={cancelAnalysis}>{labels.stop}</Button>
       )}
       {tab !== "analysis" && analysisError && <p role="alert">{analysisError}</p>}
+      {tab === "analysis" && snapshot && (
+        <Panel className="min-w-0">
+          <button type="button" className="text-sm font-semibold text-theme-primary"
+            disabled={runtimeSwitching} aria-expanded={showRuntimeSelector} onClick={() => setShowRuntimeSelector(!showRuntimeSelector)}>
+            {labels.modelSelection}
+          </button>
+          {showRuntimeSelector && <RuntimeSelector busy={analysisLoading || loading} refresh={handleModelActivated} setSwitching={setRuntimeSwitching} />}
+          {nativeGraph && snapshot.introspection_level === "full" && (
+            <fieldset disabled={analysisLoading || loading || runtimeSwitching} className="mt-3 grid gap-3 sm:grid-cols-3">
+              <legend className="mb-1 text-sm font-semibold text-theme-primary">{labels.probeOptions}</legend>
+              <label className="space-y-1 text-sm text-theme-secondary">
+                {labels.probeLayer}
+                <select className={measurementControlClass} value={probeLayer ?? ""}
+                  onChange={(e) => setProbeLayer(e.target.value ? Number(e.target.value) : undefined)}>
+                  <option value="">{labels.automatic}</option>
+                  {Array.from({ length: nativeGraph.summary.layer_count }, (_, index) => (
+                    <option key={index + 1} value={index + 1}>{index + 1}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-sm text-theme-secondary">
+                {labels.probeHead}
+                <select className={measurementControlClass} value={probeHead ?? ""}
+                  onChange={(e) => setProbeHead(e.target.value ? Number(e.target.value) : undefined)}>
+                  <option value="">{labels.automatic}</option>
+                  {Array.from({ length: nativeGraph.summary.attention_heads ?? 0 }, (_, index) => (
+                    <option key={index} value={index}>{index}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-sm text-theme-secondary">
+                {labels.targetToken}
+                <input className={measurementControlClass} type="number" min={0} max={127} value={targetToken ?? 0}
+                  onChange={(e) => setTargetToken(Math.max(0, Math.min(127, Number(e.target.value))))} />
+              </label>
+            </fieldset>
+          )}
+        </Panel>
+      )}
       {tab === "analysis" && (
         <Overview snapshot={activeSnapshot} result={analysisResult} busy={analysisLoading}
-          loading={loading} ready={Boolean(snapshot) && !loading && !error}
+          loading={loading} ready={Boolean(snapshot) && !loading && !error && !runtimeSwitching}
           prompt={analysisPrompt} onPrompt={setAnalysisPrompt} run={runAnalysis}
           clear={() => restorePrompt("")} cancel={cancelAnalysis}
           error={analysisError} select={setTab} />

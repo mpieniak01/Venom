@@ -20,6 +20,21 @@ Flow Inspector still lives at `/inspector`. Model introspection is a separate sc
 | transitional / degraded | `internals fallback`, `attention_unavailable`, `saliency_unavailable`, `probe_failed` | The UI is healthy, but probes did not deliver full internals data for this run |
 | target / ready | separate `answer verdict` and `internals verdict`, data for `attention`, `saliency`, `logit lens` | Analysis is complete and does not depend on fallback paths |
 
+### Local Gemma 4 E2B profile
+
+Select `multi_runtime` and the installed `google/gemma-4-E2B-it` through the operator's runtime/model selector. The runtime reads local Safetensors from `GEMMA4_AUDIO_CACHE_DIR`. Make sure the isolated Multi Runtime component uses its qualified CUDA interpreter.
+
+On a 12 GiB GPU, enable probes and use the explicit INT4 configuration below after installing the optional pinned `bitsandbytes` dependency from `requirements-maintenance-comparison.txt` in that component (without changing the qualified CUDA dependencies).
+
+```dotenv
+GEMMA4_AUDIO_PROBE_ENABLED=true
+GEMMA4_AUDIO_PRECISION=int4
+GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
+GEMMA4_AUDIO_DEVICE_TARGET=cuda
+```
+
+Check `/v1/daemon/status` on the Multi Runtime endpoint for the loaded target, effective quantization and allocated VRAM before collecting data. The Inspector follows the currently selected model. Other runtime/model combinations expose only the capabilities supported by that active model. Keep the probe token and layer limits appropriate for the available GPU memory.
+
 ## 3. Data contract
 
 The view is driven by `analysis_capabilities`.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    resolve_probe_layers,
     run_model_introspection_probe,
 )
 
@@ -91,6 +92,8 @@ def _build_native_saliency_payload(
     method: str,
     target_output_token_index: int,
     target_output_token: str | None,
+    target_selection_mode: str | None = None,
+    target_output_token_id: int | None = None,
     token_weights: list[dict[str, Any]],
 ) -> dict[str, Any]:
     return {
@@ -102,6 +105,8 @@ def _build_native_saliency_payload(
         "method": method,
         "target_output_token_index": target_output_token_index,
         "target_output_token": target_output_token,
+        "target_selection_mode": target_selection_mode,
+        "target_output_token_id": target_output_token_id,
         "token_weights": token_weights,
         "diagnostics": diagnostics,
     }
@@ -117,7 +122,7 @@ async def _build_saliency_proxy_from_attention(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="attention",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -175,7 +180,7 @@ async def _build_saliency_proxy_from_logits(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="logits",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -314,6 +319,8 @@ async def _retry_native_saliency_payload(
         method=str(probe.get("method") or "integrated_gradients"),
         target_output_token_index=target_index,
         target_output_token=target_token,
+        target_selection_mode=probe.get("target_selection_mode"),
+        target_output_token_id=probe.get("target_output_token_id"),
         token_weights=token_weights,
     )
 
@@ -356,7 +363,7 @@ async def build_saliency_payload(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="saliency",
-        layer_selection=_SALIENCY_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_SALIENCY_LAYER_SELECTION, "saliency"),
         top_k=_SALIENCY_TOP_K,
     )
     status = str(probe_payload.get("status") or "probe_unavailable")
@@ -416,5 +423,7 @@ async def build_saliency_payload(
         method=str(probe.get("method") or "integrated_gradients"),
         target_output_token_index=target_index,
         target_output_token=target_token_str,
+        target_selection_mode=probe.get("target_selection_mode"),
+        target_output_token_id=probe.get("target_output_token_id"),
         token_weights=token_weights,
     )

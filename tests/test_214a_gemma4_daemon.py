@@ -584,6 +584,9 @@ def test_chat_completions_uses_pydantic_payload_and_sampling(monkeypatch) -> Non
 
         def respond(self, _audio, **kwargs):
             captured.update(kwargs)
+            generation = kwargs["generation"]
+            generation.input_token_ids.extend([11, 12, 13, 14, 15, 16, 17])
+            generation.output_token_ids.extend([20, 21, 22])
             return "to jest odpowiedz", 0.25
 
     daemon._target_engine = EngineStub()  # noqa: SLF001
@@ -610,22 +613,57 @@ def test_chat_completions_uses_pydantic_payload_and_sampling(monkeypatch) -> Non
     assert captured["do_sample"] is True
     assert captured["temperature"] == 0.2
     assert captured["top_p"] == 0.9
-    assert body["usage"]["prompt_tokens"] >= 1
-    assert body["usage"]["completion_tokens"] == max(1, len("to jest odpowiedz") // 4)
+    assert body["usage"] == {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+        "total_tokens": 10,
+    }
 
 
-def test_chat_completions_rejects_streaming(monkeypatch) -> None:
+def test_chat_completions_returns_nonstream_token_records(monkeypatch) -> None:
+    captured = {}
+
+    class EngineStub:
+        model_id = "google/gemma-4-E2B-it"
+
+        def is_loaded(self):
+            return True
+
+        def respond(self, _audio, **kwargs):
+            captured.update(kwargs)
+            generation = kwargs["generation"]
+            generation.input_token_ids.extend([1, 2, 3])
+            generation.output_token_ids.extend([4])
+            generation.logprobs.append({"token": "ok", "token_id": 4, "logprob": -0.2})
+            return "ok", 0.0
+
     daemon = _make_daemon()
+    daemon._target_engine = EngineStub()
     monkeypatch.setattr(runtime_main, "_daemon", daemon)
-
     client = TestClient(runtime_main.app)
     response = client.post(
         "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "hej"}], "stream": True},
+        json={
+            "model": "alias",
+            "messages": [
+                {"role": "system", "content": "rules"},
+                {"role": "user", "content": "hej"},
+            ],
+            "logprobs": True,
+        },
     )
-
-    assert response.status_code == 400
-    assert "Streaming is not supported" in response.json()["detail"]
+    assert response.status_code == 200
+    body = response.json()
+    assert body["model"] == "google/gemma-4-E2B-it"
+    assert body["usage"] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 1,
+        "total_tokens": 4,
+    }
+    assert body["choices"][0]["logprobs"]["content"][0]["token_id"] == 4
+    assert body["generation"]["input_token_ids"] == [1, 2, 3]
+    assert body["generation"]["output_token_ids"] == [4]
+    assert captured["chat_messages"][0]["role"] == "system"
 
 
 def test_respond_release_after_response_unloads_models(monkeypatch) -> None:

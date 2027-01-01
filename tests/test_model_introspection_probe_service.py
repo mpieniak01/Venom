@@ -319,7 +319,7 @@ def test_probe_health_payload_reports_disabled_and_endpoint_missing(
 
 
 @pytest.mark.asyncio
-async def test_probe_service_does_not_forward_legacy_probe_fields(
+async def test_probe_service_forwards_attention_heads_without_legacy_rank(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -345,7 +345,7 @@ async def test_probe_service_does_not_forward_legacy_probe_fields(
 
     assert result["status"] == "ok"
     assert captured_payload["mode"] == "attention"
-    assert "head_selection" not in captured_payload
+    assert captured_payload["head_selection"] == [2, 5]
     assert "target_output_token_index" not in captured_payload
 
 
@@ -484,3 +484,46 @@ async def test_probe_service_retries_transient_503(
     )
     assert result["status"] == "ok"
     assert calls["count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_probe_forwards_exact_generation_context(monkeypatch) -> None:
+    monkeypatch.setattr(
+        probe_service,
+        "get_active_llm_runtime",
+        lambda: _runtime("multi_runtime", "http://localhost:8014/v1"),
+    )
+    captured: dict[str, object] = {}
+
+    async def _post(**kwargs):
+        captured.update(kwargs["payload"])
+        return httpx.Response(status_code=200, json={"status": "ok", "probe": {}})
+
+    monkeypatch.setattr(probe_service, "_post_probe_request", _post)
+    context = probe_service.ProbeRunContext(
+        model="google/gemma-4-E2B-it",
+        input_ids=[2, 3],
+        output_ids=[7, 9],
+        layer_count=35,
+        selected_layer=35,
+        selected_head=2,
+        target=1,
+    )
+    token = probe_service.probe_run_context.set(context)
+    try:
+        layers = probe_service.resolve_probe_layers([0, 8, 31], "attention")
+        result = await probe_service.run_model_introspection_probe(
+            prompt="q",
+            mode="attention",
+            layer_selection=layers,
+            top_k=4,
+        )
+    finally:
+        probe_service.probe_run_context.reset(token)
+    assert result["status"] == "ok"
+    assert captured["model"] == context.model
+    assert captured["input_token_ids"] == [2, 3]
+    assert captured["output_token_ids"] == [7, 9]
+    assert captured["target_output_token_index"] == 1
+    assert captured["head_selection"] == [2]
+    assert captured["layer_selection"] == [35]

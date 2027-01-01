@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from venom_core.services.model_introspection_probe_service import (
+    resolve_probe_layers,
     run_model_introspection_probe,
 )
 
@@ -35,7 +36,7 @@ def _extract_tokens(probe: dict[str, Any]) -> list[str]:
     preview = tokenization.get("tokens_preview")
     if not isinstance(preview, list):
         return []
-    return [_normalize_token(token) for token in preview][:64]
+    return [_normalize_token(token) for token in preview][:1024]
 
 
 def _normalize_head_links(
@@ -255,7 +256,7 @@ async def _build_attention_proxy_from_logits(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="logits",
-        layer_selection=_ATTENTION_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_ATTENTION_LAYER_SELECTION, "attention"),
         top_k=_ATTENTION_TOP_K,
     )
     if str(probe_payload.get("status") or "probe_unavailable") != "ok":
@@ -351,7 +352,7 @@ async def build_attention_payload(
     probe_payload = await run_model_introspection_probe(
         prompt=prompt,
         mode="attention",
-        layer_selection=_ATTENTION_LAYER_SELECTION,
+        layer_selection=resolve_probe_layers(_ATTENTION_LAYER_SELECTION, "attention"),
         top_k=_ATTENTION_TOP_K,
     )
     status = str(probe_payload.get("status") or "probe_unavailable")

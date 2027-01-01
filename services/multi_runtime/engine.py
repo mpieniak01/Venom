@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from .audio import get_audio_duration, normalize_audio
+from .chat_generation import ChatGeneration
 
 try:
     import soundfile as sf
@@ -322,6 +323,8 @@ class MultiRuntimeEngine:
         do_sample: Optional[bool] = None,
         enable_thinking: bool = False,
         cache_implementation: Optional[str] | object = _UNSET,
+        generation: ChatGeneration | None = None,
+        chat_messages: list[dict[str, Any]] | None = None,
     ) -> tuple[str, float]:
         """Run inference on audio with optional text.
 
@@ -364,7 +367,9 @@ class MultiRuntimeEngine:
                 }
             ]
 
-            if system_prompt:
+            if chat_messages is not None:
+                messages = chat_messages
+            elif system_prompt:
                 messages.insert(
                     0,
                     {
@@ -406,9 +411,22 @@ class MultiRuntimeEngine:
             if cache_implementation is not _UNSET and cache_implementation is not None:
                 generate_kwargs["cache_implementation"] = cache_implementation
 
+            if generation is not None:
+                generate_kwargs.update(
+                    generation.generate_options(
+                        getattr(self.processor, "tokenizer", self.processor)
+                    )
+                )
+
             try:
                 outputs = self.model.generate(**inputs, **generate_kwargs)
             except TypeError:
+                # A partially streamed response cannot safely be retried.
+                if generation is not None and (
+                    generation.input_token_ids
+                    or "cache_implementation" not in generate_kwargs
+                ):
+                    raise
                 generate_kwargs.pop("cache_implementation", None)
                 outputs = self.model.generate(**inputs, **generate_kwargs)
 
@@ -437,7 +455,13 @@ class MultiRuntimeEngine:
             self._last_raw_thinking_available = self._detect_raw_thinking_emission(
                 generated_text
             )
-            generated_text = self._clean_generated_text(generated_text)
+            if generation is not None:
+                generation.finalize(
+                    self.model, max_new_tokens or self.default_max_new_tokens
+                )
+                generated_text = generation.text
+            else:
+                generated_text = self._clean_generated_text(generated_text)
             duration_sec = (
                 get_audio_duration(audio_normalized, sr)
                 if audio_normalized is not None

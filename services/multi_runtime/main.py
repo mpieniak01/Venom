@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from functools import partial
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, AsyncIterator, Callable, Literal, Optional
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -25,6 +25,7 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile as StarletteUploadFile
@@ -43,6 +44,7 @@ from venom_core.services.multi_runtime_profile_service import (
 from venom_core.utils.voice_metadata import build_voice_session_insights
 
 from .audio import audio_from_bytes, audio_from_file, get_audio_duration
+from .chat_generation import ChatGeneration
 from .components import build_component_snapshot_payload
 from .engine import (
     InferenceError,
@@ -96,8 +98,10 @@ def _refresh_bootstrap_config_snapshot() -> None:
     tracked_names = (
         "GEMMA4_AUDIO_PROBE_TIMEOUT_SECONDS",
         "GEMMA4_AUDIO_PROBE_MAX_PROMPT_TOKENS",
+        "GEMMA4_AUDIO_PROBE_MAX_SALIENCY_TOKENS",
         "GEMMA4_AUDIO_PROBE_MAX_LAYERS",
         "GEMMA4_AUDIO_PROBE_MAX_TOP_K",
+        "GEMMA4_AUDIO_PROBE_MAX_HEADS",
         "GEMMA4_AUDIO_PROBE_HIDDEN_SLICE",
         "GEMMA4_AUDIO_PROBE_ENABLED",
         "VENOM_INTROSPECTION_PROBE_MAX_CONCURRENCY",
@@ -175,12 +179,20 @@ _PROBE_MAX_PROMPT_TOKENS = _read_positive_int_config(
     "GEMMA4_AUDIO_PROBE_MAX_PROMPT_TOKENS",
     default=1024,
 )
+_PROBE_MAX_SALIENCY_TOKENS = _read_positive_int_config(
+    "GEMMA4_AUDIO_PROBE_MAX_SALIENCY_TOKENS",
+    default=128,
+)
 _PROBE_MAX_LAYERS = _read_positive_int_config(
     "GEMMA4_AUDIO_PROBE_MAX_LAYERS",
     default=8,
 )
 _PROBE_MAX_TOP_K = _read_positive_int_config(
     "GEMMA4_AUDIO_PROBE_MAX_TOP_K",
+    default=32,
+)
+_PROBE_MAX_HEADS = _read_positive_int_config(
+    "GEMMA4_AUDIO_PROBE_MAX_HEADS",
     default=32,
 )
 _PROBE_HIDDEN_SLICE = _read_positive_int_config(
@@ -204,8 +216,6 @@ _PROBE_EXECUTOR = ThreadPoolExecutor(
 )
 _PROBE_SEMAPHORE = asyncio.Semaphore(_PROBE_MAX_CONCURRENCY)
 # Gradient-based saliency uses model-global grads; serialize that path.
-_PROBE_SALIENCY_LOCK = threading.Lock()
-_PROBE_SALIENCY_LOCK_WAIT_SECONDS = 0.05
 
 
 def _estimate_payload_bytes(payload: Any) -> int:
@@ -1365,16 +1375,24 @@ class ChatCompletionMessage(BaseModel):
     content: str | list[ChatCompletionContentPart]
 
 
+class ChatStreamOptions(BaseModel):
+    include_usage: bool = False
+
+
 class ChatCompletionRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     model: str | None = None
     messages: list[ChatCompletionMessage] = Field(default_factory=list)
-    max_tokens: int | None = None
-    max_completion_tokens: int | None = None
+    max_tokens: int | None = Field(default=None, gt=0)
+    max_completion_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = None
     top_p: float | None = None
     stream: bool = False
+    stream_options: ChatStreamOptions | None = None
+    logprobs: bool | None = None
+    top_logprobs: int | None = Field(default=None, ge=0, le=20)
+    include_token_ids: bool = False
 
 
 class IntrospectionProbeRequest(BaseModel):
@@ -1382,380 +1400,86 @@ class IntrospectionProbeRequest(BaseModel):
 
     prompt: str = Field(..., min_length=1, max_length=50000)
     mode: Literal["hidden", "attention", "logits", "saliency"] = "hidden"
+    model: str | None = Field(default=None, max_length=512)
     layer_selection: list[int] = Field(default_factory=list, max_length=64)
+    head_selection: list[int] = Field(default_factory=list, max_length=64)
     top_k: int = Field(default=8, ge=1, le=256)
+    input_token_ids: list[int] | None = Field(
+        default=None, min_length=1, max_length=131072
+    )
+    output_token_ids: list[int] | None = Field(
+        default=None, min_length=1, max_length=4096
+    )
     target_output_token_index: int | None = Field(
         default=0,
         ge=0,
-        le=255,
+        le=4095,
         description=(
-            "For saliency mode: rank index in next-token logits "
-            "(0 = top-1, 1 = top-2, ...), not generated sequence position."
+            "Position in the supplied generated IDs, or next-token rank "
+            "when the generated sequence is unavailable."
         ),
     )
 
 
-def _sanitize_probe_layers(
-    requested_layers: list[int],
-    *,
-    available_layers: int,
-) -> tuple[list[int], list[str]]:
-    limits_hit: list[str] = []
-    valid_layers = sorted({layer for layer in requested_layers if layer >= 0})
-    if len(valid_layers) > _PROBE_MAX_LAYERS:
-        valid_layers = valid_layers[:_PROBE_MAX_LAYERS]
-        limits_hit.append("max_layers")
-    if available_layers <= 0:
-        return [], limits_hit
-    filtered_layers = [layer for layer in valid_layers if layer < available_layers]
-    if not filtered_layers:
-        filtered_layers = [available_layers - 1]
-    return filtered_layers, limits_hit
+async def _execute_introspection_probe(
+    daemon: MultiRuntimeDaemon,
+    payload: IntrospectionProbeRequest,
+    cancel_event: threading.Event,
+) -> tuple[dict[str, Any], list[str], bool]:
+    """Serialize hooks with generation and model lifecycle operations."""
+    from .introspection import run_native_probe
 
-
-def _tokenize_probe_prompt(
-    *,
-    tokenizer: Any,
-    prompt: str,
-) -> tuple[Any, list[str], bool]:
-    tokenized = tokenizer(
-        prompt,
-        return_tensors="pt",
-        add_special_tokens=True,
-        truncation=True,
-        max_length=_PROBE_MAX_PROMPT_TOKENS,
-    )
-    input_ids = tokenized.get("input_ids")
-    if input_ids is None:
-        raise RuntimeError("probe_tokenization_failed")
-    token_ids = input_ids[0].tolist()
-    try:
-        token_strings = tokenizer.convert_ids_to_tokens(token_ids)
-    except Exception:
-        token_strings = [str(token_id) for token_id in token_ids]
-    truncated = len(token_ids) >= _PROBE_MAX_PROMPT_TOKENS
-    return tokenized, token_strings, truncated
-
-
-def _extract_attention_top(
-    *,
-    layer_attention: Any,
-    top_k: int,
-    token_strings: list[str],
-) -> list[dict[str, object]]:
-    import torch
-
-    # [batch, heads, query, key] -> mean over heads for the last query token.
-    scores = layer_attention[0, :, -1, :].mean(dim=0)
-    score_count = int(scores.shape[0])
-    k = max(1, min(top_k, score_count, _PROBE_MAX_TOP_K))
-    values, indices = torch.topk(scores, k=k)
-    entries: list[dict[str, object]] = []
-    for value, index in zip(values.tolist(), indices.tolist()):
-        token_index = int(index)
-        token = token_strings[token_index] if token_index < len(token_strings) else "?"
-        entries.append(
-            {
-                "token_index": token_index,
-                "token": token,
-                "score": round(float(value), 6),
-            }
-        )
-    return entries
-
-
-def _extract_hidden_slice(layer_hidden: Any) -> list[float]:
-    vector = layer_hidden[0, -1, :].detach().float().cpu().tolist()
-    return [round(float(value), 6) for value in vector[:_PROBE_HIDDEN_SLICE]]
-
-
-def _extract_logits_top(
-    *,
-    logits_vector: Any,
-    top_k: int,
-    tokenizer: Any,
-) -> list[dict[str, object]]:
-    import torch
-
-    score_count = int(logits_vector.shape[0])
-    k = max(1, min(top_k, score_count, _PROBE_MAX_TOP_K))
-    values, indices = torch.topk(logits_vector, k=k)
-    entries: list[dict[str, object]] = []
-    for value, index in zip(values.tolist(), indices.tolist()):
-        token_index = int(index)
-        token = str(token_index)
+    async with _PROBE_SEMAPHORE:
+        lock = await _acquire_lifecycle_lock_after_drain(_PROBE_TIMEOUT_SECONDS)
         try:
-            decoded = tokenizer.convert_ids_to_tokens([token_index])
-            if isinstance(decoded, list) and decoded:
-                token = str(decoded[0])
-        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
-            # Token decode is best-effort for diagnostics only.
-            token = str(token_index)
-        entries.append(
-            {
-                "token_index": token_index,
-                "token": token,
-                "score": round(float(value), 6),
-            }
-        )
-    return entries
-
-
-def _resolve_saliency_target_token(
-    *,
-    logits_vector: Any,
-    tokenizer: Any,
-    target_output_token_index: int | None,
-) -> tuple[int, str, int]:
-    import torch
-
-    vocab_size = int(logits_vector.shape[0])
-    rank_index = (
-        target_output_token_index if isinstance(target_output_token_index, int) else 0
-    )
-    rank_index = max(0, rank_index)
-    top_k = min(vocab_size, max(1, rank_index + 1))
-    _values, indices = torch.topk(logits_vector, k=top_k)
-    selected_rank_index = rank_index if rank_index < top_k else 0
-    token_id = int(indices[selected_rank_index])
-    token = str(token_id)
-    try:
-        decoded = tokenizer.convert_ids_to_tokens([token_id])
-        if isinstance(decoded, list) and decoded:
-            token = str(decoded[0])
-    except (AttributeError, TypeError, ValueError, KeyError, IndexError):
-        token = str(token_id)
-    return token_id, token, int(selected_rank_index)
-
-
-def _extract_saliency_token_weights(
-    *,
-    grad_matrix: Any,
-    token_strings: list[str],
-    top_k: int,
-) -> list[dict[str, object]]:
-    import torch
-
-    if grad_matrix is None:
-        return []
-    scores = torch.linalg.vector_norm(grad_matrix, dim=-1)
-    score_count = int(scores.shape[0])
-    k = max(1, min(top_k, score_count, _PROBE_MAX_TOP_K))
-    values, indices = torch.topk(scores, k=k)
-    entries: list[dict[str, object]] = []
-    for value, index in zip(values.tolist(), indices.tolist()):
-        token_index = int(index)
-        token = token_strings[token_index] if token_index < len(token_strings) else "?"
-        entries.append(
-            {
-                "token_index": token_index,
-                "token": token,
-                "weight": round(float(value), 6),
-            }
-        )
-    return entries
-
-
-def _acquire_saliency_lock_with_cancel(cancel_event: threading.Event | None) -> bool:
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
-            return False
-        if _PROBE_SALIENCY_LOCK.acquire(timeout=_PROBE_SALIENCY_LOCK_WAIT_SECONDS):
-            return True
-
-
-def _run_probe_sync(
-    *,
-    engine: MultiRuntimeEngine,
-    prompt: str,
-    mode: Literal["hidden", "attention", "logits", "saliency"],
-    layer_selection: list[int],
-    top_k: int,
-    target_output_token_index: int | None = None,
-    cancel_event: threading.Event | None = None,
-) -> tuple[dict[str, object], list[str], bool]:
-    import torch
-
-    model = engine.model
-    processor = engine.processor
-    if model is None or processor is None:
-        raise RuntimeError("model_not_loaded")
-    tokenizer = getattr(processor, "tokenizer", None)
-    if tokenizer is None:
-        raise RuntimeError("tokenizer_unavailable")
-    if cancel_event is not None and cancel_event.is_set():
-        raise RuntimeError("probe_cancelled")
-
-    tokenized, token_strings, truncated = _tokenize_probe_prompt(
-        tokenizer=tokenizer,
-        prompt=prompt,
-    )
-    input_ids = tokenized.get("input_ids")
-    attention_mask = tokenized.get("attention_mask")
-    if input_ids is None:
-        raise RuntimeError("probe_tokenization_failed")
-    input_ids = input_ids.to(model.device)
-    if attention_mask is not None:
-        attention_mask = attention_mask.to(model.device)
-
-    if mode == "saliency":
-        if not _acquire_saliency_lock_with_cancel(cancel_event):
-            raise RuntimeError("probe_cancelled")
-        try:
-            embedding_layer = getattr(model, "get_input_embeddings", None)
-            if not callable(embedding_layer):
-                raise RuntimeError("input_embeddings_unavailable")
-            input_embeddings = embedding_layer()(input_ids).detach()
-            input_embeddings.requires_grad_(True)
-            if cancel_event is not None and cancel_event.is_set():
+            if cancel_event.is_set():
                 raise RuntimeError("probe_cancelled")
-            outputs = model(
-                inputs_embeds=input_embeddings,
-                attention_mask=attention_mask,
-                output_hidden_states=False,
-                output_attentions=False,
-                use_cache=False,
-                return_dict=True,
+            engine = daemon.active_engine()
+            if payload.model and engine.model_id.lower() != payload.model.lower():
+                raise RuntimeError("probe_model_changed")
+            if not engine.is_loaded():
+                raise RuntimeError("model_not_loaded")
+            if engine.model is None or engine.processor is None:
+                raise RuntimeError("model_not_loaded")
+            enable_thinking = bool(
+                daemon.status().get("params", {}).get("enable_thinking", False)
             )
-            logits = getattr(outputs, "logits", None)
-            if logits is None:
-                raise RuntimeError("logits_unavailable")
-            next_token_logits = logits[0, -1, :]
-            target_token_id, target_token, selected_rank_index = (
-                _resolve_saliency_target_token(
-                    logits_vector=next_token_logits,
-                    tokenizer=tokenizer,
-                    target_output_token_index=target_output_token_index,
-                )
+            loop = asyncio.get_running_loop()
+            result, limits, truncated = await loop.run_in_executor(
+                _PROBE_EXECUTOR,
+                partial(
+                    run_native_probe,
+                    model=engine.model,
+                    processor=engine.processor,
+                    prompt=payload.prompt,
+                    mode=payload.mode,
+                    requested_layers=payload.layer_selection,
+                    requested_heads=payload.head_selection,
+                    top_k=payload.top_k,
+                    max_layers=_PROBE_MAX_LAYERS,
+                    max_heads=_PROBE_MAX_HEADS,
+                    max_tokens=(
+                        min(_PROBE_MAX_PROMPT_TOKENS, _PROBE_MAX_SALIENCY_TOKENS)
+                        if payload.mode == "saliency"
+                        else _PROBE_MAX_PROMPT_TOKENS
+                    ),
+                    width=_PROBE_HIDDEN_SLICE,
+                    target_output_token_index=payload.target_output_token_index or 0,
+                    input_token_ids=payload.input_token_ids,
+                    output_token_ids=payload.output_token_ids,
+                    enable_thinking=enable_thinking,
+                    cancel_event=cancel_event,
+                ),
             )
-            target_logit = next_token_logits[target_token_id]
-            gradients = torch.autograd.grad(
-                target_logit,
-                input_embeddings,
-                retain_graph=False,
-                create_graph=False,
-                allow_unused=False,
-            )[0]
-            if gradients is None:
-                raise RuntimeError("saliency_gradients_unavailable")
-            token_weights = _extract_saliency_token_weights(
-                grad_matrix=gradients[0],
-                token_strings=token_strings,
-                top_k=top_k,
-            )
+            result["model"] = engine.model_id
+            return result, limits, truncated
         finally:
-            _PROBE_SALIENCY_LOCK.release()
-        probe_payload = {
-            "query": prompt,
-            "mode": mode,
-            "layers": [],
-            "target_output_token_index": int(target_output_token_index or 0),
-            "target_output_token_rank_index": int(selected_rank_index),
-            "target_output_token": target_token,
-            "target_selection_mode": "next_token_rank",
-            "method": "gradient_norm",
-            "token_weights": token_weights,
-            "tokenization": {
-                "token_count": int(input_ids.shape[-1]),
-                "tokens_preview": token_strings[:64],
-                "truncated": truncated,
-            },
-        }
-        return probe_payload, [], truncated
+            lock.release()
 
-    with torch.no_grad():
-        outputs = model(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            output_hidden_states=True,
-            output_attentions=(mode == "attention"),
-            use_cache=False,
-            return_dict=True,
-        )
-    if cancel_event is not None and cancel_event.is_set():
-        raise RuntimeError("probe_cancelled")
 
-    hidden_states = getattr(outputs, "hidden_states", None)
-    attentions = getattr(outputs, "attentions", None)
-    limits_hit: list[str] = []
-    layer_count = len(hidden_states) if hidden_states is not None else 0
-    selected_layers, layer_limits = _sanitize_probe_layers(
-        layer_selection,
-        available_layers=layer_count,
-    )
-    limits_hit.extend(layer_limits)
-
-    layers_payload: list[dict[str, object]] = []
-    if mode == "hidden":
-        if hidden_states is None:
-            raise RuntimeError("hidden_states_unavailable")
-        for layer_idx in selected_layers:
-            if cancel_event is not None and cancel_event.is_set():
-                raise RuntimeError("probe_cancelled")
-            layers_payload.append(
-                {
-                    "layer": layer_idx,
-                    "hidden_slice": _extract_hidden_slice(hidden_states[layer_idx]),
-                }
-            )
-    elif mode == "attention":
-        if attentions is None:
-            raise RuntimeError("attentions_unavailable")
-        attention_layers, attention_limits = _sanitize_probe_layers(
-            layer_selection,
-            available_layers=len(attentions),
-        )
-        limits_hit.extend(attention_limits)
-        for layer_idx in attention_layers:
-            if cancel_event is not None and cancel_event.is_set():
-                raise RuntimeError("probe_cancelled")
-            layers_payload.append(
-                {
-                    "layer": layer_idx,
-                    "attention_top": _extract_attention_top(
-                        layer_attention=attentions[layer_idx],
-                        top_k=top_k,
-                        token_strings=token_strings,
-                    ),
-                }
-            )
-    else:
-        if hidden_states is None:
-            raise RuntimeError("hidden_states_unavailable")
-        lm_head = getattr(model, "lm_head", None)
-        if not callable(lm_head):
-            raise RuntimeError("lm_head_unavailable")
-        for layer_idx in selected_layers:
-            if cancel_event is not None and cancel_event.is_set():
-                raise RuntimeError("probe_cancelled")
-            hidden_last = hidden_states[layer_idx][0, -1, :]
-            logits_vec = lm_head(hidden_last)
-            layers_payload.append(
-                {
-                    "layer": layer_idx,
-                    "logits_top": _extract_logits_top(
-                        logits_vector=logits_vec,
-                        top_k=top_k,
-                        tokenizer=tokenizer,
-                    ),
-                }
-            )
-
-    token_metadata = {
-        "token_count": int(input_ids.shape[-1]),
-        "tokens_preview": token_strings[:64],
-        "truncated": truncated,
-    }
-    return (
-        {
-            "query": prompt,
-            "mode": mode,
-            "layers": layers_payload,
-            "tokenization": token_metadata,
-        },
-        limits_hit,
-        truncated,
-    )
+def _consume_finished_probe(task: asyncio.Task) -> None:
+    if not task.cancelled():
+        task.exception()
 
 
 @app.post("/v1/introspection/probe")
@@ -1820,32 +1544,29 @@ async def introspection_probe(payload: IntrospectionProbeRequest) -> dict[str, o
             detail=f"layer_selection exceeds runtime limit ({_PROBE_MAX_LAYERS})",
         )
 
+    if len(payload.head_selection) > _PROBE_MAX_HEADS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"head_selection exceeds runtime limit ({_PROBE_MAX_HEADS})",
+        )
+
     cancel_event = threading.Event()
-    probe_task = None
+    probe_task = asyncio.create_task(
+        _execute_introspection_probe(daemon, payload, cancel_event)
+    )
+    probe_task.add_done_callback(_consume_finished_probe)
     try:
-        async with _PROBE_SEMAPHORE:
-            loop = asyncio.get_running_loop()
-            probe_task = loop.run_in_executor(
-                _PROBE_EXECUTOR,
-                partial(
-                    _run_probe_sync,
-                    engine=engine,
-                    prompt=payload.prompt,
-                    mode=payload.mode,
-                    layer_selection=payload.layer_selection,
-                    top_k=payload.top_k,
-                    target_output_token_index=payload.target_output_token_index,
-                    cancel_event=cancel_event,
-                ),
-            )
-            probe_result, limits_hit, truncated = await asyncio.wait_for(
-                probe_task,
-                timeout=_PROBE_TIMEOUT_SECONDS,
-            )
+        # Keep the executor task alive until its hooks are cleaned up even if
+        # the HTTP wait is cancelled or times out. The lifecycle lock is
+        # released only when the model is safe to reuse.
+        probe_result, limits_hit, truncated = await asyncio.wait_for(
+            asyncio.shield(probe_task), timeout=_PROBE_TIMEOUT_SECONDS
+        )
+    except asyncio.CancelledError:
+        cancel_event.set()
+        raise
     except asyncio.TimeoutError:
         cancel_event.set()
-        if probe_task is not None:
-            probe_task.cancel()
         return {
             "status": "error",
             "code": "probe_timeout",
@@ -1859,9 +1580,10 @@ async def introspection_probe(payload: IntrospectionProbeRequest) -> dict[str, o
             },
         }
     except RuntimeError as exc:
+        model_changed = str(exc) == "probe_model_changed"
         return {
-            "status": "error",
-            "code": "probe_failed",
+            "status": "probe_unavailable" if model_changed else "error",
+            "code": "probe_model_changed" if model_changed else "probe_failed",
             "message": str(exc),
             "runtime_label": daemon.status().get("target_model", "multi_runtime"),
             "probe": None,
@@ -1900,22 +1622,215 @@ async def introspection_probe(payload: IntrospectionProbeRequest) -> dict[str, o
         "status": "ok",
         "code": None,
         "message": "Probe completed",
-        "runtime_label": daemon.status().get("target_model", "multi_runtime"),
+        "runtime_label": probe_result.get("model", "multi_runtime"),
         "probe": probe_result,
         "diagnostics": diagnostics,
     }
 
 
-@app.post("/v1/chat/completions")
-async def chat_completions(payload: ChatCompletionRequest) -> dict:
-    """OpenAI-compatible text chat endpoint for agent connectors."""
+def _format_chat_messages(
+    messages: list[dict], images: list[Image.Image], fallback_prompt: str
+) -> list[dict[str, Any]]:
+    image_iter = iter(images)
+    formatted: list[dict[str, Any]] = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            parts = [{"type": "text", "text": content}]
+        else:
+            parts = []
+            for part in content or []:
+                if part.get("type") == "text":
+                    parts.append({"type": "text", "text": part.get("text") or ""})
+                elif part.get(
+                    "type"
+                ) == "image_url" and _extract_image_urls_from_openai_messages(
+                    [{"content": [part]}]
+                ):
+                    image = next(image_iter, None)
+                    if image is not None:
+                        parts.append({"type": "image", "image": image})
+        if parts:
+            formatted.append({"role": message["role"], "content": parts})
+    return formatted or [
+        {"role": "user", "content": [{"type": "text", "text": fallback_prompt}]}
+    ]
+
+
+async def _run_chat_generation(
+    daemon: MultiRuntimeDaemon,
+    payload: ChatCompletionRequest,
+    messages: list[dict[str, Any]],
+    prompt: str,
+    images: list[Image.Image],
+    generation: ChatGeneration,
+    on_ready: Callable[[str], None] | None = None,
+) -> tuple[str, str]:
+    async with _reserve_ready_engine(daemon) as engine:
+        if not engine.is_loaded():
+            raise RuntimeError("Model not loaded")
+        model = engine.model_id
+        if on_ready is not None:
+            on_ready(model)
+        daemon_params = daemon.status()["params"]
+        worker = asyncio.create_task(
+            asyncio.to_thread(
+                engine.respond,
+                None,
+                sample_rate=16000,
+                prompt=prompt,
+                images=images or None,
+                chat_messages=messages,
+                max_new_tokens=payload.max_tokens
+                or payload.max_completion_tokens
+                or 128,
+                temperature=payload.temperature,
+                top_p=payload.top_p,
+                # OpenAI temperature=0 selects greedy decoding, also with top_p.
+                do_sample=bool(
+                    payload.temperature != 0
+                    and (payload.temperature is not None or payload.top_p is not None)
+                ),
+                enable_thinking=bool(daemon_params["enable_thinking"]),
+                cache_implementation=daemon_params["cache_implementation"],
+                generation=generation,
+            )
+        )
+        try:
+            text, _ = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            generation.cancel_event.set()
+            # Hold the reservation until the underlying generation actually stops.
+            await asyncio.shield(worker)
+            raise
+        return model, text
+
+
+def _chat_response_metadata(
+    response_id: str, created: int, model: str, *, streaming: bool
+) -> dict[str, Any]:
+    return {
+        "id": response_id,
+        "object": "chat.completion.chunk" if streaming else "chat.completion",
+        "created": created,
+        "model": model,
+    }
+
+
+def _chat_sse_data(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def _stream_chat_generation(
+    daemon: MultiRuntimeDaemon,
+    payload: ChatCompletionRequest,
+    messages: list[dict[str, Any]],
+    prompt: str,
+    images: list[Image.Image],
+    generation: ChatGeneration,
+    response_id: str,
+    created: int,
+) -> AsyncIterator[str]:
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    generation.on_chunk = lambda text, records: loop.call_soon_threadsafe(
+        queue.put_nowait, ("tokens", (text, records))
+    )
+    job = asyncio.create_task(
+        _run_chat_generation(
+            daemon,
+            payload,
+            messages,
+            prompt,
+            images,
+            generation,
+            on_ready=lambda model: queue.put_nowait(("ready", model)),
+        )
+    )
+
+    def finished(task: asyncio.Task) -> None:
+        if not task.cancelled():
+            task.exception()
+        queue.put_nowait(("done", task))
+
+    job.add_done_callback(finished)
+    metadata: dict[str, Any] = {}
+    try:
+        while True:
+            kind, data = await queue.get()
+            if kind == "ready":
+                metadata = _chat_response_metadata(
+                    response_id, created, data, streaming=True
+                )
+                yield _chat_sse_data(
+                    {
+                        **metadata,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"role": "assistant"},
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                )
+            elif kind == "tokens":
+                text, records = data
+                choice = {"index": 0, "delta": {"content": text}, "finish_reason": None}
+                if payload.logprobs:
+                    choice["logprobs"] = {"content": records} if records else None
+                yield _chat_sse_data({**metadata, "choices": [choice]})
+            else:
+                model, _ = data.result()
+                yield _chat_sse_data(
+                    {
+                        **metadata,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {},
+                                "finish_reason": generation.finish_reason,
+                            }
+                        ],
+                    }
+                )
+                include_usage = (
+                    payload.stream_options is not None
+                    and payload.stream_options.include_usage
+                )
+                include_generation = payload.logprobs or payload.include_token_ids
+                if include_usage or include_generation:
+                    final: dict[str, Any] = {**metadata, "choices": []}
+                    if include_usage:
+                        final["usage"] = generation.usage
+                    if include_generation:
+                        final["generation"] = generation.metadata(model)
+                    yield _chat_sse_data(final)
+                break
+    except (InferenceError, RuntimeError) as error:
+        yield _chat_sse_data({"error": {"message": str(error), "type": "server_error"}})
+    finally:
+        if not job.done():
+            # The worker owns the engine reservation. Signal it to stop even if
+            # the HTTP client disappears; never unload an engine mid-generation.
+            generation.cancel_event.set()
+    yield "data: [DONE]\n\n"
+
+
+@app.post("/v1/chat/completions", response_model=None)
+async def chat_completions(payload: ChatCompletionRequest) -> dict | StreamingResponse:
+    """OpenAI-compatible chat with exact usage, streaming and token logprobs."""
     try:
         daemon = get_daemon()
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
-    messages = [message.model_dump(mode="python") for message in payload.messages]
+    if payload.top_logprobs and not payload.logprobs:
+        raise HTTPException(
+            status_code=400, detail="top_logprobs requires logprobs=true"
+        )
 
+    messages = [message.model_dump(mode="python") for message in payload.messages]
     prompt = _extract_text_prompt_from_openai_messages(messages)
     image_urls = _extract_image_urls_from_openai_messages(messages)
     images: list[Image.Image] = []
@@ -1927,66 +1842,61 @@ async def chat_completions(payload: ChatCompletionRequest) -> dict:
                 images.append(await _image_from_url(image_url))
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Invalid image_url: {e}")
-    max_tokens = int(payload.max_tokens or payload.max_completion_tokens or 128)
-    temperature_raw = payload.temperature
-    top_p_raw = payload.top_p
 
+    chat_messages = _format_chat_messages(messages, images, prompt)
+    response_id = f"chatcmpl-gemma4-{uuid4().hex}"
+    created = int(time.time())
+    generation = ChatGeneration(
+        include_logprobs=bool(payload.logprobs),
+        top_logprobs=payload.top_logprobs or 0,
+    )
     if payload.stream:
-        raise HTTPException(
-            status_code=400,
-            detail="Streaming is not supported by multi_runtime",
+        return StreamingResponse(
+            _stream_chat_generation(
+                daemon,
+                payload,
+                chat_messages,
+                prompt,
+                images,
+                generation,
+                response_id,
+                created,
+            ),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    daemon_status = daemon.status()
-    daemon_params = daemon_status["params"]
+    job = asyncio.create_task(
+        _run_chat_generation(daemon, payload, chat_messages, prompt, images, generation)
+    )
     try:
-        async with _reserve_ready_engine(daemon) as engine:
-            if not engine.is_loaded():
-                raise HTTPException(status_code=503, detail="Model not loaded")
-            model = str(payload.model or engine.model_id)
-            text, _ = await asyncio.to_thread(
-                engine.respond,
-                None,
-                sample_rate=16000,
-                prompt=prompt,
-                images=images or None,
-                max_new_tokens=max_tokens,
-                temperature=float(temperature_raw)
-                if temperature_raw is not None
-                else None,
-                top_p=float(top_p_raw) if top_p_raw is not None else None,
-                # OpenAI temperature=0 selects greedy decoding, also with top_p.
-                do_sample=bool(
-                    temperature_raw != 0
-                    and (temperature_raw is not None or top_p_raw is not None)
-                ),
-                enable_thinking=bool(daemon_params["enable_thinking"]),
-                cache_implementation=daemon_params["cache_implementation"],
-            )
+        model, text = await asyncio.shield(job)
+    except asyncio.CancelledError:
+        generation.cancel_event.set()
+        job.add_done_callback(
+            lambda task: None if task.cancelled() else task.exception()
+        )
+        raise
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
+    except InferenceError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-    now = int(time.time())
-    completion_tokens = max(1, len(text) // 4)
-    prompt_tokens = max(1, len(prompt) // 4)
-    return {
-        "id": f"chatcmpl-gemma4-{int(time.time() * 1000)}",
-        "object": "chat.completion",
-        "created": now,
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": text},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
+    choice: dict[str, Any] = {
+        "index": 0,
+        "message": {"role": "assistant", "content": text},
+        "finish_reason": generation.finish_reason,
     }
+    if payload.logprobs:
+        choice["logprobs"] = {"content": generation.logprobs}
+    result = {
+        **_chat_response_metadata(response_id, created, model, streaming=False),
+        "choices": [choice],
+        "usage": generation.usage,
+    }
+    if payload.logprobs or payload.include_token_ids:
+        result["generation"] = generation.metadata(model)
+    return result
 
 
 @app.post("/audio/transcribe", response_model=TranscribeResponse)

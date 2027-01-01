@@ -14,6 +14,9 @@ import { introspectionErrorMessage, introspectionErrors } from "./model-introspe
 type UseModelIntrospectionAnalysisStreamArgs = {
   analysisMechanismEnabled: boolean;
   analysisPrompt: string;
+  probeLayer?: number;
+  probeHead?: number;
+  targetToken?: number;
 };
 
 type ActiveRequest = {
@@ -35,7 +38,7 @@ function failedResult(current: AnalysisResult | null, message: string, code: str
 }
 
 export function useModelIntrospectionAnalysisStream(args: UseModelIntrospectionAnalysisStreamArgs) {
-  const { analysisMechanismEnabled, analysisPrompt } = args;
+  const { analysisMechanismEnabled, analysisPrompt, probeLayer, probeHead, targetToken } = args;
   const messages = introspectionErrors[useLanguage().language];
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -125,6 +128,9 @@ export function useModelIntrospectionAnalysisStream(args: UseModelIntrospectionA
             max_tokens: 128,
             temperature: 0.2,
             top_p: 0.9,
+            probe_layer: probeLayer,
+            probe_head: probeHead,
+            target_output_token_index: targetToken,
           }),
         },
       );
@@ -165,7 +171,7 @@ export function useModelIntrospectionAnalysisStream(args: UseModelIntrospectionA
         setAnalysisLoading(false);
       }
     }
-  }, [analysisMechanismEnabled, analysisPrompt, failAnalysis, messages]);
+  }, [analysisMechanismEnabled, analysisPrompt, failAnalysis, messages, probeLayer, probeHead, targetToken]);
 
   return {
     analysisLoading,

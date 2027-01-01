@@ -996,3 +996,32 @@ async def test_native_ollama_fails_on_incomplete_or_failed_stream(last_line, err
     with pytest.raises(transport.UpstreamStreamError, match=error):
         async for _ in packets:
             pass
+
+
+def test_native_generation_telemetry_preserves_exact_token_id_and_usage_metadata():
+    data = {
+        "choices": [
+            {
+                "logprobs": {
+                    "content": [
+                        {
+                            "token": "<eos>",
+                            "token_id": 1,
+                            "special_token": True,
+                            "logprob": -0.5,
+                        }
+                    ]
+                },
+            }
+        ],
+        "generation": {
+            "model": "google/example-it",
+            "input_token_ids": [2, 4],
+            "output_token_ids": [1],
+        },
+    }
+    events = llm_simple_service._model_telemetry_events(data)
+    packets = [json.loads(event.split("data: ", 1)[1]) for event in events]
+    assert packets[0]["content"][0]["token_id"] == 1
+    assert packets[0]["content"][0]["special_token"] is True
+    assert packets[1] == {"kind": "generation", **data["generation"]}

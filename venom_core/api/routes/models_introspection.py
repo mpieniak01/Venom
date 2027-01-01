@@ -127,6 +127,10 @@ async def analyze_model_introspection(
                 temperature=request.temperature,
                 top_p=request.top_p,
                 model_manager=get_model_manager(),
+                **request.model_dump(
+                    include={"probe_layer", "probe_head", "target_output_token_index"},
+                    exclude_none=True,
+                ),
             )
         return {"success": True, "snapshot": payload}
     except ValueError as exc:
@@ -178,6 +182,10 @@ async def stream_model_introspection_analysis_endpoint(
                 temperature=request.temperature,
                 top_p=request.top_p,
                 model_manager=get_model_manager(),
+                **request.model_dump(
+                    include={"probe_layer", "probe_head", "target_output_token_index"},
+                    exclude_none=True,
+                ),
             )
         except Exception:
             release_slot_once()
@@ -235,6 +243,17 @@ async def probe_model_introspection(
                 layer_selection=request.layer_selection,
                 top_k=request.top_k,
                 target_output_token_index=request.target_output_token_index,
+                **request.model_dump(
+                    include={
+                        "head_selection",
+                        "model",
+                        "input_token_ids",
+                        "output_token_ids",
+                    },
+                    exclude={"head_selection"} if request.mode != "attention" else None,
+                    exclude_none=True,
+                    exclude_defaults=True,
+                ),
             )
         return {
             "success": True,

@@ -1843,3 +1843,40 @@ def test_response_linkage_uses_matching_fragment_without_claiming_layer_attribut
     assert payload["linked_fragments"] == ["Słońce emituje światło."]
     assert payload["linked_fragment_count"] == 1
     assert "No layer attribution" in payload["impact"]
+
+
+def test_native_stream_probabilities_cover_exact_generated_token_sequence():
+    stream = {
+        "telemetry": [
+            {
+                "kind": "logprobs",
+                "content": [{"token": "A", "token_id": 3, "logprob": -0.3}],
+            },
+            {
+                "kind": "logprobs",
+                "content": [
+                    {
+                        "token": "<eos>",
+                        "token_id": 1,
+                        "special_token": True,
+                        "logprob": -0.1,
+                    }
+                ],
+            },
+            {
+                "kind": "generation",
+                "model": "google/example-it",
+                "input_token_ids": [2, 9],
+                "output_token_ids": [3, 1],
+            },
+        ]
+    }
+    lens: dict[str, object] = {}
+    analysis_service._attach_generated_token_probabilities(lens, stream)
+    assert lens["token_probability_source"] == "generation_logprobs"
+    assert lens["token_ids_match_generation"] is True
+    assert lens["output_tokens"] == ["A", "<eos>"]
+    probabilities = lens["token_probabilities"]
+    assert isinstance(probabilities, list)
+    assert probabilities[0]["probability"] == math.exp(-0.3)
+    assert probabilities[1]["special_token"] is True

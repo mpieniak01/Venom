@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import time
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -54,6 +56,40 @@ _PROBE_PROFILE_LIMITS: dict[str, dict[str, float | int]] = {
     },
 }
 _PROBE_MODEL_WHITELIST_DEFAULT = "google/gemma-4-e2b-it,google/gemma-4-e2b-it:latest,openclaw-qwen3vl-8b-opt:latest,qwen3.5:latest,qwen3.5"
+
+
+@dataclass(frozen=True)
+class ProbeRunContext:
+    model: str
+    input_ids: list[int] | None = None
+    output_ids: list[int] | None = None
+    layer_count: int | None = None
+    selected_layer: int | None = None
+    selected_head: int | None = None
+    target: int = 0
+
+
+probe_run_context: ContextVar[ProbeRunContext | None] = ContextVar(
+    "probe_run_context", default=None
+)
+
+
+def resolve_probe_layers(default: list[int], mode: str) -> list[int]:
+    context = probe_run_context.get()
+    if context is None:
+        return default
+    if context.selected_layer is not None:
+        return [context.selected_layer]
+    if not context.layer_count:
+        return default
+    first = 0 if mode in {"hidden", "logits"} else 1
+    count = min(len(default), context.layer_count - first + 1)
+    if count <= 1:
+        return [context.layer_count]
+    return [
+        round(first + index * (context.layer_count - first) / (count - 1))
+        for index in range(count)
+    ]
 
 
 def _parse_csv_env(raw_value: str | None) -> list[str]:
@@ -733,6 +769,9 @@ async def run_model_introspection_probe(
     layer_selection: list[int],
     head_selection: list[int] | None = None,
     target_output_token_index: int | None = None,
+    model: str | None = None,
+    input_token_ids: list[int] | None = None,
+    output_token_ids: list[int] | None = None,
     top_k: int,
 ) -> dict[str, Any]:
     runtime = get_active_llm_runtime()
@@ -754,7 +793,25 @@ async def run_model_introspection_probe(
             f"mode must be one of: {', '.join(sorted(_PROBE_RUNTIME_SUPPORTED_MODES))}"
         )
 
-    sanitized_layers, _sanitized_heads = _validate_probe_request_limits(
+    context = probe_run_context.get()
+    if context is None and model:
+        context = ProbeRunContext(
+            model,
+            input_token_ids,
+            output_token_ids,
+            target=target_output_token_index or 0,
+        )
+    if context is not None:
+        if str(runtime.model_name).lower() != context.model.lower():
+            return _probe_unavailable(
+                code="probe_model_changed",
+                message="Active model changed during analysis",
+                runtime_label=runtime_label,
+                flow_started_at=flow_started_at,
+            )
+        if normalized_mode == "attention" and context.selected_head is not None:
+            head_selection = [context.selected_head]
+    sanitized_layers, sanitized_heads = _validate_probe_request_limits(
         prompt=prompt,
         top_k=top_k,
         layer_selection=layer_selection,
@@ -769,7 +826,19 @@ async def run_model_introspection_probe(
         "layer_selection": sanitized_layers,
         "top_k": top_k,
     }
-    if normalized_mode == "saliency" and isinstance(target_output_token_index, int):
+    if sanitized_heads and normalized_mode == "attention":
+        probe_payload["head_selection"] = sanitized_heads
+    if context is not None:
+        probe_payload["model"] = context.model
+        if context.input_ids is not None and context.output_ids:
+            probe_payload["input_token_ids"] = context.input_ids
+            probe_payload["output_token_ids"] = context.output_ids
+            probe_payload["target_output_token_index"] = context.target
+    if (
+        "target_output_token_index" not in probe_payload
+        and normalized_mode == "saliency"
+        and isinstance(target_output_token_index, int)
+    ):
         probe_payload["target_output_token_index"] = max(0, target_output_token_index)
     return await _execute_probe_with_retry(
         probe_url=probe_url,

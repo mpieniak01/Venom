@@ -485,7 +485,10 @@ def _build_payload(
         "messages": messages,
         "stream": stream,
     }
-    if stream and runtime.provider in {"ollama", "vllm", "openai", "onnx"}:
+    if stream and (
+        runtime.provider in {"ollama", "vllm", "openai", "onnx"}
+        or is_multi_runtime(runtime.provider)
+    ):
         payload["stream_options"] = {"include_usage": True}
     from venom_core.services.vast_chat_runtime import is_remote
 
@@ -543,6 +546,32 @@ def _extract_logprobs_telemetry(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _extract_generation_telemetry(data: dict[str, Any]) -> dict[str, Any] | None:
+    generation = data.get("generation")
+    if not isinstance(generation, dict) or not isinstance(generation.get("model"), str):
+        return None
+    result = {"kind": "generation", "model": generation["model"]}
+    for key in ("input_token_ids", "output_token_ids"):
+        ids = generation.get(key)
+        if not isinstance(ids, list) or not all(
+            type(token_id) is int and token_id >= 0 for token_id in ids
+        ):
+            return None
+        result[key] = ids
+    return result
+
+
+def _model_telemetry_events(data: dict[str, Any]) -> list[str]:
+    return [
+        "event: telemetry\ndata: " + json.dumps(packet, ensure_ascii=False) + "\n\n"
+        for packet in (
+            _extract_logprobs_telemetry(data),
+            _extract_generation_telemetry(data),
+        )
+        if packet is not None
+    ]
+
+
 def _extract_logprobs_content(data: dict[str, Any]) -> list[Any] | None:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -572,11 +601,16 @@ def _normalize_logprobs_item(item: Any) -> dict[str, Any] | None:
     raw_logprob = item.get("logprob")
     if not isinstance(raw_logprob, (int, float)):
         return None
-    return {
+    result = {
         "token": str(item.get("token") or ""),
         "logprob": float(raw_logprob),
         "top_logprobs": _normalize_top_logprobs(item.get("top_logprobs")),
     }
+    if isinstance(item.get("token_id"), int):
+        result["token_id"] = item["token_id"]
+    if isinstance(item.get("special_token"), bool):
+        result["special_token"] = item["special_token"]
+    return result
 
 
 def _normalize_top_logprobs(top_logprobs_raw: Any) -> list[dict[str, Any]]:
@@ -849,7 +883,7 @@ def _update_stream_state_from_packet(
         [dict[str, Any]], list[str]
     ] = _extract_sse_contents,
 ) -> list[str]:
-    return _update_stream_state_from_packet_impl(
+    events = _update_stream_state_from_packet_impl(
         packet=packet,
         state=state,
         runtime_telemetry=runtime_telemetry,
@@ -860,6 +894,8 @@ def _update_stream_state_from_packet(
             request_id, stream_start, content
         ),
     )
+
+    return events + _model_telemetry_events(packet)
 
 
 def _visible_stream_contents(
@@ -1614,13 +1650,8 @@ async def _stream_simple_chunks_non_stream(
                 return
             runtime_telemetry = _extract_runtime_telemetry(data)
             usage = _token_usage_from_telemetry(runtime_telemetry)
-            logprobs_telemetry = _extract_logprobs_telemetry(data)
-            if logprobs_telemetry is not None:
-                yield (
-                    "event: telemetry\ndata: "
-                    + json.dumps(logprobs_telemetry, ensure_ascii=False)
-                    + "\n\n"
-                )
+            for telemetry_event in _model_telemetry_events(data):
+                yield telemetry_event
             if content:
                 chunks.append(content)
                 _trace_first_chunk(request_id, stream_start, content)
@@ -2686,7 +2717,9 @@ def _stream_non_openrouter_response(
     if complete_reply is not None:
         completions_url = native_chat_url(runtime)
     force_non_stream = request.stream is False or complete_reply is not None
-    if is_multi_runtime(runtime_provider) or force_non_stream:
+    if (
+        is_multi_runtime(runtime_provider) and request.stream is not True
+    ) or force_non_stream:
         if not completions_url:
             raise HTTPException(status_code=503, detail="Brak endpointu LLM.")
         payload = (

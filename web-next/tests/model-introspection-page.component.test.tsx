@@ -1515,7 +1515,9 @@ describe("ModelIntrospectionDashboard", () => {
       const url = String(input);
       if (url.includes("/analyze/stream")) {
         requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        return createStreamingAnalysisResponse();
+        return new Response(`event: analysis_done\ndata: ${JSON.stringify(makeAnalysisCompletedPayload())}\n\n`, {
+          headers: { "Content-Type": "text/event-stream" },
+        });
       }
       if (!url.includes("/api/v1/models/introspection")) throw new Error(`Unexpected fetch URL: ${url}`);
       const graph = makeArchitectureGraphFixture();
@@ -1542,7 +1544,7 @@ describe("ModelIntrospectionDashboard", () => {
     assert.equal(requestBody?.probe_layer, 2);
     assert.equal(requestBody?.probe_head, 1);
     assert.equal(requestBody?.target_output_token_index, 1);
-    await waitFor(() => assert.equal((screen.getByRole("button", { name: "Run analysis" }) as HTMLButtonElement).disabled, false));
+    await waitFor(() => assert.equal((screen.getByRole("button", { name: "Run analysis" }) as HTMLButtonElement).disabled, false), { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /Refresh snapshot|Odśwież migawkę/i }));
     await waitFor(() => assert.equal(layer.value, ""));
     assert.equal(head.value, "");

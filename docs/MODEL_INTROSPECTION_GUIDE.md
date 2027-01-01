@@ -22,7 +22,7 @@ Flow Inspector still lives at `/inspector`. Model introspection is a separate sc
 
 ### Local Gemma 4 E2B profile
 
-Select `multi_runtime` and the installed `google/gemma-4-E2B-it` through the operator's runtime/model selector, then click **Activate model**. The runtime reads local Safetensors from `GEMMA4_AUDIO_CACHE_DIR`. Make sure the isolated Multi Runtime component uses its qualified CUDA interpreter.
+The runtime reads local Safetensors from `GEMMA4_AUDIO_CACHE_DIR`. Make sure the isolated Multi Runtime component uses its qualified CUDA interpreter.
 
 On a 12 GiB GPU, enable probes and use the explicit INT4 configuration below after installing the optional pinned `bitsandbytes` dependency from `requirements-maintenance-comparison.txt` in that component (without changing the qualified CUDA dependencies).
 
@@ -33,7 +33,9 @@ GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
 GEMMA4_AUDIO_DEVICE_TARGET=cuda
 ```
 
-Save these settings in `.env.dev`, then restart the backend and Multi Runtime so both processes read the new configuration. Check the local stack status and stop plan first; use the supported backend controls (`make api-stop`, then `make api`) and `make multi-runtime-restart` for the daemon. On managed installations use the corresponding stack wrapper and its safety checks.
+Save these settings in `.env.dev`. Change the existing `GEMMA4_AUDIO_PROBE_ENABLED` entry to `true` instead of adding a duplicate; update other existing entries in the same way. Then restart the backend and Multi Runtime so both processes read the new configuration. Check the local stack status and stop plan first; use the supported backend controls (`make api-stop`, then `make api`) and `make multi-runtime-restart` for the daemon. On managed installations use the corresponding stack wrapper and its safety checks.
+
+After both processes have restarted, select `multi_runtime` and the installed `google/gemma-4-E2B-it` through the operator's runtime/model selector, then click **Activate model**.
 
 Check `/v1/daemon/status` on the Multi Runtime endpoint for the loaded target, effective quantization and allocated VRAM before collecting data. The Inspector follows the currently selected model. Other runtime/model combinations expose only the capabilities supported by that active model. Keep the probe token and layer limits appropriate for the available GPU memory.
 

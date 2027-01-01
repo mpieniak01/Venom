@@ -104,6 +104,54 @@ async def test_build_saliency_payload_falls_back_to_attention_proxy(
 
 
 @pytest.mark.asyncio
+async def test_attention_proxy_accepts_native_head_links(monkeypatch):
+    calls = []
+
+    async def probe(**kwargs):
+        calls.append(kwargs["mode"])
+        if kwargs["mode"] == "saliency":
+            return {"status": "probe_unavailable", "diagnostics": {}}
+        assert kwargs["mode"] == "attention"
+        return {
+            "status": "ok",
+            "probe": {
+                "tokenization": {"tokens_preview": ["▁Alpha", "▁beta", "▁query"]},
+                "layers": [
+                    {
+                        "layer": 31,
+                        "heads": [
+                            {
+                                "head": 0,
+                                "links": [
+                                    {"from_index": 2, "to_index": 0, "weight": 0.8},
+                                    {"from_index": 2, "to_index": 1, "weight": 0.2},
+                                ],
+                            },
+                            {
+                                "head": 1,
+                                "links": [
+                                    {"from_index": 2, "to_index": 0, "weight": 0.4},
+                                    {"from_index": 2, "to_index": 99, "weight": 1.0},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            },
+        }
+
+    monkeypatch.setattr(service, "run_model_introspection_probe", probe)
+    result = await service.build_saliency_payload(prompt="q", response_text="answer")
+    assert calls == ["saliency", "saliency", "attention"]
+    assert result["method"] == "attention_proxy"
+    assert result["token_weights"] == [
+        {"token": "Alpha", "token_index": 0, "weight": 0.6},
+        {"token": "beta", "token_index": 1, "weight": 0.2},
+    ]
+    assert result["diagnostics"]["attention_aggregation"] == "mean_observed_heads"
+
+
+@pytest.mark.asyncio
 async def test_build_saliency_payload_falls_back_to_logits_proxy_when_attention_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

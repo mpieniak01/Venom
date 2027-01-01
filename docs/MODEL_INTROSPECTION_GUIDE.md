@@ -33,7 +33,7 @@ GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
 GEMMA4_AUDIO_DEVICE_TARGET=cuda
 ```
 
-Save these settings in `.env.dev`, then restart the backend and Multi Runtime so both processes read the new configuration. Use the supported local stack controls, checking the stop plan before stopping components.
+Save these settings in `.env.dev`, then restart the backend and Multi Runtime so both processes read the new configuration. Check the local stack status and stop plan first; use the supported backend controls (`make api-stop`, then `make api`) and `make multi-runtime-restart` for the daemon. On managed installations use the corresponding stack wrapper and its safety checks.
 
 Check `/v1/daemon/status` on the Multi Runtime endpoint for the loaded target, effective quantization and allocated VRAM before collecting data. The Inspector follows the currently selected model. Other runtime/model combinations expose only the capabilities supported by that active model. Keep the probe token and layer limits appropriate for the available GPU memory.
 

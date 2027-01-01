@@ -113,6 +113,46 @@ def _build_native_saliency_payload(
     }
 
 
+def _attention_head_token_weights(
+    probe: dict[str, Any], layer: dict[str, Any]
+) -> list[dict[str, Any]]:
+    tokenization = probe.get("tokenization")
+    tokens = (
+        tokenization.get("tokens_preview") if isinstance(tokenization, dict) else None
+    )
+    heads = layer.get("heads")
+    if not isinstance(tokens, list) or not tokens or not isinstance(heads, list):
+        return []
+    # Each head reports only its top links; average the observations for each token.
+    observations: dict[int, list[float]] = {}
+    for head in heads:
+        links = head.get("links") if isinstance(head, dict) else None
+        if not isinstance(links, list):
+            continue
+        for link in links:
+            if not isinstance(link, dict) or link.get("from_index") != len(tokens) - 1:
+                continue
+            index = link.get("to_index")
+            weight = _safe_float(link.get("weight"))
+            if (
+                isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index < len(tokens)
+                and weight is not None
+            ):
+                observations.setdefault(index, []).append(weight)
+    return _normalize_token_weights(
+        [
+            {
+                "token": tokens[index],
+                "token_index": index,
+                "weight": sum(weights) / len(weights),
+            }
+            for index, weights in observations.items()
+        ]
+    )
+
+
 async def _build_saliency_proxy_from_attention(
     *,
     prompt: str,
@@ -150,6 +190,13 @@ async def _build_saliency_proxy_from_attention(
         if isinstance(attention_top, list)
         else []
     )
+    if not token_weights:
+        token_weights = _attention_head_token_weights(probe, last_layer)
+        if token_weights:
+            diagnostics = {
+                **diagnostics,
+                "attention_aggregation": "mean_observed_heads",
+            }
     if not token_weights:
         return None
     proxy_diagnostics = dict(diagnostics)

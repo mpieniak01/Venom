@@ -33,7 +33,7 @@ GEMMA4_AUDIO_QUANTIZATION_BACKEND=bitsandbytes
 GEMMA4_AUDIO_DEVICE_TARGET=cuda
 ```
 
-Zapisz ustawienia w `.env.dev`, a następnie uruchom ponownie backend i Multi Runtime, aby oba procesy odczytały konfigurację. Użyj obsługiwanych poleceń lokalnego stosu i sprawdź plan zatrzymania komponentów.
+Zapisz ustawienia w `.env.dev`, a następnie uruchom ponownie backend i Multi Runtime, aby oba procesy odczytały konfigurację. Najpierw sprawdź stan stosu i plan zatrzymania; użyj obsługiwanych poleceń backendu (`make api-stop`, potem `make api`) oraz `make multi-runtime-restart` dla daemona. W instalacji zarządzanej użyj odpowiedniego wrappera stosu i jego kontroli bezpieczeństwa.
 
 Przed pomiarami sprawdź załadowany model, efektywną kwantyzację i zajętą pamięć VRAM przez `/v1/daemon/status` na endpoincie Multi Runtime. Inspector odczytuje aktualny wybór operatora. Pozostałe kombinacje runtime i modelu udostępniają funkcje obsługiwane przez aktywny model. Dopasuj limity liczby tokenów oraz warstw do dostępnej pamięci GPU.
 

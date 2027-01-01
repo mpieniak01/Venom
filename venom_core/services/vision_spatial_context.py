@@ -16,7 +16,7 @@ class SpatialQuestion:
     room: str = ""
 
 
-_ROOM_FORMS = {
+ROOM_FORMS = {
     "salonie": "salon",
     "sypialni": "sypialnia",
     "kuchni": "kuchnia",
@@ -24,6 +24,9 @@ _ROOM_FORMS = {
     "łazience": "łazienka",
     "łazienkę": "łazienka",
     "gabinecie": "gabinet",
+    "biurze": "biuro",
+    "garażu": "garaż",
+    "jadalni": "jadalnia",
     "przedpokoju": "przedpokój",
     "pokoju": "pokój",
     "korytarzu": "korytarz",
@@ -71,7 +74,7 @@ def parse_spatial_question(phrase: str, *, explicit: bool) -> SpatialQuestion | 
     if match:
         room = match[1].strip('"„”«»')
         if room and len(room) <= 96:
-            return SpatialQuestion("visibility", _ROOM_FORMS.get(room, room))
+            return SpatialQuestion("visibility", ROOM_FORMS.get(room, room))
     return None
 
 
@@ -277,8 +280,10 @@ def _profile_timestamp(row: _Calibration, language: str) -> str:
 
 def _calibrations(snapshot: _Snapshot, language: str, room: str) -> list[str]:
     sources = {row.source_id: _label(row.name) for row in snapshot.sources}
-    rooms = {_room_key(row): _label(row.name) for row in snapshot.rooms}
-    matches = [key for key, name in rooms.items() if name.casefold() == room]
+    rooms = {_room_key(row): row.name for row in snapshot.rooms}
+    matches = [
+        key for key, name in rooms.items() if " ".join(name.casefold().split()) == room
+    ]
     if room and len(matches) != 1:
         return [_text(language, "room_unknown")]
     records = [
@@ -295,7 +300,7 @@ def _calibrations(snapshot: _Snapshot, language: str, room: str) -> list[str]:
         return [_text(language, "no_calibration")]
     if room:
         return [
-            f"{_text(language, 'visibility')} {rooms[matches[0]]}",
+            f"{_text(language, 'visibility')} {_label(rooms[matches[0]])}",
             *[
                 f"- {name}"
                 for name in sorted(
@@ -313,7 +318,9 @@ def _calibrations(snapshot: _Snapshot, language: str, room: str) -> list[str]:
         error = ""
         if row.natural_error_cm is not None:
             error = f" — {_text(language, 'check')} {row.natural_error_cm:.2f} cm"
-        room_name = rooms.get(_calibration_room(row), _text(language, "room_unbound"))
+        room_name = _label(
+            rooms.get(_calibration_room(row), _text(language, "room_unbound"))
+        )
         lines.append(
             f"- {sources[row.source_id]} / {room_name} / {_label(row.plane_id)}{error}{_profile_timestamp(row, language)}"
         )

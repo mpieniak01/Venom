@@ -147,6 +147,8 @@ W czacie obsługiwanym przez orkiestrator zwykłe pytania, np. „Co to jest kwa
 
 W zaufanym panelu operatora zapytaj „Gdzie jest laptop?”, „Kiedy go widziałeś?” lub „Co jest w salonie?”. Dla własnej nazwy z katalogu użyj „Vision, gdzie jest [nazwa]?”. Przy kilku pasujących obiektach podaj numer z listy. Wybór dotyczy bieżącej rozmowy, aktora i trybu czatu, wygasa po pięciu minutach. Każdy odczyt ponownie sprawdza uprawnienia operatora. Odpowiedź korzysta z ustawionego języka PL, EN lub DE. Przypisane miejsce oraz czas i źródło potwierdzenia przez operatora są podawane oddzielnie. Przy niedostępnym Vision rozpoznane pytanie otrzymuje lokalny komunikat. Odczyt nie otwiera kamer ani nie przekazuje danych katalogu modelowi językowemu. Prywatne odpowiedzi dostawcy wraz z odpowiadającymi im pytaniami są widoczne w historii zaufanego operatora. Kolejne wywołania modeli i streszczenia pomijają te tury. Są również wyłączone z automatycznego indeksowania w pamięci i zapisywania jako notatki czatu.
 
+Użyj „Vision, mapy”, aby odczytać stan zapisanych map, „Vision, źródła”, aby zobaczyć zarejestrowane źródła, „Co widzi Vision w salonie?”, aby sprawdzić źródła z zapisaną lokalną kalibracją pomieszczenia, lub „Vision, stan kalibracji”, aby odczytać zapisane wyniki kalibracji. Odpowiedź korzysta z zapisanych dowodów. Aktualna dostępność, widoczność i synchronizacja źródeł oraz wspólna pozycja przestrzenna i fuzja źródeł pozostają niepotwierdzone.
+
 ### Whisper w Studio i Full
 
 Domyślne wartości to `WHISPER_BEAM_SIZE=5` i `WHISPER_COMPUTE_TYPE=int8`. Przy konfiguracji Whispera na CUDA opcja `WHISPER_CPU_FALLBACK=true` pozwala powtórzyć odczyt na CPU po błędzie CUDA. Dekoder korzysta wtedy z CPU INT8 do końca życia instancji, także przy ponownym ładowaniu modelu.

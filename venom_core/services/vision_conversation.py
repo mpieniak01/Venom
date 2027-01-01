@@ -14,6 +14,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, ConfigDict, Field
 
 from venom_core.services.vision_spatial_context import (
+    ROOM_FORMS,
     SpatialQuestion,
     parse_spatial_question,
     spatial_reply,
@@ -130,19 +131,6 @@ def _message(language: str, key: str, **values: str) -> str:
     return _MESSAGES[key][index].format(**values)
 
 
-_ROOMS = {
-    "salonie": "salon",
-    "sypialni": "sypialnia",
-    "kuchni": "kuchnia",
-    "łazience": "łazienka",
-    "przedpokoju": "przedpokój",
-    "pokoju": "pokój",
-    "gabinecie": "gabinet",
-    "biurze": "biuro",
-    "garażu": "garaż",
-    "jadalni": "jadalnia",
-    "korytarzu": "korytarz",
-}
 # An unqualified "where is..." must not claim arbitrary places, files or people.
 # Quoting a label or addressing Vision explicitly supports custom catalog names.
 _OBJECTS = frozenset(
@@ -206,8 +194,8 @@ def _named_question(phrase: str, explicit: bool) -> _Query | None:
     if not label or len(label) > 96:
         return None
     if question == "co jest w":
-        if explicit or quoted or label in _ROOMS:
-            return _Query("room", _ROOMS.get(label, label))
+        if explicit or quoted or label in ROOM_FORMS:
+            return _Query("room", ROOM_FORMS.get(label, label))
         return None
     name = label if explicit or quoted else _object_label(label)
     if name:

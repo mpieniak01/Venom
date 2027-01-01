@@ -147,6 +147,8 @@ In orchestrated chat, ordinary questions such as “What is a square?” go to t
 
 In the trusted operator panel, ask in Polish: “Gdzie jest laptop?”, “Kiedy go widziałeś?” or “Co jest w salonie?”. Use “Vision, gdzie jest [name]?” for a custom catalogue name. If several objects match, answer with the displayed number. The selection is scoped to the current conversation, actor and chat mode, and expires after five minutes. Each lookup checks operator access again. Replies follow the configured PL, EN or DE language. The location assigned in the catalogue and the time and source of operator confirmation are shown separately. If Vision is unavailable, the recognized question receives a local availability message. It does not open cameras or disclose records to the language model. Private provider replies and their matching questions remain visible in the trusted operator history. Subsequent model context and summaries omit those turns. They are also excluded from automatic memory indexing and saving as a chat note.
 
+Ask “Vision, mapy” for stored map status, “Vision, źródła” for registered sources, “Co widzi Vision w salonie?” for sources with stored local calibration in a room, or “Vision, stan kalibracji” for the saved calibration results. The reply uses stored evidence only. Current source availability, visibility and synchronization, common spatial pose, and source fusion remain unconfirmed.
+
 ### Whisper in Studio and Full
 
 `WHISPER_BEAM_SIZE=5` and `WHISPER_COMPUTE_TYPE=int8` are the defaults. With Whisper configured for CUDA, `WHISPER_CPU_FALLBACK=true` permits a retry on CPU after a CUDA failure. The decoder then uses CPU INT8 for the lifetime of that decoder instance, including model reloads.

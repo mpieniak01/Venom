@@ -197,6 +197,37 @@ async def test_spatial_provider_replies_only_from_stored_evidence(
     assert await ask("Jaka jest mapa Europy?") is None
 
 
+@pytest.mark.parametrize(
+    "name, question",
+    [
+        ("Garaż", "Co widzi Vision w garażu?"),
+        ("Biuro", "Co widzi Vision w biurze?"),
+        ("Jadalnia", "Co widzi Vision w jadalni?"),
+        ("Salon /  kuchnia", "Vision, visibility Salon / kuchnia"),
+    ],
+)
+async def test_spatial_visibility_matches_original_room_name(
+    registry, world_reader, name, question
+):
+    world_reader.return_value["rooms"][0]["name"] = name
+    # A display label may collide after punctuation removal.
+    if "/" in name:
+        world_reader.return_value["rooms"].append(
+            {
+                "building_id": "home",
+                "level_id": "ground",
+                "room_id": "other",
+                "name": "Salon kuchnia",
+            }
+        )
+    await registry.register(
+        "vision", VisionConversationProvider(Mock(), read_world_context=world_reader)
+    )
+    reply = await ask(question)
+    assert "Xiaomi C500 Pro" in reply
+    assert "widoczność i synchronizacja źródeł są niepotwierdzone" in reply
+
+
 async def test_spatial_queries_in_orchestrator_and_unavailable_fallback(
     registry, world_reader
 ):

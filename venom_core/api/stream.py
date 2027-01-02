@@ -76,6 +76,7 @@ class EventType:
 
     # Monitorowanie usług
     SERVICE_STATUS_UPDATE = "SERVICE_STATUS_UPDATE"
+    RUNTIME_STATE_CHANGED = "RUNTIME_STATE_CHANGED"
 
 
 class Event(BaseModel):

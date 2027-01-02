@@ -31,15 +31,15 @@ describe("detached initialization preserves its error boundary", () => {
     assert.deepEqual(hook.result.current.trainableModels, []);
   });
 
-  it("keeps a fresh trainable cache without a request", async () => {
+  it("shows a fresh trainable cache while the shared catalog revalidates", async () => {
     window.localStorage.setItem(cacheKey, JSON.stringify({ data: [], timestamp: Date.now() }));
     const fetch = mock.fn(async () => Response.json({}));
     globalThis.fetch = fetch;
     const hook = renderHook(() => useTrainableModels());
     await waitFor(() => assert.equal(hook.result.current.loading, false));
-    assert.equal(hook.result.current.error, null);
+    await waitFor(() => assert.equal(hook.result.current.error, null));
     assert.deepEqual(hook.result.current.trainableModels, []);
-    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(fetch.mock.callCount(), 1);
   });
 
   it("continues without cache if storage is unavailable", async () => {

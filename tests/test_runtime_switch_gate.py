@@ -201,3 +201,25 @@ async def test_abandoned_finished_async_owner_can_still_be_recovered(
         assert not gate.get_runtime_switch_gate_snapshot().in_progress
     finally:
         gate.finish_runtime_switch(switch_id=owner.switch_id)
+
+
+@pytest.mark.asyncio
+async def test_runtime_state_events_follow_switch_gate(monkeypatch):
+    from venom_core.api.stream import connection_manager, event_broadcaster
+
+    events = []
+
+    async def capture(event_type, message, *, data):
+        events.append((event_type, data["phase"]))
+
+    monkeypatch.setattr(connection_manager, "active_connections", [object()])
+    monkeypatch.setattr(event_broadcaster, "broadcast_event", capture)
+    snapshot = gate.begin_runtime_switch(
+        source="ui", from_runtime="ollama", to_runtime="multi_runtime"
+    )
+    gate.finish_runtime_switch(switch_id=snapshot.switch_id)
+    await asyncio.sleep(0)
+    assert events == [
+        ("RUNTIME_STATE_CHANGED", "switching"),
+        ("RUNTIME_STATE_CHANGED", "settled"),
+    ]

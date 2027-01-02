@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useRuntimeFormSelection } from "@/hooks/use-runtime-form-selection";
+import type { ActiveRuntimeInfo } from "@/lib/cockpit-runtime-selection";
 import type {
     GenerationParams,
     GenerationSchema,
@@ -12,12 +14,16 @@ import { LogEntryType } from "@/lib/logs";
 import type { ChatMode } from "@/components/cockpit/cockpit-chat-thread";
 import { useOptimisticRequests } from "@/components/cockpit/cockpit-chat-hooks";
 
-export function useCockpitInteractiveState(initialChatMode: ChatMode = "normal") {
+export function useCockpitInteractiveState(initialChatMode: ChatMode = "normal", active?: ActiveRuntimeInfo | null) {
     const [chatMode, setChatMode] = useState<ChatMode>(initialChatMode);
     const [sending, setSending] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
-    const [selectedLlmServer, setSelectedLlmServer] = useState("");
-    const [selectedLlmModel, setSelectedLlmModel] = useState("");
+    const {
+        selectedServer: selectedLlmServer,
+        selectedModel: selectedLlmModel,
+        setSelectedServer: setSelectedLlmServer,
+        setSelectedModel: setSelectedLlmModel,
+    } = useRuntimeFormSelection(active);
 
     // History detail
     const [historyDetail, setHistoryDetail] =

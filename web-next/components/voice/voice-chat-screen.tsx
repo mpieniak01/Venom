@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SectionHeading } from "@/components/ui/section-heading";
 import type { NativeVoiceGenerationMode } from "@/lib/chat-audio";
+import { useActiveLlmServer } from "@/hooks/use-api";
 import { useTranslation } from "@/lib/i18n";
 import { isMultiRuntime } from "@/lib/runtime-id";
 import { buildVoiceRuntimeStateView } from "@/lib/voice-runtime-state";
@@ -73,6 +74,8 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatusUpdate | null>(null);
   const [statusRefreshSignal, setStatusRefreshSignal] = useState(0);
   const t = useTranslation();
+  const { data: activeRuntime } = useActiveLlmServer();
+  const runtimeRefreshKey = JSON.stringify([statusRefreshSignal, activeRuntime?.active_server, activeRuntime?.active_model]);
 
   const refreshStatus = useCallback(() => setStatusRefreshSignal(current => current + 1), []);
   const selectMode = useCallback((mode: VoiceModePreset) => {
@@ -110,12 +113,12 @@ export function VoiceChatScreen({ isDevMode = false }: VoiceChatScreenProps) {
           onTurnBusy={setVoiceBusy}
           pipelineSwitching={pipelineSwitching}
           generationMode={generationMode}
-          statusRefreshSignal={statusRefreshSignal}
+          statusRefreshSignal={runtimeRefreshKey}
           isDevMode={isDevMode}
         />
         <div className="min-w-0 space-y-4">
           <VoicePipelinePicker surface="voice" disabled={voiceBusy} onSwitching={setPipelineSwitching}
-            refreshKey={statusRefreshSignal} onApplied={refreshStatus}
+            refreshKey={runtimeRefreshKey} onApplied={refreshStatus}
             nativeDialogueEnabled={voiceModePreset === "direct"} generationMode={generationMode}
             onGenerationModeChange={setGenerationMode} />
           {/* Mode selector */}

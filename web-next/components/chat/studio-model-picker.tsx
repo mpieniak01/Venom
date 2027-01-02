@@ -1,5 +1,6 @@
 "use client";
 import { chatModelLabel, isSelectableChatModel } from "@/lib/chat-model-options";
+import { canonicalRuntimeId } from "@/lib/runtime-id";
 import { useLanguage } from "@/lib/i18n";
 import { useOpenRouterCatalog, OpenRouterModelStatus } from "@/components/cockpit/openrouter-model-status";
 import type { UnifiedModelCatalogResponse, RuntimeCatalogModelInfo } from "@/lib/models-api";
@@ -11,9 +12,10 @@ function selectedCatalogEntry(models: RuntimeCatalogModelInfo[], selected: strin
   return aliases.length === 1 ? aliases[0] : undefined;
 }
 
-export function StudioModelPicker({ catalog, interaction, session, activeModel, selectedModel, onApply, busy, compact = false }: Readonly<{
+export function StudioModelPicker({ catalog, interaction, session, activeModel, activeServer, selectedModel, onApply, busy, compact = false }: Readonly<{
   catalog: UnifiedModelCatalogResponse | null; interaction: ConversationInteraction; session: string;
   selectedModel?: string;
+  activeServer?: string | null;
   activeModel: string | null | undefined; onApply: (model: string) => Promise<boolean>; busy: boolean; compact?: boolean;
 }>) {
   const { t } = useLanguage();
@@ -25,8 +27,10 @@ export function StudioModelPicker({ catalog, interaction, session, activeModel, 
   const selectedEntry = selectedCatalogEntry(runtimeModels, model);
   const selectedSelectable = selectedEntry !== undefined && models.includes(selectedEntry);
   const missingLocalSelection = runtime?.source_type === "local-runtime" && !selectedEntry;
-  const selectionValue = missingLocalSelection ? "" : model;
-  const activeRuntime = catalog?.runtimes.find(item => item.runtime_id === catalog.active?.active_server) ?? runtime;
+  const observedServer = canonicalRuntimeId(activeServer || catalog?.active?.active_server);
+  const isObservedSelection = model === activeModel && state.selectedLlmServer === observedServer;
+  const selectionValue = missingLocalSelection && !isObservedSelection ? "" : model;
+  const activeRuntime = catalog?.runtimes.find(item => canonicalRuntimeId(item.runtime_id) === observedServer) ?? runtime;
   const activeOption = selectedCatalogEntry(activeRuntime?.models ?? [], activeModel ?? "");
   const remote = ["openrouter", "vast_ollama"].includes(state.selectedLlmServer);
   const openrouter = useOpenRouterCatalog(state.selectedLlmServer === "openrouter");
@@ -41,7 +45,7 @@ export function StudioModelPicker({ catalog, interaction, session, activeModel, 
       </select></label>;
   const modelPicker = <label className="studio-model-select">{t("chat2.model")}<select aria-label={t("chat2.model")} value={selectionValue} disabled={busy}
         onChange={event => setters.setSelectedLlmModel(event.target.value)}>
-        {!models.some(item => item.name === selectionValue) && <option value={selectionValue} disabled={!selectedSelectable}>{missingLocalSelection
+        {!models.some(item => item.name === selectionValue) && <option value={selectionValue} disabled={!selectedSelectable}>{missingLocalSelection && !selectionValue
           ? t("cockpit.models.chooseModel")
           : chatModelLabel(selectedEntry?.name || selectionValue, selectedEntry?.display_name, selectedEntry?.provider || state.selectedLlmServer, t("models.status.unresolvedVariant")) || t("chat2.unknown")}</option>}
         {models.map(item => <option key={item.id} value={item.name || item.id}>{chatModelLabel(item.name || item.id, item.display_name, item.provider, t("models.status.unresolvedVariant"))}</option>)}

@@ -3,10 +3,10 @@ import { isGuardedChatRuntime, isOpenRouterRuntime } from "@/lib/remote-chat";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
-  getUnifiedModelCatalog,
-  type UnifiedModelCatalogResponse,
+  projectUnifiedModelCatalog,
 } from "@/lib/models-api";
 import { getApiBaseUrl, getLocalAdminApiBaseUrl } from "@/lib/env";
+import { VenomWebSocket } from "@/lib/ws-client";
 import { normalizeMetricsRequired } from "@/lib/metrics-adapter";
 import {
   AutonomyLevel,
@@ -85,6 +85,7 @@ type PollingEntry<T> = {
   onVisibilityChange?: () => void;
   timer?: ReturnType<typeof setInterval>;
   fetching: boolean;
+  lastFetchStartedAt?: number;
   inFlight?: Promise<void>;
   refreshRequest?: { after: Promise<void>; promise: Promise<void> };
   suspendedUntil?: number;
@@ -127,6 +128,7 @@ async function triggerFetch<T>(entry: PollingEntry<T>) {
   const inFlight = new Promise<void>((resolve) => { finishFetch = resolve; });
   entry.inFlight = inFlight;
   entry.fetching = true;
+  entry.lastFetchStartedAt = Date.now();
   if (entry.state.data === null) {
     entry.state = { ...entry.state, loading: true, refreshing: false };
   } else {
@@ -469,7 +471,70 @@ export function useLlmServers(intervalMs = 0) {
   );
 }
 
-export function useLlmRuntimeOptions(intervalMs = 0) {
+// A single subscription per tab invalidates the shared runtime queries. Timers
+// remain a low-frequency fallback for missed events and external stack changes.
+let runtimeEventUsers = 0;
+let runtimeEventSocket: VenomWebSocket | undefined;
+let runtimeEventTimer: ReturnType<typeof setTimeout> | undefined;
+let runtimeCatalogDirty = false;
+let runtimeEventReceivedAt = 0;
+
+function scheduleRuntimeRefresh(includeCatalog: boolean) {
+  runtimeCatalogDirty ||= includeCatalog;
+  runtimeEventReceivedAt = Date.now();
+  if (runtimeEventTimer) return;
+  runtimeEventTimer = setTimeout(() => {
+    runtimeEventTimer = undefined;
+    const keys = runtimeCatalogDirty
+      ? ["llm-servers-active", "llm-runtime-options"]
+      : ["llm-servers-active"];
+    runtimeCatalogDirty = false;
+    if (!isPollingVisible()) return;
+    for (const key of keys) {
+      const entry = pollingRegistry.get(key);
+      if (entry?.subscriptions.size && (entry.lastFetchStartedAt ?? 0) < runtimeEventReceivedAt) {
+        void refreshEntry(entry);
+      }
+    }
+  }, 200);
+}
+
+function useRuntimeEvents() {
+  useEffect(() => {
+    if (typeof WebSocket === "undefined" ||
+        process.env.NEXT_PUBLIC_DISABLE_API_POLLING === "true" ||
+        process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS === "true") return;
+    runtimeEventUsers += 1;
+    if (!runtimeEventSocket) {
+      let needsRefresh = false;
+      runtimeEventSocket = new VenomWebSocket("/ws/events", payload => {
+        const event = payload as { type?: string; data?: { phase?: string } } | null;
+        if (event?.type === "RUNTIME_STATE_CHANGED") {
+          scheduleRuntimeRefresh(event.data?.phase !== "switching");
+        }
+      }, connected => {
+        if (!connected) {
+          needsRefresh = true;
+          return;
+        }
+        if (needsRefresh) scheduleRuntimeRefresh(true);
+      });
+      runtimeEventSocket.connect();
+    }
+    return () => {
+      runtimeEventUsers -= 1;
+      if (runtimeEventUsers !== 0) return;
+      runtimeEventSocket?.disconnect();
+      runtimeEventSocket = undefined;
+      if (runtimeEventTimer) clearTimeout(runtimeEventTimer);
+      runtimeEventTimer = undefined;
+      runtimeCatalogDirty = false;
+    };
+  }, []);
+}
+
+export function useLlmRuntimeOptions(intervalMs = 120000) {
+  useRuntimeEvents();
   return usePolling<LlmRuntimeOptionsResponse>(
     "llm-runtime-options",
     async () => {
@@ -479,6 +544,7 @@ export function useLlmRuntimeOptions(intervalMs = 0) {
         ...data,
         runtimes: Array.isArray(data?.runtimes) ? data.runtimes : [],
         model_catalog: {
+          ...catalog,
           all_models: Array.isArray(catalog?.all_models) ? catalog.all_models : [],
           chat_models: Array.isArray(catalog?.chat_models) ? catalog.chat_models : [],
           coding_models: Array.isArray(catalog?.coding_models) ? catalog.coding_models : [],
@@ -514,15 +580,14 @@ export function useLlmRuntimeOptions(intervalMs = 0) {
   );
 }
 
-export function useUnifiedModelCatalog(intervalMs = 0) {
-  return usePolling<UnifiedModelCatalogResponse>(
-    "unified-model-catalog",
-    () => getUnifiedModelCatalog(),
-    intervalMs,
-  );
+export function useUnifiedModelCatalog(intervalMs = 120000) {
+  const options = useLlmRuntimeOptions(intervalMs);
+  const data = useMemo(() => options.data ? projectUnifiedModelCatalog(options.data) : null, [options.data]);
+  return useMemo(() => ({ ...options, data }), [options, data]);
 }
 
-export function useActiveLlmServer(intervalMs = 0) {
+export function useActiveLlmServer(intervalMs = 60000) {
+  useRuntimeEvents();
   return usePolling<ActiveLlmServerResponse>(
     "llm-servers-active",
     () => apiFetch("/api/v1/system/llm-servers/active"),

@@ -5,10 +5,8 @@
  */
 
 import { useEffect, useState } from "react";
-import {
-  getUnifiedModelCatalog,
-  type TrainableModelInfo,
-} from "@/lib/models-api";
+import { useUnifiedModelCatalog } from "@/hooks/use-api";
+import type { TrainableModelInfo } from "@/lib/models-api";
 
 const CACHE_KEY = "trainable-models-cache";
 const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
@@ -56,59 +54,18 @@ function writeCache(data: TrainableModelInfo[]) {
 }
 
 export function useTrainableModels() {
-  const [trainableModels, setTrainableModels] = useState<TrainableModelInfo[] | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [cached] = useState(readCache);
+  const catalog = useUnifiedModelCatalog();
+  const models = catalog.data?.trainable_models;
 
   useEffect(() => {
-    async function fetchTrainableModels() {
-      const cached = readCache();
-      if (cached) {
-        setTrainableModels(cached);
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const catalog = await getUnifiedModelCatalog();
-        const data = catalog.trainable_models;
-        setTrainableModels(data);
-        writeCache(data);
-        setError(null);
-      } catch (err) {
-        console.error("Failed to fetch trainable models:", err);
-        setError(err instanceof Error ? err.message : "Unknown error");
-        setTrainableModels([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    void fetchTrainableModels();
-  }, []);
-
-  const refresh = async () => {
-    setLoading(true);
-    try {
-      const catalog = await getUnifiedModelCatalog();
-      const data = catalog.trainable_models;
-      setTrainableModels(data);
-      writeCache(data);
-      setError(null);
-    } catch (err) {
-      console.error("Failed to refresh trainable models:", err);
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
-  };
+    if (models && !catalog.error) writeCache(models);
+  }, [models, catalog.error]);
 
   return {
-    trainableModels,
-    loading,
-    error,
-    refresh,
+    trainableModels: models ?? cached ?? (catalog.error ? [] : null),
+    loading: (catalog.loading || catalog.refreshing) && !cached,
+    error: catalog.error,
+    refresh: catalog.refresh,
   };
 }

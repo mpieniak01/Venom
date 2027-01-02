@@ -44,7 +44,7 @@ export interface TrainableModelInfo {
   label: string;
   provider: string;
   trainable: boolean;
-  reason_if_not_trainable?: string;
+  reason_if_not_trainable?: string | null;
   recommended: boolean;
   installed_local: boolean;
   source_type: "local" | "cloud";
@@ -339,7 +339,7 @@ type RuntimeOptionsPayload = {
     inference_only_artifacts?: RuntimeCatalogModelInfo[];
     trainable_models?: TrainableModelInfo[];
   };
-  adapter_catalog?: UnifiedModelCatalogResponse["adapter_catalog"];
+  adapter_catalog?: Partial<UnifiedModelCatalogResponse["adapter_catalog"]>;
   selector_flow?: string[];
   model_audit?: Exclude<UnifiedModelCatalogResponse["model_audit"], undefined>;
 };
@@ -348,6 +348,10 @@ export async function getUnifiedModelCatalog(): Promise<UnifiedModelCatalogRespo
   const payload = await apiFetch<RuntimeOptionsPayload>(
     "/api/v1/system/llm-runtime/options",
   );
+  return projectUnifiedModelCatalog(payload);
+}
+
+export function projectUnifiedModelCatalog(payload: RuntimeOptionsPayload): UnifiedModelCatalogResponse {
   const catalog = payload?.model_catalog;
   return {
     active:

@@ -378,7 +378,7 @@ function StudioConversation({
   const { theme, setTheme } = useTheme();
   const { sessionId, setSessionId } = useSession();
   const source = useConversationData();
-  const interaction = useCockpitInteractiveState("direct");
+  const interaction = useCockpitInteractiveState("direct", source.data.activeServerInfo);
   const layout = useCockpitLayout();
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null!);
@@ -533,7 +533,7 @@ function StudioConversation({
       </SelectContent>
     </Select>
   );
-  const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={selectedModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
+  const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={native.state.selection?.adapter_id ?? interaction.state.selectedLlmModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} activeServer={activeServer?.active_server} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
   const nativeControls = nativeTextEnabled && <NativeTextPicker native={native} busy={active || voice != null || materials.uploading} />;
   const useNotesControl = notesAvailable && state.chatMode === "normal" && <label className="studio-note-option">
     <input type="checkbox" checked={useNotes} disabled={active} onChange={event => setUseNotes(event.target.checked)} />
@@ -588,7 +588,7 @@ function StudioConversation({
         onBusyChange={setVoiceBusy}
         recordingAvailable={voiceMode === "dictation" ? voiceAvailable : conversationVoiceAvailable}
         stopRevision={stopRevision} busy={chatActive} messages={conversation.historyMessages}
-        activeModel={activeServer?.active_model} onModelApplied={model => {
+        activeModel={activeServer?.active_model} activeServer={activeServer?.active_server} onModelApplied={model => {
           setters.setSelectedLlmServer("ollama");
           setters.setSelectedLlmModel(model);
           void source.refresh();

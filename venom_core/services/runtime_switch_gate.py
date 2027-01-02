@@ -60,6 +60,33 @@ class _RuntimeSwitchGateState:
 
 _STATE_LOCK = threading.Lock()
 _STATE = _RuntimeSwitchGateState()
+_EVENT_TASKS: set[asyncio.Task[None]] = set()
+
+
+def publish_runtime_state_change(phase: str) -> None:
+    """Notify panels after the runtime state changes, without blocking the switch."""
+    from venom_core.api.stream import EventType, connection_manager, event_broadcaster
+
+    if not connection_manager.active_connections:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def publish() -> None:
+        try:
+            await event_broadcaster.broadcast_event(
+                EventType.RUNTIME_STATE_CHANGED,
+                "Runtime state changed",
+                data={"phase": phase},
+            )
+        except Exception:
+            logger.exception("Could not publish runtime state change")
+
+    task = loop.create_task(publish())
+    _EVENT_TASKS.add(task)
+    task.add_done_callback(_EVENT_TASKS.discard)
 
 
 def _utc_now() -> str:
@@ -273,6 +300,7 @@ def begin_runtime_switch(
         snapshot.from_runtime,
         snapshot.to_runtime,
     )
+    publish_runtime_state_change("switching")
     return snapshot
 
 
@@ -289,6 +317,7 @@ def finish_runtime_switch(*, switch_id: str | None) -> None:
         _STATE.active_requests = max(0, _STATE.active_requests)
 
     logger.info("runtime_switch_gate_closed switch_id={}", switch_id)
+    publish_runtime_state_change("settled")
 
 
 async def wait_for_runtime_requests_to_drain(

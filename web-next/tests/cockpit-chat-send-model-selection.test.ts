@@ -20,6 +20,10 @@ describe("resolveEffectiveChatModelSelection", () => {
     assert.equal(resolved, "venom-adapter-self-learning:latest");
   });
 
+  it("does not reuse a model from a different local engine", () => {
+    assert.equal(resolveEffectiveChatModelSelection("", "gemma4:e4b", "onnx", "ollama"), "");
+  });
+
   it("returns empty string when both selected and active model are missing", () => {
     const resolved = resolveEffectiveChatModelSelection("", "");
     assert.equal(resolved, "");

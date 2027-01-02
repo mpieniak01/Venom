@@ -28,8 +28,9 @@ import {
   auditAdapters,
   type AdapterAuditItem,
   deactivateAdapter,
-  getUnifiedModelCatalog,
+  type UnifiedModelCatalogResponse,
 } from "@/lib/models-api";
+import { useUnifiedModelCatalog } from "@/hooks/use-api";
 import { resolveApiErrorMessage } from "@/lib/api-error-message";
 import {
   buildCockpitAdapterOptions,
@@ -109,7 +110,7 @@ function resolveSelectedCanonicalModel(
 }
 
 function resolveScopedAdapters(
-  catalog: Awaited<ReturnType<typeof getUnifiedModelCatalog>>,
+  catalog: UnifiedModelCatalogResponse,
   selectedRuntimeId: string,
   selectedCanonical: string,
 ) {
@@ -225,22 +226,20 @@ function useChatAdapterSelection({
 }) {
   const baseModelAdapterValue = "__base_model__";
   const noModelOptionValue = "__none__";
-  const [adapterSelectLoading, setAdapterSelectLoading] = useState(false);
+  const adapterCatalog = useUnifiedModelCatalog();
+  const adapterSelectLoading = adapterCatalog.loading || adapterCatalog.refreshing;
   const [adapterMutationPending, setAdapterMutationPending] = useState(false);
   const [adapterMutationError, setAdapterMutationError] = useState("");
   const [adapterAuditError, setAdapterAuditError] = useState("");
   const [adapterAuditRevision, setAdapterAuditRevision] = useState(0);
   const [adapterAuditById, setAdapterAuditById] = useState<Record<string, AdapterAuditItem>>({});
-  const [adapters, setAdapters] = useState<
-    Array<{
-      adapter_id: string;
-      adapter_path: string;
-      base_model: string;
-      canonical_base_model_id?: string;
-      is_active: boolean;
-      compatible_runtimes?: string[];
-    }>
-  >([]);
+  const adapters = useMemo(() => {
+    if (!adapterCatalog.data) return [];
+    const selectedCanonical = hasExplicitBaseModelSelection
+      ? resolveSelectedCanonicalModel(selectedLlmModel, llmModelMetadata)
+      : "";
+    return resolveScopedAdapters(adapterCatalog.data, selectedRuntimeId, selectedCanonical);
+  }, [adapterCatalog.data, hasExplicitBaseModelSelection, selectedLlmModel, llmModelMetadata, selectedRuntimeId]);
   const [selectedAdapter, setSelectedAdapter] = useState(baseModelAdapterValue);
 
   const adapterOptions = useMemo<SelectMenuOption[]>(() => {
@@ -263,41 +262,11 @@ function useChatAdapterSelection({
 
   const activeAdapterBlocked = isBlockedCockpitAdapterAudit(activeAdapterAudit);
 
-  const adaptersRequest = useRef(0);
-  const loadAdapters = useCallback(async () => {
-    const request = ++adaptersRequest.current;
-    try {
-      setAdapterSelectLoading(true);
-      const catalog = await getUnifiedModelCatalog();
-      if (request !== adaptersRequest.current) return;
-      const selectedCanonical = hasExplicitBaseModelSelection
-        ? resolveSelectedCanonicalModel(selectedLlmModel, llmModelMetadata)
-        : "";
-      const next = resolveScopedAdapters(catalog, selectedRuntimeId, selectedCanonical);
-      setAdapters(next);
-      const active = next.find((adapter) => adapter.is_active);
-      setSelectedAdapter(active?.adapter_id ?? baseModelAdapterValue);
-    } catch (error) {
-      if (request === adaptersRequest.current) {
-        console.error("Failed to load adapters for chat selector:", error);
-      }
-    } finally {
-      if (request === adaptersRequest.current) setAdapterSelectLoading(false);
-    }
-  }, [
-    baseModelAdapterValue,
-    hasExplicitBaseModelSelection,
-    llmModelMetadata,
-    selectedLlmModel,
-    selectedRuntimeId,
-  ]);
-
+  const loadAdapters = adapterCatalog.refresh;
   useEffect(() => {
-    loadAdapters().catch((error) => {
-      console.error("Failed to initialize adapter selector dependencies:", error);
-    });
-    return () => { adaptersRequest.current += 1; };
-  }, [loadAdapters]);
+    const active = adapters.find(adapter => adapter.is_active);
+    setSelectedAdapter(active?.adapter_id ?? baseModelAdapterValue);
+  }, [adapters, baseModelAdapterValue]);
 
   useEffect(() => {
     if (!adapterDeploySupported && selectedAdapter !== baseModelAdapterValue) {

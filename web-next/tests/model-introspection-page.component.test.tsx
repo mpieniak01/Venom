@@ -1485,9 +1485,15 @@ describe("ModelIntrospectionDashboard", () => {
       let value: unknown = {};
       if (url.includes("/llm-runtime/options")) value = { runtimes: [{ runtime_id: "ollama", status: "online", models: [{ name: "gemma3:latest", provider: "ollama" }] }] };
       else if (url.includes("/llm-servers/active")) {
-        if (init?.method === "POST") serverSwitched = true;
-        value = { active_server: "vllm", active_model: "old-model" };
-      } else if (url.includes("/models/switch")) return new Response(JSON.stringify(fails ? { detail: "failed" } : { success: true }), { status: fails ? 500 : 200 });
+        if (init?.method === "POST") {
+          assert.deepEqual(JSON.parse(String(init.body)), { server_name: "ollama", model: "gemma3:latest" });
+          serverSwitched = true;
+          if (fails) return Response.json({ detail: "failed" }, { status: 500 });
+        }
+        value = serverSwitched
+          ? { active_server: "ollama", active_model: fails ? "old-model" : "gemma3:latest" }
+          : { active_server: "vllm", active_model: "old-model" };
+      } else if (url.includes("/models/switch")) assert.fail("Activation must use a single server/model request");
       else if (url.includes("/models/operations")) value = { operations: [] };
       else if (url.includes("/models/resources")) value = { memory: { rss_mib: 0, gpu: [] } };
       else if (url.endsWith("/api/v1/models")) value = { models: [], providers: {} };

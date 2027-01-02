@@ -148,6 +148,17 @@ it("Studio cannot apply a missing catalog entry", () => {
 });
 
 
+it("Studio displays the observed active model even before its catalog entry arrives", () => {
+  const name = "saluki:latest";
+  const model: RuntimeCatalogModelInfo = {
+    id:name,name,provider:"ollama",runtime_id:"ollama",source_type:"local-runtime",active:true,
+  };
+  const html = studioPickerMarkup(model, name, "ollama", []);
+  assert.match(html, /<option value="saluki:latest" disabled="" selected="">/);
+  assert.match(html, /<button[^>]*class="studio-button"[^>]*disabled=""/);
+});
+
+
 it("Studio active label uses the active Ollama runtime after a pending OpenRouter selection", () => {
   const name = "gemma4:latest";
   const html = studioPickerMarkup({

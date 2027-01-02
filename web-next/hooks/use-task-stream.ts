@@ -253,6 +253,17 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
       }
     };
 
+    const flushPending = (taskId: string) => {
+      const timer = throttleTimers.get(taskId);
+      if (timer) {
+        globalThis.window.clearTimeout(timer);
+        throttleTimers.delete(taskId);
+      }
+      const queued = pendingUpdates.get(taskId);
+      pendingUpdates.delete(taskId);
+      if (queued) updateStateById(taskId, queued);
+    };
+
     const pollTask = async (taskId: string) => {
       if (pendingPolls.has(taskId)) return;
       pollTimers.delete(taskId);
@@ -261,6 +272,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
       try {
         const task = await fetchTaskDetail(taskId);
         if (pendingPolls.get(taskId) !== pollToken) return;
+        flushPending(taskId);
         const taskRecord = task as unknown as Record<string, unknown>;
         const status = normalizeStatus(task.status);
         const logs = Array.isArray(task.logs) ? task.logs.map(String) : undefined;
@@ -297,12 +309,13 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
 
         if (status && TERMINAL_STATUSES.has(status)) {
           stopPolling(taskId);
-        } else {
-          const timer = globalThis.window.setTimeout(() => pollTask(taskId), pollIntervalMs);
-          pollTimers.set(taskId, timer);
+          return;
         }
+        const timer = globalThis.window.setTimeout(() => pollTask(taskId), pollIntervalMs);
+        pollTimers.set(taskId, timer);
       } catch (error) {
         if (pendingPolls.get(taskId) !== pollToken) return;
+        flushPending(taskId);
         if (error instanceof ApiError && error.status === 404) {
           stopPolling(taskId);
           sources.get(taskId)?.close();
@@ -337,17 +350,6 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
         if (queued) updateStateById(taskId, queued);
       }, throttleMs);
       throttleTimers.set(taskId, timer);
-    };
-
-    const flushPending = (taskId: string) => {
-      const timer = throttleTimers.get(taskId);
-      if (timer) {
-        globalThis.window.clearTimeout(timer);
-        throttleTimers.delete(taskId);
-      }
-      const queued = pendingUpdates.get(taskId);
-      pendingUpdates.delete(taskId);
-      if (queued) updateStateById(taskId, queued);
     };
 
     const handlePayload = (taskId: string, eventName: TaskStreamEventName, payload: Record<string, unknown>) => {

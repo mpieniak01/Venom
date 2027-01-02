@@ -73,6 +73,7 @@ const Message = memo(function StudioMessage({ message, detail, onError, noteSess
   </article>;
 }, (previous, next) => previous.noteSession === next.noteSession && previous.onError === next.onError && previous.detail === next.detail &&
   previous.message.text === next.message.text && previous.message.status === next.message.status && previous.message.pending === next.message.pending &&
+  previous.message.connectionLost === next.message.connectionLost &&
   previous.message.timestamp === next.message.timestamp && previous.message.requestId === next.message.requestId && previous.message.role === next.message.role &&
   previous.message.contextUsed === next.message.contextUsed && previous.message.policyBlocked === next.message.policyBlocked &&
   previous.message.reasonCode === next.message.reasonCode && previous.message.userMessage === next.message.userMessage &&

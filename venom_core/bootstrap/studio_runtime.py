@@ -138,11 +138,11 @@ class StudioRuntime:
             partial(permission_guard.set_state_manager, permission_guard._state_manager)
         )
         self.state_manager = StateManager(state_file_path=SETTINGS.STATE_FILE_PATH)
-        await self.state_manager.recover_interrupted_tasks()
         self.session_store = SessionStore()
         self.request_tracer = RequestTracer(
             trace_file_path=str(Path(SETTINGS.MEMORY_ROOT) / "request_traces.json")
         )
+        await self.state_manager.recover_interrupted_tasks(self.request_tracer)
         api_deps.set_state_manager(self.state_manager)
         api_deps.set_session_store(self.session_store)
         api_deps.set_request_tracer(self.request_tracer)

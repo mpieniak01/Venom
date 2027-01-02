@@ -261,9 +261,10 @@ function StudioSendAction({ active, disabled, stop }: Readonly<{
 
 function StudioComposeFooter({ active, connectionLost }: Readonly<{ active: boolean; connectionLost?: boolean }>) {
   const { t } = useLanguage();
+  const activityLabel = active ? "chat2.generating" : "chat2.ready";
   return <div className="studio-compose-footer">
     <span>{t("chat2.sendHint")}</span>
-    <output aria-live="polite">{t(connectionLost ? "cockpit.chatLabels.connectionLost" : active ? "chat2.generating" : "chat2.ready")}</output>
+    <output aria-live="polite">{t(connectionLost ? "cockpit.chatLabels.connectionLost" : activityLabel)}</output>
   </div>;
 }
 

@@ -231,18 +231,33 @@ describe("task stream polling fallback", () => {
     hook.unmount();
   });
 
-  it("treats a missing task as terminal instead of retrying forever", async () => {
+  it("keeps a missing task terminal even with a queued SSE update", async () => {
     let closed = false;
     class MissingTaskSource extends window.EventTarget {
       close() { closed = true; }
     }
-    globalThis.EventSource = MissingTaskSource as unknown as typeof EventSource;
-    globalThis.fetch = async () => Response.json({ detail: "Not found" }, { status: 404 });
+    const source = new MissingTaskSource();
+    globalThis.EventSource = function MockEventSource() {
+      return source;
+    } as unknown as typeof EventSource;
+    let resolvePoll!: (response: Response) => void;
+    globalThis.fetch = () => new Promise<Response>((resolve) => { resolvePoll = resolve; });
     const taskIds = ["missing"];
-    const hook = renderHook(() => useTaskStream(taskIds, { throttleMs: 0 }));
+    const hook = renderHook(() => useTaskStream(taskIds));
+    await act(async () => {
+      source.dispatchEvent(new window.MessageEvent("task_update", {
+        data: JSON.stringify({ status: "PROCESSING", logs: ["queued update"] }),
+      }));
+      resolvePoll(Response.json({ detail: "Not found" }, { status: 404 }));
+    });
     await waitFor(() => assert.equal(hook.result.current.streams[taskIds[0]]?.status, "LOST"));
+    await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 300)); });
+    const stream = hook.result.current.streams[taskIds[0]];
+    assert.equal(stream.status, "LOST");
+    assert.equal(stream.connected, false);
+    assert.equal(stream.unreachable, false);
+    assert.deepEqual(stream.logs, ["queued update"]);
     assert.equal(closed, true);
-    assert.equal(hook.result.current.streams[taskIds[0]].unreachable, false);
     hook.unmount();
   });
 

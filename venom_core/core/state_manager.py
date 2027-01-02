@@ -9,6 +9,7 @@ from uuid import UUID
 
 from venom_core.config import SETTINGS
 from venom_core.core.models import TaskStatus, VenomTask
+from venom_core.core.tracer import RequestTracer
 from venom_core.utils.boot_id import BOOT_ID
 from venom_core.utils.logger import get_logger
 
@@ -279,7 +280,9 @@ class StateManager:
         tasks.sort(key=lambda t: t.created_at, reverse=True)
         return tasks
 
-    async def recover_interrupted_tasks(self) -> int:
+    async def recover_interrupted_tasks(
+        self, request_tracer: RequestTracer | None = None
+    ) -> int:
         """Settle tasks whose process-local execution disappeared on restart."""
         interrupted = 0
         for task in self._tasks.values():
@@ -297,7 +300,17 @@ class StateManager:
             logger.warning(
                 "Recovered %s interrupted tasks after backend restart", interrupted
             )
+        if request_tracer is not None:
+            self._reconcile_interrupted_traces(request_tracer)
         return interrupted
+
+    def _reconcile_interrupted_traces(self, request_tracer: RequestTracer) -> None:
+        for task in self._tasks.values():
+            if task.termination_reason != "backend_restarted":
+                continue
+            trace = request_tracer.get_trace(task.id)
+            if trace is not None and trace.termination_reason is None:
+                request_tracer.record_termination(task.id, "backend_restarted")
 
     def clear_session_context(self, session_id: str) -> int:
         """

@@ -280,6 +280,20 @@ function renderBubbleFooter(input: {
   );
 }
 
+function resolveResponseActivity(
+  isUser: boolean,
+  status: string | undefined,
+  pending: boolean | undefined,
+  connectionLost: boolean | undefined,
+) {
+  const isTerminal = ["COMPLETED", "FAILED", "CANCELLED", "LOST"].includes(status ?? "");
+  const isPending = !isTerminal && pending;
+  const awaitingResponse = !isUser && (isPending ||
+    ["PENDING", "PROCESSING", "W TOKU", "W KOLEJCE"].includes(status ?? ""));
+  const disconnected = awaitingResponse && connectionLost;
+  return { isPending, disconnected, showTyping: awaitingResponse && !disconnected };
+}
+
 export function ConversationBubble({
   role,
   timestamp,
@@ -303,12 +317,9 @@ export function ConversationBubble({
   const t = useTranslation();
   const isUser = role === "user";
   const normalizedStatus = status?.toUpperCase();
-  const isTerminal = ["COMPLETED", "FAILED", "CANCELLED", "LOST"].includes(normalizedStatus ?? "");
-  const isPending = !isTerminal && pending;
-  const awaitingResponse = !isUser && (isPending ||
-    ["PENDING", "PROCESSING", "W TOKU", "W KOLEJCE"].includes(normalizedStatus ?? ""));
-  const disconnected = awaitingResponse && connectionLost;
-  const showTyping = awaitingResponse && !disconnected;
+  const { isPending, disconnected, showTyping } = resolveResponseActivity(
+    isUser, normalizedStatus, pending, connectionLost,
+  );
   const displayText = isUser ? text : normalizeAssistantDisplayText(text);
   const showComputationLabel =
     !isUser && !showTyping && isComputationContent(displayText);

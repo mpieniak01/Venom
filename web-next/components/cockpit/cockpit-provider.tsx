@@ -25,7 +25,7 @@ export function CockpitProvider({ initialData, variant = "reference", children }
     const data = useCockpitData(initialData);
 
     // 3. Interactive State
-    const interactive = useCockpitInteractiveState();
+    const interactive = useCockpitInteractiveState("normal", data.activeServerInfo);
 
     // 4. Logic & Effects
     const chatScrollRef = useRef<HTMLDivElement>(null!);

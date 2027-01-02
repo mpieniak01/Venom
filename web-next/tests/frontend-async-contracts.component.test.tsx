@@ -31,15 +31,21 @@ describe("detached initialization preserves its error boundary", () => {
     assert.deepEqual(hook.result.current.trainableModels, []);
   });
 
-  it("keeps a fresh trainable cache without a request", async () => {
-    window.localStorage.setItem(cacheKey, JSON.stringify({ data: [], timestamp: Date.now() }));
-    const fetch = mock.fn(async () => Response.json({}));
+  it("shows a fresh trainable cache while the shared catalog revalidates", async () => {
+    const cached = [{ model_id: "cached-model" }];
+    const updated = [{ model_id: "updated-model" }];
+    window.localStorage.setItem(cacheKey, JSON.stringify({ data: cached, timestamp: Date.now() }));
+    let completeRequest!: (response: Response) => void;
+    const fetch = mock.fn(() => new Promise<Response>(resolve => { completeRequest = resolve; }));
     globalThis.fetch = fetch;
     const hook = renderHook(() => useTrainableModels());
-    await waitFor(() => assert.equal(hook.result.current.loading, false));
+    await waitFor(() => assert.equal(fetch.mock.callCount(), 1));
+    assert.equal(hook.result.current.loading, false);
+    assert.deepEqual(hook.result.current.trainableModels, cached);
+    await act(async () => completeRequest(Response.json({ model_catalog: { trainable_models: updated } })));
+    await waitFor(() => assert.deepEqual(hook.result.current.trainableModels, updated));
     assert.equal(hook.result.current.error, null);
-    assert.deepEqual(hook.result.current.trainableModels, []);
-    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(fetch.mock.callCount(), 1);
   });
 
   it("continues without cache if storage is unavailable", async () => {

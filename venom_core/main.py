@@ -1681,6 +1681,7 @@ async def lifespan(app: FastAPI):
     validate_environment_policy()
     get_runtime_admission().claim_host()
     await _initialize_observability()
+    await state_manager.recover_interrupted_tasks(request_tracer)
     _initialize_model_services()
     _initialize_calendar_skill()
     await _initialize_node_manager()

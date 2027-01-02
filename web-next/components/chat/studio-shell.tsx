@@ -27,7 +27,7 @@ import { StudioDrafts, materialSelection } from "./studio-drafts";
 import { useChatMaterials } from "./use-chat-materials";
 import { useNativeTextChat, type NativeTextChat } from "./use-native-text-chat";
 import { NativeTextPicker } from "./native-text-picker";
-import { StudioModelPicker } from "./studio-model-picker";
+import { resolveStudioModelSelection, StudioModelPicker } from "./studio-model-picker";
 import { StudioOperationSimulator, type StudioOperationSimulatorHandle } from "./studio-operation-simulator";
 import { parseStudioChatOperation } from "@/lib/studio-operation-simulator";
 import { StudioMaterials } from "./studio-materials";
@@ -259,11 +259,12 @@ function StudioSendAction({ active, disabled, stop }: Readonly<{
   </button>;
 }
 
-function StudioComposeFooter({ active }: Readonly<{ active: boolean }>) {
+function StudioComposeFooter({ active, connectionLost }: Readonly<{ active: boolean; connectionLost?: boolean }>) {
   const { t } = useLanguage();
+  const activityLabel = active ? "chat2.generating" : "chat2.ready";
   return <div className="studio-compose-footer">
     <span>{t("chat2.sendHint")}</span>
-    <output aria-live="polite">{t(active ? "chat2.generating" : "chat2.ready")}</output>
+    <output aria-live="polite">{t(connectionLost ? "cockpit.chatLabels.connectionLost" : activityLabel)}</output>
   </div>;
 }
 
@@ -378,7 +379,7 @@ function StudioConversation({
   const { theme, setTheme } = useTheme();
   const { sessionId, setSessionId } = useSession();
   const source = useConversationData();
-  const interaction = useCockpitInteractiveState("direct");
+  const interaction = useCockpitInteractiveState("direct", source.data.activeServerInfo);
   const layout = useCockpitLayout();
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null!);
@@ -405,9 +406,11 @@ function StudioConversation({
   });
   const { state, setters } = interaction;
   const activeServer = source.data.activeServerInfo;
-  const ordinaryModel = resolveEffectiveChatModelSelection(
-    state.selectedLlmModel, activeServer?.active_model, state.selectedLlmServer, activeServer?.active_server ?? "",
-  );
+  const visibleModel = resolveStudioModelSelection(source.data.unifiedModelCatalog, state.selectedLlmServer,
+    state.selectedLlmModel, activeServer?.active_server, activeServer?.active_model);
+  const ordinaryModel = visibleModel === state.selectedLlmModel ? resolveEffectiveChatModelSelection(
+    visibleModel, activeServer?.active_model, state.selectedLlmServer, activeServer?.active_server ?? "",
+  ) : "";
   const selectedModel = native.state.selection?.adapter_id ?? ordinaryModel;
   const materials = useChatMaterials(sessionId, selectedModel, state.selectedLlmServer,
     activeServer?.active_server ?? "", activeServer?.config_hash ?? "", materialsOpen || selected.length > 0);
@@ -453,7 +456,7 @@ function StudioConversation({
   useEffect(() => { if (pendingStop.current && activeTaskIds.length) void cancelKnownTasks(); }, [taskKey, cancelKnownTasks, activeTaskIds.length]);
   useEffect(() => { if (!active) sendLock.current = false; }, [active]);
   const send = useCallback(async (text: string, spoken?: { polishVoice: boolean }) => {
-    if (sendLock.current || active || blocked || materials.uploading || !text.trim()) return false;
+    if (sendLock.current || active || blocked || materials.uploading || !selectedModel || !text.trim()) return false;
     sendLock.current = true; pendingStop.current = false; stoppedTasks.current.clear();
     try {
       const accepted = await conversation.chatUi.handleSend(text, notesSelected, spoken?.polishVoice ?? false);
@@ -467,7 +470,7 @@ function StudioConversation({
       } else sendLock.current = false;
       return accepted;
     } catch { sendLock.current = false; setters.setMessage(t("chat2.error")); return false; }
-  }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t, textarea]);
+  }, [active, blocked, materials.uploading, selectedModel, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t, textarea]);
   async function sendDraft() {
     const panel = operationPanel.current;
     const proposal = operationChatProposalsEnabled && panel && selected.length === 0
@@ -533,7 +536,7 @@ function StudioConversation({
       </SelectContent>
     </Select>
   );
-  const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={selectedModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
+  const modelControls = <StudioModelPicker compact={!desktop} catalog={source.data.unifiedModelCatalog} interaction={interaction} session={sessionId} selectedModel={native.state.selection?.adapter_id ?? interaction.state.selectedLlmModel} activeModel={native.state.selection?.adapter_id ?? activeServer?.active_model} activeServer={activeServer?.active_server} onApply={conversation.handleActivateModel} busy={active || voice != null || native.busy || !!native.state.selection} />;
   const nativeControls = nativeTextEnabled && <NativeTextPicker native={native} busy={active || voice != null || materials.uploading} />;
   const useNotesControl = notesAvailable && state.chatMode === "normal" && <label className="studio-note-option">
     <input type="checkbox" checked={useNotes} disabled={active} onChange={event => setUseNotes(event.target.checked)} />
@@ -588,7 +591,7 @@ function StudioConversation({
         onBusyChange={setVoiceBusy}
         recordingAvailable={voiceMode === "dictation" ? voiceAvailable : conversationVoiceAvailable}
         stopRevision={stopRevision} busy={chatActive} messages={conversation.historyMessages}
-        activeModel={activeServer?.active_model} onModelApplied={model => {
+        activeModel={activeServer?.active_model} activeServer={activeServer?.active_server} onModelApplied={model => {
           setters.setSelectedLlmServer("ollama");
           setters.setSelectedLlmModel(model);
           void source.refresh();
@@ -648,7 +651,7 @@ function StudioConversation({
         {blocked && !!selected.length && <p className="studio-error" role="alert">{t(missing ? "chat2.stale" : "chat2.incompatible")}</p>}
         {state.message && <p className="studio-error" role="alert">{state.message}</p>}
         {desktop && <>{useNotesControl}{capabilities}</>}
-        <StudioComposeFooter active={active} />
+        <StudioComposeFooter active={active} connectionLost={active && conversation.historyMessages.some(message => message.pending && message.connectionLost)} />
       </form>
     </div>
     <StudioAvatarWindow avatar={avatar} desktop={desktop} />

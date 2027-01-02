@@ -86,7 +86,7 @@ export function resolveEffectiveChatModelSelection(
 ): string {
   const selected = (selectedLlmModel || "").trim();
   if (selected) return isSelectableChatModel({name:selected,runtime_id:normalizeRuntimeId(selectedRuntime || activeRuntime)}) ? selected : "";
-  if (selectedRuntime !== activeRuntime && [selectedRuntime, activeRuntime].some(runtime => runtime === "vast_ollama" || runtime === "openrouter")) return "";
+  if (selectedRuntime && activeRuntime && normalizeRuntimeId(selectedRuntime) !== normalizeRuntimeId(activeRuntime)) return "";
   const fallback = String(activeModel || "").trim();
   return isSelectableChatModel({name:fallback,runtime_id:normalizeRuntimeId(selectedRuntime || activeRuntime)}) ? fallback : "";
 }

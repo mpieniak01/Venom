@@ -196,9 +196,8 @@ export function useCockpitSectionProps() {
       );
       if (isCockpitRuntimeDisabled(target)) return;
       setSelectedLlmServer(value.trim());
-      setSelectedLlmModel("");
     },
-    [data.unifiedModelCatalog, selectedLlmServer, setSelectedLlmModel, setSelectedLlmServer],
+    [data.unifiedModelCatalog, selectedLlmServer, setSelectedLlmServer],
   );
 
   const llmServerOptions = useMemo(

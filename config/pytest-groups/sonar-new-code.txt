@@ -373,6 +373,7 @@ tests/test_sonar_runtime_regressions.py
 tests/test_source_distributions.py
 tests/test_stack_stability_audit.py
 tests/test_state_and_orchestrator.py
+tests/test_state_manager_session_clear.py
 tests/test_strategist_agent.py
 tests/test_strategy_and_routes_regression.py
 tests/test_studio_api.py

@@ -145,7 +145,7 @@ describe("useRuntime gemma4_audio activation", () => {
       </LanguageProvider>,
     );
 
-    await screen.findByText("gemma4_audio");
+    await screen.findByText("multi_runtime");
     await screen.findByText("google/gemma-4-E2B-it");
 
     await act(async () => {

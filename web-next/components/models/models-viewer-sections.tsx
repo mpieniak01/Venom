@@ -33,7 +33,6 @@ interface RuntimeSectionProps {
     readonly selectedModel: ModelsViewerLogic["selectedModel"];
     readonly setSelectedModel: ModelsViewerLogic["setSelectedModel"];
     readonly modelOptions: ModelsViewerLogic["modelOptions"];
-    readonly activeRuntime: ModelsViewerLogic["activeRuntime"];
     readonly installed: ModelsViewerLogic["installed"];
     readonly handleActivateRuntimeSelection: ModelsViewerLogic["handleActivateRuntimeSelection"];
     readonly t: ModelsViewerLogic["t"];
@@ -46,7 +45,6 @@ export function RuntimeSection({
     selectedModel,
     setSelectedModel,
     modelOptions,
-    activeRuntime,
     installed,
     handleActivateRuntimeSelection,
     t
@@ -66,7 +64,7 @@ export function RuntimeSection({
                         {t("models.runtime.server")}
                     </span>
                     <SelectMenu
-                        value={selectedServer || activeRuntime?.provider || ""}
+                        value={selectedServer || ""}
                         options={serverOptions}
                         onChange={(val) => setSelectedServer(val || null)}
                         placeholder={t("models.runtime.select")}
@@ -79,7 +77,7 @@ export function RuntimeSection({
                         {t("models.runtime.model")}
                     </span>
                     <SelectMenu
-                        value={selectedModel || activeRuntime?.model || ""}
+                        value={selectedModel || ""}
                         options={modelOptions}
                         onChange={(val) => setSelectedModel(val || null)}
                         placeholder={t("models.runtime.select")}

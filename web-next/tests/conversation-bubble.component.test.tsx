@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleanup, render } from "@testing-library/react";
 import { ConversationBubble } from "../components/cockpit/conversation-bubble";
+import { StudioThread } from "../components/chat/studio-thread";
+import type { ChatMessage } from "../components/cockpit/cockpit-chat-thread";
 import { LanguageProvider } from "../lib/i18n";
 import { pl } from "../lib/i18n/locales/pl";
 
@@ -74,6 +76,35 @@ test("streamed replies replace the placeholder immediately and track each update
       const body = view.container.querySelector(".typing-dots")?.parentElement;
       assert.equal(body?.textContent, fragment);
     }
+  } finally {
+    cleanup();
+  }
+});
+
+
+test("Studio pending message renders connection loss and recovery without a status change", () => {
+  const message: ChatMessage = {
+    bubbleId: "pending-turn", requestId: "task-id", role: "assistant",
+    text: "", timestamp: "", status: "PROCESSING", pending: true,
+  };
+  const sharedProps = {
+    details: {}, scrollRef: { current: null }, onScroll: () => {},
+    loading: false, onError: () => {},
+  };
+  function thread(connectionLost: boolean) {
+    return <LanguageProvider initialLanguage="pl" initialDictionary={pl}>
+      <StudioThread {...sharedProps} messages={[{ ...message, connectionLost }]} />
+    </LanguageProvider>;
+  }
+  try {
+    const view = render(thread(false));
+    assert.ok(view.container.querySelector(".typing-dots"));
+    view.rerender(thread(true));
+    assert.ok(!view.container.querySelector(".typing-dots"));
+    assert.ok(view.container.textContent?.includes("Utracono połączenie z API"));
+    view.rerender(thread(false));
+    assert.ok(view.container.querySelector(".typing-dots"));
+    assert.ok(!view.container.textContent?.includes("Utracono połączenie z API"));
   } finally {
     cleanup();
   }

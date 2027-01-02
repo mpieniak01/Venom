@@ -108,6 +108,13 @@ def emit_runtime_model_event(event_name: str, **payload: Any) -> None:
         "from_runtime": str(payload.get("from_runtime") or "").strip(),
         "at_utc": datetime.now(UTC).isoformat(),
     }
+    from venom_core.services.runtime_switch_gate import (
+        get_runtime_switch_gate_snapshot,
+        publish_runtime_state_change,
+    )
+
+    if not get_runtime_switch_gate_snapshot().in_progress:
+        publish_runtime_state_change("settled")
     collector = metrics_module.get_metrics_collector()
     if collector is None:
         return

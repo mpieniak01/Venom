@@ -61,7 +61,7 @@ export function SystemStatusPanel({
   children,
 }: Readonly<{ collapsed: boolean; mobile: boolean; children?: ReactNode }>) {
   const { data: queue, error: queueError } = useQueueStatus(10000);
-  const { data: llmActive, error: llmError } = useActiveLlmServer(10000);
+  const { data: llmActive, error: llmError } = useActiveLlmServer();
   const t = useTranslation();
   const title = t("systemStatus.title");
   const statuses = [

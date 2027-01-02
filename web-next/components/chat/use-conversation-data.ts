@@ -6,8 +6,8 @@ import type { ConversationData } from "./use-conversation-controller";
 const noRefresh = async () => {};
 /** Only catalog and runtime identity. History is session-owned by the shared controller. */
 export function useConversationData() {
-  const catalog = useUnifiedModelCatalog(0);
-  const active = useActiveLlmServer(0);
+  const catalog = useUnifiedModelCatalog();
+  const active = useActiveLlmServer();
   const data = useMemo<ConversationData>(() => ({
     history: null, tasks: null, models: null, unifiedModelCatalog: catalog.data,
     activeServerInfo: active.data ?? resolveCockpitActiveRuntimeInfo(catalog.data, null),

@@ -1,10 +1,11 @@
 import { runtimeControlErrorHint } from "@/lib/runtime-control-error";
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { chatModelLabel, preferChatModelAliases, isSelectableChatModel } from "@/lib/chat-model-options";
 import { useToast } from "@/components/ui/toast";
 import { useLanguage } from "@/lib/i18n";
 import { ApiError } from "@/lib/api-client";
-import { canonicalRuntimeId, isMultiRuntime } from "@/lib/runtime-id";
+import { canonicalRuntimeId } from "@/lib/runtime-id";
+import { useRuntimeFormSelection } from "@/hooks/use-runtime-form-selection";
 import { buildRuntimeStateViewFromActiveServer } from "@/lib/voice-runtime-state";
 import type {
     ActiveLlmServerResponse,
@@ -19,7 +20,6 @@ import {
     type ModelResourcesResult,
     setActiveLlmRuntime,
     setActiveLlmServer,
-    switchModel,
     useActiveLlmServer,
     useLlmRuntimeOptions,
     useModelOperations,
@@ -29,9 +29,6 @@ import { getRuntimeForProvider, normalizeProvider } from "../models-helpers";
 
 const isCloudRuntime = (runtime: string): runtime is "openai" | "google" | "openrouter" =>
     runtime === "openai" || runtime === "google" || runtime === "openrouter";
-
-const isServerWithInlineModelActivation = (runtime: string): boolean =>
-    isMultiRuntime(runtime) || runtime === "vast_ollama";
 
 const ERROR_DETAIL_KEYS = ["detail", "message", "error", "reason"] as const;
 
@@ -146,15 +143,15 @@ export function useRuntime() {
     const [releasingResources, setReleasingResources] = useState(false);
     const installed = useModels(15000);
     const operations = useModelOperations(10, 0);
-    const runtimeOptions = useLlmRuntimeOptions(0);
-    const activeServer = useActiveLlmServer(0);
+    const runtimeOptions = useLlmRuntimeOptions();
+    const activeServer = useActiveLlmServer();
     const runtimeSwitchGate = activeServer.data?.runtime_switch_gate;
     const lastRuntimeSwitch = activeServer.data?.last_runtime_switch;
     const runtimeSwitchInProgress = runtimeSwitchGate?.in_progress === true;
 
     const activeRuntime = installed.data?.active;
-    const [selectedServer, setSelectedServer] = useState<string | null>(null);
-    const [selectedModel, setSelectedModel] = useState<string | null>(null);
+    const { selectedServer, selectedModel, setSelectedServer, setSelectedModel } =
+        useRuntimeFormSelection(activeServer.data ?? runtimeOptions.data?.active);
     const runtimeState = useMemo(
         () =>
             buildRuntimeStateViewFromActiveServer(activeServer.data ?? null, {
@@ -171,8 +168,8 @@ export function useRuntime() {
     const llmServers = useMemo(
         () =>
             (runtimeOptions.data?.runtimes ?? []).map((runtime) => ({
-                name: runtime.runtime_id,
-                provider: runtime.runtime_id,
+                name: canonicalRuntimeId(runtime.runtime_id),
+                provider: canonicalRuntimeId(runtime.runtime_id),
                 status: runtime.status,
             })),
         [runtimeOptions.data?.runtimes],
@@ -184,7 +181,7 @@ export function useRuntime() {
     const runtimeModelsForServer = useMemo(() => {
         if (!selectedServer) return [];
         const runtime = (runtimeOptions.data?.runtimes ?? []).find(
-            (item) => item.runtime_id === selectedServer,
+            (item) => canonicalRuntimeId(item.runtime_id) === selectedServer,
         );
         return (runtime?.models ?? []).filter((model) => model.chat_compatible !== false);
     }, [runtimeOptions.data?.runtimes, selectedServer]);
@@ -196,146 +193,51 @@ export function useRuntime() {
                 runtimeModels: runtimeModelsForServer,
                 installedBuckets,
                 installedModels,
-                selectedModel: selectedModel || activeServer.data?.active_model || activeRuntime?.model,
+                selectedModel,
             }),
-        [installedBuckets, installedModels, runtimeModelsForServer, selectedServer, selectedModel, activeServer.data?.active_model, activeRuntime?.model],
+        [installedBuckets, installedModels, runtimeModelsForServer, selectedServer, selectedModel],
     );
 
-    const serverOptions = useMemo(
-        () => llmServers.map((server) => ({ value: server.name, label: server.name })),
-        [llmServers],
-    );
-    const modelOptions = useMemo(
-        () => availableModelsForServer.map((model) => ({ value: model.name, label: chatModelLabel(model.name, model.display_name, model.provider) })),
-        [availableModelsForServer],
-    );
+    const serverOptions = useMemo(() => {
+        const options = llmServers.map(server => ({ value: server.name, label: server.name }));
+        if (selectedServer && !options.some(option => option.value === selectedServer)) {
+            options.push({ value: selectedServer, label: selectedServer });
+        }
+        return options;
+    }, [llmServers, selectedServer]);
 
-    const resolveSelectedModelForServer = useCallback(
-        (server: string, preferredModel: string | null): string | null => {
-            const serverRuntime = (runtimeOptions.data?.runtimes ?? []).find(
-                (item) => item.runtime_id === server,
-            );
-            const runtimeModels = (serverRuntime?.models ?? []).filter(
-                (model) => model.chat_compatible !== false,
-            );
-            const runtimeModelNames = runtimeModels
-                .map((model) => model.name)
-                .filter((name): name is string => Boolean(name));
-            const runtimeFallbackModels = installedBuckets[normalizeProvider(server) ?? ""] ?? [];
-            const fallbackModelNames = runtimeFallbackModels
-                .map((model) => model.name)
-                .filter((name): name is string => Boolean(name));
-            const availableModelNames = runtimeModelNames.length > 0
-                ? runtimeModelNames
-                : fallbackModelNames;
-            if (availableModelNames.length === 0) {
-                return null;
-            }
-            if (preferredModel && availableModelNames.includes(preferredModel)) {
-                return preferredModel;
-            }
-            const activeModel = activeServer.data?.active_model || activeRuntime?.model;
-            if (activeModel && availableModelNames.includes(activeModel)) {
-                return activeModel;
-            }
-            return availableModelNames[0] ?? null;
-        },
-        [
-            activeRuntime?.model,
-            activeServer.data?.active_model,
-            installedBuckets,
-            runtimeOptions.data?.runtimes,
-        ],
-    );
-
-    useEffect(() => {
-        if (selectedServer) {
-            return;
+    const modelOptions = useMemo(() => {
+        const options = availableModelsForServer.map(model => ({
+            value: model.name, label: chatModelLabel(model.name, model.display_name, model.provider),
+        }));
+        if (selectedModel && !options.some(option => option.value === selectedModel)) {
+            options.push({ value: selectedModel, label: chatModelLabel(selectedModel) });
         }
-        const active = activeServer.data?.active_server;
-        if (active) {
-            setSelectedServer(active);
-            return;
-        }
-        setSelectedServer(llmServers[0]?.name ?? null);
-    }, [activeServer.data?.active_server, llmServers, selectedServer]);
-
-    useEffect(() => {
-        if (!selectedServer) return;
-        if (llmServers.length === 0) return;
-        const exists = llmServers.some((server) => server.name === selectedServer);
-        if (exists) return;
-        const active = activeServer.data?.active_server;
-        if (active && llmServers.some((server) => server.name === active)) {
-            setSelectedServer(active);
-            return;
-        }
-        setSelectedServer(llmServers[0].name);
-    }, [activeServer.data?.active_server, llmServers, selectedServer]);
-
-    useEffect(() => {
-        if (availableModelsForServer.length === 0) {
-            if (selectedModel !== null) {
-                setSelectedModel(null);
-            }
-            return;
-        }
-        if (selectedModel && availableModelsForServer.some((model) => model.name === selectedModel)) {
-            return;
-        }
-        const activeModel = activeServer.data?.active_model || activeRuntime?.model;
-        if (activeModel && availableModelsForServer.some((model) => model.name === activeModel)) {
-            if (selectedModel !== activeModel) {
-                setSelectedModel(activeModel);
-            }
-            return;
-        }
-        setSelectedModel(availableModelsForServer[0].name);
-    }, [activeRuntime?.model, activeServer.data?.active_model, availableModelsForServer, selectedModel]);
+        return options;
+    }, [availableModelsForServer, selectedModel]);
 
     const activateRuntimeSelection = useCallback(
         async (server: string, model: string | null): Promise<ActiveLlmServerResponse | void> => {
             if (!server) return;
             const canonicalServer = canonicalRuntimeId(server);
             const targetServer = canonicalServer || server;
-            const remote = isCloudRuntime(targetServer) || targetServer === "vast_ollama";
-            const resolvedModel = remote && model ? model : resolveSelectedModelForServer(targetServer, model);
-            if (resolvedModel && !isSelectableChatModel({name:resolvedModel,runtime_id:targetServer})) {
+            const resolvedModel = model?.trim();
+            if (!resolvedModel || !isSelectableChatModel({name:resolvedModel,runtime_id:targetServer})) {
                 throw new Error(t("models.status.chooseGemmaVariant"));
             }
-            let response: ActiveLlmServerResponse | void = undefined;
-            if (isCloudRuntime(targetServer)) {
-                response = await setActiveLlmRuntime(targetServer, resolvedModel ?? model ?? undefined);
-            } else if (isServerWithInlineModelActivation(targetServer)) {
-                response = await setActiveLlmServer(targetServer, resolvedModel ?? model ?? undefined);
-            } else {
-                if (targetServer !== activeServer.data?.active_server) {
-                    response = await setActiveLlmServer(targetServer, resolvedModel ?? undefined);
-                }
-                if (resolvedModel) {
-                    await switchModel(resolvedModel);
-                }
+            try {
+                return isCloudRuntime(targetServer)
+                    ? await setActiveLlmRuntime(targetServer, resolvedModel)
+                    : await setActiveLlmServer(targetServer, resolvedModel);
+            } finally {
+                await Promise.allSettled([
+                    activeServer.refresh(),
+                    installed.refresh(),
+                    runtimeOptions.refresh(),
+                ]);
             }
-            await Promise.all([
-                activeServer.refresh(),
-                installed.refresh(),
-                runtimeOptions.refresh(),
-            ]);
-            if (targetServer) {
-                setSelectedServer(targetServer);
-            }
-            if (resolvedModel) {
-                setSelectedModel(resolvedModel);
-            }
-            return response;
         },
-        [
-            activeServer,
-            t,
-            installed,
-            resolveSelectedModelForServer,
-            runtimeOptions,
-        ],
+        [activeServer, t, installed, runtimeOptions],
     );
 
     const handleReleaseAllModels = useCallback(async (scope: "all" | "llm" = "all") => {

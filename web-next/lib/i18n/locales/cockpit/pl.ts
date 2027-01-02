@@ -128,6 +128,7 @@ export const cockpitLocale = {
       wikipediaCommandDetail: "Odczytaj hasło z polskiej Wikipedii",
       user: "Użytkownik",
       generating: "Generuję odpowiedź",
+      connectionLost: "Utracono połączenie z API. Oczekiwanie na potwierdzenie stanu zadania.",
       computationResult: "Wynik obliczeń",
       responseFailed: "Nie udało się wygenerować odpowiedzi. Możesz wysłać wiadomość ponownie.",
       responseInterrupted: "Generowanie odpowiedzi zostało przerwane.",

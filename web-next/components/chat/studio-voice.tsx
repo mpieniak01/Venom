@@ -27,7 +27,7 @@ function studioVoiceAvatarState(
 }
 
 /** Keep recording and pipeline switching mutually exclusive in the Studio voice panel. */
-export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readonly<Omit<StudioVoiceOptions, "language" | "generationMode" | "animateAvatar"> & { activeModel?: string | null; recordingAvailable: boolean; onModelApplied?: (model: string) => void; onBusyChange: (busy: boolean) => void; onAvatarActivity?: StudioVoiceAvatarActivity }>) {
+export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readonly<Omit<StudioVoiceOptions, "language" | "generationMode" | "animateAvatar"> & { activeModel?: string | null; activeServer?: string | null; recordingAvailable: boolean; onModelApplied?: (model: string) => void; onBusyChange: (busy: boolean) => void; onAvatarActivity?: StudioVoiceAvatarActivity }>) {
   const { t, language } = useLanguage();
   const [switching, setSwitching] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
@@ -83,7 +83,7 @@ export function StudioVoice({ onAvatarActivity, onBusyChange, ...props }: Readon
       {voice.nativeAudioOnly && <output className="block">{t("voice.nativeDialogue.audioReply")}</output>}
       {voice.sources.length > 0 && <p className="break-words" aria-live="polite">{t("chat2.voiceSources")}: {voice.sources.join(", ")}</p>}
       {props.mode === "conversation" && <VoicePipelinePicker surface="chat2" disabled={props.busy || capturing || processing || cameraBusy}
-        onApplied={props.onModelApplied} onSwitching={setSwitching} refreshKey={props.activeModel}
+        onApplied={props.onModelApplied} onSwitching={setSwitching} refreshKey={JSON.stringify([props.activeServer, props.activeModel])}
         generationMode={generationMode} onGenerationModeChange={setGenerationMode} />}
       {props.mode === "conversation" && props.multimodalEnabled && <div className="studio-voice-controls">
         <input ref={imagePicker} type="file" accept="image/png,image/jpeg" hidden onChange={event => {

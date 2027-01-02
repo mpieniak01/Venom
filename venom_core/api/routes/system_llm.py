@@ -62,6 +62,7 @@ from venom_core.services.runtime_switch_gate import (
     begin_runtime_switch,
     finish_runtime_switch,
     get_runtime_switch_gate_status,
+    publish_runtime_state_change,
     wait_for_runtime_requests_to_drain,
 )
 from venom_core.services.runtime_switch_service import (
@@ -2222,6 +2223,8 @@ async def control_llm_server(server_name: str, action: str):
         raise HTTPException(
             status_code=500, detail="Błąd podczas wykonywania komendy"
         ) from exc
+    finally:
+        publish_runtime_state_change("settled")
 
 
 @router.get("/system/models/resources")

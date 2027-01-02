@@ -218,18 +218,21 @@ describe("ChatComposer adapter status", () => {
     assert.equal(errors.mock.callCount(), 0);
   });
 
-  it("shows expected adapter audit 503 as unavailable without a console error", async () => {
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
-    installFetchMock({ auditCategory: "compatible", auditMessage: "unused" });
-    const originalMock = globalThis.fetch;
-    globalThis.fetch = (async (input, init) => String(input).includes("/models/adapters/audit")
-      ? new Response(JSON.stringify({ detail: "Adapter catalog unavailable" }), { status: 503 })
-      : originalMock(input, init)) as typeof fetch;
-    const errors = mock.method(console, "error", () => {});
-    renderComposer();
-    await waitFor(() => assert.ok(screen.getByText("Adapter catalog is unavailable.")), { timeout: 3000 });
-    assert.equal(errors.mock.callCount(), 0);
-  });
+  for (const status of [404, 503]) {
+    it(`shows expected adapter audit ${status} as unavailable without a console error`, async () => {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
+      installFetchMock({ auditCategory: "compatible", auditMessage: "unused" });
+      const originalMock = globalThis.fetch;
+      globalThis.fetch = (async (input, init) => String(input).includes("/models/adapters/audit")
+        ? new Response(JSON.stringify({ detail: "Adapter catalog unavailable" }), { status })
+        : originalMock(input, init)) as typeof fetch;
+      const errors = mock.method(console, "error", () => {});
+      renderComposer();
+      await waitFor(() => assert.ok(screen.getByText("Adapter catalog is unavailable.")), { timeout: 3000 });
+      assert.equal(errors.mock.callCount(), 0);
+    });
+
+  }
 
   it("keeps unexpected audit failures visible", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");

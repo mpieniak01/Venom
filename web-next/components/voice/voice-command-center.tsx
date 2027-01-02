@@ -2450,7 +2450,7 @@ type VoiceCommandCenterProps = Readonly<{
   onTranscriptReady?: (text: string) => void;
   voiceModePreset?: VoiceModePreset;
   onStatusUpdate?: (status: VoiceStatusUpdate | null) => void;
-  statusRefreshSignal?: number;
+  statusRefreshSignal?: number | string;
   onTurnBusy?: (busy: boolean) => void;
   pipelineSwitching?: boolean;
   generationMode?: NativeVoiceGenerationMode | null;

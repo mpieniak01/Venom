@@ -20,9 +20,6 @@ import { filterHistoryAfterReset, mergeHistoryFallbacks } from "@/components/coc
 import type { useCockpitData } from "@/components/cockpit/hooks/use-cockpit-data";
 import type { useCockpitInteractiveState } from "@/components/cockpit/hooks/use-cockpit-interactive-state";
 import type { useCockpitLayout } from "@/components/cockpit/hooks/use-cockpit-layout";
-import { normalizeRuntimeId, resolveCockpitRuntimeModelSelection, resolveCockpitEmptyRuntimeModelUpdate } from "@/lib/cockpit-runtime-selection";
-import { isSelectableChatModel } from "@/lib/chat-model-options";
-import { filterRuntimeBaseModels } from "@/lib/runtime-model-filters";
 
 const taskUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
@@ -277,85 +274,6 @@ export function useConversationController({ data, interactive, layout, chatScrol
         }
     }, [data.history, interactive.state.historyDetail, interactive.setters]);
 
-    // Sync active server from runtime state on initial load.
-    useEffect(() => {
-        const activeServer = normalizeRuntimeId(
-            data.activeServerInfo?.active_server ||
-                data.unifiedModelCatalog?.active?.active_server ||
-                "",
-        );
-        if (!interactive.state.selectedLlmServer && activeServer) {
-            interactive.setters.setSelectedLlmServer(activeServer);
-        }
-    }, [
-        data.activeServerInfo,
-        data.unifiedModelCatalog?.active?.active_server,
-        interactive.state.selectedLlmServer,
-        interactive.setters
-    ]);
-
-    useEffect(() => {
-        const runtimeTargets = data.unifiedModelCatalog?.runtimes ?? [];
-        const activeServer = normalizeRuntimeId(
-            data.activeServerInfo?.active_server ||
-                data.unifiedModelCatalog?.active?.active_server ||
-                "",
-        );
-        const activeModelFromRuntime = (
-            data.activeServerInfo?.active_model ||
-            data.unifiedModelCatalog?.active?.active_model ||
-            ""
-        ).trim();
-        const effectiveServer = normalizeRuntimeId(
-            interactive.state.selectedLlmServer || activeServer,
-        );
-        if (!effectiveServer) {
-            if (interactive.state.selectedLlmModel) {
-                interactive.setters.setSelectedLlmModel("");
-            }
-            return;
-        }
-        const runtime = runtimeTargets.find(
-            (item) => normalizeRuntimeId(item.runtime_id) === effectiveServer,
-        );
-        const runtimeModels = filterRuntimeBaseModels(
-            (runtime?.models ?? []).filter((model) => model.chat_compatible !== false).filter(isSelectableChatModel),
-        )
-            .map((model) => model.name);
-        const currentSelection = (interactive.state.selectedLlmModel || "").trim();
-        if (runtimeModels.length === 0) {
-            const modelUpdate = resolveCockpitEmptyRuntimeModelUpdate(
-                effectiveServer,
-                effectiveServer === normalizeRuntimeId(activeServer) ? activeModelFromRuntime : "",
-                interactive.state.selectedLlmModel || "",
-            );
-            if (modelUpdate !== null) {
-                interactive.setters.setSelectedLlmModel(modelUpdate);
-            }
-            return;
-        }
-        const selectedModel = resolveCockpitRuntimeModelSelection(
-            currentSelection,
-            runtimeModels,
-        );
-        if (selectedModel === currentSelection) {
-            return;
-        }
-        if (!currentSelection) {
-            return;
-        }
-        interactive.setters.setSelectedLlmModel(selectedModel);
-    }, [
-        data.activeServerInfo?.active_model,
-        data.activeServerInfo?.active_server,
-        data.unifiedModelCatalog?.active?.active_model,
-        data.unifiedModelCatalog?.active?.active_server,
-        data.unifiedModelCatalog?.runtimes,
-        interactive.state.selectedLlmModel,
-        interactive.state.selectedLlmServer,
-        interactive.setters,
-    ]);
-
     const historyMessages = useMemo(() => {
         if (pendingResetSessionRef.current) {
             if (sessionId && pendingResetSessionRef.current === sessionId) {
@@ -381,7 +299,12 @@ export function useConversationController({ data, interactive, layout, chatScrol
         deduped = filterHistoryAfterReset(deduped, resetAtRef.current);
         const ordered = orderHistoryEntriesByRequestId(deduped);
 
-        return bindStudioEvidence(toHistoryMessages(ordered), sessionHistory, sessionId);
+        const messages = toHistoryMessages(ordered).map(message => ({
+            ...message,
+            connectionLost: message.role === "assistant" && Boolean(message.requestId
+                && taskStreams[message.requestId]?.unreachable),
+        }));
+        return bindStudioEvidence(messages, sessionHistory, sessionId);
 
     }, [localSessionHistory, sessionHistory, taskStreams, sessionEntryKey, data.history, data.tasks, sessionId]);
 

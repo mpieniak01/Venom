@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from venom_core.core.autonomy_enforcement import AutonomyPermissionDenied
-from venom_core.core.models import TaskRequest
+from venom_core.core.models import TaskRequest, TaskStatus
 from venom_core.core.orchestrator.task_pipeline.context_builder import ContextBuilder
 from venom_core.core.orchestrator.task_pipeline.execution_strategy import (
     ExecutionStrategy,
@@ -641,6 +641,17 @@ class TestResultProcessorProcessSuccess:
         task_id = uuid4()
         request = TaskRequest(content="hi", session_id="sess-1")
 
+        def verify_persisted_before_indexing(*args, **kwargs):
+            orch.state_manager.update_status.assert_awaited_once_with(
+                task_id, TaskStatus.COMPLETED, result="result text"
+            )
+            orch._append_session_history.assert_called_once_with(
+                task_id, role="assistant", content="result text", session_id="sess-1"
+            )
+
+        orch.session_handler._memory_upsert.side_effect = (
+            verify_persisted_before_indexing
+        )
         await rp.process_success(
             task_id, "result text", "GENERAL_CHAT", "ctx", request, False
         )

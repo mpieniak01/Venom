@@ -343,6 +343,12 @@ the overlay, including after a change to the underlying runtime.
 See the [native Omni runtime guide](PL/OMNI_NATIVE_TEXT_RUNTIME.md) for the
 environment keys and runtime acceptance procedure.
 
+### Synchronization of engine and model selectors
+
+After stack startup, the chat controls display the active engine and model reported by the runtime. Changes confirmed by the backend update open forms automatically. A pending selection is retained while the active engine and model stay the same, and is reset when either changes. An active model is displayed even if its catalogue entry is not yet available. Select another model before sending if a pending local model disappears from the catalogue.
+
+The runtime data are shared within each browser tab. Runtime events and returning to a visible tab trigger refreshes. The fallback intervals are 60 seconds for the active runtime and 120 seconds for the catalogue.
+
 ### Runtime lifecycle
 
 1. Start local-first chat runtime:

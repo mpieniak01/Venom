@@ -343,6 +343,12 @@ runtime działającego pod nakładką.
 
 Klucze środowiskowe i procedurę odbioru opisuje [instrukcja runtime Omni](OMNI_NATIVE_TEXT_RUNTIME.md).
 
+### Synchronizacja wyboru silnika i modelu
+
+Po starcie stosu formularze czatu pokazują aktywny silnik i model zgłoszone przez runtime. Zmiany potwierdzone przez backend automatycznie aktualizują otwarte formularze. Niezatwierdzony wybór jest zachowywany, dopóki aktywny silnik i model się nie zmienią. Zmiana któregokolwiek z nich resetuje ten wybór. Aktywny model jest widoczny także przed pojawieniem się jego wpisu w katalogu. Jeśli wybrany model lokalny zniknie z katalogu, przed wysłaniem wybierz inny model.
+
+Dane runtime są współdzielone w obrębie karty przeglądarki. Odświeżanie wyzwalają zdarzenia runtime i powrót do widocznej karty. Zapasowe interwały wynoszą 60 sekund dla aktywnego runtime oraz 120 sekund dla katalogu.
+
 ### Cykl życia runtime
 
 1. Start lokalnego runtime czatu:

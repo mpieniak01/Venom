@@ -25,6 +25,9 @@ test("forms follow startup and confirmed cross-form changes, preserving only a c
 test("one socket and one shared catalog request synchronize every subscriber after a burst", async () => {
   const originalFetch = globalThis.fetch;
   const originalSocket = globalThis.WebSocket;
+  const originalNow = Date.now;
+  const sameTimestamp = Date.now();
+  Date.now = () => sameTimestamp;
   const originalDisable = process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS;
   const sockets: TestSocket[] = [];
   class TestSocket {
@@ -76,6 +79,7 @@ test("one socket and one shared catalog request synchronize every subscriber aft
     cleanup();
     globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalSocket;
+    Date.now = originalNow;
     if (originalDisable === undefined) delete process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS;
     else process.env.NEXT_PUBLIC_DISABLE_WS_EVENTS = originalDisable;
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StudioModelPicker } from "../components/chat/studio-model-picker";
+import { resolveStudioModelSelection, StudioModelPicker } from "../components/chat/studio-model-picker";
 import { LanguageProvider } from "../lib/i18n";
 import type { RuntimeCatalogModelInfo } from "../lib/models-api";
 import { useLlmServerSelectionData } from "../components/cockpit/cockpit-hooks";
@@ -148,13 +148,21 @@ it("Studio cannot apply a missing catalog entry", () => {
 });
 
 
+it("Studio excludes a withdrawn local draft from the effective model selection", () => {
+  const catalog = {
+    runtimes: [{ runtime_id: "ollama", source_type: "local-runtime", models: [] }],
+  } as unknown as Parameters<typeof resolveStudioModelSelection>[0];
+  assert.equal(resolveStudioModelSelection(catalog, "ollama", "withdrawn", "ollama", "active"), "");
+  assert.equal(resolveStudioModelSelection(catalog, "ollama", "active", "ollama", "active"), "active");
+});
+
 it("Studio displays the observed active model even before its catalog entry arrives", () => {
   const name = "saluki:latest";
   const model: RuntimeCatalogModelInfo = {
     id:name,name,provider:"ollama",runtime_id:"ollama",source_type:"local-runtime",active:true,
   };
   const html = studioPickerMarkup(model, name, "ollama", []);
-  assert.match(html, /<option value="saluki:latest" disabled="" selected="">/);
+  assert.match(html, /<option value="saluki:latest" disabled="" selected="">saluki:latest[^<]*<\/option>/);
   assert.match(html, /<button[^>]*class="studio-button"[^>]*disabled=""/);
 });
 

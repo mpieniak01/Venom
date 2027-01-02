@@ -12,6 +12,20 @@ function selectedCatalogEntry(models: RuntimeCatalogModelInfo[], selected: strin
   return aliases.length === 1 ? aliases[0] : undefined;
 }
 
+export function resolveStudioModelSelection(
+  catalog: UnifiedModelCatalogResponse | null,
+  server: string,
+  model: string,
+  activeServer: string | null | undefined,
+  activeModel: string | null | undefined,
+): string {
+  const runtime = catalog?.runtimes.find(item => item.runtime_id === server);
+  const observedServer = canonicalRuntimeId(activeServer || catalog?.active?.active_server);
+  if (model === activeModel && server === observedServer) return model;
+  if (runtime?.source_type === "local-runtime" && !selectedCatalogEntry(runtime.models ?? [], model)) return "";
+  return model;
+}
+
 export function StudioModelPicker({ catalog, interaction, session, activeModel, activeServer, selectedModel, onApply, busy, compact = false }: Readonly<{
   catalog: UnifiedModelCatalogResponse | null; interaction: ConversationInteraction; session: string;
   selectedModel?: string;
@@ -28,8 +42,7 @@ export function StudioModelPicker({ catalog, interaction, session, activeModel, 
   const selectedSelectable = selectedEntry !== undefined && models.includes(selectedEntry);
   const missingLocalSelection = runtime?.source_type === "local-runtime" && !selectedEntry;
   const observedServer = canonicalRuntimeId(activeServer || catalog?.active?.active_server);
-  const isObservedSelection = model === activeModel && state.selectedLlmServer === observedServer;
-  const selectionValue = missingLocalSelection && !isObservedSelection ? "" : model;
+  const selectionValue = resolveStudioModelSelection(catalog, state.selectedLlmServer, model, activeServer, activeModel);
   const activeRuntime = catalog?.runtimes.find(item => canonicalRuntimeId(item.runtime_id) === observedServer) ?? runtime;
   const activeOption = selectedCatalogEntry(activeRuntime?.models ?? [], activeModel ?? "");
   const remote = ["openrouter", "vast_ollama"].includes(state.selectedLlmServer);

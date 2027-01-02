@@ -492,7 +492,7 @@ function scheduleRuntimeRefresh(includeCatalog: boolean) {
     if (!isPollingVisible()) return;
     for (const key of keys) {
       const entry = pollingRegistry.get(key);
-      if (entry?.subscriptions.size && (entry.lastFetchStartedAt ?? 0) < runtimeEventReceivedAt) {
+      if (entry?.subscriptions.size && (entry.lastFetchStartedAt ?? 0) <= runtimeEventReceivedAt) {
         void refreshEntry(entry);
       }
     }

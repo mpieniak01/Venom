@@ -27,7 +27,7 @@ import { StudioDrafts, materialSelection } from "./studio-drafts";
 import { useChatMaterials } from "./use-chat-materials";
 import { useNativeTextChat, type NativeTextChat } from "./use-native-text-chat";
 import { NativeTextPicker } from "./native-text-picker";
-import { StudioModelPicker } from "./studio-model-picker";
+import { resolveStudioModelSelection, StudioModelPicker } from "./studio-model-picker";
 import { StudioOperationSimulator, type StudioOperationSimulatorHandle } from "./studio-operation-simulator";
 import { parseStudioChatOperation } from "@/lib/studio-operation-simulator";
 import { StudioMaterials } from "./studio-materials";
@@ -405,9 +405,11 @@ function StudioConversation({
   });
   const { state, setters } = interaction;
   const activeServer = source.data.activeServerInfo;
-  const ordinaryModel = resolveEffectiveChatModelSelection(
-    state.selectedLlmModel, activeServer?.active_model, state.selectedLlmServer, activeServer?.active_server ?? "",
-  );
+  const visibleModel = resolveStudioModelSelection(source.data.unifiedModelCatalog, state.selectedLlmServer,
+    state.selectedLlmModel, activeServer?.active_server, activeServer?.active_model);
+  const ordinaryModel = visibleModel === state.selectedLlmModel ? resolveEffectiveChatModelSelection(
+    visibleModel, activeServer?.active_model, state.selectedLlmServer, activeServer?.active_server ?? "",
+  ) : "";
   const selectedModel = native.state.selection?.adapter_id ?? ordinaryModel;
   const materials = useChatMaterials(sessionId, selectedModel, state.selectedLlmServer,
     activeServer?.active_server ?? "", activeServer?.config_hash ?? "", materialsOpen || selected.length > 0);
@@ -453,7 +455,7 @@ function StudioConversation({
   useEffect(() => { if (pendingStop.current && activeTaskIds.length) void cancelKnownTasks(); }, [taskKey, cancelKnownTasks, activeTaskIds.length]);
   useEffect(() => { if (!active) sendLock.current = false; }, [active]);
   const send = useCallback(async (text: string, spoken?: { polishVoice: boolean }) => {
-    if (sendLock.current || active || blocked || materials.uploading || !text.trim()) return false;
+    if (sendLock.current || active || blocked || materials.uploading || !selectedModel || !text.trim()) return false;
     sendLock.current = true; pendingStop.current = false; stoppedTasks.current.clear();
     try {
       const accepted = await conversation.chatUi.handleSend(text, notesSelected, spoken?.polishVoice ?? false);
@@ -467,7 +469,7 @@ function StudioConversation({
       } else sendLock.current = false;
       return accepted;
     } catch { sendLock.current = false; setters.setMessage(t("chat2.error")); return false; }
-  }, [active, blocked, materials.uploading, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t, textarea]);
+  }, [active, blocked, materials.uploading, selectedModel, notesSelected, conversation.chatUi, setDraft, setSelectedJson, selectedJson, setters, t, textarea]);
   async function sendDraft() {
     const panel = operationPanel.current;
     const proposal = operationChatProposalsEnabled && panel && selected.length === 0

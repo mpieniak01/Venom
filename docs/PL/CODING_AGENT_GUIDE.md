@@ -21,6 +21,8 @@ Sprawdź `git rev-parse --show-toplevel` i `git status --short --branch`. Poniż
 
 Bezpośrednie wywołanie interpretera działa także w osobnych sesjach powłoki. `.venv` w worktree może być dowiązaniem do współdzielonego środowiska. Sprawdź cel dowiązania przed instalacją lub aktualizacją pakietów. Dla profilu aplikacji użyj [instrukcji Linux lub WSL2](../../README.md#quick-start-on-linux-or-wsl2), a do przygotowania świeżego środowiska CI-lite polecenia `make ci-lite-bootstrap`. Przy zmianach frontendu uruchom `npm --prefix web-next ci`, gdy brakuje zależności lub zmienił się lockfile. W CI uwzględnij też wymagania konkretnego zadania.
 
+W WSL z systemd API i Web działają w oddzielnych zakresach pamięci z limitami odpowiednio 7 GiB i 4 GiB RAM oraz bez swapu. Każdy niezależny zakres testowy ma limit 4 GiB RAM. Uwzględnij całkowity budżet pamięci podczas uruchamiania testów równolegle.
+
 ## Kolejność walidacji
 
 Szczegóły walidacji lokalnej, PR i wydania opisuje [polityka testów](TESTING_POLICY.md).

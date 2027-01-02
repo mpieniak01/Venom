@@ -204,14 +204,15 @@ describe("explicit background refresh", () => {
 
 describe("task stream polling fallback", () => {
   it("ignores an obsolete task poll after the event stream reconnects", async () => {
-    let source!: FakeEventSource;
     class FakeEventSource extends window.EventTarget {
       onopen: (() => void) | null = null;
       onerror: (() => void) | null = null;
-      constructor() { super(); source = this; }
       close() {}
     }
-    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const source = new FakeEventSource();
+    globalThis.EventSource = function MockEventSource() {
+      return source;
+    } as unknown as typeof EventSource;
     let rejectPoll!: (error: Error) => void;
     let requests = 0;
     globalThis.fetch = () => {

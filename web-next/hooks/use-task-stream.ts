@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { fetchTaskDetail } from "@/hooks/use-api";
+import { ApiError } from "@/lib/api-client";
 import { POLLING } from "@/lib/ui-config";
 import type { TaskStatus, ContextUsed } from "@/lib/types";
 
@@ -30,6 +31,7 @@ export type TaskStreamState = {
   lastEventAt: string | null;
   heartbeatAt: string | null;
   connected: boolean;
+  unreachable?: boolean;
   error: string | null;
   llmProvider: string | null;
   llmModel: string | null;
@@ -229,6 +231,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
     const targetIds = new Set(dedupedTaskIds);
     const sources = sourcesRef.current;
     const pollTimers = pollTimersRef.current;
+    const pendingPolls = new Map<string, symbol>();
     const throttleTimers = throttleTimersRef.current;
     const pendingUpdates = pendingUpdatesRef.current;
     const pollIntervalMs = POLLING.TASK_INTERVAL_MS || 2000;
@@ -242,6 +245,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
     };
 
     const stopPolling = (taskId: string) => {
+      pendingPolls.delete(taskId);
       const timer = pollTimers.get(taskId);
       if (timer) {
         globalThis.window.clearTimeout(timer);
@@ -250,8 +254,13 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
     };
 
     const pollTask = async (taskId: string) => {
+      if (pendingPolls.has(taskId)) return;
+      pollTimers.delete(taskId);
+      const pollToken = Symbol(taskId);
+      pendingPolls.set(taskId, pollToken);
       try {
         const task = await fetchTaskDetail(taskId);
+        if (pendingPolls.get(taskId) !== pollToken) return;
         const taskRecord = task as unknown as Record<string, unknown>;
         const status = normalizeStatus(task.status);
         const logs = Array.isArray(task.logs) ? task.logs.map(String) : undefined;
@@ -266,6 +275,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
           result,
           lastEventAt: updatedAt,
           connected: false,
+          unreachable: false,
           error: "SSE connection lost, using polling.",
         });
 
@@ -291,9 +301,21 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
           const timer = globalThis.window.setTimeout(() => pollTask(taskId), pollIntervalMs);
           pollTimers.set(taskId, timer);
         }
-      } catch {
+      } catch (error) {
+        if (pendingPolls.get(taskId) !== pollToken) return;
+        if (error instanceof ApiError && error.status === 404) {
+          stopPolling(taskId);
+          sources.get(taskId)?.close();
+          sources.delete(taskId);
+          updateStateById(taskId, { status: "LOST", connected: false, unreachable: false, error: null });
+          emitEvent({ taskId, event: "task_missing", status: "LOST" });
+          return;
+        }
+        updateStateById(taskId, { connected: false, unreachable: true, error: "Task status unavailable." });
         const timer = globalThis.window.setTimeout(() => pollTask(taskId), pollIntervalMs * 2);
         pollTimers.set(taskId, timer);
+      } finally {
+        if (pendingPolls.get(taskId) === pollToken) pendingPolls.delete(taskId);
       }
     };
 
@@ -358,6 +380,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
         scheduleUpdate(taskId, {
           heartbeatAt: resolvedTimestamp,
           connected: true,
+          unreachable: false,
           error: null,
           llmProvider: runtime.provider,
           llmModel: runtime.model,
@@ -375,6 +398,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
         result: result ?? null,
         lastEventAt: resolvedTimestamp,
         connected: true,
+        unreachable: false,
         error: null,
         llmProvider: runtime.provider,
         llmModel: runtime.model,
@@ -441,7 +465,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
 
       source.onopen = () => {
         stopPolling(taskId);
-        updateStateById(taskId, { connected: true, error: null });
+        updateStateById(taskId, { connected: true, unreachable: false, error: null });
       };
       source.onerror = () => {
         updateStateById(taskId, { connected: false, error: "SSE failure, polling..." });
@@ -461,6 +485,7 @@ export function useTaskStream(taskIds: string[], options?: UseTaskStreamOptions)
       });
       sources.clear();
       pollTimers.clear();
+      pendingPolls.clear();
       throttleTimers.forEach((timer) => {
         globalThis.window.clearTimeout(timer);
       });

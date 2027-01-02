@@ -33,7 +33,6 @@ interface RuntimeSectionProps {
     readonly selectedModel: ModelsViewerLogic["selectedModel"];
     readonly setSelectedModel: ModelsViewerLogic["setSelectedModel"];
     readonly modelOptions: ModelsViewerLogic["modelOptions"];
-    readonly activeRuntime: ModelsViewerLogic["activeRuntime"];
     readonly installed: ModelsViewerLogic["installed"];
     readonly handleActivateRuntimeSelection: ModelsViewerLogic["handleActivateRuntimeSelection"];
     readonly t: ModelsViewerLogic["t"];

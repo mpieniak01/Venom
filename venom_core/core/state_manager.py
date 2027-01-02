@@ -279,6 +279,26 @@ class StateManager:
         tasks.sort(key=lambda t: t.created_at, reverse=True)
         return tasks
 
+    async def recover_interrupted_tasks(self) -> int:
+        """Settle tasks whose process-local execution disappeared on restart."""
+        interrupted = 0
+        for task in self._tasks.values():
+            if task.status not in (TaskStatus.PENDING, TaskStatus.PROCESSING):
+                continue
+            task.status = TaskStatus.FAILED
+            task.termination_reason = "backend_restarted"
+            runtime = task.context_history.get("llm_runtime")
+            if isinstance(runtime, dict):
+                runtime.update(status="error", error="backend_restarted")
+            task.logs.append("Przetwarzanie przerwane przez restart backendu.")
+            interrupted += 1
+        if interrupted:
+            await self._save()
+            logger.warning(
+                "Recovered %s interrupted tasks after backend restart", interrupted
+            )
+        return interrupted
+
     def clear_session_context(self, session_id: str) -> int:
         """
         Czyści historię i streszczenie w zadaniach powiązanych z podaną sesją.

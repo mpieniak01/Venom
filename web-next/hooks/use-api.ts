@@ -476,26 +476,35 @@ export function useLlmServers(intervalMs = 0) {
 let runtimeEventUsers = 0;
 let runtimeEventSocket: VenomWebSocket | undefined;
 let runtimeEventTimer: ReturnType<typeof setTimeout> | undefined;
+let runtimeRefreshPending = false;
 let runtimeCatalogDirty = false;
 let runtimeEventReceivedAt = 0;
 
+function flushRuntimeRefresh() {
+  if (!runtimeRefreshPending || !isPollingVisible()) return;
+  if (runtimeEventTimer) clearTimeout(runtimeEventTimer);
+  runtimeEventTimer = undefined;
+  runtimeRefreshPending = false;
+  const keys = runtimeCatalogDirty
+    ? ["llm-servers-active", "llm-runtime-options"]
+    : ["llm-servers-active"];
+  runtimeCatalogDirty = false;
+  for (const key of keys) {
+    const entry = pollingRegistry.get(key);
+    if (entry?.subscriptions.size && (entry.lastFetchStartedAt ?? 0) <= runtimeEventReceivedAt) {
+      void refreshEntry(entry);
+    }
+  }
+}
+
 function scheduleRuntimeRefresh(includeCatalog: boolean) {
+  runtimeRefreshPending = true;
   runtimeCatalogDirty ||= includeCatalog;
   runtimeEventReceivedAt = Date.now();
   if (runtimeEventTimer) return;
   runtimeEventTimer = setTimeout(() => {
     runtimeEventTimer = undefined;
-    const keys = runtimeCatalogDirty
-      ? ["llm-servers-active", "llm-runtime-options"]
-      : ["llm-servers-active"];
-    runtimeCatalogDirty = false;
-    if (!isPollingVisible()) return;
-    for (const key of keys) {
-      const entry = pollingRegistry.get(key);
-      if (entry?.subscriptions.size && (entry.lastFetchStartedAt ?? 0) <= runtimeEventReceivedAt) {
-        void refreshEntry(entry);
-      }
-    }
+    flushRuntimeRefresh();
   }, 200);
 }
 
@@ -519,15 +528,18 @@ function useRuntimeEvents() {
         }
         if (needsRefresh) scheduleRuntimeRefresh(true);
       });
+      document.addEventListener("visibilitychange", flushRuntimeRefresh);
       runtimeEventSocket.connect();
     }
     return () => {
       runtimeEventUsers -= 1;
       if (runtimeEventUsers !== 0) return;
+      document.removeEventListener("visibilitychange", flushRuntimeRefresh);
       runtimeEventSocket?.disconnect();
       runtimeEventSocket = undefined;
       if (runtimeEventTimer) clearTimeout(runtimeEventTimer);
       runtimeEventTimer = undefined;
+      runtimeRefreshPending = false;
       runtimeCatalogDirty = false;
     };
   }, []);

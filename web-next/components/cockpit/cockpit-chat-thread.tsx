@@ -52,6 +52,7 @@ export type ChatMessage = {
   timestamp: string;
   prompt?: string;
   pending?: boolean;
+  connectionLost?: boolean;
   forcedTool?: string | null;
   forcedProvider?: string | null;
   modeLabel?: string | null;
@@ -1303,6 +1304,7 @@ function CockpitThreadItem({
       requestId={msg.role === "assistant" ? msg.requestId ?? undefined : undefined}
       isSelected={isSelected}
       pending={msg.pending}
+      connectionLost={msg.connectionLost}
       onSelect={handleSelect}
       footerActions={feedbackActions}
       footerExtra={feedbackExtra}

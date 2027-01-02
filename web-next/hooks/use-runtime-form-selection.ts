@@ -29,7 +29,7 @@ export function useRuntimeFormSelection(active: ActiveRuntimeInfo | null | undef
   const setSelectedModel = useCallback((value: string | null) => {
     setDraft(current => {
       const previous = current?.activeKey === activeKey ? current : { server, model };
-      const targetModel = value?.trim() || (previous.server === server ? model : "");
+      const targetModel = value?.trim() ?? (previous.server === server ? model : "");
       if (previous.server === server && targetModel === model) return null;
       return { activeKey, server: previous.server, model: targetModel };
     });

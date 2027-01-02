@@ -203,6 +203,48 @@ describe("explicit background refresh", () => {
 });
 
 describe("task stream polling fallback", () => {
+  it("ignores an obsolete task poll after the event stream reconnects", async () => {
+    let source!: FakeEventSource;
+    class FakeEventSource extends window.EventTarget {
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() { super(); source = this; }
+      close() {}
+    }
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    let rejectPoll!: (error: Error) => void;
+    let requests = 0;
+    globalThis.fetch = () => {
+      requests += 1;
+      return new Promise<Response>((_resolve, reject) => { rejectPoll = reject; });
+    };
+    const taskIds = ["reconnect"];
+    const hook = renderHook(() => useTaskStream(taskIds, { throttleMs: 0 }));
+    await act(async () => { source.onerror?.(); });
+    assert.equal(requests, 1);
+    await act(async () => { source.onopen?.(); });
+    await act(async () => { rejectPoll(new Error("obsolete request")); });
+    assert.equal(hook.result.current.streams[taskIds[0]].connected, true);
+    assert.equal(hook.result.current.streams[taskIds[0]].unreachable, false);
+    assert.equal(requests, 1);
+    hook.unmount();
+  });
+
+  it("treats a missing task as terminal instead of retrying forever", async () => {
+    let closed = false;
+    class MissingTaskSource extends window.EventTarget {
+      close() { closed = true; }
+    }
+    globalThis.EventSource = MissingTaskSource as unknown as typeof EventSource;
+    globalThis.fetch = async () => Response.json({ detail: "Not found" }, { status: 404 });
+    const taskIds = ["missing"];
+    const hook = renderHook(() => useTaskStream(taskIds, { throttleMs: 0 }));
+    await waitFor(() => assert.equal(hook.result.current.streams[taskIds[0]]?.status, "LOST"));
+    assert.equal(closed, true);
+    assert.equal(hook.result.current.streams[taskIds[0]].unreachable, false);
+    hook.unmount();
+  });
+
   for (const completion of ["terminal", "unmount"] as const) {
     it(`handles SSE/fetch errors and releases the retry on ${completion}`, async () => {
       const sources: FakeEventSource[] = [];
@@ -233,6 +275,7 @@ describe("task stream polling fallback", () => {
       await act(async () => { source.onerror?.(); });
       await waitFor(() => assert.equal(starts.mock.callCount(), 2));
       assert.equal(requests, 2);
+      assert.equal(hook.result.current.streams[taskIds[0]].unreachable, true);
       const retry = starts.mock.calls.at(-1)?.result;
       assert.notEqual(retry, undefined);
       await act(async () => { source.onerror?.(); });
@@ -246,6 +289,7 @@ describe("task stream polling fallback", () => {
           }));
         });
         assert.equal(hook.result.current.streams[taskIds[0]].status, "COMPLETED");
+        assert.equal(hook.result.current.streams[taskIds[0]].unreachable, false);
       } else {
         hook.unmount();
       }

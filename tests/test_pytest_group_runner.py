@@ -164,7 +164,7 @@ def test_all_skipped_group_fails_the_gate(fake_checkout: Path):
     assert report["exit_code"] == 1
 
 
-@pytest.mark.parametrize("role,limit", [("api", "5G"), ("web", "4G"), ("test", "4G")])
+@pytest.mark.parametrize("role,limit", [("api", "7G"), ("web", "4G"), ("test", "4G")])
 def test_wsl_scope_limits_and_no_escape(tmp_path, role, limit):
     wrapper = RUNNER.parent / "dev/wsl_memory_scope.sh"
     for name, body in (

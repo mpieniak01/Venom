@@ -94,6 +94,7 @@ export const cockpitLocale = {
       wikipediaCommandDetail: "Einen Artikel aus der polnischen Wikipedia lesen",
       user: "Benutzer",
       generating: "Antwort wird generiert",
+      connectionLost: "Verbindung zur API verloren. Warte auf den Auftragsstatus.",
       computationResult: "Rechenergebnis",
       responseFailed: "Die Antwort konnte nicht erstellt werden. Du kannst die Nachricht erneut senden.",
       responseInterrupted: "Die Antwort wurde unterbrochen.",

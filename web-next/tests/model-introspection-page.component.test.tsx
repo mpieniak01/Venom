@@ -1475,6 +1475,7 @@ async function startRun() {
 describe("ModelIntrospectionDashboard", () => {
   for (const fails of [true, false]) it(`refreshes the snapshot after ${fails ? "a partially failed" : "a successful"} model switch`, async () => {
     let snapshots = 0;
+    let modelSwitchCalls = 0;
     let serverSwitched = false;
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -1493,7 +1494,7 @@ describe("ModelIntrospectionDashboard", () => {
         value = serverSwitched
           ? { active_server: "ollama", active_model: fails ? "old-model" : "gemma3:latest" }
           : { active_server: "vllm", active_model: "old-model" };
-      } else if (url.includes("/models/switch")) assert.fail("Activation must use a single server/model request");
+      } else if (url.includes("/models/switch")) modelSwitchCalls++;
       else if (url.includes("/models/operations")) value = { operations: [] };
       else if (url.includes("/models/resources")) value = { memory: { rss_mib: 0, gpu: [] } };
       else if (url.endsWith("/api/v1/models")) value = { models: [], providers: {} };
@@ -1512,6 +1513,7 @@ describe("ModelIntrospectionDashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activate model" }));
     await screen.findByText(fails ? "Could not switch the model." : "Active model updated.");
     assert.equal(serverSwitched, true);
+    assert.equal(modelSwitchCalls, 0);
     assert.ok(snapshots >= 2);
   });
 

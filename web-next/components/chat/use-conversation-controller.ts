@@ -299,7 +299,12 @@ export function useConversationController({ data, interactive, layout, chatScrol
         deduped = filterHistoryAfterReset(deduped, resetAtRef.current);
         const ordered = orderHistoryEntriesByRequestId(deduped);
 
-        return bindStudioEvidence(toHistoryMessages(ordered), sessionHistory, sessionId);
+        const messages = toHistoryMessages(ordered).map(message => ({
+            ...message,
+            connectionLost: message.role === "assistant" && Boolean(message.requestId
+                && taskStreams[message.requestId]?.unreachable),
+        }));
+        return bindStudioEvidence(messages, sessionHistory, sessionId);
 
     }, [localSessionHistory, sessionHistory, taskStreams, sessionEntryKey, data.history, data.tasks, sessionId]);
 

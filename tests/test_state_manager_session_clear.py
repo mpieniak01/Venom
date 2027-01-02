@@ -1,5 +1,8 @@
 from uuid import UUID
 
+import pytest
+
+from venom_core.core.models import TaskStatus
 from venom_core.core.state_manager import StateManager
 
 
@@ -50,3 +53,35 @@ def test_update_context_merges_nested_dict_and_removes_none_values():
     assert ctx["meta"] == {"a": 1, "c": 3}
     assert "flag" not in ctx
     assert ctx["new"] == "x"
+
+
+@pytest.mark.asyncio
+async def test_restart_recovers_interrupted_tasks_and_preserves_completed(tmp_path):
+    path = str(tmp_path / "state.json")
+    state = StateManager(path)
+    pending = state.create_task("pending")
+    processing = state.create_task("processing")
+    completed = state.create_task("completed")
+    state.update_context(
+        processing.id, {"llm_runtime": {"status": "processing", "model": "gemma"}}
+    )
+    await state.update_status(processing.id, TaskStatus.PROCESSING, result="partial")
+    await state.update_status(completed.id, TaskStatus.COMPLETED, result="answer")
+    await state.shutdown()
+
+    recovered = StateManager(path)
+    assert await recovered.recover_interrupted_tasks() == 2
+    assert await recovered.recover_interrupted_tasks() == 0
+    restored = StateManager(path)
+    for task in (pending, processing):
+        actual = restored.get_task(task.id)
+        assert actual.status == TaskStatus.FAILED
+        assert actual.termination_reason == "backend_restarted"
+    assert restored.get_task(processing.id).result == "partial"
+    assert restored.get_task(processing.id).context_history["llm_runtime"] == {
+        "status": "error",
+        "model": "gemma",
+        "error": "backend_restarted",
+    }
+    assert restored.get_task(completed.id).status == TaskStatus.COMPLETED
+    assert restored.get_task(completed.id).result == "answer"

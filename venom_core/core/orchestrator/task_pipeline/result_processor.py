@@ -53,7 +53,40 @@ class ResultProcessor:
             task_id, intent, result, agent, single_model, private
         )
 
-        # 3. Session Store Upsert (Facts)
+        # 3. Update Status & History
+        await self.orch.state_manager.update_status(
+            task_id, TaskStatus.COMPLETED, result=result
+        )
+        self.orch._append_session_history(
+            task_id,
+            role="assistant",
+            content=str(result),
+            session_id=request.session_id,
+        )
+        self.orch.state_manager.add_log(
+            task_id, f"Zakończono przetwarzanie: {get_utc_now_iso()}"
+        )
+
+        # 4. Update Runtime Status
+        self.orch.state_manager.update_context(
+            task_id,
+            {
+                "llm_runtime": {
+                    "status": "ready",
+                    "error": None,
+                    "last_success_at": get_utc_now_iso(),
+                }
+            },
+        )
+
+        # 5. Tracer Update
+        if self.orch.request_tracer:
+            self.orch.request_tracer.update_status(task_id, TraceStatus.COMPLETED)
+            self.orch.request_tracer.add_step(
+                task_id, "System", "complete", status="ok", details="Response sent"
+            )
+
+        # 6. Index session facts after the authoritative result is persisted.
         if (
             model_result
             and request.use_notes is None
@@ -69,39 +102,6 @@ class ResultProcessor:
                     "user_id": "user_default",
                     "pinned": True,
                 },
-            )
-
-        # 4. Update Status & History
-        await self.orch.state_manager.update_status(
-            task_id, TaskStatus.COMPLETED, result=result
-        )
-        self.orch._append_session_history(
-            task_id,
-            role="assistant",
-            content=str(result),
-            session_id=request.session_id,
-        )
-        self.orch.state_manager.add_log(
-            task_id, f"Zakończono przetwarzanie: {get_utc_now_iso()}"
-        )
-
-        # 5. Update Runtime Status
-        self.orch.state_manager.update_context(
-            task_id,
-            {
-                "llm_runtime": {
-                    "status": "ready",
-                    "error": None,
-                    "last_success_at": get_utc_now_iso(),
-                }
-            },
-        )
-
-        # 6. Tracer Update
-        if self.orch.request_tracer:
-            self.orch.request_tracer.update_status(task_id, TraceStatus.COMPLETED)
-            self.orch.request_tracer.add_step(
-                task_id, "System", "complete", status="ok", details="Response sent"
             )
 
         # 7. Save Lessons (Knowledge)

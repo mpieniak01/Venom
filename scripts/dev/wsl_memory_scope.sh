@@ -4,7 +4,7 @@ set -euo pipefail
 role="${1:?expected api, web or test followed by a command}"
 shift
 case "$role" in
-  api) limit=5G ;;
+  api) limit=7G ;;
   web|test) limit=4G ;;
   *) echo "Invalid memory scope role: $role" >&2; exit 2 ;;
 esac

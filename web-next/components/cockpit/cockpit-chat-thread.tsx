@@ -298,7 +298,7 @@ function useChatAdapterSelection({
         setSelectedAdapter(activeAudited?.adapter_id ?? baseModelAdapterValue);
       } catch (error) {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 503) {
+        if (error instanceof ApiError && [404, 503].includes(error.status)) {
           setAdapterAuditError(t("models.adapters.unavailable"));
         } else {
           console.error("Failed to load adapter audit for chat selector:", error);

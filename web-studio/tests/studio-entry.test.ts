@@ -229,7 +229,7 @@ function shellExports(selection: typeof nativeReference | null = null, onControl
     "./use-session-draft": { useSessionDraft: () => useState("") },
     "./use-chat-materials": { useChatMaterials: () => ({ items: [], capabilities: null, uploading: false, upload: noCall }) },
     "@/components/cockpit/cockpit-chat-send": { resolveEffectiveChatModelSelection: () => "" },
-    "./studio-model-picker": { StudioModelPicker: nullComponent },
+    "./studio-model-picker": { StudioModelPicker: nullComponent, resolveStudioModelSelection: (_catalog: unknown, _server: string, model: string) => model },
     "./studio-operation-simulator": {
       StudioOperationSimulator: () => createElement("aside", { "data-testid": "operation-simulator" }),
     },
